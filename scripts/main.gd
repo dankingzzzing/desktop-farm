@@ -1,0 +1,675 @@
+extends Node3D
+
+const WorldScript = preload("res://scripts/world_builder.gd")
+const AnimalScript = preload("res://scripts/animal.gd")
+const HudScript = preload("res://scripts/hud.gd")
+var world: Node3D
+var residents: Node3D
+var hud: CanvasLayer
+var music: AudioStreamPlayer
+var selected: Node3D
+var desktop_mode: bool = false
+var _normal_size := Vector2i(1600,900)
+var _normal_pos := Vector2i.ZERO
+var _pan := Vector3.ZERO
+var _camera_size: float = WorldScript.VIEW_SIZE
+var _camera_target: Vector3 = WorldScript.VIEW_TARGET
+var _camera_yaw: float = WorldScript.VIEW_YAW
+var _camera_pitch: float = WorldScript.VIEW_PITCH
+var _view_mode: int = 0
+var _desktop_saved_view: Dictionary = {}
+var _desktop_saved_window_mode: int = Window.MODE_WINDOWED
+var _fullscreen_window_size := Vector2i(1600,900)
+var _fullscreen_window_position := Vector2i.ZERO
+var _advance: float = 0.0
+var _dragging: bool = false
+var _drag_origin := Vector2i.ZERO
+var _window_origin := Vector2i.ZERO
+var _status: float = 0.0
+var _was_focused: bool = true
+var qa_mode: bool = false
+var weather_fx: Node3D
+var roof_visibility: Node3D
+var decorating: Node
+var action_feedback: Node3D
+var harvest_fx: Control
+var recipe_discovery: Control
+var field_control: Node3D
+var fishing: Node3D
+var _hd_fullscreen:=false
+var intro: CanvasLayer
+var _camera_dirty=false
+var _world_ready:=false
+var _loading: CanvasLayer
+var _ssil_on: int = -1
+var _residents_cache: Array = []
+var _residents_dirty:=true
+
+func _ready() -> void:
+ qa_mode = Farm.test_mode
+ Engine.max_fps = 60
+ # Activate the render features before the bulk of the meshes/materials are loaded.
+ get_viewport().msaa_3d=Viewport.MSAA_DISABLED if Farm.quality==1 else Viewport.MSAA_2X
+ get_viewport().use_taa=Farm.quality==1
+ get_window().title = "桌面农场 · 慢慢来，就很好"
+ if DisplayServer.get_name()!="headless":
+  var window:=get_window()
+  if window.mode in [Window.MODE_FULLSCREEN,Window.MODE_EXCLUSIVE_FULLSCREEN]:
+   _hd_fullscreen=true
+   var screen:=DisplayServer.screen_get_usable_rect(window.current_screen)
+   _fullscreen_window_size=Vector2i(1600,900).min(screen.size-Vector2i(80,92))
+   _fullscreen_window_position=screen.position+(screen.size-_fullscreen_window_size)/2
+  elif not Farm.test_mode:fit_window_to_screen()
+ get_tree().auto_accept_quit = false
+ var paced:=not qa_mode or "--paced-test" in OS.get_cmdline_user_args()
+ if paced:
+  _show_loading()
+  await get_tree().process_frame
+  await get_tree().process_frame
+ world = WorldScript.new()
+ world.name = "Ranch"
+ add_child(world)
+ if paced:world.hide()
+ await world.build(paced)
+ world.show()
+ residents = Node3D.new()
+ residents.name = "Animals"
+ add_child(residents)
+ _sync_animals()
+ if paced:await get_tree().process_frame
+ var waterways_ready: Dictionary={}
+ for animal in residents.get_children():
+  if animal.data["type"]!="duck":continue
+  for clearance in [animal.radius,animal.radius*.5 if animal.life_scale==1. else animal.radius*2.]:
+   var key=ceili(clearance/.05)
+   if waterways_ready.has(key):continue
+   world.duck_waterways._grid(clearance);waterways_ready[key]=true
+ field_control=preload("res://scripts/field_control.gd").new()
+ add_child(field_control);field_control.setup(self)
+ roof_visibility=load("res://scripts/roof_visibility.gd").new();add_child(roof_visibility);roof_visibility.setup(world)
+ weather_fx=load("res://scripts/weather_effects.gd").new()
+ add_child(weather_fx)
+ weather_fx.setup(world,residents)
+ if paced:await get_tree().process_frame
+ hud = HudScript.new()
+ add_child(hud)
+ hud.build()
+ fishing=preload("res://scripts/fishing.gd").new()
+ add_child(fishing);fishing.setup(self)
+ field_control.setup_prompt()
+ hud.desktop_requested.connect(toggle_desktop)
+ hud.fullscreen_requested.connect(toggle_fullscreen)
+ hud.zoom_requested.connect(zoom)
+ hud.reset_requested.connect(reset_camera)
+ hud.view_requested.connect(set_view)
+ hud.audio_changed.connect(_audio)
+ hud.quality_changed.connect(func():_apply_quality();Farm.save_game())
+ hud.pet_requested.connect(_pet)
+ hud.companion_requested.connect(_companion_action)
+ hud.collect_requested.connect(_collect)
+ harvest_fx=preload("res://scripts/harvest_fx.gd").new();hud.root.add_child(harvest_fx);harvest_fx.setup(self)
+ Farm.harvested.connect(harvest_fx.launch)
+ recipe_discovery=preload("res://scripts/recipe_discovery.gd").new()
+ hud.root.add_child(recipe_discovery)
+ Farm.harvested.connect(recipe_discovery.on_harvest)
+ Farm.delivery_completed.connect(harvest_fx.payment)
+ decorating=preload("res://scripts/ranch_decorating.gd").new();add_child(decorating);decorating.setup(self)
+ hud.journal_ui.placement_requested.connect(decorating.start)
+ action_feedback=preload("res://scripts/farm_action_feedback.gd").new();add_child(action_feedback);action_feedback.setup(self)
+ Farm.farm_action.connect(action_feedback.launch)
+ Farm.changed.connect(_state_changed)
+ music = AudioStreamPlayer.new()
+ music.stream = load("res://assets/audio/meadow.ogg")
+ music.stream.loop = true
+ music.volume_db = -15.0
+ add_child(music)
+ music.play()
+ _audio()
+ _apply_quality()
+ _world_ready=true
+ field_control.set_active(true)
+ hud.set_field_mode(true)
+ if _loading:_loading.queue_free()
+ if not Farm.test_mode or "--intro-test" in OS.get_cmdline_user_args():
+  play_prologue()
+ await get_tree().process_frame
+ if Farm.offline_report != "":hud.show_toast(Farm.offline_report)
+ elif not Farm.tasks["reward"]:hud.show_toast("欢迎回家。先添点牧草，再收下今天的小礼物吧")
+func _show_loading() -> void:
+ _loading=CanvasLayer.new()
+ _loading.layer=19
+ add_child(_loading)
+ var paper:=ColorRect.new()
+ paper.color=Color("f4eedb")
+ _loading.add_child(paper)
+ paper.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+ var centre:=CenterContainer.new()
+ paper.add_child(centre)
+ centre.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+ var card:=VBoxContainer.new()
+ card.add_theme_constant_override("separation",16)
+ centre.add_child(card)
+ for line in [["桌面农场",46],["溪谷正在醒来",24]]:
+  var label:=Label.new()
+  label.text=line[0]
+  label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+  label.add_theme_font_override("font",preload("res://assets/ui/fonts/LXGWWenKaiScreen.ttf"))
+  label.add_theme_font_size_override("font_size",line[1])
+  label.add_theme_color_override("font_color",Color("405a49"))
+  card.add_child(label)
+ var bar:=ProgressBar.new()
+ bar.custom_minimum_size=Vector2(310,9)
+ bar.show_percentage=false
+ bar.indeterminate=true
+ card.add_child(bar)
+
+func _state_changed() -> void:
+ _sync_animals()
+ world.update_state()
+
+func play_prologue():
+ if intro and intro.active:return
+ if intro:intro.queue_free()
+ intro=preload("res://scripts/farm_intro.gd").new();add_child(intro);intro.setup(self)
+
+func fit_window_to_screen() -> void:
+ var window:=get_window()
+ if window.mode!=Window.MODE_WINDOWED:return
+ var usable:=DisplayServer.screen_get_usable_rect().grow(-12)
+ var border:=window.get_size_with_decorations()-window.size
+ var inset:=window.position-window.get_position_with_decorations()
+ var available:=usable.size-border
+ var factor:=minf(1.,minf(available.x/float(window.size.x),available.y/float(window.size.y)))
+ if factor<1.:
+  window.size=Vector2i(Vector2(window.size)*factor)
+  window.position=usable.position+(usable.size-window.get_size_with_decorations())/2+inset
+
+func _sync_animals() -> void:
+ _residents_dirty = true
+ var ordinals: Dictionary={}
+ for old in residents.get_children():
+  if Farm.get_animal(old.animal_id).is_empty():
+   if selected==old:_select(null)
+   residents.remove_child(old);old.queue_free()
+ for i in Farm.animals.size():
+  var record: Dictionary=Farm.animals[i]
+  var label: String="Animal_%d"%record["id"]
+  var key: String=Farm.Coats.visual_key(record)
+  var old: Node3D=residents.get_node_or_null(label)
+  var previous:=Vector3(INF,0,INF)
+  var previous_yaw:=0.0
+  var zone: String=world.animal_zone(record["type"])
+  var ordinal: int=ordinals.get(zone,0);ordinals[zone]=ordinal+1
+  if old and old.visual_key==key:
+   old.zone_ordinal=ordinal;continue
+  if old:
+   previous=old.position;previous_yaw=old.visual.rotation.y
+   if selected==old:_select(null)
+   residents.remove_child(old);old.queue_free()
+  var animal:=AnimalScript.new();animal.name=label
+  residents.add_child(animal);animal.setup(record,world,i)
+  if previous.is_finite() and animal.pasture.has_point(Vector2(previous.x,previous.z)) and world.animal_point_clear(record["type"],Vector2(previous.x,previous.z),animal.radius) and animal.spacing.clear(previous,previous_yaw,.035):
+   animal.position=previous;animal.position.y=world.animal_floor_height(record["type"],previous.x,previous.z)+.025
+   animal.target=animal.position;animal._facing=previous_yaw;animal.visual.rotation.y=previous_yaw
+
+func toggle_field_mode() -> void:
+ if not _world_ready or not is_instance_valid(field_control):return
+ if intro and intro.active:return
+ if desktop_mode:toggle_desktop()
+ hud.close_modals()
+ _select(null)
+ field_control.set_active(not field_control.active)
+ hud.set_field_mode(field_control.active)
+ hud.show_toast("实地操作 · WASD 移动 · 左键互动 · 右键放下" if field_control.active else "回到观景视角")
+
+func _audio() -> void:
+ if music:music.volume_db = -80.0 if Farm.muted else -15.0
+
+func _apply_quality() -> void:
+ var viewport:=get_viewport()
+ viewport.scaling_3d_scale=1.0
+ _hd_fullscreen=get_window().mode in [Window.MODE_FULLSCREEN,Window.MODE_EXCLUSIVE_FULLSCREEN]
+ var sharp:=_hd_fullscreen and not desktop_mode
+ viewport.use_taa=Farm.quality==1 and not desktop_mode and not sharp
+ # Native fullscreen keeps canvas text and the 3D view at the monitor's resolution.
+ # 2x MSAA preserves crisp edges at 1080p without smearing grass through TAA.
+ viewport.msaa_3d=Viewport.MSAA_2X if sharp or not viewport.use_taa else Viewport.MSAA_DISABLED
+ viewport.screen_space_aa=Viewport.SCREEN_SPACE_AA_DISABLED
+ if sharp and get_window().size.x>=3000:
+  viewport.msaa_3d=Viewport.MSAA_DISABLED
+  viewport.screen_space_aa=Viewport.SCREEN_SPACE_AA_FXAA
+ world.update_state()
+
+func toggle_fullscreen() -> void:
+ if desktop_mode:toggle_desktop()
+ var window:=get_window()
+ if window.mode in [Window.MODE_FULLSCREEN,Window.MODE_EXCLUSIVE_FULLSCREEN]:
+  _hd_fullscreen=false
+  window.mode=Window.MODE_WINDOWED
+  window.size=_fullscreen_window_size
+  window.position=_fullscreen_window_position
+ else:
+  _fullscreen_window_size=window.size
+  _fullscreen_window_position=window.position
+  _hd_fullscreen=true
+  window.mode=Window.MODE_FULLSCREEN
+ _apply_quality()
+ call_deferred("_apply_quality")
+
+func _process(delta: float) -> void:
+ if not _world_ready:return
+ if intro and intro.active:return
+ if field_control.active:
+  var axis:=Vector2.ZERO
+  var can_move: bool=get_window().has_focus() and not Farm.paused and not hud.modal_open() and not decorating.active
+  if can_move:axis=_wasd()
+  else:field_control.velocity=Vector2.ZERO
+  field_control.step(axis,delta if not Farm.paused else 0.,Input.is_physical_key_pressed(KEY_SHIFT))
+ else:_move_view(delta)
+ fishing.ui.update_goal(delta)
+ if _camera_dirty:_ease_camera(delta)
+ fishing.update_framing()
+ var want_ssil: int = 1 if (Farm.quality == 1 and world.camera.size < 38.) else 0
+ if want_ssil != _ssil_on:
+  _ssil_on = want_ssil
+  world.environment.ssil_enabled = want_ssil == 1
+ if not Farm.paused and not Farm.kitchen_data.is_empty():Farm.kitchen.tick(Farm,delta)
+ world.tick(delta)
+ if weather_fx:weather_fx.tick(delta)
+ if _residents_dirty:
+  _residents_dirty = false
+  _residents_cache = residents.get_children()
+ world.update_grass_contacts(delta,_residents_cache)
+ _advance += delta
+ if _advance >= .5:
+  Farm.advance(_advance,false)
+  _advance = 0.0
+ if selected and hud.selected_id >= 0:
+  hud.activity.text = "%s · %s" % [Farm.CATALOG[selected.data["type"]]["name"],selected.activity_name()]
+ elif selected:
+  selected.set_selected(false)
+  selected = null
+ var focus := get_window().has_focus()
+ if not qa_mode:
+  var fps_cap: int = 10 if get_window().mode == Window.MODE_MINIMIZED else 60
+  if Engine.max_fps != fps_cap:Engine.max_fps = fps_cap
+ if focus != _was_focused and not qa_mode:
+  _was_focused = focus
+  if not focus:Farm.save_game()
+
+func _notification(what: int) -> void:
+ if what == NOTIFICATION_WM_CLOSE_REQUEST:
+  Farm.save_game()
+  get_tree().quit()
+
+func _input(event: InputEvent) -> void:
+ if not _world_ready:return
+ if hud.kitchen_ui.steps.visible:
+  if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_F11:
+   toggle_fullscreen()
+   get_viewport().set_input_as_handled()
+   return
+  if event is InputEventKey:
+   hud.kitchen_ui.steps.handle_key(event)
+   get_viewport().set_input_as_handled()
+  return
+ if decorating and decorating.handle(event):get_viewport().set_input_as_handled();return
+ if intro and intro.active:return
+ if get_viewport().gui_get_focus_owner() is LineEdit:return
+ if fishing.stage!=fishing.Stage.IDLE:
+  if event is InputEventKey and event.pressed and not event.echo:
+   match event.keycode:
+    KEY_ESCAPE,KEY_E,KEY_ENTER:
+     if event.keycode==KEY_ESCAPE or fishing.stage==fishing.Stage.RESULT:fishing.stop()
+    KEY_F7:toggle_field_mode()
+    KEY_F11:toggle_fullscreen()
+    KEY_R:fishing.pay_out()
+    KEY_Q:fishing.nudge_bait()
+    KEY_SPACE:fishing.pump_rod()
+   get_viewport().set_input_as_handled()
+  elif event is InputEventMouseButton and fishing.stage!=fishing.Stage.RESULT:
+   if event.button_index==MOUSE_BUTTON_LEFT:fishing.handle_mouse(event.pressed)
+   elif event.button_index==MOUSE_BUTTON_RIGHT and event.pressed:fishing.stop()
+   get_viewport().set_input_as_handled()
+  return
+ if event is InputEventKey and event.pressed and not event.echo:
+  match event.keycode:
+   KEY_F7:toggle_field_mode();get_viewport().set_input_as_handled()
+   KEY_F8:toggle_desktop();get_viewport().set_input_as_handled()
+   KEY_ESCAPE:
+    if not hud.root.visible:hud.root.show()
+    elif hud.modal_open() or hud.management_scroll.visible:hud.close_modals()
+    elif desktop_mode:toggle_desktop()
+    else:_select(null)
+   KEY_SPACE:
+    if not hud.modal_open():hud.toggle_pause()
+   KEY_HOME:
+    if field_control.active:toggle_field_mode()
+    reset_camera()
+   KEY_F1:set_view(0)
+   KEY_F2:set_view(1)
+   KEY_F3:set_view(2)
+   KEY_F4:hud.field_ui.open_book()
+   KEY_F5:set_view(3)
+   KEY_F6:set_view(4)
+   KEY_F11:toggle_fullscreen()
+   KEY_TAB:hud.root.visible = not hud.root.visible
+   KEY_X:field_control.toggle_knife()
+   KEY_F:
+    if field_control.active and world.lake_harbor.field==field_control:
+     world.lake_harbor.disembark()
+     get_viewport().set_input_as_handled()
+   KEY_R:
+    if world.lake_harbor.field!=field_control:field_control.riding.toggle()
+    get_viewport().set_input_as_handled()
+   KEY_Q:
+    if field_control.active:field_control.manual_camera_input()
+    _camera_yaw-=7.5
+    _camera_dirty=true
+   KEY_E:
+    if field_control.active:
+     field_control.interact()
+     get_viewport().set_input_as_handled()
+    else:_camera_yaw+=7.5;_camera_dirty=true
+ if desktop_mode and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+  if event.pressed and event.position.y < 20:
+   _dragging = true
+   _drag_origin = DisplayServer.mouse_get_position()
+   _window_origin = get_window().position
+  elif not event.pressed:_dragging = false
+ if _dragging and event is InputEventMouseMotion:
+  get_window().position = _window_origin+DisplayServer.mouse_get_position()-_drag_origin
+
+func _unhandled_input(event: InputEvent) -> void:
+ if not _world_ready:return
+ if fishing.stage!=fishing.Stage.IDLE or hud.modal_open() or decorating and decorating.active or intro and intro.active:return
+ if event is InputEventMouseButton and event.pressed:
+  match event.button_index:
+   MOUSE_BUTTON_WHEEL_UP:zoom(-1.2)
+   MOUSE_BUTTON_WHEEL_DOWN:zoom(1.2)
+   MOUSE_BUTTON_LEFT:
+    if field_control.active:field_control.click(event.position,event.shift_pressed,event.ctrl_pressed)
+    else:_pick_observation(event.position)
+   MOUSE_BUTTON_RIGHT:
+    if field_control.active and field_control.release():get_viewport().set_input_as_handled()
+ if not field_control.active and event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE):
+  var factor: float = world.camera.size/get_viewport().get_visible_rect().size.y
+  var right: Vector3 = world.camera.global_basis.x
+  var forward := Vector3(world.camera.global_basis.z.x,0,world.camera.global_basis.z.z).normalized()
+  _pan -= right*event.relative.x*factor
+  _pan -= forward*event.relative.y*factor*1.4
+  # The observation camera can reach the upstream valley, the orchard and the
+  # new mountain ring. Clamp its world-space aim, instead of an unrelated
+  # +/-7 m offset per preset.
+  _clamp_pan()
+  _camera_dirty=true
+ if event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+  if field_control.active:field_control.manual_camera_input()
+  _camera_yaw=wrapf(_camera_yaw-event.relative.x*.20,-180.,180.)
+  _camera_pitch = clampf(_camera_pitch+event.relative.y*.12,14.0,65.0)
+  _camera_dirty=true
+
+func _pick(screen: Vector2) -> void:
+ if field_control and field_control.active:field_control.click(screen)
+ else:_pick_observation(screen)
+
+func _pick_observation(screen: Vector2) -> void:
+ var origin: Vector3 = world.camera.project_ray_origin(screen)
+ var direction: Vector3 = world.camera.project_ray_normal(screen)
+ var chosen: Node3D = null
+ var nearest: float = 999.0
+ # Ray/sphere intersections sort by depth, so foreground animals can be picked cleanly.
+ for a in residents.get_children():
+  if a.field_handled:continue
+  var center: Vector3 = a.position+Vector3(0,a.height*(.70 if a.data["type"]=="duck" else .48),0)
+  if a.data["type"]=="duck":center += Vector3(sin(a.visual.rotation.y),0,cos(a.visual.rotation.y))*.10
+  var oc := origin-center
+  var b := oc.dot(direction)
+  var r: float = maxf(a.radius,a.height*.43)
+  if a.data["type"]=="duck":r = a.height*.34 # Select the visible body above water.
+  var c := oc.length_squared()-r*r
+  var discr := b*b-c
+  if discr < 0:continue
+  var hit := -b-sqrt(discr)
+  if hit > 0 and hit < nearest:
+   nearest = hit
+   chosen = a
+ var egg: Dictionary=world.nests.hit(origin,direction)
+ if not egg.is_empty() and float(egg["distance"])<nearest:
+  Farm.collect_nest(egg["type"]);_select(null);return
+ # Intersect actual building/vehicle geometry bounds: a closed roof projects
+ # outside its floor rectangle when viewed from a low camera angle.
+ var picked_prop="";var prop_distance=nearest
+ for label in ["WarehouseLabHatch","FarmWarehouse","DeliveryPickup","EntranceMailbox","GardenKitchenModel","WorkingBeehive_0","WorkingBeehive_1"]:
+  var prop: Node3D=world.get_node_or_null(label)
+  if not prop or not prop.visible:continue
+  if world._geometry_bounds(prop).intersects_ray(origin,direction)==null:continue
+  var hit_distance=preload("res://scripts/prop_picker.gd").distance(prop,origin,direction,prop_distance)
+  if hit_distance<prop_distance:prop_distance=hit_distance;picked_prop=label
+ if picked_prop!="":
+  _select(null)
+  if picked_prop.begins_with("WorkingBeehive_"):Farm.apiary.collect(Farm,int(picked_prop.trim_prefix("WorkingBeehive_")));return
+  if picked_prop=="WarehouseLabHatch":hud.lab_ui.open();return
+  if picked_prop=="GardenKitchenModel":hud.kitchen_ui.open();return
+  if picked_prop=="EntranceMailbox":hud.town_ui.open("daily");return
+  hud._shop_tab=2;hud.toggle_shop();return
+ var care: Dictionary = world.garden.care_hit(origin,direction)
+ if not care.is_empty() and float(care["distance"])<nearest:
+  Farm.remove_plot_hazard(care["plot"],care["kind"],care["slot"])
+  _select(null)
+  return
+ if chosen:
+  _select(chosen)
+  return
+ var point := _ground_pick(screen)
+ if Rect2(WorldScript.Layout.WAREHOUSE+Vector2(-2.55,-.15),Vector2(5.10,3.95)).has_point(Vector2(point.x,point.z)):
+  _select(null);hud._shop_tab=2;hud.toggle_shop();return
+ if Farm.delivery.is_empty() and point.is_finite() and Rect2(WorldScript.Layout.PICKUP-Vector2(.95,1.65),Vector2(1.9,3.3)).has_point(Vector2(point.x,point.z)):
+  _select(null);hud._shop_tab=2;hud.toggle_shop();return
+ if world.gates and world.gates.pick(origin,direction):return
+ for i in Farm.plots.size():
+  var plot: Vector3 = world.plot_position(i)
+  var local: Vector2=Vector2(point.x-plot.x,point.z-plot.z).rotated(WorldScript.Layout.plot_yaw(i))/WorldScript.Layout.plot_scale(i)
+  if absf(local.x) < .95 and absf(local.y) < 1.0:
+   _select(null)
+   if Farm.plots[i]["crop"]!="" and float(Farm.plots[i]["progress"])>=1.:Farm.tend_plot(i,"harvest")
+   elif Farm.plots[i]["crop"]=="":hud.field_ui.open_plot(i)
+   return
+ var care_role: String = world.care_at(point)
+ if care_role != "":
+  Farm.care(care_role)
+  return
+ _select(null)
+
+func _ground_pick(screen: Vector2) -> Vector3:
+ var origin: Vector3 = world.camera.project_ray_origin(screen)
+ var direction: Vector3 = world.camera.project_ray_normal(screen)
+ if direction.y > -.005:return Vector3(INF,0,INF)
+ var near_distance := 0.0
+ var far_distance: float = world.camera.far
+ var end := origin+direction*far_distance
+ if end.y > world.height_at(end.x,end.z):return Vector3(INF,0,INF)
+ # Bracket the real rolling surface; fixed plane iteration is unstable at low angles.
+ for i in 24:
+  var middle := (near_distance+far_distance)*.5
+  var point := origin+direction*middle
+  if point.y > world.height_at(point.x,point.z):near_distance = middle
+  else:far_distance = middle
+ return origin+direction*((near_distance+far_distance)*.5)
+
+func _select(animal: Node3D) -> void:
+ if selected:selected.set_selected(false)
+ selected = animal
+ if selected:selected.set_selected(true)
+ hud.select_animal(selected.animal_id if selected else -1)
+
+func _pet(id: int) -> void:
+ var data := Farm.get_animal(id)
+ var before: int = data.get("bond",0)
+ Farm.pet(id)
+ if int(data.get("bond",0)) > before:
+  for a in residents.get_children():
+   if a.animal_id == id:a.react()
+
+func _collect(id: int) -> void:
+ var actor: Node3D=residents.get_node_or_null("Animal_%d"%id)
+ if Farm.collect(id)>0 and actor:actor.react()
+
+func zoom(amount: float) -> void:
+ var limits := camera_zoom_limits()
+ # Smaller steps near an animal preserve control over the new close-up range.
+ var step_scale:=clampf(_camera_size/18.,.18,1.)
+ _camera_size = clampf(_camera_size+amount*step_scale,limits.x,limits.y)
+ _camera_dirty=true
+
+func camera_zoom_limits() -> Vector2:
+ if desktop_mode:return Vector2(6.0,44.0)
+ if field_control and field_control.active:return Vector2(3.2,32.0)
+ match _view_mode:
+  1:return Vector2(3.0,22.0)
+  2:return Vector2(4.2,32.0)
+  3:return Vector2(4.2,80.0)
+  4:return Vector2(4.2,130.0)
+ return Vector2(4.2,105.0)
+
+func reset_camera() -> void:
+ _view_mode = 0
+ _pan = Vector3.ZERO
+ _camera_size = WorldScript.VIEW_SIZE
+ _camera_target = WorldScript.VIEW_TARGET
+ _camera_yaw = WorldScript.VIEW_YAW
+ _camera_pitch = WorldScript.VIEW_PITCH
+ _update_camera()
+
+func set_view(index: int) -> void:
+ if field_control and field_control.active:toggle_field_mode()
+ if hud and hud.view_strip:hud.view_strip.hide()
+ reset_camera()
+ _view_mode = index
+ if index == 1:
+  _camera_target = (selected.position+Vector3.UP*selected.height*.56 if selected else Vector3(-3.7,1.0,5.65))
+  _camera_size = 8.8
+  _camera_pitch = 34.0
+ elif index == 2:
+  _camera_target = Vector3(12.35,.8,2.4)
+  _camera_size = 12.9
+  _camera_yaw = 0.0
+  _camera_pitch = 48.0
+ elif index == 3:
+  _camera_target=Vector3(-8.0,.9,-14.7);_camera_size=18.5;_camera_yaw=0;_camera_pitch=42.0
+ elif index == 4:
+  _camera_target=Vector3(-3.6,.8,-7.3);_camera_size=44.0;_camera_yaw=0;_camera_pitch=58.0
+ _update_camera()
+
+func _ease_camera(delta: float) -> void:
+ var previous=world.camera.global_transform;var previous_size=world.camera.size
+ _update_camera()
+ var desired=world.camera.global_transform;var desired_size=world.camera.size
+ var blend=1.-exp(-delta*22.)
+ world.camera.global_transform=previous.interpolate_with(desired,blend);world.camera.size=lerpf(previous_size,desired_size,blend)
+ _camera_dirty=world.camera.global_position.distance_to(desired.origin)>.0005 or world.camera.global_basis.get_rotation_quaternion().angle_to(desired.basis.get_rotation_quaternion())>.0001 or absf(world.camera.size-desired_size)>.001
+
+# WASD pans the observation camera on the ground plane, sharing the exact pan
+# limits of the middle-mouse drag. Speed follows the current zoom so a key press
+# covers the same fraction of the screen at every distance.
+func _move_view(delta: float) -> void:
+ if not get_window().has_focus():return
+ if hud and hud.modal_open():return
+ if decorating and decorating.active:return
+ if intro and intro.active:return
+ if get_viewport().gui_get_focus_owner() is LineEdit:return
+ var axis:=_wasd()
+ if axis == Vector2.ZERO:return
+ axis = axis.normalized()
+ var right: Vector3 = world.camera.global_basis.x
+ var forward := Vector3(-world.camera.global_basis.z.x,0,-world.camera.global_basis.z.z).normalized()
+ _pan += (right*axis.x+forward*axis.y)*world.camera.size*.75*delta
+ _clamp_pan()
+ _camera_dirty=true
+
+func _wasd() -> Vector2:
+ var axis:= Vector2.ZERO
+ if Input.is_physical_key_pressed(KEY_W):axis.y += 1.0
+ if Input.is_physical_key_pressed(KEY_S):axis.y -= 1.0
+ if Input.is_physical_key_pressed(KEY_D):axis.x += 1.0
+ if Input.is_physical_key_pressed(KEY_A):axis.x -= 1.0
+ return axis.normalized()
+
+func _clamp_pan() -> void:
+ _pan.x=clampf(_pan.x,-60.-_camera_target.x,48.-_camera_target.x)
+ _pan.z=clampf(_pan.z,-57.-_camera_target.z,36.-_camera_target.z)
+
+func _update_camera() -> void:
+ _camera_dirty=false
+ var limits := camera_zoom_limits()
+ _camera_size = clampf(_camera_size,limits.x,limits.y)
+ var fishing_view: bool=is_instance_valid(fishing) and fishing.stage!=fishing.Stage.IDLE
+ var minimum_pitch:=8. if fishing_view else (20. if field_control and field_control.active else (24. if _view_mode==1 else 30.))
+ _camera_pitch=clampf(_camera_pitch,minimum_pitch,72.)
+ _camera_yaw=wrapf(_camera_yaw,-180.,180.)
+ world.camera.size = _camera_size
+ world.camera.projection = Camera3D.PROJECTION_ORTHOGONAL if desktop_mode else Camera3D.PROJECTION_PERSPECTIVE
+ world.camera.fov = WorldScript.VIEW_FOV
+ var yaw := deg_to_rad(_camera_yaw)
+ var pitch := deg_to_rad(_camera_pitch)
+ var distance := 40.0 if desktop_mode else _camera_size*.5/tan(deg_to_rad(WorldScript.VIEW_FOV*.5))
+ var offset := Vector3(sin(yaw)*cos(pitch),sin(pitch),cos(yaw)*cos(pitch))*distance
+ world.camera.look_at_from_position(_camera_target+_pan+offset,_camera_target+_pan)
+
+func toggle_desktop() -> void:
+ if field_control and field_control.active:toggle_field_mode()
+ var window := get_window()
+ desktop_mode = not desktop_mode
+ if desktop_mode:
+  _desktop_saved_view = {"target":_camera_target,"size":_camera_size,"pan":_pan,"yaw":_camera_yaw,"pitch":_camera_pitch,"view_mode":_view_mode}
+  _desktop_saved_window_mode = window.mode
+  _normal_size = window.size
+  _normal_pos = window.position
+  window.mode = Window.MODE_WINDOWED
+  window.borderless = true
+  window.always_on_top = true
+  window.transparent = true
+  get_viewport().transparent_bg = true
+  window.content_scale_size = Vector2i(1440,900)
+  _camera_target = Vector3(0,.8,-.7)
+  _camera_size = 24.5
+  _camera_yaw = 22.0
+  _camera_pitch = 34.0
+  _pan = Vector3.ZERO
+  _update_camera()
+  world.environment.background_mode = Environment.BG_CLEAR_COLOR
+  world.background_land.visible = false
+  world.set_wilds_visible(false)
+  for edge in world.island_edges:edge.show()
+  var screen := DisplayServer.screen_get_usable_rect()
+  window.size = Vector2i(960,600)
+  window.position = screen.position+screen.size-window.size-Vector2i(18,18)
+  hud.show_toast("桌面陪伴已开启 · 拖动窗口上沿移动 · Esc 返回")
+ else:
+  window.transparent = false
+  get_viewport().transparent_bg = false
+  world.environment.background_mode = Environment.BG_COLOR
+  world.background_land.visible = true
+  world.set_wilds_visible(true)
+  for edge in world.island_edges:edge.hide()
+  window.borderless = false
+  window.always_on_top = false
+  window.content_scale_size = Vector2i(1920,1080)
+  _camera_target = _desktop_saved_view["target"]
+  _camera_size = _desktop_saved_view["size"]
+  _pan = _desktop_saved_view["pan"]
+  _camera_yaw = _desktop_saved_view["yaw"]
+  _camera_pitch = _desktop_saved_view["pitch"]
+  _view_mode = _desktop_saved_view.get("view_mode",0)
+  _update_camera()
+  window.size = _normal_size
+  window.position = _normal_pos
+  window.mode = _desktop_saved_window_mode
+  hud.show_toast("回到完整牧场")
+ _apply_quality()
+
+func _companion_action(id: int) -> void:
+ var actor: Node3D=residents.get_node_or_null("Animal_%d"%id)
+ if not actor or not actor.adventure:return
+ if actor.adventure.phase=="home":actor.adventure.request_trip()
+ _camera_target=actor.position+Vector3.UP*.3;_pan=Vector3.ZERO;_camera_size=7.;_update_camera()

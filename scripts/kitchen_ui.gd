@@ -1,0 +1,262 @@
+extends Node
+
+const Steps=preload("res://scripts/cooking_steps.gd")
+var steps: Control
+const Gear=preload("res://scripts/fishing_progress.gd")
+const Art=preload("res://scripts/cartoon_art.gd")
+var hud: CanvasLayer
+var panel: PanelContainer
+var pages: Array[Control]=[]
+var pantry: GridContainer
+var pot_rows: GridContainer
+var cookbook: GridContainer
+var status: Label
+var progress: ProgressBar
+var pot_controls: VBoxContainer
+var wait_box: VBoxContainer
+var wait_art: TextureRect
+var wait_title: Label
+var wait_time: Label
+var wait_note: Label
+var pot_title: Label
+var pot_hint: Label
+var result_text: Label
+var result_art: TextureRect
+var cook_button: Button
+var book_tab: Button
+var batch=1
+var pantry_group="all"
+var pantry_tabs: HBoxContainer
+var selected: Dictionary={}
+var _stamp=""
+var quality_toggle: Button
+var bait_recipes: VBoxContainer
+
+func build(owner_hud: CanvasLayer):
+ hud=owner_hud;panel=hud.panel(hud.root,Vector2(1080,740));panel.name="GardenKitchen"
+ panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER);panel.offset_left=-540;panel.offset_right=540;panel.offset_top=-370;panel.offset_bottom=370
+ var box=VBoxContainer.new();box.add_theme_constant_override("separation",12);panel.add_child(box)
+ var head=HBoxContainer.new();box.add_child(head)
+ var title=hud.text(head,"林间厨房 / 慢慢发现好味道",28);title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ hud.button(head,"",hud.close_modals,"close",Vector2(40,40))
+ var tabs=HBoxContainer.new();tabs.add_theme_constant_override("separation",10);box.add_child(tabs)
+ hud.button(tabs,"自由下锅 · 发现味道",func():_page(0),"seed",Vector2(240,44)).name="KitchenExperimentTab"
+ book_tab=hud.button(tabs,"食谱手账",func():_page(1),"leaf",Vector2(216,44));book_tab.name="KitchenCookbookTab"
+ hud.button(tabs,"厨房饵料",func():_page(2),"fish",Vector2(146,44)).name="KitchenBaitTab"
+ hud.button(tabs,"溪谷实验台",func():hud.lab_ui.open(),"",Vector2(146,44))
+ status=hud.text(box,"",16,hud.GREEN)
+ status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ var experiment=HBoxContainer.new();experiment.add_theme_constant_override("separation",16);experiment.size_flags_vertical=Control.SIZE_EXPAND_FILL;box.add_child(experiment);pages.append(experiment)
+ var left=VBoxContainer.new();left.size_flags_horizontal=Control.SIZE_EXPAND_FILL;experiment.add_child(left)
+ hud.text(left,"选些食材",23);hud.text(left,"至少两种，每份用量由你决定。",16,hud.MUTED)
+ pantry_tabs=HBoxContainer.new();pantry_tabs.add_theme_constant_override("separation",6);left.add_child(pantry_tabs)
+ for spec in [["all","全部"],["vegetables","菜与谷"],["dairy","蛋奶蜜"],["meat","肉与鱼"],["fruit","果与菌"]]:
+  var id: String=spec[0];var b=hud.button(pantry_tabs,spec[1],func():pantry_group=id;refresh(true),"",Vector2(98,32));b.name="PantryFilter_"+id;b.add_theme_font_size_override("font_size",16)
+ var shelf=ScrollContainer.new();shelf.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;shelf.size_flags_vertical=Control.SIZE_EXPAND_FILL;left.add_child(shelf)
+ pantry=GridContainer.new();pantry.columns=2;pantry.add_theme_constant_override("h_separation",10);pantry.add_theme_constant_override("v_separation",8);shelf.add_child(pantry)
+ var right=hud.panel(experiment,Vector2(370,440))
+ var column:=VBoxContainer.new()
+ right.add_child(column)
+ pot_controls=VBoxContainer.new()
+ pot_controls.size_flags_vertical=Control.SIZE_EXPAND_FILL
+ pot_controls.add_theme_constant_override("separation",10)
+ column.add_child(pot_controls)
+ var pot:=pot_controls
+ var bowl=HBoxContainer.new();pot.add_child(bowl);Art.picture(bowl,"veg_soup",Vector2(64,64))
+ pot_title=hud.text(bowl,"今天试什么？",23);pot_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ pot_rows=GridContainer.new();pot_rows.columns=2;pot_rows.add_theme_constant_override("h_separation",8);pot_rows.add_theme_constant_override("v_separation",8);pot_rows.size_flags_vertical=Control.SIZE_EXPAND_FILL;pot.add_child(pot_rows)
+ pot_hint=hud.text(pot,"",16,hud.MUTED);pot_hint.custom_minimum_size.x=320;pot_hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ quality_toggle=hud.button(pot,"食材选择：先用普通品质",func():Farm.cooking_best=not Farm.cooking_best;refresh(true),"",Vector2(320,34));quality_toggle.name="CookingQualityPolicy"
+ var batch_row=HBoxContainer.new();pot.add_child(batch_row);hud.text(batch_row,"份数",17)
+ for n in [1,5,10]:
+  var number: int=n;var b=hud.button(batch_row,"%d"%n,func():batch=number;refresh(true),"",Vector2(70,36));b.name="CookBatch%d"%n
+ cook_button=hud.button(pot,"开始试做",_experiment,"",Vector2(320,46));cook_button.name="StartExperiment"
+ hud.button(pot,"清空这一锅",func():selected.clear();refresh(true),"",Vector2(320,34)).name="ClearCookingPot"
+ wait_box=VBoxContainer.new()
+ wait_box.alignment=BoxContainer.ALIGNMENT_CENTER
+ wait_box.size_flags_vertical=Control.SIZE_EXPAND_FILL
+ wait_box.add_theme_constant_override("separation",15)
+ column.add_child(wait_box)
+ wait_art=Art.picture(wait_box,"veg_soup",Vector2(110,110))
+ wait_art.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
+ wait_title=hud.text(wait_box,"炉火正旺",26)
+ wait_title.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+ wait_title.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ progress=ProgressBar.new()
+ progress.name="CookingWaitProgress"
+ progress.max_value=1.
+ progress.step=0.
+ progress.show_percentage=false
+ progress.custom_minimum_size.y=16
+ var track: StyleBoxFlat=hud.style(Color("ebe6d2"),8,Color("ded8c5"))
+ track.shadow_size=0
+ progress.add_theme_stylebox_override("background",track)
+ var fill: StyleBoxFlat=hud.style(Color("91aa77"),8,Color("91aa77"))
+ fill.shadow_size=0
+ progress.add_theme_stylebox_override("fill",fill)
+ wait_box.add_child(progress)
+ wait_time=hud.text(wait_box,"",20)
+ wait_time.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+ wait_note=hud.text(wait_box,"做好后直接入仓。",16,hud.MUTED)
+ wait_note.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+ wait_box.hide()
+ var book_scroll=ScrollContainer.new();book_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;book_scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL;box.add_child(book_scroll);pages.append(book_scroll)
+ cookbook=GridContainer.new();cookbook.columns=3;cookbook.add_theme_constant_override("h_separation",12);cookbook.add_theme_constant_override("v_separation",12);book_scroll.add_child(cookbook)
+ bait_recipes=VBoxContainer.new();bait_recipes.size_flags_vertical=Control.SIZE_EXPAND_FILL;box.add_child(bait_recipes);pages.append(bait_recipes)
+ var result=hud.panel(box,Vector2(1020,84));var result_row=HBoxContainer.new();result_row.add_theme_constant_override("separation",13);result.add_child(result_row)
+ result_art=Art.picture(result_row,"veg_soup",Vector2(56,56));result_text=hud.text(result_row,"二十八种味道，等你写下第一道。先试试金色果肉和奶香吧。",17);result_text.custom_minimum_size.x=850;result_text.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ panel.hide();_page(0);Farm.changed.connect(refresh)
+ steps=Steps.new()
+ steps.z_index=110
+ hud.root.add_child(steps)
+ steps.setup(hud)
+
+func _page(index: int):
+ for i in pages.size():pages[i].visible=i==index
+ refresh(true)
+
+func open():
+ hud.close_modals();hud.toast.hide();panel.show();hud.present_panel(panel);hud._modal_backdrop.show();refresh(true);hud.call_deferred("_fit_layout")
+
+func _experiment():
+ if Farm.kitchen.experiment(Farm,selected,batch,steps.begin) and not steps.visible:selected.clear()
+ refresh(true)
+
+func adjust(key: String,step: int):
+ var value=clampi(int(selected.get(key,0))+step,0,mini(9,int(Farm.inventory.get(key,0))/batch))
+ if value>0:selected[key]=value
+ else:selected.erase(key)
+ refresh(true)
+
+func _clear(parent: Node):
+ for child in parent.get_children():parent.remove_child(child);child.queue_free()
+
+func refresh(force: bool=false):
+ if not panel or not panel.visible:return
+ var busy=not Farm.kitchen_data.is_empty()
+ wait_box.visible=busy
+ pot_controls.visible=not busy
+ if busy:
+  var job: Dictionary=Farm.kitchen_data
+  var key: String=job["recipe"]
+  var revealed: bool=Farm.recipe_book.has(key) and not job.get("trial",false)
+  wait_art.texture=Art.texture(key if revealed else "veg_soup")
+  wait_title.text=("%s · %d 份"%[Farm.PRODUCTS[key]["name"],job["amount"]]) if revealed else "神秘的一锅"
+ _refresh_countdown()
+ quality_toggle.text="食材选择：精品优先" if Farm.cooking_best else "食材选择：普通优先"
+ quality_toggle.disabled=busy
+ var stamp=JSON.stringify([Farm.cooking_best,Farm.inventory_lots,Farm.inventory,busy,Farm.recipe_book,Farm.recipe_mastery,Farm.cooking_trials.size(),selected,batch,Farm.day,pantry_group])
+ if not force and stamp==_stamp:return
+ _stamp=stamp
+ if bait_recipes.visible:_bait_page()
+ book_tab.text="食谱手账 · %d / %d"%[Farm.recipe_book.size(),Farm.kitchen.RECIPES.size()]
+ for b in pantry_tabs.get_children():
+  var active=b.name=="PantryFilter_"+pantry_group;var frame=hud.style(Color("dce7d0") if active else Color("f8f3e3"),9,Color("b3c39e") if active else Color("dddcc7"));frame.shadow_size=0;frame.content_margin_top=4;frame.content_margin_bottom=4;b.add_theme_stylebox_override("normal",frame)
+ _clear(pantry)
+ for key in Farm.kitchen.INGREDIENTS:
+  if pantry_group!="all" and preload("res://scripts/market_catalog.gd").group_for(key)!=pantry_group:continue
+  var card=hud.panel(pantry,Vector2(294,79));var row=HBoxContainer.new();row.add_theme_constant_override("separation",6);card.add_child(row);Art.picture(row,key,Vector2(42,42))
+  var frame=hud.style(Color("f8f4e9"),12,Color("dce0d1"));frame.shadow_size=0;frame.content_margin_left=12;frame.content_margin_right=10;frame.content_margin_top=10;frame.content_margin_bottom=10;card.add_theme_stylebox_override("panel",frame)
+  var label=hud.text(row,"%s\n库存 %d"%[Farm.PRODUCTS[key]["name"],Farm.inventory.get(key,0)],16);label.custom_minimum_size.x=95;label.tooltip_text=Farm.lots.note(key)
+  var item: String=key;var less=hud.button(row,"−",func():adjust(item,-1),"",Vector2(30,32));less.disabled=busy or not selected.has(key)
+  hud.text(row,str(selected.get(key,0)),19)
+  var more=hud.button(row,"+",func():adjust(item,1),"",Vector2(30,32));more.name="AddIngredient_"+key;more.disabled=busy or int(selected.get(key,0))>=9 or int(Farm.inventory.get(key,0))<(int(selected.get(key,0))+1)*batch
+ _clear(pot_rows);pot_title.text="%d 种食材 · %d 份"%[selected.size(),batch] if not selected.is_empty() else "今天试什么？"
+ for key in selected:
+  var row=HBoxContainer.new();pot_rows.add_child(row);row.custom_minimum_size=Vector2(150,34);Art.picture(row,key,Vector2(26,26));hud.text(row,"%s × %d"%[Farm.PRODUCTS[key]["name"],int(selected[key])*batch],16)
+ pot_hint.text="原料星级决定料理品质。精品优先适合高价菜，普通优先可保留收藏。未知配方做完才揭晓，失败得到像素大杂烩。"
+ var ready=not busy and selected.size()>=2 and selected.size()<=6
+ for key in selected:ready=ready and int(Farm.inventory.get(key,0))>=int(selected[key])*batch
+ cook_button.disabled=not ready;cook_button.text="试做这一锅 · %d 份"%batch
+ _clear(cookbook)
+ var index=0
+ for key in Farm.kitchen.RECIPES:
+  index+=1;var known=Farm.recipe_book.has(key);var recipe: Dictionary=Farm.kitchen.RECIPES[key]
+  var card=hud.panel(cookbook,Vector2(332,250));var box=VBoxContainer.new();box.add_theme_constant_override("separation",8);card.add_child(box)
+  var frame=hud.style(Color("f7f4e8"),14,Color("dce0d0"));frame.shadow_size=0;card.add_theme_stylebox_override("panel",frame)
+  var head=HBoxContainer.new();box.add_child(head)
+  if known:Art.picture(head,key,Vector2(60,60))
+  else:
+   var mystery=hud.text(head,"？",44,Color("b6bd8f"));mystery.custom_minimum_size=Vector2(60,60);mystery.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+  hud.text(head,Farm.PRODUCTS[key]["name"] if known else "未发现 · %02d"%index,21)
+  if known:
+   hud.text(box,"最好的一锅 "+"★".repeat(int(Farm.recipe_book[key].get("best_stars",1))),14,hud.GREEN)
+   var lines=[];var available=not busy
+   for ingredient in recipe["ingredients"]:
+    var want=int(recipe["ingredients"][ingredient])*batch;var have=int(Farm.inventory.get(ingredient,0));available=available and have>=want
+    lines.append("%s × %d"%[Farm.PRODUCTS[ingredient]["name"],want])
+   hud.text(box,"\n".join(lines),17)
+   var estimate: Dictionary=Farm.market.cooking_preview(key,batch)
+   var value_label=hud.text(box,"普通品质估算 · %d 份\n原料可卖 %d · 菜品预计 %d\n加工收益 +%d 金币 · 约 %.1f 秒"%[
+    batch,estimate["ingredients"],estimate["sale"],estimate["profit"],estimate["seconds"]],15,hud.GREEN)
+   value_label.name="CookingEstimate_"+key
+   value_label.tooltip_text="按今日普通品质卖价估算。行情随日期变化，装车时锁价。星级、异色与巨型批次按现有规则另计。"
+   var points: int=Farm.kitchen.mastery(Farm,key)
+   var unlocked: bool=Farm.kitchen.auto_unlocked(Farm,key)
+   hud.text(box,"%s · 熟练度 %d / 100"%[Farm.kitchen.mastery_label(Farm,key),points],15,hud.GREEN)
+   var mastery_bar=ProgressBar.new()
+   mastery_bar.name="Mastery_"+key
+   mastery_bar.value=points
+   mastery_bar.show_percentage=false
+   mastery_bar.custom_minimum_size.y=10
+   box.add_child(mastery_bar)
+   hud.text(box,"自动烹饪已解锁" if unlocked else "还需 %d 熟练度解锁自动烹饪"%(100-points),14,hud.MUTED)
+   var selected_key: String=key
+   var supported: bool=Steps.RECIPES.has(key)
+   var manual=hud.button(box,"手动烹饪" if supported else "手动烹饪 · 工序开发中",func():steps.begin(selected_key,batch),"",Vector2(292,36))
+   manual.disabled=not supported or not available
+   manual.name="ManualCook_"+key
+   var automatic=hud.button(box,"自动烹饪 · %d 份"%batch,func():Farm.kitchen.start(Farm,selected_key,batch);refresh(true),"",Vector2(292,38))
+   automatic.disabled=not available or not unlocked
+   automatic.name="Cook_"+key
+  else:
+   var clue=hud.text(box,"味道线索\n"+Farm.kitchen.CLUES[key],18,hud.MUTED);clue.custom_minimum_size=Vector2(292,120);clue.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ if not Farm.cooking_trials.is_empty():
+  var last: Dictionary=Farm.cooking_trials.back();result_art.texture=Art.texture(last["result"])
+  result_text.text=("发现新食谱 · " if last["new"] else "最近试做 · ")+Farm.PRODUCTS[last["result"]]["name"]+" · "+"★".repeat(int(last.get("stars",1)))+"\n"+last["hint"]
+ hud.call_deferred("_fit_layout")
+
+
+func _process(_delta: float) -> void:
+ if panel and panel.visible and not Farm.kitchen_data.is_empty():_refresh_countdown()
+
+func _refresh_countdown() -> void:
+ if Farm.kitchen_data.is_empty():
+  var current_order: String=Farm.dish_mail.progress(Farm)
+  status.text=current_order if not current_order.is_empty() else "炉火空闲 · 找到的配方会自动记进手账"
+  progress.value=0.
+  return
+ var job: Dictionary=Farm.kitchen_data
+ progress.value=1.-float(job["remaining"])/maxf(.001,float(job["duration"]))
+ wait_time.text="已暂停" if Farm.paused else "还需 %d 秒"%ceili(job["remaining"])
+ wait_note.text=("原料已下锅 · 做好后直接入仓" if wait_box.visible else "")
+ if not pages[0].visible:status.text="厨房忙碌中 · %s"%wait_time.text
+ else:status.text="炉火正在加热"
+
+func _bait_page() -> void:
+ _clear(bait_recipes)
+ bait_recipes.add_theme_constant_override("separation",14)
+ hud.text(bait_recipes,"手作鱼饵",25)
+ hud.text(bait_recipes,"把仓库里的谷物和水果做成鱼饵，再到渔具商人处装备。",17,hud.MUTED)
+ for key in ["dough","fruit"]:
+  var id: String=key
+  var recipe: Dictionary=Gear.BAITS[id]
+  var card: PanelContainer=hud.panel(bait_recipes,Vector2(0,91))
+  var line:=HBoxContainer.new();card.add_child(line)
+  var copy:=VBoxContainer.new();copy.size_flags_horizontal=Control.SIZE_EXPAND_FILL;line.add_child(copy)
+  var costs: PackedStringArray=[]
+  var ready: bool=not Farm.paused
+  for item in recipe["materials"]:
+   var required: int=recipe["materials"][item]
+   var stock: int=Farm.lots.eligible(item)
+   costs.append("%s %d/%d"%[Farm.PRODUCTS[item]["name"],stock,required])
+   ready=ready and stock>=required
+  var owned: int=Gear.data()["bait"].get(id,0)
+  hud.text(copy,"%s   ·   已有 %d 份"%[recipe["name"],owned],22)
+  hud.text(copy,"   +   ".join(costs)+"  →  %d 份 · "%recipe["amount"]+recipe["effect"],16,hud.MUTED)
+  var button: Button=hud.button(line,"制作 %d 份"%recipe["amount"],func():
+   if Gear.cook_bait(id):hud.show_toast(recipe["name"]+"已收入渔具袋");refresh(true)
+  ,"fish",Vector2(151,44))
+  button.name="CraftBait_"+id
+  button.disabled=not ready
+ hud.button(bait_recipes,"去渔具商人处装备",func():hud.get_parent().fishing.ui.open_merchant(),"fish",Vector2(220,43))

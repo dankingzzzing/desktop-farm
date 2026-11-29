@@ -1,0 +1,59 @@
+extends RefCounted
+
+static var _source: Dictionary={}
+static var _outline:=PackedVector2Array()
+const EARTH_DEPTH:=.86
+
+static func data() -> Dictionary:
+ if _source.is_empty():
+  _source=JSON.parse_string(FileAccess.get_file_as_string("res://assets/terrain/compact_land.json"))
+  for p in _source["outline"]:_outline.append(Vector2(p[0],p[1]))
+ return _source
+
+static func contains(p: Vector2) -> bool:
+ data()
+ return Geometry2D.is_point_in_polygon(p,_outline)
+
+static func surface(world: Node3D,source: Dictionary,underside: bool=false) -> ArrayMesh:
+ var vertices:=PackedVector3Array();var normals:=PackedVector3Array();var uvs:=PackedVector2Array();var indices:=PackedInt32Array()
+ for row in source["vertices"]:
+  var p:=Vector2(row[0],row[1]);var y: float=world.height_at(p.x,p.y)-(EARTH_DEPTH if underside else 0.0)
+  vertices.append(Vector3(p.x,y,p.y));normals.append(Vector3.DOWN if underside else world.meadow_normal(p.x,p.y));uvs.append(p*.15)
+ for face in source["triangles"]:
+  if not underside:indices.append_array(PackedInt32Array(face))
+  else:indices.append_array(PackedInt32Array([face[2],face[1],face[0]]))
+ var arrays:=[];arrays.resize(Mesh.ARRAY_MAX);arrays[Mesh.ARRAY_VERTEX]=vertices;arrays[Mesh.ARRAY_NORMAL]=normals;arrays[Mesh.ARRAY_TEX_UV]=uvs;arrays[Mesh.ARRAY_INDEX]=indices
+ var mesh:=ArrayMesh.new();mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays);return mesh
+
+static func edge(world: Node3D,points: Array,material: Material,only_outer: bool=false) -> MeshInstance3D:
+ var tool:=SurfaceTool.new();tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+ var arc:=0.0
+ for i in points.size():
+  var a:=Vector2(points[i][0],points[i][1]);var b:=Vector2(points[(i+1)%points.size()][0],points[(i+1)%points.size()][1])
+  if only_outer and ((is_equal_approx(a.x,b.x) and (is_equal_approx(a.x,-16.5) or is_equal_approx(a.x,16.5))) or (is_equal_approx(a.y,b.y) and (is_equal_approx(a.y,-13.2) or is_equal_approx(a.y,13.2)))):continue
+  var length:=a.distance_to(b)
+  for band in 3:
+   var da: float=[0.,.10,.32,EARTH_DEPTH][band];var db: float=[0.,.10,.32,EARTH_DEPTH][band+1]
+   var ta:=Vector3(a.x,world.height_at(a.x,a.y)+.001-da,a.y);var tb:=Vector3(b.x,world.height_at(b.x,b.y)+.001-da,b.y)
+   var ba:=Vector3(a.x,world.height_at(a.x,a.y)+.001-db,a.y);var bb:=Vector3(b.x,world.height_at(b.x,b.y)+.001-db,b.y)
+   var triangle: Array=[ta,tb,bb,ta,bb,ba]
+   var coords: Array=[Vector2(arc,da),Vector2(arc+length,da),Vector2(arc+length,db),Vector2(arc,da),Vector2(arc+length,db),Vector2(arc,db)]
+   for j in 6:tool.set_uv(coords[j]);tool.add_vertex(triangle[j])
+  arc+=length
+ tool.generate_normals();var node:=MeshInstance3D.new();node.mesh=tool.commit();node.material_override=material;node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF;return node
+
+static func build(world: Node3D) -> void:
+ var source:=data();var ground:=MeshInstance3D.new();ground.name="CompactFarmGround"
+ ground.mesh=surface(world,source["main"]);ground.material_override=world.ground_material;ground.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+ world.ground_root.add_child(ground)
+ world.background_land=MeshInstance3D.new();world.background_land.name="CompactWoodlandGround"
+ world.background_land.mesh=surface(world,source["background"]);world.background_land.material_override=world.ground_material
+ world.background_land.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF;world.add_child(world.background_land)
+ var earth:=ShaderMaterial.new();earth.shader=load("res://shaders/earth_cut.gdshader");world.set_meta("cut_earth_material",earth)
+ for key in ["main","background"]:
+  var outer:=edge(world,source[key]["outline"],earth,true);outer.name="LandscapeCutEarthEdge_"+key;world.background_land.add_child(outer)
+  var base:=MeshInstance3D.new();base.name="LandscapeUnderside_"+key;base.mesh=surface(world,source[key],true);base.material_override=earth;base.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF;world.background_land.add_child(base)
+ var desktop:=edge(world,source["main"]["outline"],earth);desktop.name="DesktopCutEarthEdge";world.ground_root.add_child(desktop);world.island_edges.append(desktop)
+ var desktop_base:=MeshInstance3D.new();desktop_base.name="DesktopUnderside";desktop_base.mesh=surface(world,source["main"],true);desktop_base.material_override=earth;desktop_base.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+ world.ground_root.add_child(desktop_base);world.island_edges.append(desktop_base)
+ for node in world.island_edges:node.hide()

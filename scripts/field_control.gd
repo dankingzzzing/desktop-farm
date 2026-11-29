@@ -1,0 +1,558 @@
+extends Node3D
+
+const Layout=preload("res://scripts/ranch_layout.gd")
+const Wilds=preload("res://scripts/wilds_terrain.gd")
+const Stream=preload("res://scripts/valley_stream.gd")
+const Riding=preload("res://scripts/field_riding.gd")
+const Avatar=preload("res://scripts/field_avatar.gd")
+const RADIUS:=.245
+const STEP_HEIGHT:=.23
+const FOLLOW_SIZE:=5.8
+const REACH:=2.15
+const SPAWN:=Vector2(-.50,6.30)
+const SMALL:=["chicken","chick","duck","rabbit"]
+
+var game: Node3D
+var world: Node3D
+var active:=false
+var avatar: Node3D
+var riding=Riding.new()
+var heading:=0.
+var velocity:=Vector2.ZERO
+var solids: Array[Rect2]=[]
+var pens: Dictionary={}
+var mailbox: Node3D
+var lab_hatch: Node3D
+var held: Node3D
+var held_origin:=Vector3.ZERO
+var arcs: Array[Dictionary]=[]
+var gesture: String=""
+var action_left:=0.
+var last_action: String=""
+var _turn_view: Dictionary={}
+var prompt: PanelContainer
+var prompt_text: Label
+var _interactable: Dictionary={}
+var action_duration:=.43
+var _pending: Callable
+var _walking := false
+var _walk_basis: float = 0.
+var _manual_camera_delay: float = 0.
+
+func setup(owner: Node3D) -> void:
+ game=owner;world=game.world
+ name="FieldFarmer"
+ riding.field=self
+ avatar=Avatar.new()
+ add_child(avatar);avatar.build()
+ position=world.ground_position(SPAWN)
+ mailbox=world.get_node_or_null("EntranceMailbox")
+ lab_hatch=world.get_node_or_null("WarehouseLabHatch")
+ for label in ["Farmhouse","FarmWarehouse","Windmill","EntranceMailbox","WorkingBeehive_0","WorkingBeehive_1","Home_cat","Home_dog","Home_duck"]:
+  var prop:=world.get_node_or_null(label) as Node3D
+  if not prop:continue
+  var bounds: AABB=world._geometry_bounds(prop)
+  if bounds.size.x>.05 and bounds.size.z>.05:
+   solids.append(Rect2(Vector2(bounds.position.x,bounds.position.z),Vector2(bounds.size.x,bounds.size.z)).grow(RADIUS))
+ solids.append(world.kitchen.worktop_footprint().grow(RADIUS))
+ for zone in Layout.SHELTERS:
+  var shelter: Dictionary=Layout.SHELTERS[zone]
+  for block in shelter["blocked"]:
+   solids.append(Rect2(Vector2(shelter["position"])+block.position,block.size).grow(RADIUS))
+ for item in world.facilities:
+  var half: Vector2=item["half"]
+  solids.append(Rect2(Vector2(item["position"])-half,half*2.).grow(RADIUS))
+ for zone in ["cattle","sheep","pigs","poultry","rabbits"]:pens[zone]=Layout.ZONES[zone]["rect"]
+ pens["farm"]=Layout.FARM_RECT
+ hide()
+
+func setup_prompt() -> void:
+ prompt=game.hud.panel(game.hud.root)
+ prompt.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ prompt.z_index=78
+ prompt.add_theme_stylebox_override("panel",game.hud.style(Color("fff7e6f5"),12,Color("b4c4a3")))
+ prompt_text=game.hud.text(prompt,"",18)
+ prompt_text.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ prompt.hide()
+
+func set_active(enabled: bool) -> void:
+ if active==enabled:return
+ active=enabled
+ if enabled:
+  _turn_view={"target":game._camera_target,"pan":game._pan,"size":game._camera_size,"view":game._view_mode,"pitch":game._camera_pitch,"yaw":game._camera_yaw}
+  game._view_mode=0;game._camera_size=FOLLOW_SIZE;game._camera_pitch=34.;game._pan=Vector3.ZERO
+  _walking=false
+  _manual_camera_delay=0.
+  game._camera_target=position+Vector3.UP*.50
+  game._camera_dirty=true
+  avatar.reset_feet()
+  show()
+ else:
+  game.fishing.stop()
+  if world.lake_harbor.field==self:world.lake_harbor.disembark(true)
+  riding.finish(false)
+  _pending=Callable();action_left=0.
+  if prompt:prompt.hide()
+  release(true)
+  for entry in arcs:_finish_arc(entry)
+  arcs.clear()
+  velocity=Vector2.ZERO
+  hide()
+  game._camera_target=_turn_view["target"];game._pan=_turn_view["pan"]
+  game._camera_size=_turn_view["size"];game._view_mode=_turn_view["view"]
+  game._camera_pitch=_turn_view["pitch"];game._camera_yaw=_turn_view["yaw"]
+  game._camera_dirty=true
+
+func can_reach(point: Vector3,distance: float=REACH) -> bool:
+ if not point.is_finite():return false
+ return Vector2(point.x-position.x,point.z-position.z).length_squared()<=distance*distance
+
+func _clear(point: Vector2,previous: Vector2) -> bool:
+ if world.lake_harbor.deck_height(point)>-INF:return true
+ if not Wilds.contains(point) or Wilds.in_lake_margin(point,.48):return false
+ if Layout.pond_distance(point)<.11 or Stream.sample(point).x<.10:return false
+ for obstacle in _ground_obstacles(point):
+  var rect: Rect2=obstacle["rect"]
+  if not obstacle["tree"] and float(obstacle["height"])<=STEP_HEIGHT:continue
+  if rect.grow(RADIUS).has_point(point) and not rect.grow(RADIUS).has_point(previous):return false
+ for rect in solids:
+  if rect.has_point(point) and not rect.has_point(previous):return false
+ if not _animals_clear(point,previous):return false
+ for row in Farm.progress_data.get("decor",[]):
+  var origin:=Vector2(row["x"],row["z"])
+  if row["key"]=="flowers" or row["key"]=="flowerbed":continue
+  var clearance: float=Farm.journey.DECOR[row["key"]]["radius"]+RADIUS
+  if point.distance_to(origin)<clearance and point.distance_to(origin)<previous.distance_to(origin):return false
+ for zone in pens:
+  var r: Rect2=pens[zone]
+  if not r.grow(RADIUS+.045).has_point(point) or r.grow(-RADIUS-.045).has_point(point):continue
+  if _gate_clear(zone,point):continue
+  var previous_on_edge: bool=r.grow(RADIUS+.045).has_point(previous) and not r.grow(-RADIUS-.045).has_point(previous)
+  if not previous_on_edge:return false
+  if r.has_point(previous)!=r.has_point(point):return false
+ return true
+
+func _animals_clear(point: Vector2,previous: Vector2) -> bool:
+ for animal in game.residents.get_children():
+  if animal.field_handled:continue
+  var centre:=Vector2(animal.position.x,animal.position.z)
+  var broad: float=animal.spacing.extent+RADIUS+.06
+  if point.distance_squared_to(centre)>broad*broad:continue
+  var hull: PackedVector2Array=animal.spacing.polygon(animal.position,animal.visual.rotation.y)
+  var gap: float=animal.spacing.point_gap(point,hull)
+  if gap<RADIUS+.025 and gap<animal.spacing.point_gap(previous,hull)-.0001:return false
+ var forest=world.details.wildlife
+ if forest:
+  for animal in forest.animals:
+   var node: Node3D=animal["node"]
+   if node==riding.node:continue
+   var centre:=Vector2(node.position.x,node.position.z)
+   var broad: float=animal["turn_radius"]+RADIUS
+   if point.distance_squared_to(centre)>broad*broad:continue
+   var ends: PackedVector2Array=forest.motion.segment(animal,centre,animal["facing"])
+   var limit: float=animal["radius"]+RADIUS
+   var gap:=point.distance_to(Geometry2D.get_closest_point_to_segment(point,ends[0],ends[1]))
+   var old_gap:=previous.distance_to(Geometry2D.get_closest_point_to_segment(previous,ends[0],ends[1]))
+   if gap<limit and gap<old_gap-.0001:return false
+ return true
+
+func _gate_clear(zone: String,point: Vector2) -> bool:
+ for gate in world.gates.entries:
+  if gate["zone"]!=zone or float(gate["open"])<.72:continue
+  var at: Vector3=gate["centre"]
+  if absf(point.x-at.x)<.36 and absf(point.y-at.z)<float(gate["width"])*.5-RADIUS:return true
+ return false
+
+func _ground_obstacles(point: Vector2) -> Array:
+ return world.field_obstacles.get(Vector2i(floori(point.x/2.),floori(point.y/2.)),[])
+
+func floor_height(point: Vector2) -> float:
+ var deck: float=world.lake_harbor.deck_height(point)
+ if deck>-INF:return deck
+ var terrain: float=world.height_at(point.x,point.y)
+ terrain=world.kitchen.walk_height(point,terrain)
+ var step_over:=0.
+ for obstacle in _ground_obstacles(point):
+  if obstacle["tree"] or float(obstacle["height"])>STEP_HEIGHT:continue
+  var rect: Rect2=obstacle["rect"]
+  var edge: float=(point-point.clamp(rect.position,rect.end)).length()
+  step_over=maxf(step_over,float(obstacle["height"])*(1.-smoothstep(.0,.21,edge)))
+ return terrain+step_over
+
+func manual_camera_input() -> void:
+ _manual_camera_delay=1.65
+ _walking=false
+
+func step(axis: Vector2,delta: float,sprint: bool=false) -> void:
+ if delta<=0.:
+  if prompt:prompt.hide()
+  return
+ if game.fishing.stage!=game.fishing.Stage.IDLE:
+  prompt.hide()
+  if world.lake_harbor.field==self:world.lake_harbor.float_during_fishing(delta)
+  _walking=false
+  game.fishing.step(delta)
+  return
+ if world.lake_harbor.field==self:
+  _walking=false
+  world.lake_harbor.tick(delta,axis)
+  game._camera_target=position+Vector3.UP*.55
+  game._camera_dirty=true
+  _update_prompt()
+  return
+ if riding.busy():
+  prompt.hide()
+  _walking=false
+  riding.step(axis,delta)
+  return
+ if _pending.is_valid():axis=Vector2.ZERO;velocity=Vector2.ZERO
+ var old:=Vector2(position.x,position.z)
+ _manual_camera_delay=maxf(0.,_manual_camera_delay-delta)
+ # Keep a held movement key on the same world direction while the camera orbits.
+ if axis!=Vector2.ZERO and not _walking:_walk_basis=deg_to_rad(game._camera_yaw)
+ _walking=axis!=Vector2.ZERO
+ var direction:=Vector2(axis.x,-axis.y).rotated(-_walk_basis)
+ var wanted:=direction.limit_length()*(4.22 if sprint else 2.48)
+ velocity=velocity.move_toward(wanted,delta*(8.0 if axis!=Vector2.ZERO else 11.))
+ var movement:=velocity*minf(.05,delta)
+ var next:=old
+ var slices:=maxi(1,ceili(movement.length()/.065))
+ for i in slices:
+  for offset in [Vector2(movement.x,0)/slices,Vector2(0,movement.y)/slices]:
+   if offset==Vector2.ZERO:continue
+   var proposed: Vector2=next+offset
+   if not _clear(proposed,next):continue
+   if absf(floor_height(proposed)-floor_height(next))>.28:continue
+   next=proposed
+ var travel:=old.distance_to(next)
+ if travel>0.0001:
+  var displacement:=next-old
+  heading=lerp_angle(heading,atan2(displacement.x,displacement.y),1.-exp(-delta*16.))
+  rotation.y=heading
+  position=Vector3(next.x,floor_height(next),next.y)
+ action_left=maxf(0.,action_left-delta)
+ var progress:=1.-action_left/action_duration if action_left>0. else 0.
+ if not in_pig_pen():avatar.knife_drawn=false
+ avatar.animate(delta,Vector3(next.x-old.x,0,next.y-old.y),is_instance_valid(held),gesture if action_left>0. else "",progress,world)
+ if _pending.is_valid() and action_left<=action_duration*.43:
+  var commit:=_pending
+  _pending=Callable()
+  commit.call()
+ _update_held()
+ _update_arcs(delta)
+ if _walking and travel>.001 and _manual_camera_delay<=0.:
+  var rear_yaw:=heading+PI
+  game._camera_yaw=rad_to_deg(lerp_angle(deg_to_rad(game._camera_yaw),rear_yaw,1.-exp(-delta*3.4)))
+ var ahead:=Vector3(velocity.x,0.,velocity.y)*.115
+ game._camera_target=position+Vector3.UP*.52+ahead
+ game._camera_dirty=game._camera_dirty or travel>.0001 or ahead.length_squared()>.0001
+ _update_prompt()
+
+func _nearest_interaction() -> Dictionary:
+ if is_instance_valid(held) or _pending.is_valid():return {}
+ var harbor: Node3D=world.lake_harbor
+ if harbor.field==self:
+  var spot: Dictionary=harbor.fishing_spot() if velocity==Vector2.ZERO else {}
+  return {"kind":"boat_fish" if not spot.is_empty() else "boat_hint","point":position+Vector3.UP*.59,"label":"抛竿   ·   F 回港" if not spot.is_empty() else ("划向湖心   ·   F 回港" if not harbor.returning else "正在回港")}
+ var jetty: Vector3=harbor.board_point()
+ if can_reach(jetty,1.28) and position.y>jetty.y-.44:
+  return {"kind":"boat","point":jetty+Vector3.UP*.42,"label":"登上划艇"}
+ var best: Dictionary={}
+ var score:=INF
+ if is_instance_valid(lab_hatch) and position.z>lab_hatch.position.z and can_reach(lab_hatch.position,1.86):
+  best={"kind":"lab","point":lab_hatch.position+Vector3.UP*.26,"label":"打开实验室"}
+  score=_rank(lab_hatch.position)-.30
+ if is_instance_valid(mailbox) and can_reach(mailbox.position,1.64):
+  best={"kind":"mail","point":mailbox.position+Vector3.UP*.94,"label":"打开信箱"}
+  score=_rank(mailbox.position)-.25
+ if world.kitchen.can_use_from(position):
+  var counter: Vector3=world.kitchen.position+Vector3(0.,1.10,-.03)
+  best={"kind":"kitchen","point":counter,"label":"使用厨房"}
+  score=_rank(counter)-.55
+ for hive in world.apiary.hives:
+  var front: Vector3=hive.global_position+hive.global_basis.z*.42
+  if not can_reach(front,1.52):continue
+  var rank:=_rank(front)-.23
+  if rank>=score:continue
+  var index: int=hive.get_meta("apiary_index")
+  var count: int=Farm.apiary.state(Farm,index).get("ready",0)
+  var label: String="收取蜂蜜 ×%d"%count if count>0 else "查看蜂箱"
+  best={"kind":"hive","id":index,"point":front+Vector3.UP*.63,"label":label}
+  score=rank
+ for gate in world.gates.entries:
+  var point: Vector3=gate["centre"]
+  if not can_reach(point,1.50):continue
+  var rank:=_rank(point)-.30
+  if rank<score:
+   best={"kind":"gate","id":gate["zone"],"point":point,"label":"关栅栏" if Farm.gates.get(gate["zone"],false) else "开栅栏"}
+   score=rank
+ for index in Farm.plots.size():
+  var point: Vector3=world.plot_position(index)
+  if not can_reach(point,1.70):continue
+  var rank:=_rank(point)
+  if rank>=score:continue
+  var plot: Dictionary=Farm.plots[index]
+  var label: String="播种" if plot["crop"]=="" else ("收割" if float(plot["progress"])>=1. else "浇水")
+  best={"kind":"plot","id":index,"point":point+Vector3.UP*.22,"label":label};score=rank
+ for animal in game.residents.get_children():
+  var point: Vector3=animal.position
+  if not can_reach(point,1.64) or animal.field_handled or int(animal.data.get("ready",0))<=0 or Farm.is_baby(animal.data):continue
+  var product: String=Farm.CATALOG[animal.data["type"]].get("product","")
+  if product not in ["milk","egg","duck_egg","wool"]:continue
+  var rank:=_rank(point)
+  if rank>=score:continue
+  best={"kind":"animal","id":animal.animal_id,"point":point+Vector3.UP*(animal.height+.22),"label":"收取 "+Farm.PRODUCTS[product]["name"]};score=rank
+ for nest in world.nests.slots:
+  var point: Vector3=nest["position"]
+  if not can_reach(point,1.52) or world.nests.count(nest["type"])<=0:continue
+  var rank:=_rank(point)
+  if rank>=score:continue
+  best={"kind":"nest","id":nest["type"],"point":point,"label":"捡蛋"};score=rank
+ if best.is_empty():
+  var entry: Dictionary=game.fishing.nearby()
+  if not entry.is_empty():return {"kind":"fish","point":Vector3(entry["stand"])+Vector3.UP*.68,"label":"钓鱼","spot":entry}
+ if best.is_empty() and in_pig_pen():
+  return {"kind":"knife_hint","point":position+Vector3.UP*.70,"label":"X   收刀" if avatar.knife_drawn else "X   举刀"}
+ return best
+
+func in_pig_pen() -> bool:
+ return Rect2(Layout.ZONES["pigs"]["rect"]).has_point(Vector2(position.x,position.z))
+
+func toggle_knife() -> void:
+ if not active or Farm.paused or game.hud.modal_open() or not in_pig_pen() or riding.busy() or is_instance_valid(held):return
+ avatar.knife_drawn=not avatar.knife_drawn
+ if avatar.knife_drawn:_play("raise_knife",.46)
+
+func _rank(point: Vector3) -> float:
+ var offset:=Vector2(point.x-position.x,point.z-position.z)
+ return offset.length()+.40*(1.-offset.normalized().dot(Vector2(sin(heading),cos(heading))))
+
+func _update_prompt() -> void:
+ if not prompt:return
+ if game.hud.modal_open() or game.decorating.active:
+  prompt.hide()
+  return
+ _interactable=_nearest_interaction()
+ var mount: Dictionary=riding.nearby()
+ if _interactable.is_empty():
+  if mount.is_empty():
+   prompt.hide()
+   return
+  _interactable={"kind":"mount","point":mount["node"].position+Vector3.UP*mount["height"],"label":"骑上"+mount["name"]}
+ var point: Vector3=_interactable["point"]
+ if world.camera.is_position_behind(point):
+  prompt.hide()
+  return
+ prompt_text.text=("R   " if _interactable["kind"]=="mount" else "" if _interactable["kind"] in ["boat_hint","knife_hint"] else "E   ")+_interactable["label"]
+ if not mount.is_empty() and _interactable["kind"]=="animal":prompt_text.text+="    R 骑乘"
+ var fit: Vector2=prompt.get_combined_minimum_size()
+ prompt.size=fit
+ var local: Vector2=game.hud.root.get_global_transform_with_canvas().affine_inverse()*world.camera.unproject_position(point)
+ var horizontal: float=fit.x+31. if _interactable["kind"]=="animal" else fit.x*.5
+ prompt.position=(local-Vector2(horizontal,fit.y+27.)).clamp(Vector2(12,112),game.hud.root.size-fit-Vector2(86,142))
+ prompt.show()
+
+func interact() -> void:
+ if not active or riding.busy() or Farm.paused or game.hud.modal_open() or game.decorating.active or game.fishing.stage!=game.fishing.Stage.IDLE:return
+ var item:=_nearest_interaction()
+ if item.is_empty():return
+ _face(item["point"])
+ match item["kind"]:
+  "gate":Farm.toggle_gate(item["id"]);_play("work")
+  "plot":tend(item["id"],"auto")
+  "animal":gather_animal(item["id"])
+  "nest":_queue_gather("gather",func():Farm.collect_nest(item["id"]))
+  "fish":game.fishing.start(item["spot"])
+  "mail":game.hud.town_ui.open("daily")
+  "lab":game.hud.lab_ui.open()
+  "kitchen":game.hud.kitchen_ui.open()
+  "hive":
+   var index: int=item["id"]
+   if int(Farm.apiary.state(Farm,index).get("ready",0))>0:
+    _queue_gather("gather",func():Farm.apiary.collect(Farm,index))
+   else:Farm.apiary.collect(Farm,index)
+  "boat":world.lake_harbor.board(self)
+  "boat_fish":
+   var spot: Dictionary=world.lake_harbor.fishing_spot()
+   if not spot.is_empty():
+    world.lake_harbor.velocity=Vector2.ZERO
+    game.fishing.start(spot)
+
+func gather_animal(id: int) -> void:
+ var actor: Node3D=game.residents.get_node_or_null("Animal_%d"%id)
+ if actor and can_reach(actor.position) and not actor.field_handled:
+  _face(actor.position)
+  _queue_gather("gather",func():Farm.collect(id))
+
+func _queue_gather(action: String,callback: Callable) -> bool:
+ if Farm.paused or _pending.is_valid() or is_instance_valid(held):return false
+ velocity=Vector2.ZERO
+ _pending=callback
+ _play(action,.62)
+ return true
+
+func _face(point: Vector3) -> void:
+ var offset:=point-position
+ if Vector2(offset.x,offset.z).length_squared()<.002:return
+ heading=atan2(offset.x,offset.z)
+ rotation.y=heading
+
+func _play(action: String,duration: float=.43) -> void:
+ gesture=action;action_duration=duration;action_left=duration;last_action=action
+
+func _ray_depth(origin: Vector3,direction: Vector3,point: Vector3,radius: float) -> float:
+ var offset:=point-origin
+ var depth:=offset.dot(direction)
+ if depth<=0. or (offset-direction*depth).length_squared()>radius*radius:return INF
+ return depth
+
+func click(screen: Vector2,alternate: bool=false,inspect: bool=false) -> void:
+ if Farm.paused or riding.busy() or world.lake_harbor.field==self or is_instance_valid(held) or _pending.is_valid():return
+ var origin: Vector3=world.camera.project_ray_origin(screen)
+ var direction: Vector3=world.camera.project_ray_normal(screen)
+ var animal: Node3D
+ var depth:=INF
+ for actor in game.residents.get_children():
+  if actor.field_handled:continue
+  var hit:=_ray_depth(origin,direction,actor.position+Vector3.UP*actor.height*.49,maxf(actor.radius,.17))
+  if hit<depth:depth=hit;animal=actor
+ if animal:
+  if not can_reach(animal.position):_far();return
+  _face(animal.position)
+  if inspect:
+   game._select(animal);return
+  if alternate:
+   _nudge_animal(animal)
+  elif animal.data["type"] in SMALL:
+   pickup(animal)
+  else:
+   game._select(animal);game._pet(animal.animal_id);_play("work")
+  return
+ if alternate and _startle_wild(origin,direction):return
+ var egg: Dictionary=world.nests.hit(origin,direction)
+ if not egg.is_empty():
+  if can_reach(origin+direction*float(egg["distance"])):_queue_gather("gather",func():Farm.collect_nest(egg["type"]))
+  else:_far()
+  return
+ if world.gates.pick(origin,direction,position):_play("work");return
+ var point: Vector3=game._ground_pick(screen)
+ if not can_reach(point):_far();return
+ var care: Dictionary=world.garden.care_hit(origin,direction)
+ if not care.is_empty() and can_reach(world.plot_position(care["plot"])):
+  Farm.remove_plot_hazard(care["plot"],care["kind"],care["slot"]);_play("work");return
+ for i in Farm.plots.size():
+  var at: Vector3=world.plot_position(i)
+  if absf(point.x-at.x)<1.05 and absf(point.z-at.z)<1.03:
+   tend(i,"plant_menu" if alternate else "auto")
+   return
+ game._pick_observation(screen)
+
+func tend(index: int,action: String) -> bool:
+ if index<0 or index>=Farm.plots.size() or not can_reach(world.plot_position(index),REACH+.24) or Farm.paused or _pending.is_valid():return false
+ var plot: Dictionary=Farm.plots[index]
+ if action=="plant_menu":
+  game.hud.field_ui.open_plot(index)
+  return true
+ if action=="auto":
+  if plot["crop"]=="":action="seed"
+  elif float(plot["progress"])>=1.:action="harvest"
+  else:action="water"
+ if action=="harvest":
+  if plot["crop"]=="" or float(plot["progress"])<1.:return false
+  _face(world.plot_position(index))
+  return _queue_gather("harvest",func():Farm.tend_plot(index,"harvest"))
+ var ok: bool=Farm.plant_plot(index) if action=="seed" else Farm.tend_plot(index,action)
+ if ok:_face(world.plot_position(index));_play("work")
+ return ok
+
+func _far() -> void:
+ game.hud.show_toast("走近一点再互动 · WASD 移动")
+
+func pickup(actor: Node3D) -> bool:
+ if not active or is_instance_valid(held) or not can_reach(actor.position) or actor.field_handled or actor.data["type"] not in SMALL:return false
+ held=actor;held_origin=actor.position
+ actor.begin_field_action()
+ game._select(null)
+ _update_held()
+ game.hud.show_toast("抱起了 %s · 右键轻放"%actor.data["name"])
+ return true
+
+func _update_held() -> void:
+ if not is_instance_valid(held):held=null;return
+ held.position=position+Vector3(sin(heading)*.37,.58,cos(heading)*.37)
+ held.visual.rotation.y=heading+.30
+
+func _safe_landing(actor: Node3D,desired: Vector3,origin: Vector3) -> Vector3:
+ var base:=Vector2(desired.x,desired.z)
+ for radius in [0.,.26,.52,.80,1.08]:
+  for i in (1 if radius==0. else 10):
+   var candidate: Vector2=base+Vector2.from_angle(i*TAU/10.)*radius
+   if not world.animal_point_clear(actor.data["type"],candidate,actor.radius):continue
+   var y: float=world.animal_floor_height(actor.data["type"],candidate.x,candidate.y,actor.life_scale)+.025
+   var at:=Vector3(candidate.x,y,candidate.y)
+   if actor.spacing.clear(at,actor.visual.rotation.y,.04):return at
+ return origin
+
+func release(immediate: bool=false) -> bool:
+ if not is_instance_valid(held):held=null;return false
+ var actor:=held
+ held=null
+ var desired:=position+Vector3(sin(heading)*.78,0,cos(heading)*.78)
+ var at:=_safe_landing(actor,desired,held_origin)
+ if immediate or not can_reach(at,1.7):
+  actor.end_field_action(at)
+ else:
+  arcs.append({"node":actor,"start":actor.position,"end":at,"age":0.,"hop":.28,"kind":"animal"})
+ game.hud.show_toast("已经放下 %s"%actor.data["name"])
+ return true
+
+func _startle_wild(origin: Vector3,direction: Vector3) -> bool:
+ var forest=world.details.wildlife
+ var nearest:=INF
+ var selected: Dictionary={}
+ for animal in forest.animals:
+  var actor: Node3D=animal["node"]
+  if not can_reach(actor.position,1.45) or animal.get("mounted",false):continue
+  var hit:=_ray_depth(origin,direction,actor.position+Vector3.UP*float(animal["height"])*.55,maxf(.24,animal["radius"]))
+  if hit>=nearest:continue
+  nearest=hit
+  selected=animal
+ if selected.is_empty():return false
+ var point: Vector3=selected["node"].position
+ var away:=Vector2(point.x-position.x,point.z-position.z).normalized()
+ _face(point)
+ _play("kick")
+ forest._release(selected)
+ if forest._route(selected,Vector2(point.x,point.z)+away*3.4,"roam"):
+  selected["canter"]=true
+ game.hud.show_toast("野生动物受惊了")
+ return true
+
+func _nudge_animal(actor: Node3D) -> void:
+ if arcs.any(func(entry):return entry["node"]==actor):return
+ var away:=Vector3(actor.position.x-position.x,0.,actor.position.z-position.z).normalized()
+ var desired:=actor.position+away*(.34 if actor.data["type"] in SMALL else .13)
+ var at:=_safe_landing(actor,desired,actor.position)
+ actor.begin_field_action()
+ actor._play("Jump")
+ game.hud.show_toast("动物受惊了")
+ arcs.append({"node":actor,"start":actor.position,"end":at,"age":0.,"hop":.14 if actor.data["type"] in SMALL else .048,"kind":"animal"})
+ _play("kick")
+
+func _update_arcs(delta: float) -> void:
+ for i in range(arcs.size()-1,-1,-1):
+  var entry:=arcs[i]
+  var node: Variant=entry["node"]
+  if not is_instance_valid(node):arcs.remove_at(i);continue
+  entry["age"]+=delta
+  var t:=minf(1.,float(entry["age"])/.40)
+  node.position=Vector3(entry["start"]).lerp(entry["end"],smoothstep(0.,1.,t))+Vector3.UP*sin(t*PI)*float(entry["hop"])
+  if t>=1.:
+   _finish_arc(entry)
+   arcs.remove_at(i)
+
+func _finish_arc(entry: Dictionary) -> void:
+ var node: Variant=entry["node"]
+ if not is_instance_valid(node):return
+ node.end_field_action(entry["end"])
+

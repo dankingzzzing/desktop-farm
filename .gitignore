@@ -1,0 +1,14 @@
+# Godot 4+ specific ignores
+.godot/
+/android/
+
+# Generated data and workbench scratch files
+/tmp/
+/assets/startup_cache/
+/export_credentials.cfg
+
+# Locally licensed animal models and texture variants
+/assets/animals/*.glb
+!/assets/animals/deer_forest.glb
+/assets/animals/*.png
+/assets/animals/coats/*.png

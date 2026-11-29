@@ -1,0 +1,140 @@
+extends RefCounted
+const Layout=preload("res://scripts/ranch_layout.gd")
+var world: Node3D
+var mailbox: Node3D
+func setup(land: Node3D,blockers: Array[Vector3],paced: bool=false) -> void:
+ world=land
+ _clear_rabbits(blockers);_clear_kitchen(blockers)
+ preload("res://scripts/scene_refinement.gd").new().setup(world,blockers)
+ _fishing_aprons(blockers)
+ _clear_road_dressing(blockers)
+ _prop_contacts();_outdoor_mud()
+ mailbox=world.model("entrance_mailbox",world.ground_position(Vector2(.9,10.35)),.85,-.12);mailbox.name="EntranceMailbox";mailbox.set_meta("batchable",false)
+ world.dressing_clearance.append(Rect2(.52,9.98,.76,.76))
+ world.rabbit_enclosure=preload("res://scripts/rabbit_enclosure.gd").new();world.add_child(world.rabbit_enclosure);world.rabbit_enclosure.setup(world)
+ world.kitchen=preload("res://scripts/garden_kitchen.gd").new();world.add_child(world.kitchen);world.kitchen.setup(world)
+ world.apiary=preload("res://scripts/apiary_scene.gd").new();world.add_child(world.apiary);world.apiary.setup(world)
+ await preload("res://scripts/living_scene.gd").new().setup(world,paced)
+ _rabbit_life()
+ tick()
+func _fishing_aprons(blockers: Array[Vector3]):
+ for index in [146,136]:
+  var p=preload("res://scripts/valley_stream.gd").bank_point(index)
+  for prop in world.get_children():
+   if not prop is Node3D:continue
+   var asset: String=prop.get_meta("source_asset","")
+   if asset not in ["bank_reeds","woodland_fern","woodland_flowers","flowers","bush"] and not asset.begins_with("rock_") and not asset.begins_with("forest_berry"):continue
+   var old=Vector2(prop.position.x,prop.position.z)
+   var bounds: AABB=world._geometry_bounds(prop);var footprint=Rect2(Vector2(bounds.position.x,bounds.position.z),Vector2(bounds.size.x,bounds.size.z))
+   if not footprint.grow(.46).has_point(p):continue
+   for i in range(blockers.size()-1,-1,-1):
+    if Vector2(blockers[i].x,blockers[i].y).distance_to(old)<.04:blockers.remove_at(i)
+   world.placements=world.placements.filter(func(item):return item["point"].distance_to(old)>.04)
+   world.remove_child(prop);prop.queue_free()
+  world.dressing_clearance.append(Rect2(p-Vector2(.50,.50),Vector2(1.,1.)))
+func tick() -> void:
+ if not mailbox:return
+ var count=Farm.market.unread()+Farm.dish_mail.unread()
+ var flag=mailbox.find_child("MailFlag*",true,false)
+ if flag:flag.visible=count>0
+func _clear_rabbits(blockers: Array[Vector3]):
+ var area: Rect2=Layout.ZONES["rabbits"]["rect"]
+ for prop in world.get_children():
+  if not prop is Node3D:continue
+  var asset: String=prop.get_meta("source_asset","")
+  if not (asset.begins_with("oak_") or asset.begins_with("forest_") or asset.begins_with("rock_") or asset in ["bush","woodland_fern","woodland_flowers","leaf_litter"]):continue
+  var old=Vector2(prop.position.x,prop.position.z)
+  if not area.grow(.60).has_point(old):continue
+  var target=Vector2(old.x,area.position.y-.95-absf(sin(old.x))*1.3)
+  prop.position=world.ground_position(target)
+  for i in blockers.size():
+   if Vector2(blockers[i].x,blockers[i].y).distance_to(old)<.04:blockers[i]=Vector3(target.x,target.y,blockers[i].z)
+  for row in world.placements:
+   if row["asset"]==asset and row["point"].distance_to(old)<.04:row["point"]=target
+func _clear_road_dressing(blockers: Array[Vector3]) -> void:
+ var sections:=Layout.road_sections()
+ for prop in world.get_children():
+  if not prop is Node3D:continue
+  var asset: String=prop.get_meta("source_asset","")
+  if asset not in ["farm_crate","ranch_barrel","garden_cart","bench","forest_log","forest_stump","hay_bundle","firewood_stack","bush"] and not asset.begins_with("forest_berry"):continue
+  var at:=Vector2(prop.position.x,prop.position.z)
+  var box: AABB=world._geometry_bounds(prop)
+  var centre:=Vector2(box.get_center().x,box.get_center().z)
+  var radius:=minf(.45,maxf(box.size.x,box.size.z)*.38)
+  var on_road:=false
+  for road in sections:
+   var points: Array=road[0]
+   for i in points.size()-1:
+    if centre.distance_to(Geometry2D.get_closest_point_to_segment(centre,points[i],points[i+1]))<float(road[1])*.50+radius:
+     on_road=true
+     break
+   if on_road:break
+  if not on_road:continue
+  for i in range(blockers.size()-1,-1,-1):
+   if Vector2(blockers[i].x,blockers[i].y).distance_to(at)<.04:blockers.remove_at(i)
+  world.placements=world.placements.filter(func(row):return row["point"].distance_to(at)>.04)
+  world.remove_child(prop)
+  prop.queue_free()
+
+func _prop_contacts():
+ var solids: Array[Rect2]=[Rect2(5.40,-10.45,3.90,3.30)]
+ for prop in world.get_children():
+  if not prop is Node3D:continue
+  var asset: String=prop.get_meta("source_asset","")
+  if asset=="garden_cart":prop.position=world.ground_position(Vector2(16.55,-9.5))
+  if not (asset.begins_with("shelter_") or asset.begins_with("home_") or asset in ["cottage","farm_warehouse","farm_crate","ranch_barrel","garden_cart","firewood_stack"]):continue
+  var box: AABB=world._geometry_bounds(prop)
+  var rect=Rect2(Vector2(box.position.x,box.position.z),Vector2(box.size.x,box.size.z)).grow(.12)
+  solids.append(rect);world.dressing_clearance.append(rect)
+ for plant in world.get_children():
+  if not plant is Node3D:continue
+  var asset: String=plant.get_meta("source_asset","")
+  if asset not in ["woodland_flowers","woodland_fern","kitchen_herbs","flowers","leaf_litter"]:continue
+  var p=Vector2(plant.position.x,plant.position.z)
+  for rect in solids:
+   if not rect.grow(.18).has_point(p):continue
+   var candidates=[Vector2(rect.position.x-.35,p.y),Vector2(rect.end.x+.35,p.y),Vector2(p.x,rect.position.y-.35),Vector2(p.x,rect.end.y+.35)]
+   candidates.sort_custom(func(a,b):return a.distance_squared_to(p)<b.distance_squared_to(p))
+   for q in candidates:
+    if solids.any(func(r):return r.grow(.15).has_point(q)):continue
+    if not preload("res://scripts/compact_land.gd").contains(q):continue
+    plant.position=world.ground_position(q);p=q;break
+func _outdoor_mud():
+ var centre=Vector2(1.65,-3.55);var builder=SurfaceTool.new();builder.begin(Mesh.PRIMITIVE_TRIANGLES)
+ var points=[centre]
+ for i in 32:
+  var angle=i*TAU/32.;var extent=.96+sin(i*2.3)*.07+cos(i*.91)*.05;points.append(centre+Vector2(cos(angle)*.72,sin(angle)*.82)*extent)
+ for i in 32:
+  for p in [points[0],points[1+i],points[1+(i+1)%32]]:
+   builder.set_uv((p-centre)/2.+Vector2(.5,.5));builder.add_vertex(world.ground_position(p)+Vector3(0,.009,0))
+ builder.generate_normals();var node=MeshInstance3D.new();node.name="OutdoorPigWallow";node.mesh=builder.commit();node.material_override=world.material("warm_outdoor_pig_mud",Color("a08a67"));world.add_child(node)
+ world.dressing_clearance.append(Rect2(centre-Vector2(.78,.87),Vector2(1.56,1.74)))
+
+func _rabbit_life():
+ # The complete rear fence sits behind the hutch; the hutch is not a fence.
+ for pos in [Vector2(14.05,-13.7),Vector2(11.25,-13.65)]:
+  var p=world.ground_position(pos)
+  world.model("forest_log",p,.25,.25)
+  world.dressing_obstacles.append({"zone":"rabbits","rect":Rect2(pos-Vector2(.34,.21),Vector2(.68,.42))})
+  world.dressing_clearance.append(Rect2(pos-Vector2(.36,.25),Vector2(.72,.5)))
+ var point=Vector2(15.55,-14.35)
+ world.model("hay_bundle",world.ground_position(point),.40,.12)
+ world.dressing_obstacles.append({"zone":"rabbits","rect":Rect2(point-Vector2(.39,.30),Vector2(.78,.60))})
+ for offset in [Vector2(-.43,.28),Vector2(-.25,.43),Vector2(.37,.36)]:
+  world.model("kitchen_herbs",world.ground_position(point+offset),.50)
+
+func _clear_kitchen(blockers: Array[Vector3]):
+ # The user's requested gap is a working kitchen, not another prop display.
+ # Keep the two buildings; remove the old rock, tree, barrel, tools and paving.
+ var area=Rect2(5.04,-11.65,4.39,6.05)
+ for prop in world.get_children():
+  if not prop is Node3D:continue
+  var asset: String=prop.get_meta("source_asset","")
+  if asset in ["cottage","farm_warehouse"] or asset.begins_with("shelter_") or asset.begins_with("home_"):continue
+  var old=Vector2(prop.position.x,prop.position.z)
+  if asset=="" or not area.has_point(old):continue
+  for i in range(blockers.size()-1,-1,-1):
+   if Vector2(blockers[i].x,blockers[i].y).distance_to(old)<.05:blockers.remove_at(i)
+  for i in range(world.placements.size()-1,-1,-1):
+   if world.placements[i]["asset"]==asset and world.placements[i]["point"].distance_to(old)<.05:world.placements.remove_at(i)
+  prop.get_parent().remove_child(prop);prop.queue_free()

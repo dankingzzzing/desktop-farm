@@ -1,0 +1,79 @@
+extends RefCounted
+
+# Counts stay compatible with old saves; metadata travels with each physical lot.
+var farm: Node
+func setup(owner_farm: Node) -> void:farm=owner_farm;reconcile()
+func reconcile() -> void:
+ for key in farm.inventory_lots.keys():
+  if int(farm.inventory.get(key,0))<=0:farm.inventory_lots.erase(key)
+ for key in farm.inventory:
+  var count:=maxi(0,int(farm.inventory[key]));var rows: Array=farm.inventory_lots.get(key,[]);var total:=0
+  for row in rows:
+   row["qty"]=maxi(0,int(row.get("qty",0)));row["stars"]=clampi(int(row.get("stars",1)),1,5);row["variant"]=String(row.get("variant","plain"));row["giant"]=bool(row.get("giant",false));total+=row["qty"]
+  if total<count:rows.append({"qty":count-total,"stars":1,"variant":"plain","giant":false})
+  elif total>count:
+   var extra:=total-count
+   for i in range(rows.size()-1,-1,-1):
+    var n:=mini(extra,rows[i]["qty"]);rows[i]["qty"]-=n;extra-=n
+    if extra==0:break
+  farm.inventory_lots[key]=rows.filter(func(row):return int(row["qty"])>0)
+func add(key: String,amount: int,meta: Dictionary={}) -> void:
+ if amount<=0:return
+ reconcile()
+ var row={"qty":amount,"stars":clampi(int(meta.get("stars",1)),1,5),"variant":meta.get("variant","plain"),"giant":bool(meta.get("giant",false))}
+ var rows: Array=farm.inventory_lots.get(key,[]);var merged:=false
+ for old in rows:
+  if old["stars"]==row["stars"] and old["variant"]==row["variant"] and old["giant"]==row["giant"]:old["qty"]+=amount;merged=true;break
+ if not merged:rows.append(row)
+ farm.inventory_lots[key]=rows;farm.inventory[key]=int(farm.inventory.get(key,0))+amount
+func eligible(key: String,minimum: int=1,feature: String="") -> int:
+ reconcile();var n:=0
+ for row in farm.inventory_lots.get(key,[]):
+  if _matches(row,minimum,feature):n+=int(row["qty"])
+ return n
+func _matches(row: Dictionary,minimum: int,feature: String) -> bool:
+ return int(row["stars"])>=minimum and (feature=="" or feature=="giant" and bool(row["giant"]) or feature=="rare" and row["variant"]!="plain" or feature=="special" and (row["variant"]!="plain" or bool(row["giant"])))
+func preview(key: String,amount: int,minimum: int=1,feature: String="",best: bool=false,lowest_stars: bool=false) -> Array:
+ reconcile();var rows: Array=farm.inventory_lots.get(key,[]).duplicate(true)
+ rows=rows.filter(func(row):return _matches(row,minimum,feature))
+ rows.sort_custom(func(a,b):
+  if lowest_stars and a.stars!=b.stars:return int(a.stars)<int(b.stars)
+  return multiplier(a)>multiplier(b) if best else multiplier(a)<multiplier(b)
+ )
+ var chosen: Array=[];var remaining:=amount
+ for row in rows:
+  if remaining<=0:break
+  row["qty"]=mini(remaining,int(row["qty"]));remaining-=int(row["qty"]);chosen.append(row)
+ return chosen if remaining==0 else []
+func take(key: String,amount: int,minimum: int=1,feature: String="",best: bool=false,lowest_stars: bool=false) -> Array:
+ var chosen:=preview(key,amount,minimum,feature,best,lowest_stars)
+ if amount<1 or chosen.is_empty():return []
+ var rows: Array=farm.inventory_lots[key]
+ for part in chosen:
+  var remaining: int=part["qty"]
+  for row in rows:
+   if row["stars"]!=part["stars"] or row["variant"]!=part["variant"] or row["giant"]!=part["giant"]:continue
+   var n:=mini(remaining,int(row["qty"]));row["qty"]-=n;remaining-=n
+   if remaining==0:break
+ farm.inventory[key]-=amount;farm.inventory_lots[key]=rows.filter(func(row):return int(row["qty"])>0)
+ if farm.inventory[key]==0:farm.inventory.erase(key);farm.inventory_lots.erase(key)
+ return chosen
+func multiplier(row: Dictionary) -> float:
+ return [1.,1.12,1.30,1.55,1.85][clampi(int(row.get("stars",1)),1,5)-1]*(1.45 if row.get("variant","plain")!="plain" else 1.)*(1.32 if row.get("giant",false) else 1.)
+func value(key: String,rows: Array) -> int:
+ var n:=0
+ for row in rows:n+=maxi(1,roundi(farm.unit_price(key)*multiplier(row)))*int(row["qty"])
+ return n
+func all_value() -> int:
+ reconcile();var n:=0
+ for key in farm.inventory_lots:n+=value(key,farm.inventory_lots[key])
+ return n
+func note(key: String) -> String:
+ reconcile();var parts: Array[String]=[]
+ for row in farm.inventory_lots.get(key,[]):
+  var label="★".repeat(int(row["stars"]))
+  if row.get("variant","plain")!="plain":label+=" 异色"
+  if row.get("giant",false):label+=" 巨果"
+  parts.append(label+" ×%d"%int(row["qty"]))
+ return " · ".join(parts)
+

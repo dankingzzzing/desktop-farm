@@ -1,0 +1,446 @@
+extends RefCounted
+
+# Expanded wilderness. The authored island meshes stay untouched: this script
+# grows new land beyond the existing coastline and lets the island's own ground
+# sit on top of it, so nothing has to be re-cut or welded.
+#
+# The expansion uses radial ground rows ending at the embankment lip.
+# Its surface sits three centimetres below the authored island. Every vertex reads
+# world.height_at(), so the meadow, the stream valley and the new mountain ring
+# (baked into assets/terrain/wilds_lift.png) share one continuous surface.
+
+const Land = preload("res://scripts/compact_land.gd")
+const STREAM = preload("res://scripts/valley_stream.gd")
+
+const CENTRE := Vector2(-2.74, -9.78)
+# Radial growth of the map per compass direction: tallest country to the north,
+# a short apron to the south so the farm still reads from the default camera.
+const GROW := [
+ [0.0, 1.80], [40.0, 1.80], [70.0, 1.72], [100.0, 1.62], [130.0, 1.70],
+ [165.0, 1.95], [200.0, 2.30], [235.0, 2.62], [270.0, 2.95],
+ [305.0, 2.78], [335.0, 2.40], [360.0, 1.80]]
+const MESH_SCALE := 1.06
+const GRID_MIN := Vector2(-59.0, -57.0)
+const GRID_MAX := Vector2(47.0, 35.0)
+const SURFACE_DROP := .03
+const RIM_DEPTH := 2.80
+const SHORE_STEPS := 256
+const LANDING_ANGLE := 1.22
+
+const LAKE_CENTRE := Vector2(-12.0, -38.0)
+const LAKE_A := 34.0
+const LAKE_B := 13.5
+const LAKE_ROT := -0.10
+const LAKE_Y := 2.72
+const OUTLET := Vector2(-20.67,-21.97)
+
+# One analytic outline shared by the water surface, the shoreline dressing and
+# the scattering filters, so the three can never disagree.
+static func lake_radius(theta: float) -> float:
+ var phi := theta - LAKE_ROT
+ var span := 1.0 / sqrt(pow(cos(phi) / LAKE_A, 2.0) + pow(sin(phi) / LAKE_B, 2.0))
+ span *= (1.0 + 0.085 * sin(3.0 * theta + 1.1) + 0.042 * sin(5.0 * theta - 0.4) + 0.022 * sin(7.0 * theta + 2.2))
+ # A lobe toward the creek head reaches into the dug outlet channel, so the lake
+ # surface itself runs into the stream instead of stopping at a bank.
+ var to_outlet := angle_difference(theta, 2.30)
+ return span + 5.0 * exp(-pow(to_outlet / 0.24, 2.0))
+
+static func signed_shore(p: Vector2) -> float:
+ var offset:=p-LAKE_CENTRE
+ if absf(offset.x)>43. or absf(offset.y)>22.:return 30.
+ return offset.length()-lake_radius(offset.angle())
+
+static func in_lake(p: Vector2) -> bool:
+ return signed_shore(p)<=0.
+
+static func in_lake_margin(p: Vector2,margin: float) -> bool:
+ return signed_shore(p)<=margin
+
+static func level(p: Vector2) -> float:
+ var distance:=p.distance_to(OUTLET)
+ if distance>4.5:return LAKE_Y
+ var stream:=STREAM.sample(p)
+ var channel:=1.-smoothstep(.08,.78,stream.x)
+ var approach:=1.-smoothstep(.85,4.5,distance)
+ return lerpf(LAKE_Y,stream.y,channel*approach)
+
+static func landing_deck(distance: float) -> float:
+ return LAKE_Y+lerpf(.94,.49,clampf(distance/3.65,0.,1.))
+
+static func shape_bed(p: Vector2,original: float) -> float:
+ var bed:=_ungraded_bed(p,original)
+ # Keep the harbor approach an even grade across the terrain mesh beneath the boards.
+ if absf(p.x+5.)>10. or absf(p.y+20.)>9.:return bed
+ var outward:=Vector2.from_angle(LANDING_ANGLE)
+ var along: Vector2=p-shore_point()
+ var distance: float=-along.dot(outward)
+ var lateral:=absf(along.dot(Vector2(-outward.y,outward.x)))
+ var corridor: float=(1.-smoothstep(1.55,3.20,lateral))*smoothstep(-4.4,-1.8,distance)*(1.-smoothstep(5.6,6.6,distance))
+ if corridor<=0.:return bed
+ # Match the first plank to the path, then leave room below the deck for terrain triangles.
+ var grade:=landing_deck(distance)-lerpf(.10,.34,smoothstep(-.38,.72,distance))
+ if distance>.0:grade=lerpf(grade,minf(bed,grade),smoothstep(.02,.80,distance))
+ return lerpf(bed,grade,corridor)
+
+static func _ungraded_bed(p: Vector2,original: float) -> float:
+ var shore:=signed_shore(p)
+ if shore>2.0:return original
+ var water:=level(p)
+ var bed: float
+ if shore<=0.:
+  var depth:=lerpf(.025,2.25,smoothstep(0.,6.0,-shore))
+  bed=water-depth
+ else:
+  var shelf:=water+.025+shore*.36
+  bed=lerpf(shelf,maxf(original,shelf),smoothstep(.20,2.0,shore))
+ var mouth_distance:=p.distance_to(OUTLET)
+ if mouth_distance<4.4:
+  var stream:=STREAM.sample(p)
+  var channel: float=(1.-smoothstep(-.05,.65,stream.x))*(1.-smoothstep(1.5,4.4,mouth_distance))
+  # Keep a submerged cut across the shore. Otherwise the shallow shelf becomes a dam.
+  bed=lerpf(bed,minf(bed,stream.y-.38),channel)
+ return bed
+
+static var _coast := PackedVector2Array()
+static var _rim := PackedVector2Array()
+
+static func _growth(deg: float) -> float:
+ var a := fposmod(deg, 360.0)
+ for i in GROW.size() - 1:
+  var s: Array = GROW[i]; var e: Array = GROW[i + 1]
+  if a >= float(s[0]) and a <= float(e[0]):
+   return lerpf(float(s[1]), float(e[1]), smoothstep(float(s[0]), float(e[0]), a))
+ return float(GROW[0][1])
+
+static func coast() -> PackedVector2Array:
+ if _coast.is_empty():
+  for p in Land.data()["background"]["outline"]:
+   _coast.append(Vector2(p[0], p[1]))
+ return _coast
+
+# Outer coastline as a star polygon around the island centre. Each bearing gets
+# the furthest the authored coast reaches in that direction, so the outline is
+# always closed, simple and outside the old island.
+static func rim() -> PackedVector2Array:
+ if not _rim.is_empty():return _rim
+ var points := coast()
+ var radii := PackedFloat32Array()
+ radii.resize(SHORE_STEPS)
+ for b in SHORE_STEPS:
+  var dir := Vector2.from_angle(TAU * b / SHORE_STEPS)
+  var best := 0.0
+  for p in points:
+   best = maxf(best, (p - CENTRE).dot(dir))
+  radii[b] = maxf(best, 8.0)
+ for _pass in 5:
+  var copy := radii.duplicate()
+  for b in SHORE_STEPS:
+   radii[b] = (copy[(b - 1 + SHORE_STEPS) % SHORE_STEPS] + copy[b] * 2.0
+    + copy[(b + 1) % SHORE_STEPS]) * .25
+ var lowest := INF
+ var furthest := 0.0
+ for b in SHORE_STEPS:
+  var dir := Vector2.from_angle(TAU * b / SHORE_STEPS)
+  var growth := _growth(rad_to_deg(TAU * b / SHORE_STEPS))
+  var reach := maxf(radii[b] * growth * MESH_SCALE, 3.0)
+  var limit_x: float=(GRID_MAX.x-2.-CENTRE.x)/dir.x if dir.x>.001 else (GRID_MIN.x+2.-CENTRE.x)/dir.x if dir.x<-.001 else INF
+  var limit_z: float=(GRID_MAX.y-2.-CENTRE.y)/dir.y if dir.y>.001 else (GRID_MIN.y+2.-CENTRE.y)/dir.y if dir.y<-.001 else INF
+  var corner_blend:=clampf(.5+.5*(limit_z-limit_x)/6.,0.,1.)
+  var limit:=minf(limit_x,limit_z)
+  if is_finite(limit_x) and is_finite(limit_z):
+   limit=lerpf(limit_z,limit_x,corner_blend)-6.*corner_blend*(1.-corner_blend)
+  var blend:=clampf(.5+.5*(limit-reach)/4.5,0.,1.)
+  reach=lerpf(limit,reach,blend)-4.5*blend*(1.-blend)
+  lowest = minf(lowest, reach)
+  furthest = maxf(furthest, reach)
+  _rim.append(CENTRE + dir * reach)
+ print("[wilds] outline radius %.1f..%.1f" % [lowest, furthest])
+ return _rim
+
+static func contains(point: Vector2) -> bool:
+ return Geometry2D.is_point_in_polygon(point, rim())
+
+static func _slope(world: Node3D, p: Vector2) -> float:
+ var e := .6
+ var dx: float = world.height_at(p.x - e, p.y) - world.height_at(p.x + e, p.y)
+ var dz: float = world.height_at(p.x, p.y - e) - world.height_at(p.x, p.y + e)
+ return Vector2(dx, dz).length() / (2.0 * e)
+
+static func build(world: Node3D) -> void:
+ var outline := rim()
+ if outline.size() < 8:return
+ # Radial rows share the exact outer vertices with the embankment.
+ var vertices:=PackedVector3Array()
+ var normals:=PackedVector3Array()
+ var uvs:=PackedVector2Array()
+ var indices:=PackedInt32Array()
+ var count:=outline.size()
+ const ROWS:=54
+ var outside_heights:=PackedFloat32Array()
+ for row in ROWS+1:
+  var fraction:=maxf(.0001,float(row)/ROWS)
+  for point in outline:
+   var at:=CENTRE.lerp(point,fraction)
+   var y: float=world.height_at(at.x,at.y)-SURFACE_DROP
+   vertices.append(Vector3(at.x,y,at.y))
+   normals.append(world.meadow_normal(at.x,at.y))
+   uvs.append(at*.15)
+   if row==ROWS:outside_heights.append(y)
+ for row in ROWS:
+  for i in count:
+   var next:=(i+1)%count
+   var a:=row*count+i
+   var b:=(row+1)*count+i
+   var c:=(row+1)*count+next
+   var d:=row*count+next
+   indices.append_array(PackedInt32Array([a,b,c,a,c,d]))
+ var arrays := []
+ arrays.resize(Mesh.ARRAY_MAX)
+ arrays[Mesh.ARRAY_VERTEX] = vertices
+ arrays[Mesh.ARRAY_NORMAL] = normals
+ arrays[Mesh.ARRAY_TEX_UV] = uvs
+ arrays[Mesh.ARRAY_INDEX] = indices
+ var mesh := ArrayMesh.new()
+ mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+ var node := MeshInstance3D.new()
+ node.name = "WildsGround"
+ node.mesh = mesh
+ node.material_override = world.ground_material
+ node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+ world.ground_root.add_child(node)
+ _rim_wall(world,outline,outside_heights)
+ _lake(world)
+
+static func _rim_wall(world: Node3D,outline: PackedVector2Array,heights: PackedFloat32Array) -> void:
+ var tool:=SurfaceTool.new()
+ tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+ var arc:=0.
+ # Grass lip, weathered soil, exposed rock and a wide foot.
+ var profile: Array[Vector2]=[Vector2.ZERO,Vector2(.36,.16),Vector2(.82,.49),Vector2(1.34,1.04),Vector2(1.90,1.85),Vector2(2.63,RIM_DEPTH)]
+ for i in outline.size():
+  var next:=(i+1)%outline.size()
+  var a:=outline[i]
+  var b:=outline[next]
+  var da:=(a-CENTRE).normalized()
+  var db:=(b-CENTRE).normalized()
+  var span:=a.distance_to(b)
+  for k in profile.size()-1:
+   var top:=profile[k];var bottom:=profile[k+1]
+   var a0:=a+da*top.x;var a1:=a+da*bottom.x
+   var b0:=b+db*top.x;var b1:=b+db*bottom.x
+   var points: Array[Vector3]=[
+    Vector3(a0.x,heights[i]-top.y,a0.y),Vector3(b0.x,heights[next]-top.y,b0.y),
+    Vector3(b1.x,heights[next]-bottom.y,b1.y),Vector3(a1.x,heights[i]-bottom.y,a1.y)]
+   var coords: Array[Vector2]=[Vector2(arc,top.y),Vector2(arc+span,top.y),Vector2(arc+span,bottom.y),Vector2(arc,bottom.y)]
+   for j in [0,1,2,0,2,3]:
+    tool.set_uv(coords[j]);tool.add_vertex(points[j])
+  arc+=span
+ tool.generate_normals()
+ var edge:=MeshInstance3D.new()
+ edge.name="WildsRim"
+ edge.mesh=tool.commit()
+ var soil:=ShaderMaterial.new()
+ soil.shader=preload("res://shaders/wilds_edge.gdshader")
+ edge.material_override=soil
+ edge.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+ world.ground_root.add_child(edge)
+
+static func _lake(world: Node3D) -> void:
+ var st:=SurfaceTool.new()
+ st.begin(Mesh.PRIMITIVE_TRIANGLES)
+ var steps:=160
+ var rings:=20
+ for ring in range(rings+1):
+  var radius_factor:=maxf(.0001,float(ring)/rings)
+  for i in steps:
+   var theta:=TAU*i/steps
+   var point:=LAKE_CENTRE+Vector2.from_angle(theta)*lake_radius(theta)*radius_factor
+   var y:=level(point)
+   var depth:=clampf(y-world.height_at(point.x,point.y),0.,2.5)
+   st.set_color(Color(radius_factor,depth/2.5,0.))
+   st.set_uv(point*.16)
+   st.set_normal(Vector3.UP)
+   st.add_vertex(Vector3(point.x,y,point.y))
+ for ring in rings:
+  for i in steps:
+   var next:=(i+1)%steps
+   var a:=ring*steps+i
+   var b:=(ring+1)*steps+i
+   var c:=(ring+1)*steps+next
+   var d:=ring*steps+next
+   for index in [a,b,c,a,c,d]:st.add_index(index)
+ var node:=MeshInstance3D.new()
+ node.name="WildsLake"
+ node.mesh=st.commit()
+ node.material_override=world.lake_water_material
+ node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+ world.add_child(node)
+ _lake_shore(world)
+ _natural_bend(world)
+ _mill_terrace(world)
+
+# A pebbly, planted shoreline sells the water edge better than a bare cut.
+static func _lake_shore(world: Node3D) -> void:
+ var rng := RandomNumberGenerator.new()
+ rng.seed = 771203
+ for i in 44:
+  var theta := TAU * i / 44.0 + rng.randf_range(-.03, .03)
+  var r := lake_radius(theta) + rng.randf_range(.25, .95)
+  var p: Vector2 = LAKE_CENTRE + Vector2(cos(theta), sin(theta)) * r
+  if world.height_at(p.x, p.y) < LAKE_Y + .28:continue
+  # keep the stream mouth clear so lake and creek read as one water body
+  if STREAM.sample(p).x < 1.15:continue
+  if rng.randf() < .30:
+   var bush: Node3D = world.model("bush", world.ground_position(p), rng.randf_range(.42, .72),
+    rng.randf() * TAU)
+   bush.name = "LakeBush%d" % i
+  else:
+   var rock: Node3D = world.model("rock_%d" % (i % 3),
+    world.ground_position(p) - Vector3(0, .05, 0), rng.randf_range(.30, .68), rng.randf() * TAU)
+   rock.scale.y *= .72
+   rock.name = "LakeStone%d" % i
+
+static func dress(world: Node3D, rng: RandomNumberGenerator) -> void:
+ var island := coast()
+ var trees := 0
+ var rocks := 0
+ var limit := 144
+ var centres: Array[Vector2] = []
+ for attempt in 1400:
+  if centres.size() >= 11:break
+  var p := Vector2(rng.randf_range(GRID_MIN.x, GRID_MAX.x),
+   rng.randf_range(GRID_MIN.y, GRID_MAX.y))
+  if not contains(p):continue
+  if Geometry2D.is_point_in_polygon(p, island):continue
+  if in_lake(p):continue
+  var h: float = world.height_at(p.x, p.y)
+  if h < 1.4 or h > 13.0:continue
+  if _slope(world, p) > .50:continue
+  var spaced := true
+  for c in centres:
+   if c.distance_to(p) < 10.0:spaced = false;break
+  if spaced:centres.append(p)
+ for centre in centres:
+  if trees >= limit:break
+  for j in 52:
+   if trees >= limit:break
+   var p: Vector2 = centre + Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * 7.5
+   if not contains(p):continue
+   if Geometry2D.is_point_in_polygon(p, island):continue
+   if in_lake(p):continue
+   var h: float = world.height_at(p.x, p.y)
+   if h < 1.0 or h > 17.0:continue
+   if _slope(world, p) > .78:continue
+   if rng.randf() < .18:continue
+   var size := rng.randf_range(.72, 1.40) * lerpf(1.0, .72, clampf(h / 18.0, 0.0, 1.0))
+   if p.distance_to(world.Layout.MILL)<3.8:continue
+   var tree: Node3D = world.model("oak_%d" % (rng.randi() % 3),
+    world.ground_position(p), size, rng.randf() * TAU)
+   tree.name = "WildsTree%d" % trees
+   for mesh in tree.find_children("*","MeshInstance3D",true,false):
+    mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+   trees += 1
+ for attempt in 2600:
+  if rocks >= 80:break
+  var p := Vector2(rng.randf_range(GRID_MIN.x, GRID_MAX.x),
+   rng.randf_range(GRID_MIN.y, GRID_MAX.y))
+  if not contains(p):continue
+  if Geometry2D.is_point_in_polygon(p, island):continue
+  if in_lake(p):continue
+  var h: float = world.height_at(p.x, p.y)
+  if h < 5.0:continue
+  if _slope(world, p) < .25:continue
+  if rng.randf() < .55:continue
+  var rock: Node3D = world.model("rock_%d" % (rng.randi() % 3),
+   world.ground_position(p) - Vector3(0, .06, 0), rng.randf_range(.55, 1.5), rng.randf() * TAU)
+  rock.name = "WildsRock%d" % rocks
+  rocks += 1
+ print("[wilds] forest patches %d trees %d rocks %d" % [centres.size(), trees, rocks])
+
+ # Sparse woodland sward. The farm keeps its own denser meadow; the far slopes
+ # only need enough tufts to stop the ground reading as bare paint.
+ var harbor_path:=harbor_route()
+ var blade: Mesh = world._short_grass_mesh(8)
+ var chunk_size := 16.0
+ for cz in 6:
+  for cx in 6:
+   var transforms: Array[Transform3D] = []
+   for j in 110:
+    var p := Vector2(GRID_MIN.x + cx * chunk_size + rng.randf() * chunk_size,
+     GRID_MIN.y + cz * chunk_size + rng.randf() * chunk_size)
+    if not contains(p):continue
+    if Geometry2D.is_point_in_polygon(p, island):continue
+    if in_lake(p) or (p.x>-15. and p.x<1. and p.y>-30. and p.y<-6. and harbor_route_distance(p,harbor_path)<1.03):continue
+    var h: float = world.height_at(p.x, p.y)
+    if h < .6 or h > 16.0:continue
+    if _slope(world, p) > .70:continue
+    if rng.randf() > clampf(1.0 - (h - 2.0) / 18.0, .16, .92):continue
+    var size := rng.randf_range(.85, 1.35)
+    transforms.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(
+     Vector3(size, size * .85, size)), Vector3(p.x, h - .006, p.y)))
+   if transforms.is_empty():continue
+   var chunk: MultiMeshInstance3D = world._instances(transforms, blade, world.forest_grass_material, false)
+   chunk.name = "WildsSward_%d_%d" % [cx, cz]
+   chunk.extra_cull_margin = .5
+   world.grass_chunks.append(chunk)
+
+static func shore_point() -> Vector2:
+ var direction:=Vector2.from_angle(LANDING_ANGLE)
+ return LAKE_CENTRE+direction*(lake_radius(LANDING_ANGLE)+2.9)
+
+static func harbor_route() -> PackedVector2Array:
+ var berth:=shore_point()
+ var outward:=Vector2.from_angle(LANDING_ANGLE)
+ return PackedVector2Array([
+  Vector2(-.50,-6.35),Vector2(-2.18,-6.45),Vector2(-2.28,-8.19),Vector2(-2.28,-11.76),Vector2(-2.57,-13.98),
+  Vector2(-3.57,-16.12),berth+outward*3.21,berth+outward*1.58,berth-outward*.18
+ ])
+
+static func harbor_route_distance(point: Vector2,route: PackedVector2Array) -> float:
+ var distance:=INF
+ for i in route.size()-1:
+  var near:=Geometry2D.get_closest_point_to_segment(point,route[i],route[i+1])
+  distance=minf(distance,point.distance_to(near))
+ return distance
+
+static func _natural_bend(world: Node3D) -> void:
+ for i in 24:
+  var theta:=LANDING_ANGLE-.26+i*.023
+  var direction:=Vector2.from_angle(theta)
+  var point:=LAKE_CENTRE+direction*(lake_radius(theta)+.30+sin(i*1.6)*.35)
+  if not contains(point):continue
+  if i%4==0:
+   world.model("bank_reeds",world.ground_position(point),.57+sin(i)*.11,i*.61)
+  elif i%4==1:
+   var stone: Node3D=world.model("rock_%d"%(i%3),world.ground_position(point)-Vector3.UP*.08,.31+i%3*.09,i*.70)
+   stone.scale.y*=.58
+  elif i%4==2:
+   var dry:=point+direction*.82
+   world.model("woodland_fern",world.ground_position(dry),.55,i*.85)
+ var outline:=rim()
+ for i in range(9,outline.size(),17):
+  var point: Vector2=outline[i].lerp(CENTRE,.052+sin(i*.2)*.013)
+  if in_lake_margin(point,1.0):continue
+  var stone: Node3D=world.model("rock_%d"%(i%3),world.ground_position(point)-Vector3.UP*.10,.45+.12*sin(i),i*.7)
+  stone.scale*=Vector3(1.30,.63,.81)
+  var inward:=point.lerp(CENTRE,.026)
+  world.model("woodland_fern",world.ground_position(inward),.55,i*.31)
+
+static func _mill_terrace(world: Node3D) -> void:
+ var mill: Vector2=world.Layout.MILL
+ for i in 11:
+  var angle:=.22+float(i)*.45
+  var radius:=2.0+sin(i*1.2)*.18
+  var p:=mill+Vector2.from_angle(angle)*radius
+  if p.y>mill.y+.85 and absf(p.x-mill.x)<1.25:continue
+  var rock: Node3D=world.model("rock_%d"%(i%3),world.ground_position(p)-Vector3.UP*.18,.56+i%4*.085,-angle+.3)
+  rock.name="MillTerraceStone%d"%i
+  rock.scale*=Vector3(1.50,.67,.72)
+ for centre in [mill+Vector2(-2.75,1.6),Vector2(-30.1,-12.8),Vector2(-31.8,-19.3),Vector2(20.7,-23.3)]:
+  for i in 5:
+   var p: Vector2=centre+Vector2.from_angle(i*2.4)*(.40+i*.27)
+   if in_lake_margin(p,.4) or not contains(p):continue
+   world.model("woodland_flowers" if i%2==0 else "woodland_fern",world.ground_position(p),.45+i*.055,i*.78)
+ var lookout:=Vector2(-29.2,-14.5)
+ world.model("bench",world.ground_position(lookout),.84,2.45)
+ world.model("forest_log",world.ground_position(lookout+Vector2(-1.7,-.95)),.76,.38)
