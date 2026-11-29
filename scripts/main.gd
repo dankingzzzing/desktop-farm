@@ -185,10 +185,13 @@ func fit_window_to_screen() -> void:
   window.position=usable.position+(usable.size-window.get_size_with_decorations())/2+inset
 
 func _sync_animals() -> void:
- _residents_dirty = true
+ var live_ids: Dictionary = {}
+ for record in Farm.animals:
+  live_ids[int(record["id"])] = true
  var ordinals: Dictionary={}
  for old in residents.get_children():
-  if Farm.get_animal(old.animal_id).is_empty():
+  if not live_ids.has(old.animal_id):
+   _residents_dirty = true
    if selected==old:_select(null)
    residents.remove_child(old);old.queue_free()
  for i in Farm.animals.size():
@@ -206,6 +209,7 @@ func _sync_animals() -> void:
    previous=old.position;previous_yaw=old.visual.rotation.y
    if selected==old:_select(null)
    residents.remove_child(old);old.queue_free()
+  _residents_dirty = true
   var animal:=AnimalScript.new();animal.name=label
   residents.add_child(animal);animal.setup(record,world,i)
   if previous.is_finite() and animal.pasture.has_point(Vector2(previous.x,previous.z)) and world.animal_point_clear(record["type"],Vector2(previous.x,previous.z),animal.radius) and animal.spacing.clear(previous,previous_yaw,.035):

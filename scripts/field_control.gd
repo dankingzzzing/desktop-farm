@@ -216,20 +216,24 @@ func step(axis: Vector2,delta: float,sprint: bool=false) -> void:
  velocity=velocity.move_toward(wanted,delta*(8.0 if axis!=Vector2.ZERO else 11.))
  var movement:=velocity*minf(.05,delta)
  var next:=old
+ var next_height := NAN
  var slices:=maxi(1,ceili(movement.length()/.065))
  for i in slices:
   for offset in [Vector2(movement.x,0)/slices,Vector2(0,movement.y)/slices]:
    if offset==Vector2.ZERO:continue
    var proposed: Vector2=next+offset
    if not _clear(proposed,next):continue
-   if absf(floor_height(proposed)-floor_height(next))>.28:continue
+   if is_nan(next_height):next_height=floor_height(next)
+   var proposed_height := floor_height(proposed)
+   if absf(proposed_height-next_height)>.28:continue
    next=proposed
+   next_height=proposed_height
  var travel:=old.distance_to(next)
  if travel>0.0001:
   var displacement:=next-old
   heading=lerp_angle(heading,atan2(displacement.x,displacement.y),1.-exp(-delta*16.))
   rotation.y=heading
-  position=Vector3(next.x,floor_height(next),next.y)
+  position=Vector3(next.x,next_height,next.y)
  action_left=maxf(0.,action_left-delta)
  var progress:=1.-action_left/action_duration if action_left>0. else 0.
  if not in_pig_pen():avatar.knife_drawn=false

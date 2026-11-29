@@ -1025,8 +1025,21 @@ func animal_sleep_target(type: String,ordinal: int,radius: float) -> Vector3:
  return rain_shelters.target(type,ordinal,radius)
 
 func structure_obstacles(type: String,radius: float) -> Array[Rect2]:
- var cache_key="%s/%.5f"%[type,radius]
- if _obstacle_cache.has(cache_key):return _obstacle_cache[cache_key].duplicate()
+ var rectangles: Array[Rect2] = _obstacle_profile(type,radius)["rectangles"]
+ return rectangles.duplicate()
+
+func _obstacle_profile(type: String,radius: float) -> Dictionary:
+ if not _obstacle_cache.has(type):_obstacle_cache[type] = {}
+ var profiles: Dictionary = _obstacle_cache[type]
+ if not profiles.has(radius):
+  var rectangles := _build_structure_obstacles(type,radius)
+  var boxes: Array[AABB] = []
+  for rectangle in rectangles:
+   boxes.append(_route_box(rectangle))
+  profiles[radius] = {"rectangles":rectangles,"boxes":boxes}
+ return profiles[radius]
+
+func _build_structure_obstacles(type: String,radius: float) -> Array[Rect2]:
  var result: Array[Rect2] = []
  if type!="duck":
   var pasture=animal_bounds(type,radius)
@@ -1047,24 +1060,21 @@ func structure_obstacles(type: String,radius: float) -> Array[Rect2]:
    var entry: float = home["entry"]*.5
    var pieces := [Rect2(anchor+Vector2(-half,-.04),Vector2(home["width"],.08)),Rect2(anchor+Vector2(-half,0),Vector2(.08,depth)),Rect2(anchor+Vector2(half-.08,0),Vector2(.08,depth)),Rect2(anchor+Vector2(-half,depth-.045),Vector2(half-entry,.09)),Rect2(anchor+Vector2(entry,depth-.045),Vector2(half-entry,.09))]
    for footprint in pieces:result.append(footprint.grow(radius+.015))
-  _obstacle_cache[cache_key]=result.duplicate();return result
- if not Layout.SHELTERS.has(zone):
-  _obstacle_cache[cache_key]=result.duplicate();return result
- var data: Dictionary = Layout.SHELTERS[zone]
- var anchor: Vector2 = data["position"]
- var clearance := radius+.035
- for local in data["blocked"]:
-  var footprint: Rect2 = local
-  footprint.position += anchor
-  result.append(footprint.grow(clearance))
- _obstacle_cache[cache_key]=result.duplicate()
+ elif Layout.SHELTERS.has(zone):
+  var data: Dictionary = Layout.SHELTERS[zone]
+  var anchor: Vector2 = data["position"]
+  var clearance := radius+.035
+  for local in data["blocked"]:
+   var footprint: Rect2 = local
+   footprint.position += anchor
+   result.append(footprint.grow(clearance))
  return result
 
 func animal_point_clear(type: String,point: Vector2,radius: float) -> bool:
  if not vegetation_clear(point,radius):return false
  if type=="goata" and not preload("res://scripts/compact_land.gd").contains(point):return false
  if type=="duck" and not duck_waterways.allowed(point,radius):return false
- for rectangle in structure_obstacles(type,radius):
+ for rectangle in _obstacle_profile(type,radius)["rectangles"]:
   if rectangle.has_point(point):return false
  return true
 
@@ -1081,7 +1091,7 @@ func animal_free_point(type: String,point: Vector2,radius: float) -> Vector2:
  if animal_point_clear(type,p,radius):return p
  if type=="duck":return duck_waterways.nearest(p,radius)
  var candidates: Array[Vector2] = []
- for rectangle in structure_obstacles(type,radius):
+ for rectangle in _obstacle_profile(type,radius)["rectangles"]:
   candidates.append(Vector2(rectangle.position.x-.01,p.y))
   candidates.append(Vector2(rectangle.end.x+.01,p.y))
   candidates.append(Vector2(p.x,rectangle.position.y-.01))
@@ -1118,14 +1128,15 @@ func animal_roam_target(type: String,radius: float,rng: RandomNumberGenerator) -
  return ground_position(animal_free_point(type,point,radius))
 
 func animal_segment_clear(type: String,a: Vector2,b: Vector2,radius: float) -> bool:
- if not animal_point_clear(type,a,radius) or not animal_point_clear(type,b,radius):return false
+ return animal_point_clear(type,a,radius) and _segment_from_clear_point(type,a,b,radius)
+
+func _segment_from_clear_point(type: String,a: Vector2,b: Vector2,radius: float) -> bool:
+ if not animal_point_clear(type,b,radius):return false
  if type=="duck":
-  for i in range(1,ceili(a.distance_to(b)/.20)):
-   if not animal_point_clear(type,a.lerp(b,float(i)/ceili(a.distance_to(b)/.20)),radius):return false
- for rectangle in structure_obstacles(type,radius):
-  var box:=AABB(Vector3(rectangle.position.x,-2,rectangle.position.y),Vector3(rectangle.size.x,4,rectangle.size.y))
-  if box.intersects_segment(Vector3(a.x,0,a.y),Vector3(b.x,0,b.y))!=null:return false
- return true
+  var steps := ceili(a.distance_to(b)/.20)
+  for i in range(1,steps):
+   if not animal_point_clear(type,a.lerp(b,float(i)/steps),radius):return false
+ return _route_segment(a,b,_obstacle_profile(type,radius)["boxes"])
 
 func animal_route(type: String,start: Vector3,goal: Vector3,radius: float,body_obstacles: Array[Rect2]=[]) -> Array[Vector3]:
  var a := Vector2(start.x,start.z)
@@ -1133,10 +1144,15 @@ func animal_route(type: String,start: Vector3,goal: Vector3,radius: float,body_o
  var result: Array[Vector3] = []
  if type=="duck":
   return duck_waterways.route(a,b,radius)
- var rectangles:=structure_obstacles(type,radius)
- rectangles.append_array(body_obstacles)
- var boxes: Array[AABB]=[]
- for r in rectangles:boxes.append(AABB(Vector3(r.position.x,-2,r.position.y),Vector3(r.size.x,4,r.size.y)))
+ var profile := _obstacle_profile(type,radius)
+ var rectangles: Array[Rect2] = profile["rectangles"]
+ var boxes: Array[AABB] = profile["boxes"]
+ if not body_obstacles.is_empty():
+  rectangles = rectangles.duplicate()
+  rectangles.append_array(body_obstacles)
+  boxes = boxes.duplicate()
+  for rectangle in body_obstacles:
+   boxes.append(_route_box(rectangle))
  if not animal_point_clear(type,a,radius):
   a=animal_free_point(type,a,radius)
   result.append(ground_position(a))
@@ -1151,14 +1167,19 @@ func animal_route(type: String,start: Vector3,goal: Vector3,radius: float,body_o
   for corner in [r.position,Vector2(r.end.x,r.position.y),r.end,Vector2(r.position.x,r.end.y)]:
    if seen.has(corner) or not pasture.has_point(corner) or not animal_point_clear(type,corner,radius):continue
    seen[corner]=true;points.append(corner)
+ var to_goal := PackedFloat64Array()
+ to_goal.resize(points.size())
+ for i in points.size():
+  to_goal[i] = points[i].distance_to(b)
  var cost:=PackedFloat32Array();cost.resize(points.size());cost.fill(INF);cost[0]=0
  var previous:=PackedInt32Array();previous.resize(points.size());previous.fill(-1)
  var visited:=PackedByteArray();visited.resize(points.size())
  for attempt in points.size():
   var current: int=-1;var best:=INF
   for i in points.size():
-   var score: float=cost[i]+points[i].distance_to(b)
-   if visited[i]==0 and score<best:current=i;best=score
+   if visited[i]!=0:continue
+   var score: float=cost[i]+to_goal[i]
+   if score<best:current=i;best=score
   if current<0:break
   if current==1:break
   visited[current]=1
@@ -1193,21 +1214,28 @@ func _warehouse_lab_hatch(warehouse: Vector3) -> void:
  craft.box(Vector3(-.12,.15,.11),Vector3(.13,.04,.022),"LabHatchInlay",Color("8ba778"))
  craft.mount(hatch)
 
+func _route_box(rectangle: Rect2) -> AABB:
+ return AABB(Vector3(rectangle.position.x,-2,rectangle.position.y),Vector3(rectangle.size.x,4,rectangle.size.y))
+
 func _route_segment(a: Vector2,b: Vector2,boxes: Array[AABB]) -> bool:
+ var start := Vector3(a.x,0,a.y)
+ var finish := Vector3(b.x,0,b.y)
  for box in boxes:
-  if box.intersects_segment(Vector3(a.x,0,a.y),Vector3(b.x,0,b.y))!=null:return false
+  if box.intersects_segment(start,finish)!=null:return false
  return true
 
 func animal_step(type: String,start: Vector3,next: Vector3,radius: float) -> Vector3:
  var from := Vector2(start.x,start.z)
+ var destination := Vector2(next.x,next.z)
  if not animal_point_clear(type,from,radius):
-  var destination:=Vector2(next.x,next.z)
-  if _obstacle_penetration(destination,structure_obstacles(type,radius))<_obstacle_penetration(from,structure_obstacles(type,radius)):return next
- if animal_segment_clear(type,from,Vector2(next.x,next.z),radius):return next
+  var rectangles: Array[Rect2] = _obstacle_profile(type,radius)["rectangles"]
+  if _obstacle_penetration(destination,rectangles)<_obstacle_penetration(from,rectangles):return next
+  return start
+ if _segment_from_clear_point(type,from,destination,radius):return next
  var slide_z := Vector3(start.x,next.y,next.z)
- if animal_segment_clear(type,from,Vector2(slide_z.x,slide_z.z),radius):return slide_z
+ if _segment_from_clear_point(type,from,Vector2(slide_z.x,slide_z.z),radius):return slide_z
  var slide_x := Vector3(next.x,next.y,start.z)
- if animal_segment_clear(type,from,Vector2(slide_x.x,slide_x.z),radius):return slide_x
+ if _segment_from_clear_point(type,from,Vector2(slide_x.x,slide_x.z),radius):return slide_x
  return start
 
 func _obstacle_penetration(p: Vector2,rectangles: Array[Rect2]) -> float:

@@ -72,6 +72,8 @@ static func ground_level(point: Vector2,current: float) -> float:
  # A broad bank connects the excavated bed to the hill. Blending directly
  # into the full hill height within 62 cm made an almost vertical green wall.
  var bank:=lerpf(field.y+.14,current,smoothstep(.10,2.6,d))
+ # The bank has full weight beyond the channel blend.
+ if d>=.62:return bank
  # A rounded deep channel with shallow margins. Keep the authored descending
  # surface and the common pond inlet unchanged; only the bed is excavated.
  var deep:=exp(-pow((point.y+21.5)/1.7,2))+exp(-pow((point.y+11.7)/1.4,2))+exp(-pow((point.y+3.2)/1.35,2))
