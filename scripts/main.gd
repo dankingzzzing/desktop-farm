@@ -35,6 +35,7 @@ var action_feedback: Node3D
 var harvest_fx: Control
 var recipe_discovery: Control
 var field_control: Node3D
+var moon_expedition: Node3D
 var fishing: Node3D
 var _hd_fullscreen:=false
 var intro: CanvasLayer
@@ -97,6 +98,9 @@ func _ready() -> void:
  fishing=preload("res://scripts/fishing.gd").new()
  add_child(fishing);fishing.setup(self)
  field_control.setup_prompt()
+ moon_expedition=preload("res://scripts/moon_expedition.gd").new()
+ add_child(moon_expedition)
+ moon_expedition.setup(self)
  hud.desktop_requested.connect(toggle_desktop)
  hud.fullscreen_requested.connect(toggle_fullscreen)
  hud.zoom_requested.connect(zoom)
@@ -134,6 +138,7 @@ func _ready() -> void:
   play_prologue()
  await get_tree().process_frame
  if Farm.offline_report != "":hud.show_toast(Farm.offline_report)
+ elif Farm.moon_story.stage(Farm)==Farm.moon_story.Stage.LETTER:hud.show_toast("信箱里有一封月亮寄来的信。")
  elif not Farm.tasks["reward"]:hud.show_toast("欢迎回家。先添点牧草，再收下今天的小礼物吧")
 func _show_loading() -> void:
  _loading=CanvasLayer.new()
@@ -262,7 +267,7 @@ func toggle_fullscreen() -> void:
 
 func _process(delta: float) -> void:
  if not _world_ready:return
- if intro and intro.active:return
+ if (intro and intro.active) or hud.moonrise.visible or moon_expedition.active:return
  if field_control.active:
   var axis:=Vector2.ZERO
   var can_move: bool=get_window().has_focus() and not Farm.paused and not hud.modal_open() and not decorating.active
@@ -308,6 +313,16 @@ func _notification(what: int) -> void:
 
 func _input(event: InputEvent) -> void:
  if not _world_ready:return
+ if moon_expedition.active:
+  moon_expedition.handle_input(event)
+  return
+ if hud.moonrise.visible:
+  if event is InputEventKey and event.pressed and not event.echo:
+   match event.keycode:
+    KEY_ESCAPE,KEY_ENTER,KEY_SPACE:hud.moonrise.finish()
+    KEY_F11:toggle_fullscreen()
+   get_viewport().set_input_as_handled()
+  return
  if hud.kitchen_ui.steps.visible:
   if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_F11:
    toggle_fullscreen()
@@ -385,7 +400,7 @@ func _input(event: InputEvent) -> void:
   get_window().position = _window_origin+DisplayServer.mouse_get_position()-_drag_origin
 
 func _unhandled_input(event: InputEvent) -> void:
- if not _world_ready:return
+ if not _world_ready or moon_expedition.active:return
  if fishing.stage!=fishing.Stage.IDLE or hud.modal_open() or decorating and decorating.active or intro and intro.active:return
  if event is InputEventMouseButton and event.pressed:
   match event.button_index:
@@ -455,7 +470,7 @@ func _pick_observation(screen: Vector2) -> void:
   if picked_prop.begins_with("WorkingBeehive_"):Farm.apiary.collect(Farm,int(picked_prop.trim_prefix("WorkingBeehive_")));return
   if picked_prop=="WarehouseLabHatch":hud.lab_ui.open();return
   if picked_prop=="GardenKitchenModel":hud.kitchen_ui.open();return
-  if picked_prop=="EntranceMailbox":hud.town_ui.open("daily");return
+  if picked_prop=="EntranceMailbox":hud.town_ui.open_mailbox();return
   hud._shop_tab=2;hud.toggle_shop();return
  var care: Dictionary = world.garden.care_hit(origin,direction)
  if not care.is_empty() and float(care["distance"])<nearest:

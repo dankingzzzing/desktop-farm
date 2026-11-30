@@ -22,6 +22,7 @@ var velocity:=Vector2.ZERO
 var solids: Array[Rect2]=[]
 var pens: Dictionary={}
 var mailbox: Node3D
+var story_pickup: Node3D
 var lab_hatch: Node3D
 var held: Node3D
 var held_origin:=Vector3.ZERO
@@ -47,6 +48,7 @@ func setup(owner: Node3D) -> void:
  add_child(avatar);avatar.build()
  position=world.ground_position(SPAWN)
  mailbox=world.get_node_or_null("EntranceMailbox")
+ story_pickup=world.get_node_or_null("DeliveryPickup")
  lab_hatch=world.get_node_or_null("WarehouseLabHatch")
  for label in ["Farmhouse","FarmWarehouse","Windmill","EntranceMailbox","WorkingBeehive_0","WorkingBeehive_1","Home_cat","Home_dog","Home_duck"]:
   var prop:=world.get_node_or_null(label) as Node3D
@@ -263,6 +265,9 @@ func _nearest_interaction() -> Dictionary:
   return {"kind":"boat","point":jetty+Vector3.UP*.42,"label":"登上划艇"}
  var best: Dictionary={}
  var score:=INF
+ if is_instance_valid(story_pickup) and story_pickup.visible and can_reach(story_pickup.position,1.55) and Farm.moon_story.destination(Farm)!="":
+  best={"kind":"moon_route","point":story_pickup.position+Vector3.UP*.82,"label":"打开远征路线"}
+  score=_rank(story_pickup.position)-.24
  if is_instance_valid(lab_hatch) and position.z>lab_hatch.position.z and can_reach(lab_hatch.position,1.86):
   best={"kind":"lab","point":lab_hatch.position+Vector3.UP*.26,"label":"打开实验室"}
   score=_rank(lab_hatch.position)-.30
@@ -367,7 +372,8 @@ func interact() -> void:
   "animal":gather_animal(item["id"])
   "nest":_queue_gather("gather",func():Farm.collect_nest(item["id"]))
   "fish":game.fishing.start(item["spot"])
-  "mail":game.hud.town_ui.open("daily")
+  "mail":game.hud.town_ui.open_mailbox()
+  "moon_route":game.hud.town_ui.open("moon")
   "lab":game.hud.lab_ui.open()
   "kitchen":game.hud.kitchen_ui.open()
   "hive":

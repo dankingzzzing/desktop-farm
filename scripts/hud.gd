@@ -31,6 +31,9 @@ var toast_timer: float = 0.0
 var detail: PanelContainer
 var kitchen_ui: Node
 var town_ui: Node
+var moonrise: ColorRect
+var moon_shortcut: Button
+var daily_heading: Label
 var animal_portrait: TextureRect
 var animal_nickname: Label
 var process_button: Button
@@ -125,9 +128,12 @@ func build() -> void:
  journal_button=button(management,"牧场小日记",func():journal_ui.open(),"basket",Vector2(190,44))
  journal_button.name="OpenRanchJournal"
  town_ui=preload("res://scripts/town_ui.gd").new();add_child(town_ui);town_ui.build(self)
+ moonrise=preload("res://scripts/moonrise.gd").new()
+ add_child(moonrise)
+ moonrise.setup(self)
  var story=button(management,"溪谷复兴",func():journal_ui.open_campaign(),"leaf",Vector2(190,42));story.name="OpenValleyStory"
  var market=button(management,"行情走势",func():town_ui.open("market"),"coin",Vector2(190,42));market.name="OpenMarketQuotes"
- var town=button(management,"信箱 · 报纸",func():town_ui.open("daily"),"",Vector2(190,42));town.name="OpenTownNewspaper"
+ var town=button(management,"信箱 · 报纸",town_ui.open_mailbox,"",Vector2(190,42));town.name="OpenTownNewspaper"
  kitchen_ui=preload("res://scripts/kitchen_ui.gd").new();add_child(kitchen_ui);kitchen_ui.build(self)
  var kitchen=button(management,"林间小厨房",func():kitchen_ui.open(),"",Vector2(190,42));kitchen.name="OpenKitchen"
  lab_ui=preload("res://scripts/lab_ui.gd").new();add_child(lab_ui);lab_ui.build(self)
@@ -357,18 +363,20 @@ func _toolbar() -> void:
  hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 func _task_card() -> void:
- tutorial = panel(root,Vector2(218,112))
+ tutorial = panel(root,Vector2(218,122))
  var compact:=style();compact.content_margin_left=12;compact.content_margin_right=12;compact.content_margin_top=10;compact.content_margin_bottom=10
  tutorial.add_theme_stylebox_override("panel",compact)
  tutorial.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
  tutorial.offset_left = 26
  tutorial.offset_right = 244
- tutorial.offset_top = -238
+ tutorial.offset_top = -248
  tutorial.offset_bottom = -126
  var v := VBoxContainer.new()
  v.add_theme_constant_override("separation",5)
  tutorial.add_child(v)
- text(v,"慢慢来，就很好",16)
+ daily_heading=text(v,"慢慢来，就很好",16)
+ moon_shortcut=button(v,"月亮来信",func():town_ui.open("moon"),"moon",Vector2(0,30))
+ moon_shortcut.name="OpenMoonLetter"
  task_label = text(v,"今天的三件小事",12,MUTED)
  task_detail = text(v,"○ 添牧草   ○ 加清水   ○ 收一次获",11)
  ready_label = text(v,"9 份小确幸可以收获",12,GREEN)
@@ -646,6 +654,10 @@ func select_animal(id: int) -> void:
 
 func refresh() -> void:
  if not root:return
+ var moon_hint: String=Farm.moon_story.shortcut_text(Farm)
+ moon_shortcut.visible=not moon_hint.is_empty()
+ if moon_shortcut.visible and moon_shortcut.text!=moon_hint:moon_shortcut.text=moon_hint
+ daily_heading.visible=not moon_shortcut.visible
  if journal_button:journal_button.text="Lv.%d · 订单与布置"%Farm.journey.level()
  money.text = str(Farm.coins)
  supplies.text = "%d  ·  种子 %d" % [Farm.feed,Farm.seeds]
@@ -730,6 +742,7 @@ func toggle_help() -> void:
   _modal_backdrop.show()
 
 func close_modals() -> void:
+ if moonrise and moonrise.visible:moonrise.finish()
  if management_scroll and management_scroll.visible:set_management(false)
  shop.hide()
  settings.hide()
@@ -749,7 +762,7 @@ func close_modals() -> void:
 
 func modal_open() -> bool:
  var fishing: Node3D=get_parent().fishing
- return (lab_ui and lab_ui.panel.visible) or (fishing and fishing.ui and (fishing.ui.book.visible or fishing.ui.merchant.visible)) or (kitchen_ui!=null and kitchen_ui.panel.visible) or (town_ui!=null and (town_ui.panel.visible or town_ui.market_panel.visible)) or (journal_ui!=null and journal_ui.panel.visible) or (actions!=null and actions.is_open()) or shop.visible or settings.visible or help_panel.visible or (field_ui!=null and (field_ui.plot_panel.visible or field_ui.book_panel.visible))
+ return (moonrise and moonrise.visible) or (lab_ui and lab_ui.panel.visible) or (fishing and fishing.ui and (fishing.ui.book.visible or fishing.ui.merchant.visible)) or (kitchen_ui!=null and kitchen_ui.panel.visible) or (town_ui!=null and (town_ui.panel.visible or town_ui.market_panel.visible)) or (journal_ui!=null and journal_ui.panel.visible) or (actions!=null and actions.is_open()) or shop.visible or settings.visible or help_panel.visible or (field_ui!=null and (field_ui.plot_panel.visible or field_ui.book_panel.visible))
 
 func toggle_pause() -> void:
  Farm.paused = not Farm.paused

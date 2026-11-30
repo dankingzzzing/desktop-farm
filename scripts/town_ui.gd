@@ -2,6 +2,7 @@ extends Node
 
 const Catalog=preload("res://scripts/market_catalog.gd")
 const Art=preload("res://scripts/cartoon_art.gd")
+const MoonLetter=preload("res://scripts/moon_letter.gd")
 const INK=Color("242424")
 const GREY=Color("5b5b5b")
 var hud: CanvasLayer
@@ -21,6 +22,9 @@ var issue_id=""
 var dish_id: String=""
 var dish_tab: Button
 var dish_clock: Label
+var moon_tab: Button
+var newspaper_tools: HBoxContainer
+var moon_letter := MoonLetter.new()
 var _stamp=""
 var _rendering=false
 var serif: Font
@@ -29,15 +33,18 @@ func build(owner_hud: CanvasLayer):
  hud=owner_hud;serif=load("res://assets/ui/fonts/LXGWWenKaiScreen.ttf");headline_font=load("res://assets/ui/fonts/ZCOOLKuaiLe-Regular.ttf")
  panel=_window("NewspaperReader","溪谷市 · 信箱与报纸")
  var body=panel.get_child(0)
+ moon_letter.setup(hud)
  var tabs=HBoxContainer.new();tabs.add_theme_constant_override("separation",10);body.add_child(tabs)
+ moon_tab=hud.button(tabs,"月亮来信",func():tab="moon";refresh(true),"",Vector2(188,40))
+ moon_tab.name="MoonLetterTab"
+ dish_tab=hud.button(tabs,"料理委托",func():tab="dish";dish_id="";refresh(true),"",Vector2(188,40))
  for spec in [["daily","每日晨报"],["weekly","经营周刊"],["archive","往期报纸"]]:
   var key: String=spec[0]
-  hud.button(tabs,spec[1],func():tab=key;issue_id="";refresh(true),"",Vector2(227,40))
- dish_tab=hud.button(tabs,"料理委托",func():tab="dish";dish_id="";refresh(true),"",Vector2(227,40))
- var zooms=HBoxContainer.new();body.add_child(zooms)
- hud.text(zooms,"黑白手绘 · 慢慢读今天的荒唐事",17,hud.MUTED).size_flags_horizontal=Control.SIZE_EXPAND_FILL
- hud.button(zooms,"字大一点",func():print_zoom=minf(1.25,print_zoom+.1);refresh(true),"",Vector2(128,32))
- hud.button(zooms,"字小一点",func():print_zoom=maxf(.95,print_zoom-.1);refresh(true),"",Vector2(128,32))
+  hud.button(tabs,spec[1],func():tab=key;issue_id="";refresh(true),"",Vector2(178,40))
+ newspaper_tools=HBoxContainer.new();body.add_child(newspaper_tools)
+ hud.text(newspaper_tools,"黑白手绘 · 慢慢读今天的荒唐事",17,hud.MUTED).size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ hud.button(newspaper_tools,"字大一点",func():print_zoom=minf(1.25,print_zoom+.1);refresh(true),"",Vector2(128,32))
+ hud.button(newspaper_tools,"字小一点",func():print_zoom=maxf(.95,print_zoom-.1);refresh(true),"",Vector2(128,32))
  paper_content=_scroll(body)
  market_panel=_window("CommodityMarket","溪谷市集 · 每日行情")
  market_panel.custom_minimum_size=Vector2(1180,750);market_panel.offset_left=-590;market_panel.offset_right=590;market_panel.offset_top=-375;market_panel.offset_bottom=375
@@ -54,6 +61,9 @@ func _scroll(parent: Node) -> VBoxContainer:
  var scroll=ScrollContainer.new();scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL;scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;parent.add_child(scroll)
  var box=VBoxContainer.new();box.size_flags_horizontal=Control.SIZE_EXPAND_FILL;box.custom_minimum_size.x=984;box.add_theme_constant_override("separation",12);scroll.add_child(box);return box
 
+func open_mailbox() -> void:
+ open("moon" if not Farm.moon_story.shortcut_text(Farm).is_empty() else "daily")
+
 func open(which: String="daily"):
  hud.close_modals();hud.toast.hide();tab=which;issue_id=""
  if which=="market":market_panel.show();hud.present_panel(market_panel)
@@ -64,12 +74,19 @@ func open(which: String="daily"):
 func refresh(force: bool=false):
  if not panel or not (panel.visible or market_panel.visible) or _rendering:return
  dish_tab.text="料理委托 · 未读" if Farm.dish_mail.unread()>0 else "料理委托"
- var stamp=JSON.stringify([dish_id,Farm.dish_mail.data if tab=="dish" else {},Farm.inventory_lots if tab=="dish" else {},Farm.delivery.is_empty(),Farm.day,Farm.coins if market_panel.visible else -1,tab,commodity,category,chart_span,issue_id,Farm.market.unread(),Farm.inventory if market_panel.visible else {},Farm.delivery.is_empty() if market_panel.visible else false,print_zoom])
+ moon_tab.text=moon_letter.tab_text()
+ newspaper_tools.visible=tab!="moon"
+ var stamp: String
+ if tab=="moon":
+  stamp=JSON.stringify([tab,moon_letter.snapshot()])
+ else:
+  stamp=JSON.stringify([dish_id,Farm.dish_mail.data if tab=="dish" else {},Farm.inventory_lots if tab=="dish" else {},Farm.delivery.is_empty(),Farm.day,Farm.coins if market_panel.visible else -1,tab,commodity,category,chart_span,issue_id,Farm.market.unread(),Farm.inventory if market_panel.visible else {},Farm.delivery.is_empty() if market_panel.visible else false,print_zoom])
  if not force and stamp==_stamp:return
  dish_clock=null
  _stamp=stamp;_rendering=true;content=market_content if market_panel.visible else paper_content
  for c in content.get_children():content.remove_child(c);c.queue_free()
  if market_panel.visible:_market()
+ elif tab=="moon":moon_letter.build(content)
  elif tab=="dish":_dish_mail()
  elif tab=="archive":_archive()
  else:_paper()
@@ -155,7 +172,7 @@ func _drawing(parent: Node,index: int,width: float,height: float):
  var ink=ShaderMaterial.new();ink.shader=load("res://shaders/newspaper_ink.gdshader");art.material=ink;parent.add_child(art)
 
 func fit_paper():
- var height=880. if get_window().size.y>=900 else 720.
+ var height:=650. if tab=="moon" else (880. if get_window().size.y>=900 else 720.)
  panel.custom_minimum_size.y=height;panel.offset_top=-height*.5;panel.offset_bottom=height*.5
 
 func _article(parent: Node,story: Dictionary,number: int):
@@ -257,6 +274,9 @@ func _dish_mail() -> void:
  hud.button(content,"稍后处理" if row.state=="pending" else "返回邮件列表",func():dish_id="";refresh(true),"",Vector2(240,42))
 
 func _process(_delta: float) -> void:
+ if tab=="moon":
+  if panel.visible:moon_letter.update_clock()
+  return
  if not is_instance_valid(dish_clock) or not dish_clock.is_visible_in_tree():return
  var row: Dictionary=Farm.dish_mail.order(dish_id)
  if row.is_empty():return

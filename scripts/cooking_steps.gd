@@ -64,6 +64,7 @@ var instructions: Label
 var next_button: Button
 var game: Control
 var waiting := false
+var _reveal_dish := false
 
 func setup(owner: CanvasLayer) -> void:
  hud=owner
@@ -104,7 +105,7 @@ func _fit_card() -> void:
  card.scale=Vector2.ONE*ui_scale
  card.position=(size-natural*ui_scale)*.5
 
-func begin(key: String,count: int) -> bool:
+func begin(key: String,count: int,reveal_dish: bool=false) -> bool:
  if visible or not RECIPES.has(key):return false
  ticket=Farm.kitchen.begin_manual(Farm,key,count)
  if ticket==null:
@@ -113,6 +114,7 @@ func begin(key: String,count: int) -> bool:
  var focus=get_viewport().gui_get_focus_owner()
  if focus:focus.release_focus()
  recipe=key
+ _reveal_dish=reveal_dish
  amount=count
  stage=0
  scores.clear()
@@ -127,7 +129,7 @@ func _show_stage() -> void:
  result_panel.hide()
  instructions.show()
  var spec: Dictionary=RECIPES[recipe][stage]
- var dish: String=Farm.PRODUCTS[recipe]["name"] if Farm.kitchen.is_known(Farm,recipe) else "神秘的一锅"
+ var dish: String=Farm.PRODUCTS[recipe]["name"] if _reveal_dish or Farm.kitchen.is_known(Farm,recipe) else "神秘的一锅"
  heading.text="%s · %d 份"%[dish,amount]
  var count: int=RECIPES[recipe].size()
  progress_label.text="%s  %d / %d   %s%s%s"%[TITLES[spec.kind],stage+1,count,"● ".repeat(stage),"◉ ","○ ".repeat(count-stage-1)]

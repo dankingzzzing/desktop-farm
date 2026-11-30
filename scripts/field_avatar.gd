@@ -328,6 +328,9 @@ func animate(delta: float,motion: Vector3,carrying: bool,gesture: String,action:
      arms[index].rotation.y=pull.x*.53
      arms[index].rotation.z+=pull.x*.25
      arms[index].rotation.x+=pull.y*.31-effort*.17
+  elif gesture=="expedition_swing" and index==1:
+   arms[index].rotation=Vector3(-.82-1.12*pose,-.52+action*1.0,-.33)
+   elbows[index].rotation.x=-.51-.36*pose
   elif gesture in ["harvest","gather","work"]:
    arms[index].rotation.x-=pose*(1.04 if index==1 else .70)
    elbows[index].rotation.x-=pose*.43

@@ -24,6 +24,7 @@ var kitchen=preload("res://scripts/farm_kitchen.gd").new()
 var market=preload("res://scripts/town_market.gd").new()
 var rabbit_breed_day: int=-1
 var campaign=preload("res://scripts/valley_campaign.gd").new()
+var moon_story=preload("res://scripts/moon_story.gd").new()
 var journey=preload("res://scripts/ranch_journey.gd").new()
 const Coats=preload("res://scripts/coat_catalog.gd")
 
@@ -322,10 +323,13 @@ func new_farm() -> void:
  discovered_animals.clear();discovered_crops.clear();harvest_records.clear();gates.clear()
  for i in PLOT_COUNT:
   plots.append(_demo_plot(i))
+ var first_tomato: int = CropCatalog.DEMO.find("tomato")
+ if first_tomato >= 0:plots[first_tomato]["progress"] = 1.0
  _upgrade_garden()
  _upgrade_ranch(6)
  journey.setup(self)
  campaign.setup(self)
+ moon_story.setup(self)
  lots.setup(self);cultivation.setup(self)
  market.setup(self)
  changed.emit()
@@ -786,6 +790,7 @@ func load_game() -> bool:
   if data.has("pen_supplies"):pen_supplies=data["pen_supplies"]
   for id in animal_ids:next_id=maxi(next_id,int(id)+1)
   campaign.setup(self)
+  moon_story.setup(self)
   for a in animals:a["pet_at"] = -999.0
   lots.setup(self);cultivation.setup(self)
   var elapsed := clampf(Time.get_unix_time_from_system() - float(data.get("saved_at",Time.get_unix_time_from_system())),0.0,28800.0)
@@ -1088,6 +1093,9 @@ func _advance_delivery(delta: float) -> void:
  delivery["seconds"]=maxf(0.,float(delivery["seconds"])-delta)
  if float(delivery["seconds"])>0:return
  var payload:=delivery.duplicate(true)
+ if moon_story.is_shipment(payload):
+  moon_story.settle(self,payload)
+  return
  var value:=int(payload["value"])
  if payload.has("dish_order_id"):
   _settle_dish_delivery(payload)

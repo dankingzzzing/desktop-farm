@@ -31,6 +31,7 @@ var selected: Dictionary={}
 var _stamp=""
 var quality_toggle: Button
 var bait_recipes: VBoxContainer
+var moon_order_button: Button
 
 func build(owner_hud: CanvasLayer):
  hud=owner_hud;panel=hud.panel(hud.root,Vector2(1080,740));panel.name="GardenKitchen"
@@ -38,6 +39,8 @@ func build(owner_hud: CanvasLayer):
  var box=VBoxContainer.new();box.add_theme_constant_override("separation",12);panel.add_child(box)
  var head=HBoxContainer.new();box.add_child(head)
  var title=hud.text(head,"林间厨房 / 慢慢发现好味道",28);title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ moon_order_button=hud.button(head,"月亮订单",func():hud.town_ui.open("moon"),"moon",Vector2(174,40))
+ moon_order_button.name="KitchenMoonOrder"
  hud.button(head,"",hud.close_modals,"close",Vector2(40,40))
  var tabs=HBoxContainer.new();tabs.add_theme_constant_override("separation",10);box.add_child(tabs)
  hud.button(tabs,"自由下锅 · 发现味道",func():_page(0),"seed",Vector2(240,44)).name="KitchenExperimentTab"
@@ -118,6 +121,12 @@ func _page(index: int):
 func open():
  hud.close_modals();hud.toast.hide();panel.show();hud.present_panel(panel);hud._modal_backdrop.show();refresh(true);hud.call_deferred("_fit_layout")
 
+func open_moon_recipe() -> void:
+ if not Farm.moon_story.can_cook(Farm):return
+ open()
+ _page(0)
+ steps.begin(Farm.moon_story.current_recipe(Farm),1,true)
+
 func _experiment():
  if Farm.kitchen.experiment(Farm,selected,batch,steps.begin) and not steps.visible:selected.clear()
  refresh(true)
@@ -133,6 +142,9 @@ func _clear(parent: Node):
 
 func refresh(force: bool=false):
  if not panel or not panel.visible:return
+ moon_order_button.visible=Farm.moon_story.needs_meal(Farm)
+ if moon_order_button.visible:
+  moon_order_button.text="回信箱装车" if Farm.moon_story.meal_ready(Farm) else "查看月亮订单"
  var busy=not Farm.kitchen_data.is_empty()
  wait_box.visible=busy
  pot_controls.visible=not busy
