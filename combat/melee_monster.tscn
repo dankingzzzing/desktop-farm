@@ -1,0 +1,26 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://combat/melee_monster.gd" id="monster"]
+
+[sub_resource type="CapsuleShape3D" id="body"]
+radius = 0.47
+height = 1.85
+
+[node name="Monster" type="CharacterBody3D"]
+collision_layer = 4
+collision_mask = 3
+script = ExtResource("monster")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+position = Vector3(0, 0.925, 0)
+shape = SubResource("body")
+
+[node name="NavigationAgent3D" type="NavigationAgent3D" parent="."]
+path_desired_distance = 0.25
+target_desired_distance = 0.65
+
+[node name="Cue" type="Label3D" parent="."]
+position = Vector3(0, 2.1, 0)
+billboard = 1
+font_size = 64
+modulate = Color(1, 0.68, 0.28, 1)

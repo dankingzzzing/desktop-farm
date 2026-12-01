@@ -1,0 +1,33 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://combat/training_target.gd" id="1_target"]
+
+[sub_resource type="StandardMaterial3D" id="Material_target"]
+albedo_color = Color(0.263, 0.529, 0.522, 1)
+roughness = 0.88
+
+[sub_resource type="CapsuleMesh" id="Mesh_target"]
+radius = 0.47
+height = 1.85
+radial_segments = 16
+rings = 6
+
+[sub_resource type="CapsuleShape3D" id="Shape_target"]
+radius = 0.47
+height = 1.85
+
+[node name="TrainingTarget" type="StaticBody3D"]
+collision_layer = 4
+collision_mask = 0
+script = ExtResource("1_target")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+position = Vector3(0, 0.925, 0)
+shape = SubResource("Shape_target")
+
+[node name="ModelMount" type="Node3D" parent="."]
+
+[node name="Placeholder" type="MeshInstance3D" parent="ModelMount"]
+position = Vector3(0, 0.925, 0)
+material_override = SubResource("Material_target")
+mesh = SubResource("Mesh_target")
