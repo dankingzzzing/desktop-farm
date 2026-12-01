@@ -19,6 +19,10 @@ const NAMES := [&"idle", &"patrol", &"alert", &"chase", &"windup", &"attack", &"
 @onready var cue: Label3D = $Cue
 
 var player: Player
+var coordinator: Node
+var _safe_velocity := Vector3.ZERO
+var _last_avoidance_intent := Vector3.INF
+var _notice_poll := 0.0
 var state := State.IDLE
 var health: int:
 	get:
@@ -28,10 +32,12 @@ var _home: Transform3D
 var _strike_heading := Vector3.BACK
 var _patrol_end := false
 var _timer := 0.8
+var _push := Vector3.ZERO
 var _goal := Vector3.INF
 
 func _ready() -> void:
 	_home = global_transform
+	agent.velocity_computed.connect(_on_safe_velocity)
 	visual = TargetScene.instantiate() as Visual
 	visual.collision_layer = 0
 	visual.animation_managed_externally = true
@@ -48,31 +54,46 @@ func reset_monster() -> void:
 	_strike_heading = global_basis.z.normalized()
 	$CollisionShape3D.set_deferred("disabled", false)
 	velocity = Vector3.ZERO
+	_push = Vector3.ZERO
+	_safe_velocity = Vector3.ZERO
+	_last_avoidance_intent = Vector3.INF
+	_notice_poll = fposmod(float(get_instance_id() % 97) * 0.003, maxf(0.01, settings.notice_poll_interval))
+	agent.avoidance_enabled = is_instance_valid(coordinator)
 	_goal = Vector3.INF
 	_patrol_end = false
+	visual.model_mount.rotation.x = 0.0
 	visual.reset_health()
 	_change(State.IDLE, 0.8)
 
 func apply_damage(amount: int) -> bool:
+	return receive_strike(amount, settings.monster_stagger_resistance, Vector3.ZERO)
+
+func receive_strike(amount: int, stagger: float, push: Vector3) -> bool:
 	if not visual.apply_damage(amount):
 		return false
 	if health == 0:
 		velocity = Vector3.ZERO
 		$CollisionShape3D.set_deferred("disabled", true)
-	_change(State.DEFEATED if health == 0 else State.HURT, settings.stagger_time)
+		agent.avoidance_enabled = false
+		_change(State.DEFEATED)
+	elif stagger >= settings.monster_stagger_resistance:
+		_push = push
+		_change(State.HURT, settings.stagger_time)
 	return true
 
 func _physics_process(delta: float) -> void:
 	if not is_instance_valid(player) or state == State.DEFEATED:
 		return
 	_timer -= delta
+	if not model_scene:
+		_update_pose(delta)
 	velocity.x = 0
 	velocity.z = 0
 	var distance := global_position.distance_to(player.global_position)
 	var alive := player.health > 0
 	match state:
 		State.IDLE, State.PATROL:
-			if alive and distance <= settings.notice_distance and _visible_player():
+			if alive and distance <= settings.notice_distance and _poll_visible(delta):
 				_change(State.ALERT, 0.35)
 			elif state == State.IDLE and _timer <= 0:
 				_patrol_end = not _patrol_end
@@ -87,24 +108,35 @@ func _physics_process(delta: float) -> void:
 		State.CHASE:
 			if not alive or distance > settings.lose_distance:
 				_change(State.PATROL)
-			elif _can_strike(distance):
+			elif _can_strike(distance) and (not coordinator or coordinator.claim_attack(self)):
 				var aim := player.global_position - global_position
 				aim.y = 0.0
 				_strike_heading = aim.normalized() if not aim.is_zero_approx() else global_basis.z.normalized()
 				rotation.y = atan2(_strike_heading.x, _strike_heading.z)
 				_change(State.WINDUP, settings.windup_time)
 			else:
-				_follow(player.global_position, settings.chase_speed)
+				var destination: Vector3 = coordinator.chase_destination(self, player.global_position) if coordinator else player.global_position
+				_follow(destination, settings.chase_speed)
 		State.WINDUP:
 			if _timer <= 0:
 				_change(State.ATTACK, settings.recovery_time)
 				if alive and _can_strike(distance) and _inside_strike_arc():
-					player.take_damage(settings.monster_damage)
+					player.take_damage(settings.monster_damage, global_position)
 		State.ATTACK:
 			if _timer <= 0:
 				_change(State.CHASE)
 	if not is_on_floor():
 		velocity += get_gravity() * delta
+	if agent.avoidance_enabled:
+		var intent := Vector3(velocity.x, 0.0, velocity.z)
+		if not _last_avoidance_intent.is_finite() or _last_avoidance_intent.distance_squared_to(intent) > 0.0001:
+			_last_avoidance_intent = intent
+			agent.velocity = intent
+		if not intent.is_zero_approx():
+			velocity.x = _safe_velocity.x
+			velocity.z = _safe_velocity.z
+	velocity += _push
+	_push = _push.move_toward(Vector3.ZERO, delta * 12.0)
 	move_and_slide()
 
 func _follow(destination: Vector3, speed: float) -> bool:
@@ -125,6 +157,23 @@ func _follow(destination: Vector3, speed: float) -> bool:
 		rotation.y = atan2(direction.x, direction.z)
 	return false
 
+func _update_pose(delta: float) -> void:
+	var tilt := 0.0
+	if state == State.WINDUP:
+		tilt = -0.22 + 0.04 * sin(_timer * 28.0)
+	elif state == State.ATTACK:
+		tilt = 0.25 * clampf(_timer / maxf(0.01, settings.recovery_time), 0.0, 1.0)
+	elif state == State.HURT:
+		tilt = -0.18
+	visual.model_mount.rotation.x = lerpf(visual.model_mount.rotation.x, tilt, minf(1.0, delta * 18.0))
+
+func _poll_visible(delta: float) -> bool:
+	_notice_poll -= delta
+	if _notice_poll > 0.0:
+		return false
+	_notice_poll = maxf(0.01, settings.notice_poll_interval)
+	return _visible_player()
+
 func _visible_player() -> bool:
 	var eye := global_position + Vector3.UP
 	var aim := player.global_position + Vector3.UP
@@ -140,6 +189,8 @@ func _inside_strike_arc() -> bool:
 	return offset.is_zero_approx() or _strike_heading.dot(offset.normalized()) >= cos(deg_to_rad(settings.strike_arc_degrees * 0.5))
 
 func _change(next: State, duration: float = 0.0) -> void:
+	if coordinator and state in [State.WINDUP, State.ATTACK] and next not in [State.WINDUP, State.ATTACK]:
+		coordinator.release_attack(self)
 	state = next
 	_timer = duration
 	var label: StringName = NAMES[state]
@@ -147,4 +198,12 @@ func _change(next: State, duration: float = 0.0) -> void:
 	visual.play_animation(animation_names.get(label, label))
 	state_changed.emit(label)
 
+
+
+
+
+
+
+func _on_safe_velocity(safe_velocity: Vector3) -> void:
+	_safe_velocity = safe_velocity
 

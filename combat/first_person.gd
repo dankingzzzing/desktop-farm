@@ -4,7 +4,51 @@ signal attack_resolved(outcome: StringName)
 
 signal health_changed(current: int, maximum: int)
 signal defeated
+signal defense_feedback(outcome: StringName)
+var stamina: float
+var guarding := false
+var _stamina_delay := 0.0
+var _dodge_left := 0.0
+var _dodge_elapsed := 0.0
+var _dodge_direction := Vector3.ZERO
+var _feedback: Feedback
+var _feedback_pause := 0.0
+var _kick := 0.0
+var _bob_phase := 0.0
+var _weapon_rest: Transform3D
+var _camera_rest: Vector3
 
+func spend_stamina(cost: float) -> bool:
+	if not is_finite(cost) or cost < 0.0 or stamina < cost:
+		defense_feedback.emit(&"tired")
+		return false
+	stamina -= cost
+	_stamina_delay = settings.stamina_delay
+	return true
+
+func set_guard(pressed: bool) -> bool:
+	guarding = pressed and health > 0 and _charge_time < 0.0 and _swing_left <= 0.0 and _dodge_left <= 0.0 and stamina > 0.0
+	return guarding
+
+func request_dodge(direction: Vector2) -> bool:
+	if health <= 0 or not is_on_floor() or _charge_time >= 0.0 or _swing_left > 0.0 or _dodge_left > 0.0 or not spend_stamina(settings.dodge_cost):
+		return false
+	guarding = false
+	var axis := direction.normalized() if not direction.is_zero_approx() else Vector2(0, 1)
+	_dodge_direction = global_basis * Vector3(axis.x, 0, axis.y)
+	_dodge_left = settings.dodge_time
+	_dodge_elapsed = 0.0
+	defense_feedback.emit(&"dodge")
+	return true
+
+func movement_axis() -> Vector2:
+	return Vector2(
+		float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
+		float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
+	).limit_length()
+
+const WeaponProfile = preload("res://combat/weapon_profile.gd")
+const Feedback = preload("res://combat/combat_feedback.gd")
 const Settings = preload("res://combat/combat_settings.gd")
 @export var settings: Settings = preload("res://combat/test_settings.tres")
 var health: int
@@ -12,11 +56,28 @@ var _hurt_left := 0.0
 var _jump_requested := false
 
 func _ready() -> void:
+	_weapon_rest = weapon.transform
+	_camera_rest = camera.position
+	_feedback = Feedback.new()
+	add_child(_feedback)
+	_feedback.configure(settings)
 	health = settings.player_health
+	stamina = settings.max_stamina
 
-func take_damage(amount: int) -> bool:
+func take_damage(amount: int, source: Variant = null) -> bool:
 	if amount <= 0 or health <= 0 or _hurt_left > 0.0:
 		return false
+	if _dodge_left > 0.0 and _dodge_elapsed < settings.dodge_iframes:
+		defense_feedback.emit(&"evaded")
+		return false
+	if guarding and source is Vector3:
+		var heading: Vector3 = source - global_position
+		heading.y = 0.0
+		if not heading.is_zero_approx() and -global_basis.z.dot(heading.normalized()) >= cos(deg_to_rad(settings.guard_arc * 0.5)):
+			if spend_stamina(settings.guard_cost_per_damage * amount):
+				defense_feedback.emit(&"guard")
+				return false
+			guarding = false
 	health = maxi(0, health - amount)
 	_hurt_left = settings.hurt_cooldown
 	health_changed.emit(health, settings.player_health)
@@ -26,8 +87,9 @@ func take_damage(amount: int) -> bool:
 	return true
 
 func request_jump() -> void:
-	_jump_requested = health > 0 and is_on_floor()
-const HIT_MASK := 1 | 4
+	_jump_requested = health > 0 and _dodge_left <= 0.0 and not guarding and is_on_floor()
+const WORLD_MASK := 1
+const TARGET_MASK := 4
 const SWING_TIME := 0.42
 const IMPACT_AT := 0.13
 
@@ -40,20 +102,61 @@ const IMPACT_AT := 0.13
 @onready var weapon: Node3D = $Pitch/Camera/Weapon
 
 var _swing_left: float = 0.0
+var _equipped: WeaponProfile
+var _swing_duration := SWING_TIME
+var _impact_time := IMPACT_AT
+var _heavy := false
+var _charge_time := -1.0
+var _slash_shape := SphereShape3D.new()
+
+func begin_attack_input() -> bool:
+	if not _can_attack():
+		return false
+	_charge_time = 0.0
+	return true
+
+func finish_attack_input() -> bool:
+	if _charge_time < 0.0:
+		return false
+	var charged := _charge_time >= settings.charge_threshold
+	_charge_time = -1.0
+	return request_attack(charged)
+
+func _can_attack() -> bool:
+	return _swing_left <= 0.0 and _charge_time < 0.0 and health > 0 and not guarding and _dodge_left <= 0.0
 
 func look_relative(motion: Vector2) -> void:
 	rotate_y(-motion.x * 0.0025)
 	pitch_pivot.rotation.x = clampf(pitch_pivot.rotation.x - motion.y * 0.0025, -1.48, 1.48)
 
-func request_attack() -> bool:
-	if _swing_left > 0.0 or health <= 0:
+func equip(profile: WeaponProfile) -> bool:
+	if not _can_attack() or (profile and not profile.is_valid_profile()):
 		return false
-	_swing_left = SWING_TIME
+	_equipped = profile.duplicate() as WeaponProfile if profile else null
+	return true
+
+func request_attack(heavy: bool = false) -> bool:
+	var cost := settings.heavy_stamina if heavy else settings.light_stamina
+	if _equipped:
+		cost = _equipped.heavy_cost if heavy else _equipped.light_cost
+	if not _can_attack() or not spend_stamina(cost):
+		return false
+	_heavy = heavy
+	var speed := _equipped.swing_speed if _equipped else 1.0
+	_swing_duration = maxf(0.1, settings.heavy_duration if heavy else settings.light_duration) / speed
+	_impact_time = clampf((settings.heavy_impact if heavy else settings.light_impact) / speed, 0.01, _swing_duration - 0.01)
+	_swing_left = _swing_duration
 	return true
 
 func release_controls() -> void:
 	_swing_left = 0.0
-	weapon.rotation.x = 0.0
+	_charge_time = -1.0
+	_dodge_left = 0.0
+	guarding = false
+	weapon.transform = _weapon_rest
+	camera.position = _camera_rest
+	_feedback_pause = 0.0
+	_kick = 0.0
 	_jump_requested = false
 
 func reset_at(spawn: Transform3D) -> void:
@@ -61,7 +164,9 @@ func reset_at(spawn: Transform3D) -> void:
 	pitch_pivot.rotation.x = 0.0
 	velocity = Vector3.ZERO
 	health = settings.player_health
+	stamina = settings.max_stamina
 	_hurt_left = 0.0
+	_stamina_delay = 0.0
 	health_changed.emit(health, settings.player_health)
 	release_controls()
 
@@ -69,27 +174,38 @@ func _physics_process(delta: float) -> void:
 	_hurt_left = maxf(0.0, _hurt_left - delta)
 	var input := Vector2.ZERO
 	if health > 0 and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and get_window().has_focus():
-		input = Vector2(
-			float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
-			float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
-		).limit_length()
+		input = movement_axis()
+	_stamina_delay = maxf(0.0, _stamina_delay - delta)
+	if health > 0 and _stamina_delay <= 0.0 and not guarding and _dodge_left <= 0.0 and _swing_left <= 0.0 and _charge_time < 0.0:
+		stamina = minf(settings.max_stamina, stamina + settings.stamina_recovery * delta)
 	step_movement(delta, input, Input.is_physical_key_pressed(KEY_SHIFT))
+	if _dodge_left > 0.0:
+		_dodge_elapsed += delta
+		_dodge_left = maxf(0.0, _dodge_left - delta)
 
+	_update_view(delta)
+	if _feedback_pause > 0.0:
+		_feedback_pause = maxf(0.0, _feedback_pause - delta)
+		return
+	if _charge_time >= 0.0:
+		_charge_time += delta
 	if _swing_left <= 0.0:
 		return
 	var before := _swing_left
 	_swing_left = maxf(0.0, _swing_left - delta)
-	weapon.rotation.x = -0.73 * sin(PI * _swing_left / SWING_TIME)
-	var impact_remaining := SWING_TIME - IMPACT_AT
+	var impact_remaining := _swing_duration - _impact_time
 	if before > impact_remaining and _swing_left <= impact_remaining:
 		_resolve_hit()
 
 func step_movement(delta: float, direction: Vector2, sprint: bool) -> void:
-	var speed := settings.sprint_speed if sprint else walk_speed
+	var speed := (settings.sprint_speed if sprint else walk_speed) * (0.55 if guarding else 1.0)
 	var axis := direction.limit_length()
 	var movement := global_basis * Vector3(axis.x, 0.0, axis.y) * speed
 	velocity.x = move_toward(velocity.x, movement.x, settings.acceleration * delta)
 	velocity.z = move_toward(velocity.z, movement.z, settings.acceleration * delta)
+	if _dodge_left > 0.0:
+		velocity.x = _dodge_direction.x * settings.dodge_speed
+		velocity.z = _dodge_direction.z * settings.dodge_speed
 	if _jump_requested and is_on_floor():
 		velocity.y = settings.jump_speed
 	elif not is_on_floor():
@@ -98,17 +214,69 @@ func step_movement(delta: float, direction: Vector2, sprint: bool) -> void:
 	move_and_slide()
 
 
+func _update_view(delta: float) -> void:
+	var moving := minf(1.0, Vector2(velocity.x, velocity.z).length() / walk_speed) if is_on_floor() else 0.0
+	_bob_phase = fposmod(_bob_phase + delta * (8.0 + moving * 5.0), TAU)
+	_kick = move_toward(_kick, 0.0, delta * 0.5)
+	camera.position = _camera_rest + Vector3(0.0, sin(_bob_phase) * settings.movement_bob * moving, _kick)
+	var swing := sin(PI * _swing_left / _swing_duration)
+	var pose := Vector3(-0.9 * swing, 0.35 * swing, -0.4 * swing)
+	if guarding:
+		pose = Vector3(-0.32, -0.48, -0.52)
+	elif _charge_time >= 0.0:
+		pose.x = -0.27 * minf(1.0, _charge_time / maxf(0.01, settings.charge_threshold))
+	weapon.rotation = weapon.rotation.lerp(pose, minf(1.0, delta * 20.0))
+	weapon.position = _weapon_rest.origin + Vector3(0.0, cos(_bob_phase) * settings.movement_bob * moving, 0.0)
+
 func _resolve_hit() -> void:
-	var origin := camera.global_position
-	var tip := origin - camera.global_basis.z * attack_reach
-	var ray := PhysicsRayQueryParameters3D.create(origin, tip, HIT_MASK)
-	var hit := get_world_3d().direct_space_state.intersect_ray(ray)
-	if hit.is_empty():
-		attack_resolved.emit(&"miss")
-		return
-	var target := hit.collider as Node
-	if target == null or not target.has_method("apply_damage"):
-		attack_resolved.emit(&"blocked")
-		return
-	attack_resolved.emit(&"hit" if target.apply_damage(damage) else &"defeated")
+	var origin := pitch_pivot.to_global(_camera_rest)
+	var forward := -camera.global_basis.z
+	var reach := (_equipped.reach if _equipped else attack_reach) * (1.1 if _heavy else 1.0)
+	_slash_shape.radius = reach
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = _slash_shape
+	query.transform.origin = origin
+	query.collision_mask = TARGET_MASK
+	var space := get_world_3d().direct_space_state
+	var cone := cos(deg_to_rad(settings.slash_arc_degrees * 0.5))
+	var visited: Dictionary = {}
+	var connected := false
+	var blocked := false
+	var defeated_target := false
+	for hit in space.intersect_shape(query, 64):
+		var target := hit.collider as Node3D
+		if not target or not target.has_method("apply_damage") or visited.has(target):
+			continue
+		visited[target] = true
+		var point := target.global_position + Vector3.UP * 1.15
+		var offset := point - origin
+		if offset.length_squared() > reach * reach or forward.dot(offset.normalized()) < cone:
+			continue
+		if not space.intersect_ray(PhysicsRayQueryParameters3D.create(origin, point, WORLD_MASK)).is_empty():
+			blocked = true
+			continue
+		var strength := (_equipped.damage if _equipped else damage) * (2 if _heavy else 1)
+		var success: bool
+		if target.has_method("receive_strike"):
+			var stagger := settings.heavy_stagger if _heavy else settings.light_stagger
+			if _equipped:
+				stagger = _equipped.heavy_stagger if _heavy else _equipped.light_stagger
+			var push := Vector3(offset.x, 0, offset.z).normalized() * (settings.heavy_knockback if _heavy else 0.0)
+			success = target.receive_strike(strength, stagger, push)
+		else:
+			success = target.apply_damage(strength)
+		if success:
+			_feedback.spark(point, settings.impact_lifetime)
+		connected = connected or success
+		defeated_target = defeated_target or not success
+	if not connected and not blocked:
+		blocked = not space.intersect_ray(PhysicsRayQueryParameters3D.create(origin, origin + forward * reach, WORLD_MASK)).is_empty()
+	if connected:
+		_feedback_pause = settings.hit_pause
+		_kick = settings.camera_kick * (1.6 if _heavy else 1.0)
+		_feedback.play_contact()
+	attack_resolved.emit(&"hit" if connected else (&"blocked" if blocked else (&"defeated" if defeated_target else &"miss")))
+
+
+
 
