@@ -31,7 +31,7 @@ theme_override_font_sizes/font_size = 25
 
 [node name="Hints" type="Label" parent="HUD/Layout"]
 theme_override_constants/outline_size = 7
-text = "点击捕获鼠标 · WASD 移动 · 左键挥击 · 右键格挡 · Q 闪避 · R 重开"
+text = "点击捕获鼠标 · WASD 移动 · 左键连击 · 右键蓄力 · Shift 闪避/奔跑 · 滚轮换武器 · R 重开 · Esc 暂停"
 
 [node name="Reticle" type="Label" parent="HUD"]
 anchor_left = 0.5

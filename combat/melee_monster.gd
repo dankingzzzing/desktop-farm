@@ -37,7 +37,6 @@ var _timer := 0.8
 var _push := Vector3.ZERO
 var _goal := Vector3.INF
 var _repath := 0.0
-var _light_guard := 0.0
 var _stuck_time := 0.0
 var _stuck_turn := 1.0
 var _path_progress := Vector3.ZERO
@@ -75,7 +74,6 @@ func reset_monster() -> void:
 	_goal = Vector3.INF
 	_patrol_end = false
 	visual.model_mount.rotation.x = 0.0
-	_light_guard = 0.0
 	_repath = 0.0
 	_stuck_time = 0.0
 	recovery_attempts = 0
@@ -87,9 +85,9 @@ func reset_monster() -> void:
 	_change(State.IDLE, 0.8)
 
 func apply_damage(amount: int) -> bool:
-	return receive_strike(amount, settings.monster_stagger_resistance, Vector3.ZERO)
+	return receive_strike(amount, 1.0, Vector3.ZERO)
 
-func receive_strike(amount: int, stagger: float, push: Vector3, heavy: bool = false) -> bool:
+func receive_strike(amount: int, stagger: float, push: Vector3, _heavy: bool = false, _poise_damage := 0.0) -> bool:
 	if not visual.apply_damage(amount):
 		return false
 	if health == 0:
@@ -98,10 +96,9 @@ func receive_strike(amount: int, stagger: float, push: Vector3, heavy: bool = fa
 		agent.avoidance_enabled = false
 		$Hurtbox.set_active(false)
 		_change(State.DEFEATED)
-	elif stagger >= settings.monster_stagger_resistance and (_light_guard <= 0.0 or (heavy and stagger >= settings.heavy_stagger_threshold)):
-		_light_guard = settings.stagger_time + settings.light_stagger_guard
+	elif stagger > 0.0:
 		_push = push
-		_change(State.HURT, settings.stagger_time)
+		_change(State.HURT, settings.stagger_time * stagger)
 	return true
 
 func _physics_process(delta: float) -> void:
@@ -109,7 +106,6 @@ func _physics_process(delta: float) -> void:
 		return
 	_timer -= delta
 	_repath -= delta
-	_light_guard -= delta
 	if not model_scene:
 		_update_pose(delta)
 	velocity.x = 0
@@ -147,7 +143,8 @@ func _physics_process(delta: float) -> void:
 			if _timer <= 0:
 				_change(State.ATTACK, settings.recovery_time)
 				if alive and _can_strike(distance) and _inside_strike_arc():
-					player.take_damage(settings.monster_damage, global_position)
+					player.take_damage(settings.monster_damage, global_position,
+						settings.special_hit_control, settings.special_hit_knockback)
 		State.ATTACK:
 			if _timer <= 0:
 				_change(State.CHASE)

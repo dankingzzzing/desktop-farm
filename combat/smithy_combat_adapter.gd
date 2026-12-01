@@ -24,8 +24,6 @@ static func draft_profile(progress: Dictionary, family: String) -> Profile:
 	result.damage = 1 + rank
 	result.reach = 1.9 + 0.12 * shape
 	result.swing_speed = 1.15 - 0.045 * shape
-	result.light_cost = 8.0 + shape
-	result.heavy_cost = 20.0 + 2.0 * shape
 	result.light_stagger = 0.8 + 0.25 * rank
 	result.heavy_stagger = 2.0 + 0.35 * rank
 	return result

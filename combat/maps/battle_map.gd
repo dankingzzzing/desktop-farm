@@ -1,5 +1,7 @@
 extends Node3D
 
+const BattleInput = preload("res://combat/battle_input.gd")
+
 const MapConfig = preload("res://combat/maps/battle_map_config.gd")
 const Player = preload("res://combat/first_person.gd")
 const PlayerScene = preload("res://combat/first_person.tscn")
@@ -55,7 +57,9 @@ func _ready() -> void:
 	player.transform = config.player_spawn
 	add_child(player)
 	player.defeated.connect(_on_defeated)
-	get_window().focus_exited.connect(_release_mouse)
+	var input := BattleInput.new()
+	add_child(input)
+	input.setup(player, reset_map)
 	reset_map()
 
 func _invalid(reason: String) -> void:
@@ -233,36 +237,10 @@ func _release_mouse() -> void:
 	if is_instance_valid(player):
 		player.release_controls()
 
-func _unhandled_input(event: InputEvent) -> void:
-	if not is_instance_valid(player):
-		return
-	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_ESCAPE:
-			_release_mouse()
-		elif event.physical_keycode == KEY_R:
-			reset_map()
-		elif state in [RunState.ACTIVE, RunState.WON] and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-			if event.physical_keycode == KEY_SPACE:
-				player.request_jump()
-			elif event.physical_keycode == KEY_Q:
-				player.request_dodge(player.movement_axis())
-	elif state in [RunState.ACTIVE, RunState.WON]:
-		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-			if event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
-				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-			elif event.pressed:
-				player.begin_attack_input()
-			else:
-				player.finish_attack_input()
-		elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-			player.set_guard(event.pressed)
-		elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-			player.look_relative(event.screen_relative)
-
 func _process(_delta: float) -> void:
 	if not is_instance_valid(player):
 		return
-	var current := Vector2i(player.health, int(player.stamina))
+	var current := Vector2i(player.health, player.dodge_charges)
 	if _vitals != current:
 		_vitals = current
-		$HUD/Layout/Vitals.text = "生命 %d / %d  ·  耐力 %d / %d" % [current.x, player.settings.player_health, current.y, player.settings.max_stamina]
+		$HUD/Layout/Vitals.text = "生命 %d / %d · 闪避 %d" % [current.x, player.settings.player_health, current.y]

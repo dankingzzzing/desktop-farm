@@ -7,7 +7,6 @@
 script = ExtResource("settings")
 monster_health = 10
 windup_time = 0.85
-monster_stagger_resistance = 1.2
 
 [node name="EliteSentinel" instance=ExtResource("monster")]
 settings = SubResource("elite_settings")

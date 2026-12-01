@@ -1,5 +1,6 @@
 extends Node3D
 
+const BattleInput = preload("res://combat/battle_input.gd")
 const TrainingTarget = preload("res://combat/training_target.gd")
 const FirstPerson = preload("res://combat/first_person.gd")
 const MONSTER_STATES := ["待机", "巡逻", "警戒", "追击", "攻击预警", "攻击后恢复", "受击", "战败"]
@@ -13,23 +14,18 @@ const MONSTER_STATES := ["待机", "巡逻", "警戒", "追击", "攻击预警",
 var _flash: ColorRect
 var _flash_tween: Tween
 
-var _stamina_label: Label
 var _spawn: Transform3D
 var _last_result: String
 
 func _ready() -> void:
 	_spawn = player.global_transform
-	_stamina_label = Label.new()
-	_stamina_label.add_theme_font_override("font", status.get_theme_font("font"))
-	_stamina_label.add_theme_font_size_override("font_size", 24)
-	_stamina_label.position = Vector2(30, 150)
-	_stamina_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	$HUD.add_child(_stamina_label)
 	player.defense_feedback.connect(_on_defense_feedback)
 	_last_result = "瞄准木靶 · 有效距离 %.2f 米" % player.attack_reach
 	target.health_changed.connect(_refresh_status)
 	player.attack_resolved.connect(_on_attack_resolved)
-	get_window().focus_exited.connect(_release_mouse)
+	var input := BattleInput.new()
+	add_child(input)
+	input.setup(player, reset_room)
 	if monster:
 		_last_result = "掩体可挡住攻击"
 		monster.player = player
@@ -46,36 +42,6 @@ func _ready() -> void:
 func _exit_tree() -> void:
 	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-
-func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_ESCAPE:
-			_release_mouse()
-		elif event.physical_keycode == KEY_R or event.keycode == KEY_R:
-			reset_room()
-		elif (event.keycode == KEY_SPACE or event.physical_keycode == KEY_SPACE) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-			player.request_jump()
-		elif (event.keycode == KEY_Q or event.physical_keycode == KEY_Q) and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-			player.request_dodge(player.movement_axis())
-		else:
-			return
-	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		player.set_guard(event.pressed)
-	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-		if player.health <= 0:
-			return
-		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-			player.begin_attack_input()
-		else:
-			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-			hint.text = "WASD 移动 · Shift 奔跑 · 空格跳跃 · 左键挥击 · 右键格挡 · Q 闪避 · R 重置 · Esc 释放鼠标"
-	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and not event.pressed:
-		player.finish_attack_input()
-	elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		player.look_relative(event.screen_relative)
-	else:
-		return
-	get_viewport().set_input_as_handled()
 
 func reset_room() -> void:
 	player.reset_at(_spawn)
@@ -122,10 +88,7 @@ func _on_player_defeated() -> void:
 
 
 
-func _process(_delta: float) -> void:
-	_stamina_label.text = "耐力 %d / %d%s" % [player.stamina, player.settings.max_stamina, " · 格挡" if player.guarding else ""]
-
 func _on_defense_feedback(outcome: StringName) -> void:
-	_last_result = {&"tired": "耐力不足", &"guard": "格挡成功", &"dodge": "闪避", &"evaded": "闪避成功"}.get(outcome, _last_result)
+	_last_result = {&"dodge": "闪避", &"evaded": "闪避成功"}.get(outcome, _last_result)
 	_refresh_status(target.health, target.max_health)
 
