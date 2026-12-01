@@ -407,7 +407,7 @@ func enter(from_panorama: bool=false) -> bool:
  var field: Node3D=game.field_control
  if from_panorama:
   if field.active:return false
- elif not field.active or not workshop.can_use_from(field.position) or field.riding.busy() or is_instance_valid(field.held) or field._pending.is_valid():
+ elif not field.active or field.airborne or not workshop.can_use_from(field.position) or field.riding.busy() or is_instance_valid(field.held) or field._pending.is_valid():
   return false
  if game.fishing.stage!=game.fishing.Stage.IDLE:return false
  game.hud.close_modals()

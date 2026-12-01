@@ -353,7 +353,7 @@ func _toolbar() -> void:
  button(tools,"",toggle_settings,"gear",Vector2(46,43)).tooltip_text = "设置"
  button(tools,"",toggle_help,"help",Vector2(46,43)).tooltip_text = "怎么玩"
  pause_button = button(tools,"",toggle_pause,"pause",Vector2(46,43))
- pause_button.tooltip_text = "暂停牧场 · 空格"
+ pause_button.tooltip_text = "暂停牧场 · P"
  var hint := text(root,"F7 实地操作 · 滚轮缩放 · 中键平移 · 右键旋转",12,Color("f9f4df"))
  control_hint=hint
  hint.anchor_left = .5
@@ -490,7 +490,7 @@ func _modals() -> void:
  hv.add_theme_constant_override("separation",17)
  help_panel.add_child(hv)
  text(hv,"欢迎来到你的小小牧场",25)
- for line in ["小动物会自己散步、吃饭、喝水，夜深后休息。","点击动物可改名；奶牛挤奶、绵羊剪毛；成年猪兔育肥后可加工。","直接点击田里的杂草和小虫，逐个清理。","点击窝里的蛋收取；留蛋游玩约 8 分钟会尝试孵化。","宝宝跟着家长，累计在线约 2 小时长大，点击可看进度。","点击田畦，选择种子、浇水和收获。","收获飞入仓库；点击门口皮卡装车交货，约 9 秒结算。","滚轮靠近远离 · 中键平移 · 右键拖动调节视角。","F1 牧场 · F2 近看 · F3 农田 · F4 图鉴。","F5 林间 · F6 全景；图鉴里可查看异色手帐。","F7 实地操作 · WASD 移动 · Shift 快跑。","靠近栅栏、农田或溪边后按 E，按屏幕提示互动。","鱼咬钩时左键提竿，按住左键加力，松开卸力。","近处左键播种、收割、抱起小动物 · 右键放下。","Ctrl 左键查看动物 · Shift 左键踢脚逗鸡。","F11 原生分辨率全屏 · F8 桌面小窗 · 空格暂停。"]:
+ for line in ["小动物会自己散步、吃饭、喝水，夜深后休息。","点击动物可改名；奶牛挤奶、绵羊剪毛；成年猪兔育肥后可加工。","直接点击田里的杂草和小虫，逐个清理。","点击窝里的蛋收取；留蛋游玩约 8 分钟会尝试孵化。","宝宝跟着家长，累计在线约 2 小时长大，点击可看进度。","点击田畦，选择种子、浇水和收获。","收获飞入仓库；点击门口皮卡装车交货，约 9 秒结算。","滚轮靠近远离 · 中键平移 · 右键拖动调节视角。","F1 牧场 · F2 近看 · F3 农田 · F4 图鉴。","F5 林间 · F6 全景；图鉴里可查看异色手帐。","F7 实地操作 · WASD 移动 · Shift 快跑 · 空格跳跃。","靠近栅栏、农田或溪边后按 E，按屏幕提示互动。","鱼咬钩时左键提竿，按住左键加力，松开卸力。","近处左键播种、收割、抱起小动物 · 右键放下。","Ctrl 左键查看动物 · Shift 左键踢脚逗鸡。","F11 原生分辨率全屏 · F8 桌面小窗 · P 暂停。"]:
   text(hv,line,15)
  button(hv,"好，慢慢生活吧",close_modals,"leaf",Vector2(500,44))
  help_panel.hide()
@@ -759,7 +759,7 @@ func toggle_settings() -> void:
 func set_field_mode(active: bool) -> void:
  field_toggle.text="返" if active else "走"
  field_toggle.tooltip_text="返回观景 · F7" if active else "实地操作 · F7"
- control_hint.text="WASD 移动 · 镜头自动跟随 · E 互动 · F11 全屏" if active else "F7 实地操作 · 滚轮缩放 · 中键平移 · 右键旋转"
+ control_hint.text="WASD 移动 · 空格跳跃 · E 互动 · F11 全屏" if active else "F7 实地操作 · 滚轮缩放 · 中键平移 · 右键旋转"
 
 func toggle_help() -> void:
  var show_now := not help_panel.visible
@@ -793,7 +793,7 @@ func modal_open() -> bool:
 
 func toggle_pause() -> void:
  Farm.paused = not Farm.paused
- show_toast("牧场暂停了，按空格继续" if Farm.paused else "小日子继续慢慢过")
+ show_toast("牧场暂停了，按 P 继续" if Farm.paused else "小日子继续慢慢过")
  refresh()
 
 func _process(delta: float) -> void:

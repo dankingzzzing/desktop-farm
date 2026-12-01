@@ -13,7 +13,7 @@ func setup(land: Node3D) -> void:
   var x: float = r.end.x if r.position.x<0 else r.position.x
   _gate(zone,Vector2(x,data["gate_z"]),data["gate_width"],data["fence_height"],-1.0 if x<0 else 1.0)
  _farm_fence()
- _gate("farm",Vector2(Layout.FARM_RECT.position.x,Layout.FARM_GATE_Z),1.35,.57,1.0)
+ _gate("farm",Vector2(Layout.FARM_RECT.position.x,Layout.FARM_GATE_Z),1.35,Layout.FARM_FENCE_HEIGHT,1.0)
 
 func _gate(zone: String,point: Vector2,width: float,height: float,inward: float) -> void:
  var leaves := 2 if width>1.5 else 1
@@ -86,7 +86,7 @@ func _farm_fence() -> void:
    var p := a.lerp(b,float(i)/count)
    if not seen.has(p):
     seen[p] = true
-    posts.append(Transform3D(Basis.from_scale(Vector3(.052,.57,.052)),world.ground_position(p)))
+    posts.append(Transform3D(Basis.from_scale(Vector3(.052,Layout.FARM_FENCE_HEIGHT,.052)),world.ground_position(p)))
    if i==count:continue
    var end := a.lerp(b,float(i+1)/count)
    var direction := (end-p).normalized()

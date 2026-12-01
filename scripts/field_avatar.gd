@@ -222,7 +222,7 @@ func _pose_leg(index: int,hip: Vector3,ankle: Vector3,pitch: float=0.) -> void:
  skeleton.set_bone_global_pose(bone+1,Transform3D(lower,knee))
  skeleton.set_bone_global_pose(bone+2,Transform3D(Basis(Vector3.RIGHT,pitch),end))
 
-func animate(delta: float,motion: Vector3,carrying: bool,gesture: String,action: float,land: Node3D) -> void:
+func animate(delta: float,motion: Vector3,carrying: bool,gesture: String,action: float,land: Node3D,support_y: float=-INF) -> void:
  var travel:=Vector2(motion.x,motion.z).length()
  var speed:=travel/maxf(.001,delta)
  stride_speed=move_toward(stride_speed,speed,delta*8.)
@@ -234,6 +234,8 @@ func animate(delta: float,motion: Vector3,carrying: bool,gesture: String,action:
  var stance:=cos(phase*TAU)
  var pose:=sin(clampf(action,0.,1.)*PI)
  var harvest:=pose if gesture in ["harvest","gather"] else 0.
+ var jumping:=gesture=="jump"
+ var tuck:=smoothstep(0.,1.,action) if jumping else 0.
  var fishing:=gesture.begins_with("fish_")
  var afloat: bool=is_instance_valid(land.lake_harbor) and land.lake_harbor.field==get_parent()
  var seated: bool=gesture in ["ride","buck","rowboat"] or (fishing and afloat)
@@ -252,6 +254,11 @@ func animate(delta: float,motion: Vector3,carrying: bool,gesture: String,action:
  var hip_limit:=INF
  for index in 2:
   var x: float=[-.106,.106][index]
+  if jumping:
+   var stagger:=.085 if index==0 else -.065
+   ankles.append(Vector3(x,.061+.090*tuck,.016+stagger*tuck))
+   foot_pitch.append(-.24*tuck)
+   continue
   var beat:=fposmod(phase+index*.5,1.)
   var rest:=to_global(Vector3(x,0,.016))
   var at:=feet[index]
@@ -275,7 +282,7 @@ func animate(delta: float,motion: Vector3,carrying: bool,gesture: String,action:
   _leg_phase[index]=beat
   feet[index]=at
   var floor_height: float=get_parent().floor_height(Vector2(at.x,at.z))
-  at.y=floor_height+.061+lift
+  at.y=maxf(floor_height,support_y)+.061+lift
   var ankle:=to_local(at)
   if seated:
    ankle=Vector3(x*1.44,.111,.133) if afloat else Vector3(x*1.98,.017,.079)
@@ -294,6 +301,7 @@ func animate(delta: float,motion: Vector3,carrying: bool,gesture: String,action:
  if not seated:pelvis_height=minf(pelvis_height,hip_limit+.004)
  var sway:=Vector3(-rolling*.047+pull.x*.063,pelvis_height-HIP_HEIGHT,-effort*.075)
  var lean:=.042*weight+.16*gait+.33*harvest-effort*.38+pull.y*.17
+ if jumping:lean=.19*tuck
  if gesture=="fish_bite":lean=.22*effort
  if gesture=="buck":lean=-.30*action
  var trunk_basis:=Basis.from_euler(Vector3(lean,-swing*.115+pull.x*.22,rolling*.102-pull.x*.21))
@@ -313,6 +321,9 @@ func animate(delta: float,motion: Vector3,carrying: bool,gesture: String,action:
    elbows[index].rotation.x=-.73
   elif carrying:
    arms[index].rotation.x=-1.13;elbows[index].rotation.x=-.53
+  elif jumping:
+   arms[index].rotation.x=-.27-.50*tuck
+   elbows[index].rotation.x=-.35-.33*tuck
   elif fishing:
    arms[index].rotation.x=-.57 if index==1 else -.43
    elbows[index].rotation.x=-.86 if index==1 else -.98

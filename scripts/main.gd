@@ -48,6 +48,7 @@ var _residents_cache: Array = []
 var _residents_dirty:=true
 
 func _ready() -> void:
+ if not _check_animal_models():return
  qa_mode = Farm.test_mode
  _apply_frame_limit()
  # Activate the render features before the bulk of the meshes/materials are loaded.
@@ -144,6 +145,25 @@ func _ready() -> void:
  if Farm.offline_report != "":hud.show_toast(Farm.offline_report)
  elif Farm.moon_story.stage(Farm)==Farm.moon_story.Stage.LETTER:hud.show_toast("信箱里有一封月亮寄来的信。")
  elif not Farm.tasks["reward"]:hud.show_toast("欢迎回家。先添点牧草，再收下今天的小礼物吧")
+
+func _check_animal_models() -> bool:
+ var missing := PackedStringArray()
+ var source_project := FileAccess.file_exists("res://project.godot")
+ var animal_types: Array = Farm.CATALOG.keys() + ["deer_forest", "horse"]
+ for animal_type in animal_types:
+  var path := "res://assets/animals/%s.glb" % animal_type
+  var source_missing := source_project and not FileAccess.file_exists(path)
+  if source_missing or not ResourceLoader.load(path, "PackedScene") is PackedScene:
+   missing.append(path.trim_prefix("res://"))
+ if missing.is_empty():return true
+
+ var message := "以下动物模型缺失或尚未导入。\n\n%s\n\n请按 README 补齐动物素材，用 Godot 打开 project.godot，等资源导入完成后再启动。" % "\n".join(missing)
+ push_error(message)
+ if DisplayServer.get_name() != "headless":
+  OS.alert(message, "桌面农场启动失败")
+ get_tree().quit(1)
+ return false
+
 func _show_loading() -> void:
  _loading=CanvasLayer.new()
  _loading.layer=19
@@ -244,7 +264,7 @@ func toggle_field_mode() -> void:
  _select(null)
  field_control.set_active(not field_control.active)
  hud.set_field_mode(field_control.active)
- hud.show_toast("实地操作 · WASD 移动 · 左键互动 · 右键放下" if field_control.active else "回到观景视角")
+ hud.show_toast("实地操作 · WASD 移动 · 空格跳跃 · 左键互动" if field_control.active else "回到观景视角")
 
 func _audio() -> void:
  if music:music.volume_db = -80.0 if Farm.muted else -15.0
@@ -380,8 +400,12 @@ func _input(event: InputEvent) -> void:
     elif hud.modal_open() or hud.management_scroll.visible:hud.close_modals()
     elif desktop_mode:toggle_desktop()
     else:_select(null)
-   KEY_SPACE:
-    if not hud.modal_open():hud.toggle_pause()
+   KEY_SPACE,KEY_P:
+    if hud.modal_open():return
+    if event.keycode==KEY_SPACE and field_control.active:
+     field_control.jump()
+    else:hud.toggle_pause()
+    get_viewport().set_input_as_handled()
    KEY_HOME:
     if field_control.active:toggle_field_mode()
     reset_camera()

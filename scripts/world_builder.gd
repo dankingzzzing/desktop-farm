@@ -548,7 +548,7 @@ func _index_field_obstacles() -> void:
    center=Vector2(bounds.get_center().x,bounds.get_center().z)
    half=Vector2(bounds.size.x,bounds.size.z)*.40
   var footprint:=Rect2(center-half,half*2.)
-  _index_wear(field_obstacles,footprint.grow(.35),{"rect":footprint,"height":top,"tree":tree},2.)
+  _index_wear(field_obstacles,footprint.grow(.35),{"rect":footprint,"height":top,"top_y":bounds.end.y,"tree":tree},2.)
 
 func batch_static() -> Dictionary:
  var groups: Dictionary = {}
@@ -878,6 +878,8 @@ func _structures() -> void:
   var prop := model(facility["model"],ground_position(facility["position"]),facility["model_scale"],facility["yaw"])
   prop.name = "%s_%s" % [facility["zone"],facility["role"]]
   facility["node"] = prop
+  # Save the height while the mesh is still attached to this node.
+  facility["top_y"] = _geometry_bounds(prop).end.y
  model("bench",ground_position(Vector2(-10.3,8.8)),.85,-.35)
  for p in [Vector3(Layout.HOUSE.x+.47*Layout.HOUSE_SCALE,.16+2.22*Layout.HOUSE_SCALE,Layout.HOUSE.y+1.95*Layout.HOUSE_SCALE),windmill.position+Vector3(0,3.7*Layout.MILL_SCALE,.86*Layout.MILL_SCALE)]:
   var light := OmniLight3D.new()

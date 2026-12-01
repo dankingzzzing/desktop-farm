@@ -89,6 +89,7 @@ const CROSS_ROAD := [Vector2(-9.3,.9),Vector2(-5.3,.9),Vector2(-.5,.9),Vector2(4
 const GARDEN_ROAD := [Vector2(7.95,7.9),Vector2(7.95,-6.35)]
 const FARM_RECT := Rect2(8.75,-3.45,7.45,11.0)
 const FARM_GATE_Z := -.70
+const FARM_FENCE_HEIGHT := .57
 const FARM_LANES := [
  [Vector2(7.95,-.70),Vector2(10.0,-.70),Vector2(12.4,-.70),Vector2(15.85,-.70)],
  [Vector2(8.95,1.97),Vector2(11.2,1.97),Vector2(13.6,1.97),Vector2(15.85,1.97)],

@@ -15,7 +15,7 @@ func busy() -> bool:
  return not mounted.is_empty() or buck>0.
 
 func nearby() -> Dictionary:
- if not field.active or busy() or is_instance_valid(field.held) or field._pending.is_valid():return {}
+ if not field.active or field.airborne or busy() or is_instance_valid(field.held) or field._pending.is_valid():return {}
  var found: Dictionary={}
  var foot:=Vector2(field.position.x,field.position.z)
  var nearest:=1.75

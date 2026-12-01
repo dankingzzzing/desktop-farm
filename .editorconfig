@@ -3,6 +3,10 @@ root = true
 [*]
 charset = utf-8
 
+[scripts/forest_wildlife.gd]
+indent_style = tab
+indent_size = 4
+
 [scripts/puddle_reflections.gd]
 indent_style = tab
 indent_size = 4

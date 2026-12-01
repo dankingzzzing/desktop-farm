@@ -84,7 +84,8 @@ func setup(game: Node3D) -> void:
 
 func enter(destination: String,meal: String="") -> bool:
  if active or not Farm.moon_story.can_travel(Farm,destination):return false
- if owner_game.fishing.stage!=owner_game.fishing.Stage.IDLE or owner_game.field_control.riding.busy() or owner_game.world.lake_harbor.field==owner_game.field_control or is_instance_valid(owner_game.field_control.held) or owner_game.field_control._pending.is_valid():
+ var field: Node3D=owner_game.field_control
+ if field.airborne or owner_game.fishing.stage!=owner_game.fishing.Stage.IDLE or field.riding.busy() or owner_game.world.lake_harbor.field==field or is_instance_valid(field.held) or field._pending.is_valid():
   owner_game.hud.show_toast("先回到陆地并结束当前动作，再开皮卡。")
   return false
  route=destination

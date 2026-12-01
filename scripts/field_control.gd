@@ -11,6 +11,11 @@ const FOLLOW_SIZE:=5.8
 const REACH:=2.15
 const SPAWN:=Vector2(-.50,6.30)
 const SMALL:=["chicken","chick","duck","rabbit"]
+const JUMP_SPEED:=6.50
+const GRAVITY:=18.0
+const JUMP_BUFFER:=.12
+const SURFACE_SKIN:=.025
+const FENCE_MARGIN:=RADIUS+.045
 
 var game: Node3D
 var world: Node3D
@@ -19,7 +24,10 @@ var avatar: Node3D
 var riding=Riding.new()
 var heading:=0.
 var velocity:=Vector2.ZERO
-var solids: Array[Rect2]=[]
+var airborne:=false
+var _vertical_speed:=0.
+var _jump_buffer:=0.
+var solids: Array[Dictionary]=[]
 var pens: Dictionary={}
 var mailbox: Node3D
 var story_pickup: Node3D
@@ -53,19 +61,24 @@ func setup(owner: Node3D) -> void:
   if not prop:continue
   var bounds: AABB=world._geometry_bounds(prop)
   if bounds.size.x>.05 and bounds.size.z>.05:
-   solids.append(Rect2(Vector2(bounds.position.x,bounds.position.z),Vector2(bounds.size.x,bounds.size.z)).grow(RADIUS))
- solids.append(world.kitchen.worktop_footprint().grow(RADIUS))
- solids.append_array(world.forge_workshop.solid_rects(RADIUS))
+   _add_solid(Rect2(Vector2(bounds.position.x,bounds.position.z),Vector2(bounds.size.x,bounds.size.z)),bounds.end.y)
+ # These footprints combine walls and surfaces at different heights.
+ _add_solid(world.kitchen.worktop_footprint())
+ for rect in world.forge_workshop.solid_rects(0.):
+  _add_solid(rect)
  for zone in Layout.SHELTERS:
   var shelter: Dictionary=Layout.SHELTERS[zone]
   for block in shelter["blocked"]:
-   solids.append(Rect2(Vector2(shelter["position"])+block.position,block.size).grow(RADIUS))
+   _add_solid(Rect2(Vector2(shelter["position"])+block.position,block.size))
  for item in world.facilities:
   var half: Vector2=item["half"]
-  solids.append(Rect2(Vector2(item["position"])-half,half*2.).grow(RADIUS))
+  _add_solid(Rect2(Vector2(item["position"])-half,half*2.),item["top_y"])
  for zone in ["cattle","sheep","pigs","poultry","rabbits"]:pens[zone]=Layout.ZONES[zone]["rect"]
  pens["farm"]=Layout.FARM_RECT
  hide()
+
+func _add_solid(rect: Rect2,top_y: float=INF) -> void:
+ solids.append({"rect":rect.grow(RADIUS),"top_y":top_y})
 
 func setup_prompt() -> void:
  prompt=game.hud.panel(game.hud.root)
@@ -91,6 +104,12 @@ func set_active(enabled: bool) -> void:
   game.fishing.stop()
   if world.lake_harbor.field==self:world.lake_harbor.disembark(true)
   riding.finish(false)
+  if airborne:
+   var foot:=Vector2(position.x,position.z)
+   position.y=_support_height(foot,floor_height(foot),position.y)
+  airborne=false
+  _vertical_speed=0.
+  _jump_buffer=0.
   _pending=Callable();action_left=0.
   if prompt:prompt.hide()
   release(true)
@@ -104,19 +123,21 @@ func set_active(enabled: bool) -> void:
   game._camera_dirty=true
 
 func can_reach(point: Vector3,distance: float=REACH) -> bool:
- if not point.is_finite():return false
+ if airborne or not point.is_finite():return false
  return Vector2(point.x-position.x,point.z-position.z).length_squared()<=distance*distance
 
-func _clear(point: Vector2,previous: Vector2) -> bool:
+func _clear(point: Vector2,previous: Vector2,feet_y: float=-INF) -> bool:
  if world.lake_harbor.deck_height(point)>-INF:return true
  if not Wilds.contains(point) or Wilds.in_lake_margin(point,.48):return false
  if Layout.pond_distance(point)<.11 or Stream.sample(point).x<.10:return false
  for obstacle in _ground_obstacles(point):
-  var rect: Rect2=obstacle["rect"]
   if not obstacle["tree"] and float(obstacle["height"])<=STEP_HEIGHT:continue
-  if rect.grow(RADIUS).has_point(point) and not rect.grow(RADIUS).has_point(previous):return false
- for rect in solids:
-  if rect.has_point(point) and not rect.has_point(previous):return false
+  var rect: Rect2=Rect2(obstacle["rect"]).grow(RADIUS)
+  if rect.has_point(point) and not rect.has_point(previous):
+   if obstacle["tree"] or feet_y+SURFACE_SKIN<float(obstacle["top_y"]):return false
+ for solid in solids:
+  var rect: Rect2=solid["rect"]
+  if feet_y+SURFACE_SKIN<float(solid["top_y"]) and rect.has_point(point) and not rect.has_point(previous):return false
  if not _animals_clear(point,previous):return false
  for row in Farm.progress_data.get("decor",[]):
   var origin:=Vector2(row["x"],row["z"])
@@ -125,11 +146,9 @@ func _clear(point: Vector2,previous: Vector2) -> bool:
   if point.distance_to(origin)<clearance and point.distance_to(origin)<previous.distance_to(origin):return false
  for zone in pens:
   var r: Rect2=pens[zone]
-  if not r.grow(RADIUS+.045).has_point(point) or r.grow(-RADIUS-.045).has_point(point):continue
-  if _gate_clear(zone,point):continue
-  var previous_on_edge: bool=r.grow(RADIUS+.045).has_point(previous) and not r.grow(-RADIUS-.045).has_point(previous)
-  if not previous_on_edge:return false
-  if r.has_point(previous)!=r.has_point(point):return false
+  if not _on_fence_edge(r,point) or _gate_clear(zone,point):continue
+  if _on_fence_edge(r,previous) and r.has_point(previous)==r.has_point(point):continue
+  if feet_y+SURFACE_SKIN<_fence_top(zone,point):return false
  return true
 
 func _animals_clear(point: Vector2,previous: Vector2) -> bool:
@@ -163,6 +182,13 @@ func _gate_clear(zone: String,point: Vector2) -> bool:
   if absf(point.x-at.x)<.36 and absf(point.y-at.z)<float(gate["width"])*.5-RADIUS:return true
  return false
 
+func _on_fence_edge(rect: Rect2,point: Vector2) -> bool:
+ return rect.grow(FENCE_MARGIN).has_point(point) and not rect.grow(-FENCE_MARGIN).has_point(point)
+
+func _fence_top(zone: String,point: Vector2) -> float:
+ var height: float=Layout.FARM_FENCE_HEIGHT if zone=="farm" else Layout.ZONES[zone]["fence_height"]
+ return world.height_at(point.x,point.y)+height
+
 func _ground_obstacles(point: Vector2) -> Array:
  return world.field_obstacles.get(Vector2i(floori(point.x/2.),floori(point.y/2.)),[])
 
@@ -181,7 +207,93 @@ func floor_height(point: Vector2) -> float:
   step_over=maxf(step_over,float(obstacle["height"])*(1.-smoothstep(.0,.21,edge)))
  return terrain+step_over
 
+func _support_height(point: Vector2,terrain_y: float,feet_y: float) -> float:
+ # A top can support a landing only if the feet reached it from above.
+ var support:=terrain_y
+ var ceiling:=feet_y+SURFACE_SKIN
+ for obstacle in _ground_obstacles(point):
+  if obstacle["tree"] or float(obstacle["height"])<=STEP_HEIGHT:continue
+  var top: float=obstacle["top_y"]
+  if top>support and top<=ceiling and Rect2(obstacle["rect"]).grow(RADIUS).has_point(point):
+   support=top
+ for solid in solids:
+  var top: float=solid["top_y"]
+  if top>support and top<=ceiling and Rect2(solid["rect"]).has_point(point):
+   support=top
+ for zone in pens:
+  if not _on_fence_edge(pens[zone],point) or _gate_clear(zone,point):continue
+  var top:=_fence_top(zone,point)
+  if top>support and top<=ceiling:support=top
+ return support
+
+func _can_accept_jump() -> bool:
+ return (
+  active and not Farm.paused and not riding.busy() and world.lake_harbor.field!=self
+  and game.fishing.stage==game.fishing.Stage.IDLE and not game.hud.modal_open()
+  and not game.decorating.active and not _pending.is_valid()
+ )
+
+func jump() -> void:
+ if not _can_accept_jump():return
+ if airborne:_jump_buffer=JUMP_BUFFER
+ else:_take_off()
+
+func _take_off() -> void:
+ _jump_buffer=0.
+ _vertical_speed=JUMP_SPEED
+ airborne=true
+ avatar.reset_feet()
+
+func _move_on_foot(movement: Vector2,delta: float) -> float:
+ var point:=Vector2(position.x,position.z)
+ var feet_y:=position.y
+ var ground_y:=floor_height(point)
+ var on_platform:=not airborne and feet_y>ground_y+SURFACE_SKIN
+ var slices:=maxi(1,ceili(movement.length()/.065))
+ # Resolve vertical contact in steps no longer than a 60 Hz tick.
+ if airborne or on_platform:
+  slices=maxi(slices,ceili(delta*60.))
+ var dt:=delta/slices
+ var offsets: Array[Vector2]=[Vector2(movement.x/slices,0.),Vector2(0.,movement.y/slices)]
+ for i in slices:
+  _jump_buffer=maxf(0.,_jump_buffer-dt)
+  var next_y:=feet_y
+  if airborne:
+   next_y+=(_vertical_speed-.5*GRAVITY*dt)*dt
+   _vertical_speed-=GRAVITY*dt
+  var clearance_y:=maxf(feet_y,next_y) if airborne or on_platform else -INF
+  for offset in offsets:
+   if offset==Vector2.ZERO:continue
+   var proposed:=point+offset
+   if not _clear(proposed,point,clearance_y):continue
+   var height:=floor_height(proposed)
+   if airborne:
+    if height>clearance_y+SURFACE_SKIN:continue
+   elif absf(height-ground_y)>.28:continue
+   point=proposed
+   ground_y=height
+  if airborne and _vertical_speed<=0.:
+   var surface:=_support_height(point,ground_y,clearance_y)
+   if next_y<=surface:
+    next_y=surface
+    if _jump_buffer>0.:_take_off()
+    else:
+     _vertical_speed=0.
+     airborne=false
+     avatar.reset_feet()
+  elif not airborne:
+   var surface:=_support_height(point,ground_y,feet_y) if on_platform else ground_y
+   if on_platform and surface<feet_y-SURFACE_SKIN:
+    airborne=true
+    avatar.reset_feet()
+   else:next_y=surface
+  feet_y=next_y
+  on_platform=not airborne and feet_y>ground_y+SURFACE_SKIN
+ position=Vector3(point.x,feet_y,point.y)
+ return feet_y if on_platform else -INF
+
 func step(axis: Vector2,delta: float,sprint: bool=false) -> void:
+ if _jump_buffer>0. and not _can_accept_jump():_jump_buffer=0.
  if delta<=0.:
   if prompt:prompt.hide()
   return
@@ -216,30 +328,19 @@ func step(axis: Vector2,delta: float,sprint: bool=false) -> void:
   var speed:=velocity.dot(forward)
   var lateral:=velocity-forward*speed
   velocity=forward*move_toward(maxf(0.,speed),wanted.length(),11.*delta)+lateral*exp(-30.*delta)
- var movement:=velocity*minf(.05,delta)
- var next:=old
- var next_height := NAN
- var slices:=maxi(1,ceili(movement.length()/.065))
- for i in slices:
-  for offset in [Vector2(movement.x,0)/slices,Vector2(0,movement.y)/slices]:
-   if offset==Vector2.ZERO:continue
-   var proposed: Vector2=next+offset
-   if not _clear(proposed,next):continue
-   if is_nan(next_height):next_height=floor_height(next)
-   var proposed_height := floor_height(proposed)
-   if absf(proposed_height-next_height)>.28:continue
-   next=proposed
-   next_height=proposed_height
- var travel:=old.distance_to(next)
- if travel>0.0001:
-  var displacement:=next-old
+ var support_y:=_move_on_foot(velocity*minf(.05,delta),minf(.10,delta))
+ var displacement:=Vector2(position.x,position.z)-old
+ if displacement.length_squared()>.00000001:
   heading=lerp_angle(heading,atan2(displacement.x,displacement.y),1.-exp(-delta*16.))
   rotation.y=heading
-  position=Vector3(next.x,next_height,next.y)
  action_left=maxf(0.,action_left-delta)
  var progress:=1.-action_left/action_duration if action_left>0. else 0.
+ var pose:=gesture if action_left>0. else ""
+ if airborne:
+  pose="jump"
+  progress=clampf(1.-absf(_vertical_speed)/JUMP_SPEED,0.,1.)
  if not in_pig_pen():avatar.knife_drawn=false
- avatar.animate(delta,Vector3(next.x-old.x,0,next.y-old.y),is_instance_valid(held),gesture if action_left>0. else "",progress,world)
+ avatar.animate(delta,Vector3(displacement.x,0.,displacement.y),is_instance_valid(held),pose,progress,world,support_y)
  if _pending.is_valid() and action_left<=action_duration*.43:
   var commit:=_pending
   _pending=Callable()
@@ -329,7 +430,7 @@ func in_pig_pen() -> bool:
  return Rect2(Layout.ZONES["pigs"]["rect"]).has_point(Vector2(position.x,position.z))
 
 func toggle_knife() -> void:
- if not active or Farm.paused or game.hud.modal_open() or not in_pig_pen() or riding.busy() or is_instance_valid(held):return
+ if not active or airborne or Farm.paused or game.hud.modal_open() or not in_pig_pen() or riding.busy() or is_instance_valid(held):return
  avatar.knife_drawn=not avatar.knife_drawn
  if avatar.knife_drawn:_play("raise_knife",.46)
 
@@ -339,7 +440,7 @@ func _rank(point: Vector3) -> float:
 
 func _update_prompt() -> void:
  if not prompt:return
- if game.hud.modal_open() or game.decorating.active:
+ if airborne or game.hud.modal_open() or game.decorating.active:
   prompt.hide()
   return
  _interactable=_nearest_interaction()
@@ -363,7 +464,7 @@ func _update_prompt() -> void:
  prompt.show()
 
 func interact() -> void:
- if not active or riding.busy() or Farm.paused or game.hud.modal_open() or game.decorating.active or game.fishing.stage!=game.fishing.Stage.IDLE:return
+ if not active or airborne or riding.busy() or Farm.paused or game.hud.modal_open() or game.decorating.active or game.fishing.stage!=game.fishing.Stage.IDLE:return
  var item:=_nearest_interaction()
  if item.is_empty():return
  _face(item["point"])
@@ -419,7 +520,7 @@ func _ray_depth(origin: Vector3,direction: Vector3,point: Vector3,radius: float)
  return depth
 
 func click(screen: Vector2,alternate: bool=false,inspect: bool=false) -> void:
- if Farm.paused or riding.busy() or world.lake_harbor.field==self or is_instance_valid(held) or _pending.is_valid():return
+ if airborne or Farm.paused or riding.busy() or world.lake_harbor.field==self or is_instance_valid(held) or _pending.is_valid():return
  var origin: Vector3=world.camera.project_ray_origin(screen)
  var direction: Vector3=world.camera.project_ray_normal(screen)
  var animal: Node3D
@@ -507,6 +608,7 @@ func _safe_landing(actor: Node3D,desired: Vector3,origin: Vector3) -> Vector3:
 
 func release(immediate: bool=false) -> bool:
  if not is_instance_valid(held):held=null;return false
+ if airborne and not immediate:return false
  var actor:=held
  held=null
  var desired:=position+Vector3(sin(heading)*.78,0,cos(heading)*.78)
