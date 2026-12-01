@@ -1,59 +1,29 @@
 extends ColorRect
 
-const GAMES={
- "cut":preload("res://scripts/cooking_cut.gd"),
- "stir":preload("res://scripts/cooking_stir.gd"),
- "heat":preload("res://scripts/cooking_heat.gd"),
- "season":preload("res://scripts/cooking_season.gd"),
- "flip":preload("res://scripts/cooking_flip.gd"),
- "plate":preload("res://scripts/cooking_plate.gd"),
+const Kitchen := preload("res://scripts/farm_kitchen.gd")
+const Rules := preload("res://scripts/cooking_methods.gd")
+const Worktop := preload("res://scripts/cooking_worktop.gd")
+const RECIPES := Kitchen.RECIPES
+const GAMES := {"prep":preload("res://scripts/cooking_cut.gd"),"stove":preload("res://scripts/cooking_station.gd"),"plate":preload("res://scripts/cooking_plate.gd")}
+const PREP_ITEMS := {
+ "beef_stew":"beef","moon_pie":"moonpumpkin","veg_soup":"carrot","pumpkin_soup":"pumpkin",
+ "strawberry_milk":"strawberry","pan_fish":"fish","pork_stew":"carrot","chicken_pie":"chicken_meat",
+ "duck_stew":"pumpkin","rabbit_pot":"carrot","tomato_eggs":"tomato","baked_pumpkin":"pumpkin",
+ "veggie_salad":"cabbage","strawberry_tart":"strawberry","honey_roast_pork":"pork","cabbage_roll":"cabbage",
+ "fish_soup":"fish","truffle_omelet":"truffle","rabbit_pie":"rabbit_meat","pepper_steak":"carrot",
+ "roast_beef":"carrot","steamed_fish":"fish","crispy_fish":"fish","garden_stir_fry":"carrot",
 }
-const TITLES={"cut":"三维切配","stir":"搅拌","heat":"火候控制","flip":"翻炒","season":"调味","plate":"三维摆盘"}
-const PROMPTS={
- "cut":"对准砧板上的切线按左键，切好的食材会放到旁边的碗里",
- "stir":"按 A / D 或按住左键沿碗边拖动",
- "heat":"按空格开始 · 按住空格或鼠标左键升温",
- "flip":"指针到达绿区时点击锅面或按空格",
- "season":"点击调料瓶或按 1 / 2 / 3，按瓶上方标出的目标份量撒料",
- "plate":"把食材拖进餐盘，滚轮旋转。留出间距后点击确认或按回车",
-}
-const RECIPES={
- "beef_stew":[{"kind":"cut","item":"beef"},{"kind":"flip","item":"beef"},{"kind":"heat","ideal":Vector2(48,68)}],
- "star_milk":[{"kind":"stir","item":"starberry","direction":-1},{"kind":"plate"}],
- "moon_pie":[{"kind":"cut","item":"moonpumpkin"},{"kind":"heat","ideal":Vector2(52,72)},{"kind":"plate"}],
- "bread_pudding":[{"kind":"stir","item":"egg"},{"kind":"heat","ideal":Vector2(42,62)},{"kind":"plate"}],
- "veg_soup":[{"kind":"cut","item":"carrot"},{"kind":"stir","item":"cabbage","direction":1},{"kind":"heat"}],
- "pumpkin_soup":[{"kind":"cut","item":"pumpkin"},{"kind":"stir","item":"pumpkin","direction":-1},{"kind":"heat","ideal":Vector2(42,62)}],
- "strawberry_milk":[{"kind":"cut","item":"strawberry"},{"kind":"stir","item":"strawberry","direction":-1},{"kind":"plate"}],
- "corn_pancake":[{"kind":"stir","item":"corn","direction":1},{"kind":"heat"},{"kind":"flip","item":"corn"}],
- "pan_fish":[{"kind":"cut","item":"fish"},{"kind":"heat","ideal":Vector2(50,70)},{"kind":"flip","item":"fish"}],
- "pork_stew":[{"kind":"cut","item":"carrot"},{"kind":"flip","item":"pork"},{"kind":"heat"}],
- "chicken_pie":[{"kind":"cut","item":"chicken_meat"},{"kind":"heat","ideal":Vector2(50,70)},{"kind":"plate"}],
- "duck_stew":[{"kind":"cut","item":"pumpkin"},{"kind":"stir","item":"duck_meat","direction":1},{"kind":"heat"}],
- "rabbit_pot":[{"kind":"cut","item":"carrot"},{"kind":"flip","item":"rabbit_meat"},{"kind":"heat"}],
- "tomato_eggs":[{"kind":"cut","item":"tomato"},{"kind":"stir","item":"egg","direction":1},{"kind":"flip","item":"egg"}],
- "baked_pumpkin":[{"kind":"cut","item":"pumpkin"},{"kind":"heat","ideal":Vector2(50,70)},{"kind":"plate"}],
- "veggie_salad":[{"kind":"cut","item":"cabbage"},{"kind":"stir","item":"tomato","direction":1},{"kind":"plate"}],
- "corn_chowder":[{"kind":"stir","item":"corn","direction":-1},{"kind":"heat","ideal":Vector2(42,62)}],
- "egg_custard":[{"kind":"stir","item":"egg","direction":1},{"kind":"heat","ideal":Vector2(40,60)},{"kind":"plate"}],
- "wheat_bread":[{"kind":"stir","item":"wheat","direction":1},{"kind":"heat","ideal":Vector2(50,70)}],
- "strawberry_tart":[{"kind":"cut","item":"strawberry"},{"kind":"heat","ideal":Vector2(48,68)},{"kind":"plate"}],
- "honey_milk":[{"kind":"stir","item":"honey","direction":-1},{"kind":"heat","ideal":Vector2(40,60)}],
- "honey_pancake":[{"kind":"stir","item":"wheat","direction":-1},{"kind":"heat"},{"kind":"flip","item":"egg"}],
- "honey_roast_pork":[{"kind":"cut","item":"pork"},{"kind":"heat","ideal":Vector2(52,72)},{"kind":"plate"}],
- "cabbage_roll":[{"kind":"cut","item":"cabbage"},{"kind":"heat"},{"kind":"plate"}],
- "fish_soup":[{"kind":"cut","item":"fish"},{"kind":"stir","item":"tomato","direction":1},{"kind":"heat"}],
- "tomato_pasta":[{"kind":"stir","item":"wheat","direction":1},{"kind":"heat"},{"kind":"plate"}],
- "truffle_omelet":[{"kind":"cut","item":"truffle"},{"kind":"stir","item":"egg","direction":-1},{"kind":"flip","item":"egg"}],
- "rabbit_pie":[{"kind":"cut","item":"rabbit_meat"},{"kind":"heat","ideal":Vector2(50,70)},{"kind":"plate"}],
-}
+
 var hud: CanvasLayer
 var ticket: RefCounted
 var recipe := ""
+var method := ""
+var ingredients: Dictionary={}
+var free_cook := false
 var amount := 1
 var stage := 0
 var sequence: Array=[]
-var scores: Array[int]=[]
+var marks: Dictionary={}
 var content: VBoxContainer
 var card: PanelContainer
 var stage_host: Control
@@ -76,7 +46,7 @@ func setup(owner: CanvasLayer) -> void:
  set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
  card=hud.panel(self,Vector2(576,0))
  content=VBoxContainer.new()
- content.add_theme_constant_override("separation",11)
+ content.add_theme_constant_override("separation",9)
  card.add_child(content)
  resized.connect(_fit_card)
  card.minimum_size_changed.connect(_fit_card)
@@ -96,6 +66,7 @@ func setup(owner: CanvasLayer) -> void:
  result_label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
  result_panel.hide()
  next_button=hud.button(content,"",_next,"",Vector2(240,38))
+ next_button.name="CookingNextStage"
  next_button.focus_mode=Control.FOCUS_NONE
  hide()
 
@@ -103,8 +74,7 @@ func _fit_card() -> void:
  if not card or not visible:return
  var natural:=card.get_combined_minimum_size()
  var room:=(size-Vector2(64.,44.)).max(Vector2.ONE)
- var amount_to_fit:=minf(room.x/natural.x,room.y/natural.y)
- var ui_scale:=minf(1.73,amount_to_fit)
+ var ui_scale:=minf(1.73,minf(room.x/natural.x,room.y/natural.y))
  card.size=natural
  card.scale=Vector2.ONE*ui_scale
  card.position=(size-natural*ui_scale)*.5
@@ -115,28 +85,42 @@ func begin(key: String,count: int,reveal_dish: bool=false) -> bool:
  if ticket==null:
   hud.show_toast("食材不足或厨房正忙")
   return false
- var focus=get_viewport().gui_get_focus_owner()
+ return _open(key,count,RECIPES[key]["ingredients"],Rules.preferred(key),reveal_dish,false)
+
+func begin_experiment(selection: Dictionary,count: int,selected_method: String) -> bool:
+ if visible:return false
+ ticket=Farm.kitchen.begin_experiment(Farm,selection,count,selected_method)
+ if ticket==null:
+  hud.show_toast("食材不足或厨房正忙")
+  return false
+ return _open(Farm.kitchen.match_recipe(selection,selected_method),count,selection,selected_method,false,true)
+
+func _open(key: String,count: int,selection: Dictionary,choice: String,reveal_dish: bool,experiment: bool) -> bool:
+ var focus:=get_viewport().gui_get_focus_owner()
  if focus:focus.release_focus()
  recipe=key
- sequence=_steps_for(key)
+ method=choice
+ ingredients=selection.duplicate()
+ free_cook=experiment
+ sequence=_steps_for(key,ingredients)
  hud.toast.hide()
  _reveal_dish=reveal_dish
  amount=count
  stage=0
- scores.clear()
+ marks.clear()
  show()
  _show_stage()
  return visible
 
-func _steps_for(key: String) -> Array:
- var result: Array=RECIPES[key].duplicate()
- var seasoning:=result.size()
- for index in result.size():
-  if result[index].kind in ["heat","flip","plate"]:
-   seasoning=index
+func _steps_for(key: String,selection: Dictionary={}) -> Array:
+ var item: String=PREP_ITEMS.get(key,"")
+ if key=="hodgepodge":
+  for ingredient in selection:
+   if not Worktop.CUT_ART.has(ingredient):continue
+   item=ingredient
    break
- result.insert(seasoning,{"kind":"season"})
- if not result.any(func(spec):return spec.kind=="plate"):result.append({"kind":"plate"})
+ var result: Array=[{"kind":"stove"},{"kind":"plate"}]
+ if not item.is_empty():result.push_front({"kind":"prep","item":item})
  return result
 
 func _show_stage() -> void:
@@ -146,91 +130,87 @@ func _show_stage() -> void:
  result_panel.hide()
  instructions.show()
  var spec: Dictionary=sequence[stage]
- var dish: String=Farm.PRODUCTS[recipe]["name"] if _reveal_dish or Farm.kitchen.is_known(Farm,recipe) else "神秘的一锅"
+ var tool: Dictionary=Rules.TOOLS[method]
+ var dish: String=Farm.PRODUCTS[recipe]["name"] if _reveal_dish or Farm.kitchen.is_known(Farm,recipe) else "正在试做"
  heading.text="%s · %d 份"%[dish,amount]
  var count:=sequence.size()
- progress_label.text="%s  %d / %d   %s%s%s"%[TITLES[spec.kind],stage+1,count,"● ".repeat(stage),"◉ ","○ ".repeat(count-stage-1)]
- instructions.text=PROMPTS[spec.kind]
- if spec.has("item"):
-  instructions.text=Farm.PRODUCTS[spec.item]["name"]+" · "+instructions.text
- var game_script: Script=GAMES.get(spec.kind)
- if game_script==null:
-  cancel()
-  hud.show_toast("该工序尚未开放")
-  return
- game=game_script.new()
- if spec.has("item"):game.ingredient=spec.item
+ var station_name: String=tool["tool"] if spec.kind=="stove" else ("摆入"+String(tool["dish"]) if spec.kind=="plate" else "切配")
+ progress_label.text="%s   %d / %d   %s%s%s"%[station_name,stage+1,count,"● ".repeat(stage),"◉ ","○ ".repeat(count-stage-1)]
+ var script: Script=GAMES[spec.kind]
+ game=script.new()
  match spec.kind:
-  "stir":game.direction=spec.get("direction",1)
-  "heat":game.ideal=spec.get("ideal",Vector2(45,65))
-  "flip":
-   game.speed=spec.get("speed",1.15)
-   game.width=spec.get("width",.06)
-  "season","plate":
-   var ingredients: Dictionary=Farm.kitchen.RECIPES[recipe]["ingredients"]
+  "prep":
+   game.ingredient=spec.item
+   instructions.text=Farm.PRODUCTS[spec.item]["name"]+" · 对准砧板切线点击左键"
+  "stove":
+   game.hud=hud
    game.recipe=recipe
-   if spec.kind=="season":game.ingredients=ingredients.keys()
-   else:
-    game.items=ingredients.keys()
-    if game.items.size()<3:game.items.append("leaf")
+   game.method=method
+   game.contents=ingredients
+   instructions.text=tool["hint"]
+  "plate":
+   game.recipe=recipe
+   game.method=method
+   game.items=ingredients.keys()
+   if game.items.size()<3:game.items.append("leaf")
+   instructions.text="拖入器皿，滚轮旋转。完成后点击确认或按回车。"
  stage_host.add_child(game)
  game.modulate.a=.6
  game.create_tween().tween_property(game,"modulate:a",1.,.14)
- game.finished.connect(_stage_finished)
+ if spec.kind=="stove":game.finished.connect(_stage_finished)
+ else:game.finished.connect(_score_piece.bind(spec.kind))
  call_deferred("_fit_card")
 
-func _stage_finished(score: int) -> void:
+func _score_piece(score: int,dimension: String) -> void:
+ _stage_finished({dimension:score})
+
+func _stage_finished(added: Dictionary) -> void:
  if waiting or not visible:return
  waiting=true
- scores.append(score)
+ marks.merge(added,true)
  instructions.hide()
  result_panel.show()
- var average:=_average_score()
- var rating:="完美" if score>=95 else ("优秀" if score>=80 else ("合格" if score>=60 else "未达标"))
- result_label.add_theme_color_override("font_color",hud.GREEN if score>=60 else Color("a7583d"))
- result_label.text="%s · %d 分    当前平均 %d 分"%[rating,score,average]
- var last:=stage+1==sequence.size()
- if last:
-  var final_rating:="完美" if average>=95 else ("优秀" if average>=80 else ("合格" if average>=60 else "制作失败"))
-  var parts:=PackedStringArray()
-  for i in scores.size():parts.append("%s %d 分"%[TITLES[sequence[i].kind],scores[i]])
-  result_label.text="工序总结 · %d 分 · %s\n%s"%[average,final_rating,"  /  ".join(parts)]
- if last:
-  result_label.add_theme_color_override("font_color",hud.GREEN if average>=60 else Color("a7583d"))
-  next_button.text="开始烹饪" if average>=60 else "结束本锅"
+ var parts:=PackedStringArray()
+ for key in Rules.POINTS:
+  if marks.has(key):parts.append("%s %d"%[Rules.LABELS[key],marks[key]])
+ result_label.text="  /  ".join(parts)
+ result_label.add_theme_color_override("font_color",hud.GREEN)
+ if stage+1==sequence.size():
+  var total:=Rules.total(marks)
+  var rating:="完美" if total>=95 else ("优秀" if total>=80 else ("合格" if total>=60 else "制作失败"))
+  result_label.text="综合 %d 分 · %s\n%s"%[total,rating,result_label.text]
+  result_label.add_theme_color_override("font_color",hud.GREEN if total>=60 else Color("a7583d"))
+  if total<60:result_label.text+="\n"+("本次将得到大杂烩。" if free_cook else "未达菜谱要求，可用原食材重试。")
+  next_button.text="确认出品" if free_cook or total>=60 else "返回重试"
  else:
   next_button.text="下一道工序"
  next_button.show()
 
-func _average_score() -> int:
- var total:=0
- for score in scores:total+=score
- return roundi(float(total)/scores.size())
-
 func _next() -> void:
  if not visible or not waiting or Farm.paused or not Farm.kitchen.manual_active(ticket):return
- if scores.size()!=stage+1:return
  if stage+1<sequence.size():
   stage+=1
   _show_stage()
   return
- var summary:=_average_score()
- if summary<60:
+ var summary:=Rules.total(marks)
+ if summary<60 and not free_cook:
   cancel()
   hud.show_toast("总成绩 %d 分 · 制作失败"%summary)
   return
- var result: Dictionary=Farm.kitchen.submit_manual_score(Farm,ticket,summary)
+ var result: Dictionary=Farm.kitchen.submit_manual_result(Farm,ticket,marks)
+ if free_cook and result.accepted:hud.kitchen_ui.selected.clear()
  cancel()
- if result.accepted:hud.show_toast("总成绩 %d 分 · 已开始烹饪"%summary)
+ if result.accepted:
+  hud.kitchen_ui.refresh(true)
+  hud.show_toast("总成绩 %d 分 · 厨房收尾中"%summary)
+ else:hud.show_toast("出品中断，可重新选择食材试做。")
 
 func handle_key(event: InputEventKey) -> void:
  if not event.pressed or event.echo:return
  if event.keycode==KEY_ESCAPE:cancel()
  elif not waiting and game:
   if game.has_method("handle_key"):game.handle_key(event)
-  if event.keycode==KEY_SPACE:
-   if sequence[stage].kind=="heat":game.start()
-   elif game.has_method("strike"):game.strike()
+  if event.keycode==KEY_SPACE and game.has_method("strike"):game.strike()
 
 func _toggle_pause() -> void:
  if not visible:return
@@ -251,9 +231,12 @@ func cancel() -> void:
  waiting=false
  if ticket!=null:Farm.kitchen.cancel_manual(ticket)
  ticket=null
- scores.clear()
+ marks.clear()
  sequence.clear()
+ ingredients.clear()
  recipe=""
+ method=""
+ free_cook=false
  stage=0
  _clear_game()
  hide()
@@ -268,4 +251,3 @@ func _process(_delta: float) -> void:
  if not visible:return
  if not hud.kitchen_ui.panel.is_visible_in_tree() or (ticket!=null and not Farm.kitchen.manual_active(ticket)):
   cancel()
-

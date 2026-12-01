@@ -645,8 +645,8 @@ func _begin(id: String) -> void:
   return
  _scrap_pending=false
  _notice("点按或长按铁砧。火候不足时，把坯料拖进火炉。")
- workshop.place_workpiece()
  _refresh()
+ workshop.place_workpiece()
 
 func _heat() -> void:
  _begin_treatment("heat")

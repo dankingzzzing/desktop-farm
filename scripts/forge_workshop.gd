@@ -9,6 +9,8 @@ const CEDAR := Color("a87954")
 const STONE := Color("777975")
 const DECK := Rect2(-2.36,-1.86,4.72,4.05)
 const BENCH := Vector3(0,.92,-.50)
+const ANVIL_SURFACE := .921
+const HEARTH_SURFACE := .705
 const SIGHT := Vector3(.0,.94,-.65)
 const CLOSE_VIEW := Vector3(.0,2.83,2.70)
 const FIRE_VIEW := Vector3(-1.41,2.33,2.17)
@@ -50,6 +52,9 @@ var _steam_sound: AudioStreamPlayer3D
 var _water_ring: MeshInstance3D
 var _bellows: Node3D
 var _turn: Tween
+var _shape_bounds := AABB()
+var _workpiece_mode := ""
+var _carrying := false
 
 func build(land: Node3D) -> void:
  name="ForgeWorkshop"
@@ -415,6 +420,11 @@ func show_blade(job: Dictionary,form: int,tint: Color) -> void:
  _rim.visible=_blade.visible
  if _blade.visible:
   _blade.display(job["id"],form,int(job["heat"]),tint,int(job["strain"])>=100,int(job["hits"]),job.get("giant",""),int(job.get("mutation",0)))
+  _shape_bounds=_blade.model_bounds()
+  if _workpiece_mode.is_empty() and not _carrying and (not _transfer or not _transfer.is_running()):
+   var fit:=_bench_scale()
+   _blade.scale=Vector3.ONE*fit
+   _blade.position=_bench_position(fit)
 
 func workpiece_prism(active: bool,phase: float=0.) -> void:
  _blade.prism(active,phase)
@@ -435,25 +445,40 @@ func drag_workpiece(screen: Vector2) -> void:
  if absf(ray.y)<.0001:return
  var height:=BENCH.y+.25
  var point:=to_local(origin+ray*((to_global(Vector3(0,height,0)).y-origin.y)/ray.y))
+ _carrying=true
  _blade.position=Vector3(clampf(point.x,-1.96,1.96),height,clampf(point.z,-1.51,.66))
  _blade.rotation=Vector3(.07,0.,-.13)
  _blade.scale=Vector3.ONE*.82
  _rim.hide()
 
+func _bench_scale() -> float:
+ return minf(.94,minf(2.02/maxf(.1,_shape_bounds.size.x),.93/maxf(.1,_shape_bounds.size.z)))
+
+func _bench_position(fit: float) -> Vector3:
+ var middle:=_shape_bounds.get_center()
+ return Vector3(BENCH.x-middle.x*fit,ANVIL_SURFACE-_shape_bounds.position.y*fit+.014,BENCH.z-middle.z*fit)
+
+func _oriented_bounds(tilt: Vector3,fit: float) -> AABB:
+ return Transform3D(Basis.from_euler(tilt).scaled(Vector3.ONE*fit),Vector3.ZERO)*_shape_bounds
+
 func place_workpiece(mode: String="") -> void:
  if _transfer and _transfer.is_valid():_transfer.kill()
  if _turn and _turn.is_valid():_turn.kill()
- var destination:=BENCH
+ _carrying=false
+ _workpiece_mode=mode
  var tilt:=Vector3.ZERO
- var shrink:=.94
+ var shrink:=_bench_scale()
+ var destination:=_bench_position(shrink)
  if mode=="heat":
   destination=FIRING_REST
   tilt=Vector3(.0,2.39,-.055)
-  shrink=.72
+  shrink=minf(.72,1.64/maxf(.1,_shape_bounds.size.x))
+  destination.y=HEARTH_SURFACE-_oriented_bounds(tilt,shrink).position.y+.012
  elif mode=="quench":
-  destination=WATER+Vector3(-.27,.27,.15)
   tilt=Vector3(0.,.20,-.74)
-  shrink=.65
+  shrink=minf(.65,.87/maxf(.1,_shape_bounds.size.z))
+  var point:=Vector3(lerpf(_shape_bounds.position.x,_shape_bounds.end.x,.82),0.,0.)
+  destination=WATER+Vector3(-.025,-.029,.13)-Basis.from_euler(tilt)*(point*shrink)
  _transfer=create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
  _transfer.tween_property(_blade,"position",destination,.20)
  _transfer.tween_property(_blade,"rotation",tilt,.20)
@@ -473,10 +498,16 @@ func start_treatment(mode: String) -> void:
 func turn_workpiece() -> bool:
  if _turn and _turn.is_running():return false
  var step:=0. if _blade.rotation.x>1.5 else PI
+ var tilt: Vector3=_blade.rotation
+ tilt.x=step
+ var fit: float=_blade.scale.x
+ var landing:=HEARTH_SURFACE-_oriented_bounds(tilt,fit).position.y+.012
+ var cross_section:=Vector2(maxf(absf(_shape_bounds.position.y),absf(_shape_bounds.end.y)),maxf(absf(_shape_bounds.position.z),absf(_shape_bounds.end.z)))
+ var lifted:=maxf(_blade.position.y,HEARTH_SURFACE+cross_section.length()*fit)+.14
  _turn=create_tween()
- _turn.tween_property(_blade,"position:y",FIRING_REST.y+.13,.10)
- _turn.parallel().tween_property(_blade,"rotation:x",step,.22).set_trans(Tween.TRANS_CUBIC)
- _turn.tween_property(_blade,"position:y",FIRING_REST.y,.09)
+ _turn.tween_property(_blade,"position:y",lifted,.10)
+ _turn.tween_property(_blade,"rotation:x",step,.17).set_trans(Tween.TRANS_CUBIC)
+ _turn.tween_property(_blade,"position:y",landing,.10)
  return true
 
 func treatment_frame(mode: String,elapsed: float,heat: int,pressure: float=0.,surface: float=-1.) -> void:
@@ -513,9 +544,12 @@ func play_swing(landed: Callable,recovered: Callable,fast: bool) -> void:
  var period:=FRENZY_PERIOD if fast else SWING_PERIOD
  var lift:=period*.19
  var fall:=period*.31
- hit.tween_property(_hammer,"position",Vector3(.50,1.23,.23),lift)
+ var top: float=_blade.position.y+_shape_bounds.end.y*_blade.scale.y
+ var height:=top+.105
+ var contact:=Vector3(.11,height,BENCH.z)-Basis(Vector3.BACK,-1.03)*Vector3(0,.49,0)
+ hit.tween_property(_hammer,"position",Vector3(.50,maxf(1.34,top+.42),.23),lift)
  hit.parallel().tween_property(_hammer,"rotation:z",.13,lift)
- hit.tween_property(_hammer,"position",Vector3(-.31,.752,-.49),fall).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+ hit.tween_property(_hammer,"position",contact,fall).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
  hit.parallel().tween_property(_hammer,"rotation:z",-1.03,fall).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
  hit.tween_callback(func():
   var outcome: String=await landed.call()

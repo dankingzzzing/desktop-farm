@@ -2,9 +2,9 @@ extends Node3D
 
 # These silhouettes are drawn in the local X/Z plane before adding the spine and grip.
 const PROFILES := {
- "iron":[[Vector2(-.43,-.11),Vector2(.62,-.11),Vector2(.90,0),Vector2(.58,.13),Vector2(-.43,.11)],
-  [Vector2(-.43,-.11),Vector2(.16,-.18),Vector2(.50,-.20),Vector2(.88,-.34),Vector2(.80,-.03),Vector2(.62,.14),Vector2(.16,.24),Vector2(-.43,.11)],
-  [Vector2(-.43,-.11),Vector2(.02,-.15),Vector2(.28,-.28),Vector2(.19,-.45),Vector2(.48,-.34),Vector2(.85,-.51),Vector2(.71,-.22),Vector2(.97,-.03),Vector2(.67,.04),Vector2(.41,.25),Vector2(-.43,.11)]],
+ "iron":[[Vector2(-.43,-.092),Vector2(-.12,-.134),Vector2(.63,-.106),Vector2(1.03,0),Vector2(.63,.108),Vector2(-.12,.132),Vector2(-.43,.092)],
+  [Vector2(-.43,-.091),Vector2(-.17,-.186),Vector2(.18,-.141),Vector2(.64,-.132),Vector2(1.09,-.036),Vector2(.66,.133),Vector2(.10,.155),Vector2(-.19,.189),Vector2(-.43,.104)],
+  [Vector2(-.43,-.094),Vector2(-.20,-.204),Vector2(.05,-.154),Vector2(.45,-.166),Vector2(.83,-.232),Vector2(1.14,-.024),Vector2(.80,.135),Vector2(.44,.164),Vector2(-.18,.203),Vector2(-.43,.093)]],
  "wheat":[[Vector2(-.43,-.09),Vector2(.23,-.16),Vector2(.85,-.07),Vector2(.98,0),Vector2(.33,.10),Vector2(-.43,.09)],
   [Vector2(-.43,-.09),Vector2(-.05,-.20),Vector2(.40,-.28),Vector2(.89,-.24),Vector2(.63,-.09),Vector2(.98,.01),Vector2(.64,.17),Vector2(.11,.14),Vector2(-.43,.09)],
   [Vector2(-.43,-.09),Vector2(-.07,-.13),Vector2(.63,-.42),Vector2(.38,-.20),Vector2(.97,-.30),Vector2(.67,-.03),Vector2(.99,.08),Vector2(.37,.29),Vector2(-.06,.22),Vector2(-.43,.09)]],
@@ -31,6 +31,8 @@ const GRIPS := {
  "corn":[.64,.045,"746345","dfb653"], "strawberry":[.38,.048,"6e454f","e09aab"], "moonpumpkin":[.57,.054,"594d77","b194cc"],
 }
 const MARKS := 16
+const FACE_HEIGHT := .064
+const EDGE_HEIGHT := .008
 const Prism := preload("res://shaders/forge_prism.gdshader")
 const HeatCoat := preload("res://shaders/forge_heat.gdshader")
 
@@ -83,9 +85,10 @@ func display(family: String,shape: int,heat: int,tint: Color,cracked: bool=false
 func set_heat(heat: int,facing_heat: float=-1.) -> void:
  if not is_instance_valid(_steel):return
  var warmth:=smoothstep(42.,100.,float(heat))
- _steel.albedo_color=Color("a9abb0").lerp(_tint,.40+_grade*.13).lerp(Color("fa6b39"),warmth*.74)
+ var tint_strength:=.16+_grade*.067 if _family=="iron" else .29+_grade*.103
+ _steel.albedo_color=Color("a9b3bb").lerp(_tint,tint_strength).lerp(Color("fa6b39"),warmth*.77)
  _steel.emission=_tint.lerp(Color("ff4a1b"),warmth*.72)
- _steel.emission_energy_multiplier=.024+warmth*.50+_grade*.064
+ _steel.emission_energy_multiplier=.014+warmth*.48+_grade*.017
  if _head_material:
   _head_material.albedo_color=_tint.darkened(.16).lerp(Color("ff7b35"),warmth*.70)
   _head_material.emission=Color("f45022")
@@ -126,7 +129,7 @@ func _rebuild() -> void:
   child.queue_free()
  _steel=_paint(_tint,.39,.46)
  _steel.vertex_color_use_as_albedo=true
- _steel.cull_mode=BaseMaterial3D.CULL_DISABLED
+ _steel.cull_mode=BaseMaterial3D.CULL_BACK
  _steel.emission_enabled=true
  _head_material=null
  _fragment=null
@@ -162,7 +165,7 @@ func _ascendant_parts() -> void:
  var edge_tint:=_tint.lerp(Color("ead8a9"),.33)
  var span:=.73+_apex*.13
  for side in [-1,1]:
-  var side_edge:=Vector3(.19,.059,side*(.19+.031*_apex))
+  var side_edge:=Vector3(-.045 if _family=="iron" else .19,.037,side*(.13+.027*_apex))
   _leaf(_head,side_edge,side*(1.16+.13*_apex),span,edge_tint)
   if _apex>=3:_leaf(_head,Vector3(-.83,.024,.06*side),PI+side*.48,span*.92,_tint.lightened(.18))
   if _apex>=4:_leaf(_head,Vector3(.55,.061,.25*side),side*.69,1.03,edge_tint.lightened(.16))
@@ -370,7 +373,7 @@ func _reshape() -> void:
  _head.scale=Vector3(1.+gain*.11,1.+gain*.095,1.+gain*.17)
  _head.rotation.y=.06*sin(float(_level)*.44+_mutation*.73)
  _grip.scale=Vector3(1.+gain*.06,1.+.021*_grade,1.+.021*_grade)
- _shape_marks()
+ _shape_marks(points)
  if _cracked:
   var cut:=PackedVector2Array([Vector2(.08,-2.),Vector2(.14,-2.),Vector2(.22,2.),Vector2(.17,2.)])
   var shards:=Geometry2D.clip_polygons(points,cut)
@@ -380,41 +383,95 @@ func _reshape() -> void:
    return
  _blade.mesh=_beveled(points)
 
-func _shape_marks() -> void:
+func _shape_marks(points: PackedVector2Array) -> void:
  var coat_count:=mini(MARKS,_level)
- _etching.visible_instance_count=0 if _cracked else coat_count
+ var visible_marks:=0
  for i in coat_count:
+  if _cracked:break
   var p:=float(i)/maxf(1.,float(coat_count-1))
   var lane:=.028*sin(p*PI*2.+_level*.42)+(_mutation-1)*.011
   var angle:=.42*cos(i*1.7+_mutation)+.18*sin(_level*.50)
-  var point:=Vector3(-.28+p*(.75+_grade*.068),.067,lane)
-  _etching.set_instance_transform(i,Transform3D(Basis(Vector3.UP,angle),point))
+  var x: float=-.28+p*(.75+_grade*.068)
+  if not Geometry2D.is_point_in_polygon(Vector2(x,lane),points):continue
+  var point:=Vector3(x,FACE_HEIGHT+.005,lane)
+  _etching.set_instance_transform(visible_marks,Transform3D(Basis(Vector3.UP,angle),point))
+  visible_marks+=1
+ _etching.visible_instance_count=visible_marks
+
+func model_bounds() -> AABB:
+ var box:=AABB()
+ var inverse:=global_transform.affine_inverse()
+ for part: MeshInstance3D in find_children("*","MeshInstance3D",true,false):
+  if not part.mesh:continue
+  var piece: AABB=(inverse*part.global_transform)*part.mesh.get_aabb()
+  box=box.merge(piece)
+ return box
+
 func _beveled(points: PackedVector2Array) -> ArrayMesh:
+ if Geometry2D.triangulate_polygon(points).is_empty():
+  points=Geometry2D.convex_hull(points)
+  points.remove_at(points.size()-1)
+ var inset:=points
+ var orientation: float=-1. if Geometry2D.is_polygon_clockwise(points) else 1.
+ for width in [.023,.010]:
+  var candidate:=_inset_outline(points,orientation,width)
+  if Geometry2D.triangulate_polygon(candidate).size()!=(points.size()-2)*3:continue
+  inset=candidate
+  break
  var surface:=SurfaceTool.new()
  surface.begin(Mesh.PRIMITIVE_TRIANGLES)
- var inset := PackedVector2Array()
- for point in points:
-  inset.append(Vector2(point.x*.95-.022,point.y*.69))
  var indices := Geometry2D.triangulate_polygon(inset)
- for i in indices:
-  var top := inset[i]
-  _vertex(surface,Vector3(top.x,.064,top.y),Color("d4e0de"),Vector3.UP)
+ for side in [-1.,1.]:
+  for t in range(0,indices.size(),3):
+   var cap:=PackedVector3Array()
+   for i in 3:
+    var point:=inset[indices[t+i]]
+    cap.append(Vector3(point.x,side*FACE_HEIGHT,point.y))
+   _face(surface,cap[0],cap[1],cap[2],Color("9caeb7"),Vector3.UP*side)
  for i in points.size():
   var after := (i+1)%points.size()
   var a:=points[i]
   var b:=points[after]
   var aa:=inset[i]
   var bb:=inset[after]
-  var outer_a:=Vector3(a.x,.009,a.y)
-  var outer_b:=Vector3(b.x,.009,b.y)
-  var ridge_a:=Vector3(aa.x,.064,aa.y)
-  var ridge_b:=Vector3(bb.x,.064,bb.y)
-  var normal:=(ridge_a-outer_a).cross(outer_b-outer_a).normalized()
-  if normal.y<0.:normal=-normal
-  var edge:=Color("f2eee1") if i%2==0 else Color("acc4cd")
-  for pos in [outer_a,outer_b,ridge_a,outer_b,ridge_b,ridge_a]:
-   _vertex(surface,pos,edge,normal)
+  var outward: Vector2=-(b-a).normalized().orthogonal()*orientation
+  var rim_normal:=Vector3(outward.x,0.,outward.y)
+  var edge_a:=Vector3(a.x,EDGE_HEIGHT,a.y)
+  var edge_b:=Vector3(b.x,EDGE_HEIGHT,b.y)
+  var back_a:=edge_a-Vector3.UP*EDGE_HEIGHT*2.
+  var back_b:=edge_b-Vector3.UP*EDGE_HEIGHT*2.
+  _face(surface,edge_a,edge_b,back_a,Color("e0ded2"),rim_normal)
+  _face(surface,edge_b,back_b,back_a,Color("e0ded2"),rim_normal)
+  for side in [-1.,1.]:
+   var outer_a:=Vector3(a.x,side*EDGE_HEIGHT,a.y)
+   var outer_b:=Vector3(b.x,side*EDGE_HEIGHT,b.y)
+   var ridge_a:=Vector3(aa.x,side*FACE_HEIGHT,aa.y)
+   var ridge_b:=Vector3(bb.x,side*FACE_HEIGHT,bb.y)
+   var normal: Vector3=rim_normal+Vector3.UP*side
+   _face(surface,outer_a,outer_b,ridge_a,Color("e1e9e9"),normal)
+   _face(surface,outer_b,ridge_b,ridge_a,Color("e1e9e9"),normal)
  return surface.commit()
+
+func _inset_outline(points: PackedVector2Array,orientation: float,width: float) -> PackedVector2Array:
+ var rim:=PackedVector2Array()
+ for i in points.size():
+  var incoming:=points[i]-points[posmod(i-1,points.size())]
+  var outgoing:=points[(i+1)%points.size()]-points[i]
+  var inward_a:=incoming.normalized().orthogonal()*orientation
+  var inward_b:=outgoing.normalized().orthogonal()*orientation
+  var direction:=(inward_a+inward_b).normalized()
+  var distance:=minf(width/maxf(.32,direction.dot(inward_b)),minf(incoming.length(),outgoing.length())*.29)
+  rim.append(points[i]+direction*distance)
+ return rim
+
+func _face(surface: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,tint: Color,outward: Vector3) -> void:
+ var normal: Vector3=(b-a).cross(c-a).normalized()
+ if normal.is_zero_approx():return
+ var reverse:=normal.dot(outward)>0.
+ if not reverse:normal=-normal
+ _vertex(surface,a,tint,normal)
+ _vertex(surface,c if reverse else b,tint,normal)
+ _vertex(surface,b if reverse else c,tint,normal)
 
 func _vertex(surface: SurfaceTool,point: Vector3,tint: Color,normal: Vector3) -> void:
  surface.set_color(tint)

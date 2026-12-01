@@ -14,7 +14,7 @@
 
 | 章节 | 本章玩法与完成条件 | 实机 |
 | --- | --- | --- |
-| 第一章 · 四百年没吃饭 | 收番茄和鸡蛋，经过切配、搅拌、调味、翻炒和摆盘，做出第一份番茄炒蛋。皮卡送达后读回信，抬头看月亮第一次变大。缺货时可领一次首单备料。 | [接单](docs/screenshots/01_first_letter.jpg) · [手动料理](docs/screenshots/02_first_cooking.jpg) · [月亮异变](docs/screenshots/03_moon_growth.jpg) |
+| 第一章 · 四百年没吃饭 | 收番茄和鸡蛋，切配后用炒锅调味、翻炒，再摆盘做出第一份番茄炒蛋。皮卡送达后读回信，抬头看月亮第一次变大。缺货时可领一次首单备料。 | [接单](docs/screenshots/01_first_letter.jpg) · [手动料理](docs/screenshots/02_first_cooking.jpg) · [月亮异变](docs/screenshots/03_moon_growth.jpg) |
 | 第二章 · 旧桥拦车 | 从信箱或停在农场的皮卡进入旧桥。守卫冲撞前地面会亮起预警，侧闪后趁停顿反击，最后收起古印。 | [旧桥遭遇](docs/screenshots/04_old_bridge.jpg) |
 | 第三章 · 古印下的封印 | 阅读三块石碑，与守护者交谈。回实验台用一份胡萝卜和一份小麦检验样本，研磨、过滤后从检测仪上判断能量要流向哪一侧。 | [遗迹](docs/screenshots/05_ruins.jpg) · [样本检测](docs/screenshots/06_moon_sample.jpg) |
 | 第四章 · 一份安全的晚饭 | 用首趟备料做月牙蜜派。击退运输路上的影子，再走在皮卡旁护送到传送门。交付成功才结算蜜派。 | [蜜派摆盘](docs/screenshots/07_moon_pie_plate.jpg) · [护送](docs/screenshots/08_delivery_portal.jpg) |
@@ -31,7 +31,7 @@
 | --- | --- | --- |
 | 种植与图鉴 | 点击或走近田块按 E 收获成熟作物，空地选择种子。水分逐步消耗，可浇水、除草、捉虫。育种模式、照料和星级影响收成，还能收集巨果、异色作物以及月牙南瓜、奶茶树等奇异植物。 | [成熟巨型南瓜](docs/screenshots/giant_crop.jpg) |
 | 牧场与养蜂 | 给动物添粮加水、摸摸增进亲密、从蛋窝和动物处收取产品。可以开关围栏门、骑乘部分动物、照料幼崽并收集异色。仓库前两座蜂箱成熟后可分别采蜜。 | [异色动物](docs/screenshots/rare_coat.jpg) · [蜂箱](docs/screenshots/apiary.jpg) |
-| 家常料理与探索 | 厨房有 28 道正选菜谱，可以自由配料探索。成功会收录进手账，失败会得到像素大杂烩。手作料理按菜谱安排三维切配、调味与摆盘，也保留搅拌、控温和翻炒。食材星级与工序得分共同影响成品品质。 | [三维切配](docs/screenshots/kitchen_cutting.jpg) · [调味](docs/screenshots/kitchen_seasoning.jpg) · [摆盘](docs/screenshots/kitchen_plating.jpg) |
+| 家常料理与探索 | 33 道菜谱。自由选择食材比例与厨具，在三维台面上切配、控火、调味和摆盘。煎、蒸或炸同一份溪鱼，可以发现三道不同的菜。食材星级与操作成绩共同影响成品品质。 | [选厨具](docs/screenshots/kitchen_tools.jpg) · [煎牛排](docs/screenshots/kitchen_pan.jpg) · [装盘](docs/screenshots/service_pan.jpg) |
 | 钓鱼、划船与收集 | 溪流、池塘和湖泊共 8 种鱼。可以从码头划船到湖心，挑战只在湖里出现的银瀑鳟和夜潮鲤。以左键控张力，用反方向键化解冲刺，择机抬竿或放线。钓鱼经验、鱼竿和饵料会影响手感与鱼获。 | [收线搏鱼](docs/screenshots/fishing.jpg) · [湖泊图鉴](docs/screenshots/fish_book.jpg) |
 | 铸剑工坊 | 在全景点击铜锤工坊，或走到铁砧前按 E。长按连锤，用风箱和翻面均热，或在水槽里定时淬火。巨型作物可锻成锤、枪和匕首，后期还会长出双锋、环刃和双锤头。 | [工坊入口](docs/screenshots/forge_exterior.jpg) · [概率板](docs/screenshots/forge_workbench.jpg) · [虹纹狂热](docs/screenshots/forge_frenzy.jpg) |
 | 实验台 | 从仓库实验台进入。教学引导把样品移到设备槽、托盘和检测槽，读出成分与体积，再按要求操作研磨、萃取、加热、过滤、蒸发等装置。成品可用于钓鱼、种植和繁育，主线另外有一份守护者样本。 | [常规实验台](docs/screenshots/lab.jpg) · [主线分流](docs/screenshots/06_moon_sample.jpg) |
@@ -44,11 +44,20 @@
 
 ## 手作厨房
 
-- **切配**。对准砧板上的切线点击左键，切好的食材会落进备料碗。
-- **调味**。点击实际调料瓶或按 **1 / 2 / 3**。按各瓶的目标份数撒料，添加过量会扣分，可以重置再调。
-- **摆盘**。把配菜拖入大餐盘，滚轮可以旋转。留出间距后点击「确认摆盘」或按 **回车**。
+在「自由下锅」选食材与份量，再用鼠标点选厨具。三维操作台可以点砧板下料、拖动火力、点调料瓶撒料，也能点锅内模型或器具按钮操作。凉菜和奶昔用搅拌碗。
 
-工序结束后确认开火，成品在烹饪计时结束后入库，首次完成会弹出菜品图和星级。已收录的菜谱也可快捷制作。 [番茄炒蛋实机](docs/screenshots/kitchen_plating.jpg) · [月牙蜜派实机](docs/screenshots/07_moon_pie_plate.jpg) · [发现新菜品](docs/screenshots/kitchen_result.jpg)
+| 做法 | 厨具和餐具 | 操作 | 实机 |
+| --- | --- | --- | --- |
+| 蒸 | 竹蒸笼 → 竹蒸屉 | 补水上屉、盖上蒸熟、揭盖出锅 | [蒸笼](docs/screenshots/kitchen_steam.jpg) · [竹屉](docs/screenshots/service_steam.jpg) |
+| 煎 | 铸铁平底锅 → 椭圆煎盘 | 热锅下料，分别照看两面的熟度和煎痕 | [平底锅](docs/screenshots/kitchen_pan.jpg) · [煎盘](docs/screenshots/service_pan.jpg) |
+| 烤 | 砖炉烤箱 → 方形烤盘 | 合门预热、入炉复关、看上色出炉 | [烤箱](docs/screenshots/kitchen_oven.jpg) · [烤盘](docs/screenshots/service_oven.jpg) |
+| 煮 | 双耳汤锅 → 深口汤碗 | 保持轻沸，间歇搅动并补汤 | [汤锅](docs/screenshots/kitchen_pot.jpg) · [汤碗](docs/screenshots/service_pot.jpg) |
+| 炸 | 提篮炸锅 → 衬纸炸篮 | 热油下篮，金黄后提篮并等沥油 | [提篮](docs/screenshots/kitchen_fry_drain.jpg) · [炸篮](docs/screenshots/service_fry.jpg) |
+| 炒 | 圆底炒锅 → 浅口炒菜盘 | 热锅下料，沿锅面划动或点锅铲翻炒 | [炒锅](docs/screenshots/kitchen_wok.jpg) · [菜盘](docs/screenshots/service_wok.jpg) |
+
+切配、火候、熟度、手法、调味、摆盘分别给分，权重依次为 12%、18%、24%、16%、20%、10%。系统按实际参与的工序折算总分。盐、黑胡椒、蒜末、生抽、米醋等按份加入，过量会扣分，油和葱花还看下料时机。成品星级综合原料与操作。自由试做配法不对，或熟度和成绩未达标时，会得到像素大杂烩。 [评分明细](docs/screenshots/kitchen_grade.jpg)
+
+把菜拖进对应器皿，可用滚轮旋转，按回车确认摆盘。确认出品后短暂收尾，首次完成时弹出菜品图和星级。已收录的菜谱达到熟练度 100 后可自动烹饪。 [黑椒煎牛排](docs/screenshots/kitchen_steak_discovery.jpg) · [月牙蜜派](docs/screenshots/07_moon_pie_plate.jpg)
 
 ## 工坊锻造
 
@@ -59,6 +68,8 @@
 拖坯料进 **火炉** 后，按住 **空格** 或「风箱」升温，松开后风势逐渐消退。按 **Q** 翻面，让两根指针同时稳定在固定的绿色温度带 60–78，均热达到 100% 后按 **E** 取回。坯料会随升温发红和发亮，过热或温差过大都会增加脆化。进 **水槽** 后看浸泡时间，落在 0.52–1.02 秒的绿区时按 **空格** 取回，可大幅清掉应力。左侧概率板会预报此时取回的下一锤风险。 [刚入炉](docs/screenshots/forge_reheat_cold.jpg) · [均热后](docs/screenshots/forge_reheat.jpg) · [水槽淬火](docs/screenshots/forge_quench.jpg)
 
 每次锻打幸存强化 +1，等级可以继续增长。+3、+7、+10 后每升 5 级仍有异变，在 +20、+25、+35、+50 会额外改变轮廓。高强化和异变会共同放大估价。普通成品强化到 +3 就可按当时估价出售。
+
+武器有实体厚度与双面刃口，回炉翻面时会按轮廓抬起。铁砧和水槽也会按各形态的尺寸调整放置。 [铁砧实机](docs/screenshots/forge_solid_blade.jpg) · [翻面实机](docs/screenshots/forge_solid_reverse.jpg)
 
 仓库里的巨型南瓜、番茄、玉米、草莓或月牙南瓜，可分别锻成瓜棱大锤、花萼弯刀、穗粒长枪、莓心匕首与月瓜弯镰。材料会改变武器模型、护手和柄缠。每件装备还可用一份仓库料理强化短期表现。 [+35 双瓜重锤实机](docs/screenshots/forge_giant.jpg)
 
@@ -77,7 +88,7 @@
 | 镜头 | 滚轮缩放，右键拖拽转向，观景时中键拖拽平移。**F7** 切换实地与观景，**F8** 切换桌面模式，**F11** 切换全屏，**Tab** 切换 HUD。 |
 | 远征 | **WASD** 移动，**WASD + Shift** 闪避，**左键 / 空格** 攻击，**E** 收印、读碑或稳定供餐回路。**Esc** 离开。 |
 | 铸剑 | 全景点铜锤工坊，实地到铁砧前按 **E**。**左键** 点按或长按锤击，拖坯料回炉或淬火。回炉时按住 **空格** 鼓风，**Q** 翻面，**E** 取回。淬火时按 **空格** 取回，**Esc** 返回农场。 |
-| 手作料理 | 点切线切配，点调料瓶或按 **1 / 2 / 3** 撒料。拖食材入盘，滚轮旋转，**回车** 确认摆盘。 |
+| 手作料理 | 鼠标选厨具，点砧板下料、点调料瓶撒料、拖炉火控温。按厨具提示操作，拖动食材装盘，滚轮旋转，**回车** 确认摆盘。 |
 | 钓鱼 | 到钓点按 **E**，咬钩时按左键；收线时按住或松开左键维持张力。**Q** 逗饵，**空格** 抬竿，**R** 放线，鱼跑线时用反方向扳回。 |
 | 划船 | 码头旁按 **E** 上船，**WASD** 划船，湖中按 **E** 抛竿，**F** 回港。 |
 

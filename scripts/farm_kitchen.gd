@@ -1,5 +1,7 @@
 extends RefCounted
 
+const Methods := preload("res://scripts/cooking_methods.gd")
+
 # Ingredients are reserved before cooking. Clearing the job before emitting a
 # reward keeps reloads and signal callbacks from completing the same pot twice.
 const RECIPES={
@@ -30,7 +32,12 @@ const RECIPES={
  "fish_soup":{"ingredients": {"fish": 1, "tomato": 2, "cabbage": 1}, "seconds": 18.0, "note": "番茄的酸甜让溪鱼汤更鲜。"},
  "tomato_pasta":{"ingredients": {"wheat": 2, "tomato": 2, "egg": 1}, "seconds": 22.0, "note": "手擀面裹满红色酱汁，趁热拌匀。"},
  "truffle_omelet":{"ingredients": {"truffle": 1, "egg": 2, "milk": 1}, "seconds": 18.0, "note": "蛋卷折三折，把林间的香气留在里面。"},
- "rabbit_pie":{"ingredients": {"rabbit_meat": 1, "wheat": 2, "carrot": 1}, "seconds": 24.0, "note": "酥皮里有兔肉与胡萝卜，适合分享。"}
+ "rabbit_pie":{"ingredients": {"rabbit_meat": 1, "wheat": 2, "carrot": 1}, "seconds": 24.0, "note": "酥皮里有兔肉与胡萝卜，适合分享。"},
+ "pepper_steak":{"ingredients":{"beef":1,"carrot":1},"seconds":18.,"note":"黑胡椒与两面煎痕包着牛肉香。"},
+ "roast_beef":{"ingredients":{"beef":1,"carrot":1},"seconds":20.,"note":"方盘里是烤牛肉与焦边胡萝卜。"},
+ "steamed_fish":{"ingredients":{"fish":2,"carrot":1},"seconds":17.,"note":"竹屉蒸熟后点一点生抽和葱花。"},
+ "crispy_fish":{"ingredients":{"fish":2,"carrot":1},"seconds":17.,"note":"金黄色时抬篮，沥掉多余的油。"},
+ "garden_stir_fry":{"ingredients":{"carrot":2,"cabbage":1,"tomato":1},"seconds":14.,"note":"猛火炒得脆嫩，添一点生抽和米醋。"},
 }
 const INGREDIENTS=["carrot","pumpkin","wheat","corn","tomato","cabbage","strawberry","milk","egg","duck_egg","fish","pork","chicken_meat","duck_meat","rabbit_meat","truffle","honey","beef","milk_tea_tree","bread_tree","starberry","moonpumpkin"]
 const CLUES={"beef_stew":"双份牛肉，配胡萝卜与番茄。","star_milk":"双份星灯莓，一份奶香。","moon_pie":"弯月一份，双份小麦与蜂蜜。","bread_pudding":"树生面包双份，奶与蛋各一份。","veg_soup":"三种菜园蔬菜，橙色根茎要多一点。","pumpkin_soup":"两块金色果肉，配一份奶香。","strawberry_milk":"三颗红色小浆果，遇见一瓶奶。","corn_pancake":"金黄谷物多一点，再找鸡蛋和面粉的原料。","pan_fish":"两份溪里的收获，配一份橙色蔬菜。","pork_stew":"乡村肉香，配双份根茎和金色果肉。","chicken_pie":"鸡舍的两种收获，与麦田相遇。","duck_stew":"鸭肉、金色果肉与橙色根茎。","rabbit_pot":"兔肉、双份胡萝卜和一颗叶球。",
@@ -48,12 +55,20 @@ const CLUES={"beef_stew":"双份牛肉，配胡萝卜与番茄。","star_milk":"
  "fish_soup":"番茄双份，溪鱼与叶球各一份。",
  "tomato_pasta":"小麦与番茄各两份，用一颗蛋和面。",
  "truffle_omelet":"松露一份，鸡蛋双份，鲜奶少许。",
- "rabbit_pie":"兔肉与胡萝卜各一份，用双份小麦做酥皮。"}
+ "rabbit_pie":"兔肉与胡萝卜各一份，用双份小麦做酥皮。",
+ "pepper_steak":"牛肉和胡萝卜各一份，用平底锅把牛排两面煎香。",
+ "roast_beef":"牛肉和胡萝卜各一份，换烤箱让表面上色。",
+ "steamed_fish":"双份溪鱼、一份胡萝卜，放进竹蒸笼。",
+ "crispy_fish":"双份溪鱼、一份胡萝卜，放进炸篮。",
+ "garden_stir_fry":"胡萝卜双份、卷心菜和番茄各一份，用炒锅快炒。"}
 
 # A ticket is valid only for the current manual session in this process.
 var _manual_ticket: RefCounted
 var _manual_recipe := ""
 var _manual_amount := 0
+var _manual_food: Dictionary={}
+var _manual_method := ""
+var _manual_experiment := false
 
 func mastery(farm: Node,key: String) -> int:
  if not RECIPES.has(key):return 0
@@ -82,13 +97,24 @@ func restore_mastery(farm: Node,saved: Variant) -> void:
    farm.recipe_mastery[key]=100
 
 func begin_manual(farm: Node,key: String,amount: int) -> RefCounted:
+ if not RECIPES.has(key):return null
+ return _begin(farm,key,RECIPES[key]["ingredients"],amount,Methods.preferred(key),false)
+
+func begin_experiment(farm: Node,selection: Dictionary,amount: int,method: String) -> RefCounted:
+ if not Methods.TOOLS.has(method) or not _valid_selection(selection):return null
+ return _begin(farm,match_recipe(selection,method),selection,amount,method,true)
+
+func _begin(farm: Node,key: String,selection: Dictionary,amount: int,method: String,free_cook: bool) -> RefCounted:
  if _manual_ticket!=null or not farm.kitchen_data.is_empty():return null
- if not RECIPES.has(key) or amount<1 or amount>10:return null
- for ingredient in RECIPES[key]["ingredients"]:
-  if int(farm.inventory.get(ingredient,0))<int(RECIPES[key]["ingredients"][ingredient])*amount:return null
+ if amount<1 or amount>10:return null
+ for ingredient in selection:
+  if int(farm.inventory.get(ingredient,0))<int(selection[ingredient])*amount:return null
  _manual_ticket=RefCounted.new()
  _manual_recipe=key
  _manual_amount=amount
+ _manual_food=selection.duplicate(true)
+ _manual_method=method
+ _manual_experiment=free_cook
  return _manual_ticket
 
 func manual_active(ticket: RefCounted) -> bool:
@@ -99,27 +125,46 @@ func cancel_manual(ticket: RefCounted=null) -> void:
  _manual_ticket=null
  _manual_recipe=""
  _manual_amount=0
+ _manual_food={}
+ _manual_method=""
+ _manual_experiment=false
+
+func _mastery_gain(farm: Node,key: String,score: int) -> int:
+ if not RECIPES.has(key):return 0
+ var reward:=45 if score>=95 else (35 if score>=80 else 25)
+ return mini(reward,100-mastery(farm,key))
 
 # The minigame submits its final score with the ticket returned by begin_manual.
 # The accepted reward is saved with the pot and awarded when its timer completes.
 func submit_manual_score(farm: Node,ticket: RefCounted,score: int) -> Dictionary:
- if ticket==null or ticket!=_manual_ticket or score<60 or score>100:
+ if not manual_active(ticket) or _manual_experiment or score<60 or score>100:
   return {"accepted":false,"reward":0}
  var key := _manual_recipe
  var amount := _manual_amount
  cancel_manual(ticket)
- var reward := 0
- if score>=95:reward=45
- elif score>=80:reward=35
- elif score>=60:reward=25
- reward=mini(reward,100-mastery(farm,key))
+ var reward := _mastery_gain(farm,key,score)
  var accepted := _reserve(farm,key,RECIPES[key]["ingredients"],amount,not is_known(farm,key),reward,score)
  return {"accepted":accepted,"reward":reward if accepted else 0}
 
+func submit_manual_result(farm: Node,ticket: RefCounted,marks: Dictionary) -> Dictionary:
+ if not manual_active(ticket) or not marks.has_all(["done","flavor","handling","plate"]):return {"accepted":false}
+ var score:=Methods.total(marks)
+ if score<60 and not _manual_experiment:return {"accepted":false}
+ var key:=_manual_recipe if score>=60 else "hodgepodge"
+ var amount:=_manual_amount
+ var used:=_manual_food
+ var method:=_manual_method
+ var unknown_combination:=_manual_recipe=="hodgepodge"
+ cancel_manual(ticket)
+ var details: Dictionary={"method":method,"marks":marks.duplicate(),"unknown_combination":unknown_combination}
+ var ok:=_reserve(farm,key,used,amount,not is_known(farm,key),_mastery_gain(farm,key,score),score,details)
+ return {"accepted":ok,"recipe":key,"score":score}
+
 func is_known(farm: Node,key: String) -> bool:return farm.recipe_book.has(key)
 
-func match_recipe(selection: Dictionary) -> String:
+func match_recipe(selection: Dictionary,method: String="") -> String:
  for key in RECIPES:
+  if not method.is_empty() and Methods.preferred(key)!=method:continue
   var wanted: Dictionary=RECIPES[key]["ingredients"]
   if wanted.size()!=selection.size():continue
   var exact=true
@@ -128,12 +173,19 @@ func match_recipe(selection: Dictionary) -> String:
   if exact:return key
  return "hodgepodge"
 
+func _valid_selection(selection: Dictionary) -> bool:
+ if selection.size()<2 or selection.size()>6:return false
+ for item in selection:
+  var units: Variant=selection[item]
+  if item not in INGREDIENTS or (not units is int and not units is float):return false
+  if not is_finite(float(units)) or units<1 or units>9 or float(units)!=floorf(float(units)):return false
+ return true
+
 func experiment(farm: Node,selection: Dictionary,amount: int=1,open_manual: Callable=Callable()) -> bool:
  if selection.size()<2 or selection.size()>6:
   farm.message.emit("至少放入两种食材，最多六种，试试它们会变成什么吧");return false
- for item in selection:
-  if item not in INGREDIENTS or not (selection[item] is int or selection[item] is float) or float(selection[item])!=float(int(selection[item])) or int(selection[item])<1 or int(selection[item])>9:
-   farm.message.emit("每种食材放 1–9 份就好");return false
+ if not _valid_selection(selection):
+  farm.message.emit("每种食材放 1–9 份就好");return false
  var key := match_recipe(selection)
  if key=="hodgepodge":return _reserve(farm,key,selection,amount,true)
  if is_known(farm,key) and auto_unlocked(farm,key):return start(farm,key,amount)
@@ -149,21 +201,39 @@ func start(farm: Node,key: String,amount: int) -> bool:
   return false
  return _reserve(farm,key,RECIPES[key]["ingredients"],amount,false)
 
-func _reserve(farm: Node,key: String,selection: Dictionary,amount: int,trial: bool,mastery_reward: int=0,manual_score: int=-1) -> bool:
+func _reserve(farm: Node,key: String,selection: Dictionary,amount: int,trial: bool,mastery_reward: int=0,manual_score: int=-1,details: Dictionary={}) -> bool:
  if amount<1 or amount>10:return false
  if _manual_ticket!=null or not farm.kitchen_data.is_empty():farm.message.emit("锅里正忙着，做好这一锅再来吧");return false
  for item in selection:
   if int(farm.inventory.get(item,0))<int(selection[item])*amount:
    farm.message.emit("还缺一些%s，可去市集买入或自己收获"%farm.PRODUCTS[item]["name"]);return false
+ var counts: Dictionary=farm.inventory.duplicate(true)
+ var lots: Dictionary=farm.inventory_lots.duplicate(true)
  var used: Array=[];var star_sum:=0.;var units:=0;var rare:=false
  for item in selection:
   var batch: Array=farm.lots.take(item,int(selection[item])*amount,1,"",farm.cooking_best)
+  if batch.is_empty():
+   farm.inventory=counts;farm.inventory_lots=lots
+   return false
   for row in batch:
    used.append(row);star_sum+=int(row["stars"])*int(row["qty"]);units+=int(row["qty"]);rare=rare or row["variant"]!="plain"
  var stars:=clampi(roundi(star_sum/maxi(1,units)),1,5) if key!="hodgepodge" else 1
- var duration=float(RECIPES.get(key,{"seconds":15.})["seconds"])*sqrt(float(amount))*farm.campaign.cook_time()
+ var base_seconds:=float(RECIPES.get(key,{"seconds":15.})["seconds"])
+ if not details.is_empty():
+  base_seconds=clampf(base_seconds*.28,3.5,8.)
+  if key!="hodgepodge":
+   var quality:=star_sum/maxi(1,units)*.60+float(manual_score)*.020
+   var cap:=3 if manual_score<72 else (4 if manual_score<88 else 5)
+   stars=clampi(roundi(quality),1,cap)
+ var duration=base_seconds*sqrt(float(amount))*farm.campaign.cook_time()
  farm.kitchen_data={"recipe":key,"amount":amount,"remaining":duration,"duration":duration,"ingredients":selection.duplicate(true),"trial":trial,"stars":stars,"rare":rare,"ingredient_lots":used,"mastery_reward":mastery_reward,"manual_score":manual_score}
- farm.save_game();farm.changed.emit();farm.message.emit("食材已下锅 · 等一等香味揭晓" if trial else "开始烹饪 · %d 份%s"%[amount,farm.PRODUCTS[key]["name"]]);return true
+ farm.kitchen_data.merge(details)
+ if not farm.save_game():
+  farm.kitchen_data.clear()
+  farm.inventory=counts;farm.inventory_lots=lots
+  farm.message.emit("存档暂时写不进去，食材已退回")
+  return false
+ farm.changed.emit();farm.message.emit("厨房收尾中 · 等一等香味揭晓" if trial else "厨房收尾中 · %d 份%s"%[amount,farm.PRODUCTS[key]["name"]]);return true
 
 func _next_hint(selection: Dictionary) -> String:
  var nearest="";var best=999
@@ -193,7 +263,10 @@ func tick(farm: Node,delta: float) -> void:
  if discovered:farm.recipe_book[key]={"day":farm.day,"ingredients":ingredients.duplicate(true)}
  if key!="hodgepodge":farm.recipe_book[key]["best_stars"]=maxi(int(farm.recipe_book[key].get("best_stars",1)),int(job.get("stars",1)))
  var hint="做法已记进手账，下次可以直接照着做。" if key!="hodgepodge" else "味道失败，已打上像素马赛克。"+_next_hint(ingredients)
- farm.cooking_trials.append({"day":farm.day,"result":key,"ingredients":ingredients.duplicate(true),"new":discovered,"hint":hint,"stars":int(job.get("stars",1))})
+ if key=="hodgepodge" and job.has("method"):
+  if int(job.get("manual_score",0))<60:hint="熟度或综合成绩没过线。留意两面进度、火候和调味份量。"
+  elif job.get("unknown_combination",false):hint="这组食材与当前厨具还没配成菜。试着换一种做法。"+_next_hint(ingredients)
+ farm.cooking_trials.append({"day":farm.day,"result":key,"ingredients":ingredients.duplicate(true),"new":discovered,"hint":hint,"stars":int(job.get("stars",1)),"method":job.get("method",""),"score":int(job.get("manual_score",-1)),"marks":job.get("marks",{})})
  if farm.cooking_trials.size()>20:farm.cooking_trials.pop_front()
  farm.lots.add(key,amount,{"stars":int(job.get("stars",1)),"variant":"artisan" if job.get("rare",false) and key!="hodgepodge" else "plain"})
  var xp=amount*(1 if key=="hodgepodge" else 3);farm.journey.award(xp)

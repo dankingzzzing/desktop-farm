@@ -1,6 +1,7 @@
 extends Node
 
 const Steps=preload("res://scripts/cooking_steps.gd")
+const Methods=preload("res://scripts/cooking_methods.gd")
 var steps: Control
 const Gear=preload("res://scripts/fishing_progress.gd")
 const Art=preload("res://scripts/cartoon_art.gd")
@@ -25,6 +26,8 @@ var result_art: TextureRect
 var cook_button: Button
 var book_tab: Button
 var batch=1
+var method := ""
+var method_buttons: Dictionary={}
 var pantry_group="all"
 var pantry_tabs: HBoxContainer
 var selected: Dictionary={}
@@ -32,10 +35,13 @@ var _stamp=""
 var quality_toggle: Button
 var bait_recipes: VBoxContainer
 var moon_order_button: Button
+var _notice := ""
+var _notice_until := 0
 
 func build(owner_hud: CanvasLayer):
  hud=owner_hud;panel=hud.panel(hud.root,Vector2(1080,740));panel.name="GardenKitchen"
  panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER);panel.offset_left=-540;panel.offset_right=540;panel.offset_top=-370;panel.offset_bottom=370
+ panel.minimum_size_changed.connect(func():call_deferred("_center_panel"))
  var box=VBoxContainer.new();box.add_theme_constant_override("separation",12);panel.add_child(box)
  var head=HBoxContainer.new();box.add_child(head)
  var title=hud.text(head,"林间厨房 / 慢慢发现好味道",28);title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -68,6 +74,29 @@ func build(owner_hud: CanvasLayer):
  var bowl=HBoxContainer.new();pot.add_child(bowl);Art.picture(bowl,"veg_soup",Vector2(64,64))
  pot_title=hud.text(bowl,"今天试什么？",23);pot_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  pot_rows=GridContainer.new();pot_rows.columns=2;pot_rows.add_theme_constant_override("h_separation",8);pot_rows.add_theme_constant_override("v_separation",8);pot_rows.size_flags_vertical=Control.SIZE_EXPAND_FILL;pot.add_child(pot_rows)
+ var tools:=GridContainer.new()
+ tools.columns=2
+ tools.add_theme_constant_override("h_separation",6)
+ tools.add_theme_constant_override("v_separation",4)
+ pot.add_child(tools)
+ var group:=ButtonGroup.new()
+ for key in Methods.ORDER:
+  var id: String=key
+  var spec: Dictionary=Methods.TOOLS[id]
+  var button: Button=hud.button(tools,"%s · %s"%[spec["name"],spec["tool"]],_select_method.bind(id),"",Vector2(158,33))
+  button.name="CookMethod_"+id
+  button.toggle_mode=true
+  button.button_group=group
+  button.add_theme_font_size_override("font_size",15)
+  button.add_theme_color_override("font_pressed_color",Color("365744"))
+  button.add_theme_color_override("font_hover_pressed_color",Color("365744"))
+  var pressed: StyleBoxFlat=hud.style(Color("d6e3c8"),9,Color("9fb78f"))
+  pressed.shadow_size=0
+  pressed.content_margin_top=3
+  pressed.content_margin_bottom=3
+  button.add_theme_stylebox_override("pressed",pressed)
+  button.tooltip_text=spec["hint"]
+  method_buttons[id]=button
  pot_hint=hud.text(pot,"",16,hud.MUTED);pot_hint.custom_minimum_size.x=320;pot_hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
  quality_toggle=hud.button(pot,"食材选择：先用普通品质",func():Farm.cooking_best=not Farm.cooking_best;refresh(true),"",Vector2(320,34));quality_toggle.name="CookingQualityPolicy"
  var batch_row=HBoxContainer.new();pot.add_child(batch_row);hud.text(batch_row,"份数",17)
@@ -107,7 +136,7 @@ func build(owner_hud: CanvasLayer):
  cookbook=GridContainer.new();cookbook.columns=3;cookbook.add_theme_constant_override("h_separation",12);cookbook.add_theme_constant_override("v_separation",12);book_scroll.add_child(cookbook)
  bait_recipes=VBoxContainer.new();bait_recipes.size_flags_vertical=Control.SIZE_EXPAND_FILL;box.add_child(bait_recipes);pages.append(bait_recipes)
  var result=hud.panel(box,Vector2(1020,84));var result_row=HBoxContainer.new();result_row.add_theme_constant_override("separation",13);result.add_child(result_row)
- result_art=Art.picture(result_row,"veg_soup",Vector2(56,56));result_text=hud.text(result_row,"二十八种味道，等你写下第一道。先试试金色果肉和奶香吧。",17);result_text.custom_minimum_size.x=850;result_text.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ result_art=Art.picture(result_row,"veg_soup",Vector2(56,56));result_text=hud.text(result_row,"同一份溪鱼换平底锅、蒸笼或炸锅，会做出不同的菜。",17);result_text.custom_minimum_size.x=850;result_text.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
  panel.hide();_page(0);Farm.changed.connect(refresh)
  steps=Steps.new()
  steps.z_index=110
@@ -119,7 +148,22 @@ func _page(index: int):
  refresh(true)
 
 func open():
+ _notice=""
  hud.close_modals();hud.toast.hide();panel.show();hud.present_panel(panel);hud._modal_backdrop.show();refresh(true);hud.call_deferred("_fit_layout")
+
+func _center_panel() -> void:
+ if not panel or not panel.visible:return
+ var space:=panel.get_combined_minimum_size().max(Vector2(1080.,740.))
+ panel.offset_left=-space.x*.5
+ panel.offset_right=space.x*.5
+ panel.offset_top=-space.y*.5
+ panel.offset_bottom=space.y*.5
+ hud.call_deferred("_fit_layout")
+
+func notice(value: String) -> void:
+ _notice=value
+ _notice_until=Time.get_ticks_msec()+4200
+ status.text=value
 
 func open_moon_recipe() -> void:
  if not Farm.moon_story.can_cook(Farm):return
@@ -128,7 +172,11 @@ func open_moon_recipe() -> void:
  steps.begin(Farm.moon_story.current_recipe(Farm),1,true)
 
 func _experiment():
- if Farm.kitchen.experiment(Farm,selected,batch,steps.begin) and not steps.visible:selected.clear()
+ if not method.is_empty():steps.begin_experiment(selected,batch,method)
+ refresh(true)
+
+func _select_method(id: String) -> void:
+ method=id
  refresh(true)
 
 func adjust(key: String,step: int):
@@ -157,7 +205,7 @@ func refresh(force: bool=false):
  _refresh_countdown()
  quality_toggle.text="食材选择：精品优先" if Farm.cooking_best else "食材选择：普通优先"
  quality_toggle.disabled=busy
- var stamp=JSON.stringify([Farm.cooking_best,Farm.inventory_lots,Farm.inventory,busy,Farm.recipe_book,Farm.recipe_mastery,Farm.cooking_trials.size(),selected,batch,Farm.day,pantry_group])
+ var stamp=JSON.stringify([Farm.cooking_best,Farm.inventory_lots,Farm.inventory,busy,Farm.recipe_book,Farm.recipe_mastery,Farm.cooking_trials.size(),selected,batch,Farm.day,pantry_group,method])
  if not force and stamp==_stamp:return
  _stamp=stamp
  if bait_recipes.visible:_bait_page()
@@ -176,10 +224,11 @@ func refresh(force: bool=false):
  _clear(pot_rows);pot_title.text="%d 种食材 · %d 份"%[selected.size(),batch] if not selected.is_empty() else "今天试什么？"
  for key in selected:
   var row=HBoxContainer.new();pot_rows.add_child(row);row.custom_minimum_size=Vector2(150,34);Art.picture(row,key,Vector2(26,26));hud.text(row,"%s × %d"%[Farm.PRODUCTS[key]["name"],int(selected[key])*batch],16)
- pot_hint.text="原料星级决定料理品质。精品优先适合高价菜，普通优先可保留收藏。未知配方做完才揭晓，失败得到像素大杂烩。"
- var ready=not busy and selected.size()>=2 and selected.size()<=6
+ for id in method_buttons:method_buttons[id].set_pressed_no_signal(id==method)
+ pot_hint.text="选一件厨具。投料比例、做法和操作共同决定出品。" if method.is_empty() else Methods.TOOLS[method]["hint"]
+ var ready=not busy and not method.is_empty() and selected.size()>=2 and selected.size()<=6
  for key in selected:ready=ready and int(Farm.inventory.get(key,0))>=int(selected[key])*batch
- cook_button.disabled=not ready;cook_button.text="试做这一锅 · %d 份"%batch
+ cook_button.disabled=not ready;cook_button.text="进入操作台 · %d 份"%batch
  _clear(cookbook)
  var index=0
  for key in Farm.kitchen.RECIPES:
@@ -214,9 +263,8 @@ func refresh(force: bool=false):
    box.add_child(mastery_bar)
    hud.text(box,"自动烹饪已解锁" if unlocked else "还需 %d 熟练度解锁自动烹饪"%(100-points),14,hud.MUTED)
    var selected_key: String=key
-   var supported: bool=Steps.RECIPES.has(key)
-   var manual=hud.button(box,"手动烹饪" if supported else "手动烹饪 · 工序开发中",func():steps.begin(selected_key,batch),"",Vector2(292,36))
-   manual.disabled=not supported or not available
+   var manual=hud.button(box,"手动烹饪 · "+Methods.TOOLS[Methods.preferred(key)]["tool"],func():steps.begin(selected_key,batch),"",Vector2(292,36))
+   manual.disabled=not available
    manual.name="ManualCook_"+key
    var automatic=hud.button(box,"自动烹饪 · %d 份"%batch,func():Farm.kitchen.start(Farm,selected_key,batch);refresh(true),"",Vector2(292,38))
    automatic.disabled=not available or not unlocked
@@ -225,25 +273,38 @@ func refresh(force: bool=false):
    var clue=hud.text(box,"味道线索\n"+Farm.kitchen.CLUES[key],18,hud.MUTED);clue.custom_minimum_size=Vector2(292,120);clue.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
  if not Farm.cooking_trials.is_empty():
   var last: Dictionary=Farm.cooking_trials.back();result_art.texture=Art.texture(last["result"])
-  result_text.text=("发现新食谱 · " if last["new"] else "最近试做 · ")+Farm.PRODUCTS[last["result"]]["name"]+" · "+"★".repeat(int(last.get("stars",1)))+"\n"+last["hint"]
- hud.call_deferred("_fit_layout")
+  var analysis: Dictionary=last.get("marks",{})
+  var details:=PackedStringArray()
+  if not analysis.is_empty():
+   details.append("%d 分"%int(last["score"]))
+   for key in Methods.POINTS:
+    if analysis.has(key):details.append("%s %s"%[Methods.LABELS[key],int(analysis[key])])
+  var review: String="   ".join(details) if not details.is_empty() and last["result"]!="hodgepodge" else last["hint"]
+  result_text.text=("发现新食谱 · " if last["new"] else "最近试做 · ")+Farm.PRODUCTS[last["result"]]["name"]+" · "+"★".repeat(int(last.get("stars",1)))+"\n"+review
+ call_deferred("_center_panel")
 
 
 func _process(_delta: float) -> void:
- if panel and panel.visible and not Farm.kitchen_data.is_empty():_refresh_countdown()
+ if not panel or not panel.visible:return
+ if not _notice.is_empty() and Time.get_ticks_msec()>=_notice_until:
+  _notice=""
+  _refresh_countdown()
+ elif not Farm.kitchen_data.is_empty():_refresh_countdown()
 
 func _refresh_countdown() -> void:
  if Farm.kitchen_data.is_empty():
   var current_order: String=Farm.dish_mail.progress(Farm)
   status.text=current_order if not current_order.is_empty() else "炉火空闲 · 找到的配方会自动记进手账"
+  if not _notice.is_empty():status.text=_notice
   progress.value=0.
   return
  var job: Dictionary=Farm.kitchen_data
  progress.value=1.-float(job["remaining"])/maxf(.001,float(job["duration"]))
  wait_time.text="已暂停" if Farm.paused else "还需 %d 秒"%ceili(job["remaining"])
- wait_note.text=("原料已下锅 · 做好后直接入仓" if wait_box.visible else "")
+ wait_note.text="摆盘完成 · 收尾后入仓" if job.has("method") else "做好后直接入仓"
  if not pages[0].visible:status.text="厨房忙碌中 · %s"%wait_time.text
- else:status.text="炉火正在加热"
+ else:status.text="厨房收尾中" if job.has("method") else "炉火正在加热"
+ if not _notice.is_empty():status.text=_notice
 
 func _bait_page() -> void:
  _clear(bait_recipes)

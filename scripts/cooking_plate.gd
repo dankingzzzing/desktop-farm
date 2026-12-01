@@ -3,6 +3,7 @@ extends Control
 signal finished(score: int)
 
 const Worktop := preload("res://scripts/cooking_worktop.gd")
+const Tools := preload("res://scripts/cooking_tools.gd")
 const LIMIT := 32.
 const DISH := Vector3(-1.18,.174,.35)
 const FOOD_Y := .248
@@ -11,6 +12,7 @@ const RADIUS := 1.38
 const INK := Color("fff1d5")
 var items: Array=[]
 var recipe := ""
+var method := ""
 var worktop: SubViewportContainer
 var dishes: Array[Node3D]=[]
 var layout: Array[Vector3]=[]
@@ -30,13 +32,21 @@ func _ready() -> void:
  worktop=Worktop.new()
  add_child(worktop)
  worktop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
- var rim:=Color("8997ac") if recipe=="moon_pie" else Color("649782")
- worktop.vessel(DISH,1.63,rim,recipe.ends_with("_soup") or recipe.ends_with("_stew"))
+ Tools.serve(worktop,DISH,method)
  worktop.board(Vector3(2.62,.237,.43),Vector2(3.17,2.28))
  for i in items.size():
   var angle: float=-PI*.50+TAU*float(i)/float(items.size())
-  layout.append(Vector3(DISH.x+.83*cos(angle),FOOD_Y,DISH.z+.78*sin(angle)))
-  var model: Node3D=worktop.garnish(items[i],i)
+  layout.append(Vector3(DISH.x+.83*cos(angle),_serving_height(),DISH.z+.78*sin(angle)*_depth()))
+  var model: Node3D
+  if items[i]=="beef" and recipe in ["pepper_steak","roast_beef"]:
+   model=worktop.holder(Vector3.ZERO)
+   var steak:=Tools.steak_piece(worktop)
+   steak.reparent(model,false)
+   steak.get_node("FaceA").show()
+   steak.scale=Vector3.ONE*.82
+   steak.position.y=.102
+  elif items[i]=="fish" and method in ["steam","fry"]:model=Tools.fish_piece(worktop,method,true)
+  else:model=worktop.garnish(items[i],i)
   var source:=tray(i)
   model.position=source
   dishes.append(model)
@@ -62,6 +72,12 @@ func _ready() -> void:
  done.disabled=true
  done.pressed.connect(_confirm)
  done.focus_mode=Control.FOCUS_NONE
+
+func _depth() -> float:
+ return .77 if method in ["pan","oven","fry"] else 1.
+
+func _serving_height() -> float:
+ return FOOD_Y+.035 if method in ["pot","steam","fry","oven"] else FOOD_Y
 
 func tray(index: int) -> Vector3:
  @warning_ignore("integer_division")
@@ -121,8 +137,8 @@ func _pick(point: Vector2) -> void:
 
 func _drop(point: Vector2) -> void:
  var index:=held
- var on_plate: Vector3=worktop.surface(point,FOOD_Y)
- var rim:=Vector2(on_plate.x-DISH.x,on_plate.z-DISH.z)
+ var on_plate: Vector3=worktop.surface(point,_serving_height())
+ var rim:=Vector2(on_plate.x-DISH.x,(on_plate.z-DISH.z)/_depth())
  var collision:=false
  for other in landed:
   if other!=index and on_plate.distance_to(landed[other])<.48:collision=true

@@ -2,6 +2,7 @@ extends RefCounted
 
 static var _cache: Dictionary={}
 static var _regions: Dictionary={}
+const Food := preload("res://scripts/food_illustration.gd")
 const CRAYON:=["cow","sheep","pig","rabbit","chicken","chick","duck","duckling","cat","dog","alpaca","goata","turtle","chicken_meat","duck_meat","berries"]
 const GOODS:=["carrot","pumpkin","corn","wheat","cabbage","tomato","strawberry","milk","egg","duck_egg","wool","pork","chicken_meat","duck_meat","rabbit_meat","fish","treasure","truffle","heart","coin"]
 const MEALS:=["veg_soup","pumpkin_soup","strawberry_milk","corn_pancake","pan_fish","pork_stew","chicken_pie","duck_stew","rabbit_pot"]
@@ -34,7 +35,8 @@ static func texture(key: String) -> Texture2D:
  if key in ["milk_tea_tree","bread_tree","starberry","moonpumpkin","beef","fantasy_seed"]:
   _cache[key]=_tile("res://assets/ui/crayon/fantasy_goods.png",["milk_tea_tree","bread_tree","starberry","moonpumpkin","beef","fantasy_seed"].find(key));return _cache[key]
  if key in ["beef_stew","star_milk","moon_pie","bread_pudding"]:return texture({"beef_stew":"pork_stew","star_milk":"strawberry_milk","moon_pie":"strawberry_tart","bread_pudding":"egg_custard"}[key])
- if key=="hodgepodge":_cache[key]=preload("res://scripts/food_illustration.gd").failed_dish();return _cache[key]
+ if key=="hodgepodge":_cache[key]=Food.failed_dish();return _cache[key]
+ if key in Food.COOKWARE_DISHES:_cache[key]=Food.cookware_dish(key);return _cache[key]
  if key in EXTRA_MEALS:_cache[key]=_tile("res://assets/ui/crayon/kitchen_extension.png",EXTRA_MEALS.find(key));return _cache[key]
  if key in GOODS:
   _cache[key]=_tile("res://assets/ui/crayon/harvest_items.png",GOODS.find(key));return _cache[key]

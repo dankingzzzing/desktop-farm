@@ -24,7 +24,6 @@ const CUT_ART := {
  "rabbit_meat":[Color("b87764"),Color("dc9e83"),Color("f2bf9a")],
  "truffle":[Color("575144"),Color("8f7466"),Color("c3a98a")],
 }
-const SEASON_COLORS := [Color("f5eee0"),Color("a65342"),Color("72944c")]
 
 var viewport: SubViewport
 var world: Node3D
@@ -160,7 +159,7 @@ func board(at: Vector3,dimensions: Vector2) -> Node3D:
   box(block,Vector3(side*dimensions.x*.442,.078,0),Vector3(.025,.009,dimensions.y*.86),edge)
  return block
 
-func vessel(at: Vector3,radius: float,rim_color: Color=JADE,deep: bool=false) -> Node3D:
+func vessel(at: Vector3,radius: float,rim_color: Color=JADE,deep: bool=false,liner: Color=CREAM) -> Node3D:
  var dish:=holder(at)
  var height:=.30 if deep else .15
  var profile:=[Vector2(0,.022),Vector2(.46,.023),Vector2(.62,.065),Vector2(.86,height*.64),Vector2(1.,height*.96),
@@ -173,7 +172,7 @@ func vessel(at: Vector3,radius: float,rim_color: Color=JADE,deep: bool=false) ->
   for ring in range(profile.size()-1):
    var a: Vector2=profile[ring]
    var b: Vector2=profile[ring+1]
-   var tone:=rim_color if ring in [4,5,6] else (CREAM if ring>6 else rim_color.lightened(.20))
+   var tone:=rim_color if ring in [4,5,6] else (liner if ring>6 else rim_color.lightened(.20))
    for vertex in [Vector3(cos(from)*a.x,a.y,sin(from)*a.x),Vector3(cos(to)*b.x,b.y,sin(to)*b.x),Vector3(cos(to)*a.x,a.y,sin(to)*a.x),
     Vector3(cos(from)*a.x,a.y,sin(from)*a.x),Vector3(cos(from)*b.x,b.y,sin(from)*b.x),Vector3(cos(to)*b.x,b.y,sin(to)*b.x)]:
     clay.set_color(tone)
