@@ -664,6 +664,7 @@ func _toast() -> void:
  toast.hide()
 
 func show_toast(value: String) -> void:
+ if kitchen_ui and kitchen_ui.steps and kitchen_ui.steps.visible:return
  if is_instance_valid(lab_ui) and is_instance_valid(lab_ui.panel) and lab_ui.panel.visible:return
  toast_label.text = value
  toast_timer = 4.0

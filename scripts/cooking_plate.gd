@@ -2,130 +2,170 @@ extends Control
 
 signal finished(score: int)
 
-const LIMIT:=12.0
-const Art=preload("res://scripts/cartoon_art.gd")
-const PLATE:=Vector2(214,171)
-const TARGET_RADIUS:=23.
-const INK:=Color("445643")
-const CREAM:=Color("fff5df")
-
+const Worktop := preload("res://scripts/cooking_worktop.gd")
+const LIMIT := 32.
+const DISH := Vector3(-1.18,.174,.35)
+const FOOD_Y := .248
+const SOURCE_Y := .319
+const RADIUS := 1.38
+const INK := Color("fff1d5")
 var items: Array=[]
-var locations: Array[Vector2]=[]
-var scores: Array[int]=[]
-var elapsed:=0.
-var held:=-1
-var landed_at: Dictionary={}
-var drag_origin:=Vector2.ZERO
+var recipe := ""
+var worktop: SubViewportContainer
+var dishes: Array[Node3D]=[]
+var layout: Array[Vector3]=[]
+var landed: Dictionary={}
+var landing_tweens: Dictionary={}
+var elapsed := 0.
+var held := -1
+var old_pos := Vector3.ZERO
+var old_yaw := 0.
+var done: Button
 
 func _ready() -> void:
- custom_minimum_size=Vector2(576,324)
- mouse_filter=MOUSE_FILTER_STOP
+ custom_minimum_size=Vector2(760,375)
+ size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ mouse_filter=Control.MOUSE_FILTER_STOP
+ clip_contents=true
+ worktop=Worktop.new()
+ add_child(worktop)
+ worktop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+ var rim:=Color("8997ac") if recipe=="moon_pie" else Color("649782")
+ worktop.vessel(DISH,1.63,rim,recipe.ends_with("_soup") or recipe.ends_with("_stew"))
+ worktop.board(Vector3(2.62,.237,.43),Vector2(3.17,2.28))
  for i in items.size():
-  locations.append(tray_position(i))
-  scores.append(-1)
+  var angle: float=-PI*.50+TAU*float(i)/float(items.size())
+  layout.append(Vector3(DISH.x+.83*cos(angle),FOOD_Y,DISH.z+.78*sin(angle)))
+  var model: Node3D=worktop.garnish(items[i],i)
+  var source:=tray(i)
+  model.position=source
+  dishes.append(model)
+  worktop.vessel(source-Vector3.UP*.057,.41,Color("a48767"))
+ if recipe=="moon_pie":
+  var crust: MeshInstance3D=worktop.cylinder(worktop.world,DISH+Vector3.UP*.102,.69,.77,.11,Color("c38a4c"))
+  crust.scale.z=.79
+  worktop.cylinder(worktop.world,DISH+Vector3.UP*.169,.534,.54,.021,Color("e7b369")).scale.z=.79
+ elif recipe=="tomato_eggs":
+  for i in 6:
+   var angle:=TAU*i/6.
+   var glaze: MeshInstance3D=worktop.orb(worktop.world,DISH+Vector3(.51*cos(angle),.076,.37*sin(angle)),Vector3(.34,.012,.12),Color("d98956"),.31)
+   glaze.rotation.y=-angle
+ done=Button.new()
+ done.text="确认摆盘"
+ done.name="ConfirmCookingPlate"
+ add_child(done)
+ done.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+ done.offset_left=-139.
+ done.offset_right=-15.
+ done.offset_top=-50.
+ done.offset_bottom=-12.
+ done.disabled=true
+ done.pressed.connect(_confirm)
+ done.focus_mode=Control.FOCUS_NONE
 
-func tray_position(index: int) -> Vector2:
- return Vector2(451.+(index%2)*58.,132.+(index/2)*63.)
+func tray(index: int) -> Vector3:
+ @warning_ignore("integer_division")
+ var row:=index/2
+ return Vector3(1.96+1.2*(index%2),SOURCE_Y,-.08+row*1.04)
 
 func target(index: int) -> Vector2:
- return PLATE+Vector2.from_angle(-PI/2.+TAU*index/items.size())*64.
+ return worktop.screen(layout[index])
+
+func spot(index: int) -> Vector2:
+ return worktop.screen(dishes[index].position+Vector3.UP*.14)
 
 func _process(delta: float) -> void:
  if Farm.paused or not get_window().has_focus():
-  reset_drag()
+  _cancel_drag()
   return
  elapsed+=delta
  if elapsed>=LIMIT:_finish()
  queue_redraw()
 
-func reset_drag() -> void:
+func _cancel_drag() -> void:
  if held<0:return
- locations[held]=drag_origin
+ dishes[held].position=old_pos
+ dishes[held].rotation.y=old_yaw
  held=-1
- queue_redraw()
 
 func _gui_input(event: InputEvent) -> void:
  if not is_processing() or Farm.paused:return
- if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
-  if event.pressed:
-   for i in locations.size():
-    if scores[i]<100 and locations[i].distance_to(event.position)<=TARGET_RADIUS+3.:
-     drag_origin=locations[i]
-     held=i
-     break
-  elif held>=0:
-   var distance: float=event.position.distance_to(target(held))
-   scores[held]=100 if distance<=TARGET_RADIUS else (60 if distance<=TARGET_RADIUS+15. else 0)
-   locations[held]=target(held) if scores[held]>0 else tray_position(held)
-   if scores[held]>0:landed_at[held]=elapsed
-   held=-1
-   if scores.count(100)==items.size():_finish()
-  accept_event()
+ if event is InputEventMouseButton:
+  if held>=0 and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_DOWN,MOUSE_BUTTON_WHEEL_UP]:
+   dishes[held].rotation.y+=.21 if event.button_index==MOUSE_BUTTON_WHEEL_UP else -.21
+   accept_event()
+  elif event.button_index==MOUSE_BUTTON_LEFT:
+   if event.pressed:
+    _pick(event.position)
+   elif held>=0:_drop(event.position)
+   accept_event()
  elif event is InputEventMouseMotion and held>=0:
-  locations[held]=event.position
+  var position: Vector3=worktop.surface(event.position,.62)
+  dishes[held].position=Vector3(clampf(position.x,-3.8,4.),.62,clampf(position.z,-1.4,2.4))
   accept_event()
  queue_redraw()
 
+func _pick(point: Vector2) -> void:
+ var best:=37.
+ for i in dishes.size():
+  var distance:=spot(i).distance_to(point)
+  if distance>=best:continue
+  best=distance
+  held=i
+ if held<0:return
+ var landing: Tween=landing_tweens.get(held)
+ if landing and landing.is_running():landing.kill()
+ landing_tweens.erase(held)
+ old_pos=landed.get(held,tray(held))
+ old_yaw=dishes[held].rotation.y
+
+func _drop(point: Vector2) -> void:
+ var index:=held
+ var on_plate: Vector3=worktop.surface(point,FOOD_Y)
+ var rim:=Vector2(on_plate.x-DISH.x,on_plate.z-DISH.z)
+ var collision:=false
+ for other in landed:
+  if other!=index and on_plate.distance_to(landed[other])<.48:collision=true
+ if rim.length()<=RADIUS and not collision:
+  landed[index]=on_plate
+  var landing:=create_tween()
+  landing_tweens[index]=landing
+  landing.tween_property(dishes[index],"position",on_plate,.17).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+ else:_cancel_drag()
+ held=-1
+ done.disabled=landed.size()!=items.size()
+
+func handle_key(event: InputEventKey) -> void:
+ if event.keycode in [KEY_ENTER,KEY_KP_ENTER]:_confirm()
+
+func _confirm() -> void:
+ if not Farm.paused and held<0 and not done.disabled:_finish()
+
 func _finish() -> void:
  if not is_processing():return
+ _cancel_drag()
  set_process(false)
- reset_drag()
- var total:=0
- for score in scores:total+=maxi(0,score)
- finished.emit(roundi(float(total)/maxi(1,items.size())))
+ done.hide()
+ var rating:=0.
+ for i in landed:
+  var center: Vector3=landed[i]
+  var nearest:=INF
+  for guide in layout:nearest=minf(nearest,center.distance_to(guide))
+  rating+=100.-minf(28.,nearest*40.)
+ queue_redraw()
+ finished.emit(roundi(rating/maxi(1,items.size())))
 
 func _draw() -> void:
+ if not is_instance_valid(worktop):return
  var font:=get_theme_default_font()
- draw_string(font,Vector2(22,28),"已摆放 %d / %d"%[scores.count(100)+scores.count(60),items.size()],HORIZONTAL_ALIGNMENT_LEFT,-1,21,INK)
- var left:=maxf(0.,LIMIT-elapsed)
- draw_string(font,Vector2(444,28),"%.1f 秒"%left,HORIZONTAL_ALIGNMENT_LEFT,-1,20,INK)
- draw_rect(Rect2(23,44,532,7),Color("dddac6"))
- draw_rect(Rect2(23,44,532*left/LIMIT,7),Color("ab7957") if left<3. else Color("899c70"))
-
- # Large plate and ingredient tray stay separate so hands and targets stay legible.
- draw_rect(Rect2(22,66,376,238),Color("dce5ce"))
- for y in range(70,302,11):
-  draw_line(Vector2(23,y),Vector2(397,y),Color("f0f0da"),1.)
- draw_line(Vector2(79,144),Vector2(79,222),Color("818b7c"),4.,true)
- for x in [72,79,86]:
-  draw_line(Vector2(x,121),Vector2(x,153),Color("929f8d"),3.,true)
- draw_line(Vector2(72,153),Vector2(86,153),Color("929f8d"),3.,true)
- draw_line(Vector2(353,144),Vector2(353,222),Color("818b7c"),5.,true)
- draw_colored_polygon(PackedVector2Array([Vector2(351,119),Vector2(361,129),Vector2(359,177),Vector2(351,177)]),Color("a8b098"))
- draw_circle(PLATE+Vector2(0,5),111.,Color("ba9e82"),true,-1.,true)
- draw_circle(PLATE,111.,Color("d1b28b"),true,-1.,true)
- draw_circle(PLATE,105.,CREAM,true,-1.,true)
- draw_arc(PLATE,94.,0.,TAU,64,Color("e0c9a8"),2.,true)
- draw_arc(PLATE,102.,3.2,5.9,42,Color("fffdf1"),3.,true)
- for i in 20:
-  var leaf:=PLATE+Vector2.from_angle(i*TAU/20.)*99.
-  draw_circle(leaf,2.2,Color("aeb88d"),true,-1.,true)
- draw_rect(Rect2(413,66,141,238),Color("e9d5b4"))
- draw_rect(Rect2(413,66,141,238),Color("d0ab7d"),false,1.)
- draw_string(font,Vector2(434,96),"食材托盘",HORIZONTAL_ALIGNMENT_LEFT,-1,20,INK)
- for i in items.size():
-  draw_circle(tray_position(i),25.,Color("dbc49e"),false,1.2,true)
-  if scores[i]==100:continue
-  var near_target: bool=held==i and locations[i].distance_to(target(i))<=TARGET_RADIUS+15.
-  draw_circle(target(i),TARGET_RADIUS,Color("cadfa8") if near_target else Color("e9dfbe"),true,-1.,true)
-  draw_arc(target(i),TARGET_RADIUS,0.,TAU,34,Color("729951") if near_target else Color("a9ab7f"),2.,true)
-  draw_string(font,target(i)+Vector2(-6,7),str(i+1),HORIZONTAL_ALIGNMENT_LEFT,-1,18,INK)
- for i in items.size():
-  if i!=held:_draw_item(i,font)
- if held>=0:_draw_item(held,font)
-
-func _draw_item(index: int,font: Font) -> void:
- var point:=locations[index]
- var art: Texture2D=Art.texture(items[index])
- var scale_factor:=1.13 if index==held else 1.
- if landed_at.has(index) and is_processing():
-  var age:=clampf((elapsed-float(landed_at[index]))/.26,0.,1.)
-  scale_factor+=sin(age*PI)*.13
- if index==held:draw_circle(point+Vector2(3,6),25,Color(0.,0.,0.,.18),true,-1.,true)
- draw_circle(point,22.*scale_factor,Color("e5efcd") if scores[index]==100 else CREAM,true,-1.,true)
- if art:
-  var half:=Vector2(19,19)*scale_factor
-  draw_texture_rect(art,Rect2(point-half,half*2.),false)
- if scores[index]==100:return
- var tint:=Color("a74934") if scores[index]==0 else INK
- draw_string(font,point+Vector2(13,20),"×" if scores[index]==0 else str(index+1),HORIZONTAL_ALIGNMENT_LEFT,-1,16,tint)
+ draw_rect(Rect2(12,10,265,37),Color("344738ee"))
+ draw_string(font,Vector2(25,35),"已摆放 %d / %d    %.0f 秒"%[landed.size(),items.size(),maxf(0.,LIMIT-elapsed)],HORIZONTAL_ALIGNMENT_LEFT,-1,17,INK)
+ if not is_processing():return
+ for i in layout.size():
+  var target: Vector2=worktop.screen(layout[i]+Vector3.UP*.010)
+  var covered:=false
+  for pos in landed.values():
+   if layout[i].distance_to(pos)<.39:covered=true
+  if covered:continue
+  draw_circle(target,16.,Color("c5d8a971"),true,-1.,true)
+  draw_arc(target,16.,0.,TAU,32,Color("88a375"),2.,true)

@@ -2,13 +2,27 @@ extends RefCounted
 
 const SAVE_KEY := "smithy"
 const STORY_BLANK := "moon"
-const FRENZY_CHARGE := 6
-const FRENZY_SECONDS := 2.65
-const HEAT_RATE := 36.
+const FRENZY_CHARGE := 12
+const FRENZY_SECONDS := 2.90
+const FIRING_ZONE := Vector2(60.,78.)
+const FIRING_HOLD := .42
+const FORM_LEVELS := [3,7,10,20,25,35,50]
 const QUENCH_WINDOW := Vector2(.52,1.02)
 const THERMAL_LIMIT := 2.15
 const COIN_LIMIT := 9007199254740991
 const MUTATION_NAMES := ["","藤络","霜晶","蜜纹"]
+const HIGH_FORMS := {
+ "iron":["焰脊双锋","熔岩环刃","断火双极","炉心巨翼"],
+ "wheat":["风芒双翎","麦冠环刃","金穗双极","万穗风翼"],
+ "honey":["蜂巢王刃","蜜琥双环","蜜珀双极","金巢王座"],
+ "fish":["涌潮双鳍","潮汐环刃","双鱼潮极","回海巨翼"],
+ "moon":["望月双锋","皎轮封印剑","双月封印剑","环月封印剑"],
+ "pumpkin":["裂瓜斧锤","藤环堡锤","双瓜重锤","金田巨锤"],
+ "tomato":["赤萼双弯","熟霞环刀","双果赤锋","霞冠巨刃"],
+ "corn":["分穗三叉枪","金箍叉枪","双向谷枪","万穗长戟"],
+ "strawberry":["双心莓匕","露籽环刃","双瓣莓锋","糖露巨翎"],
+ "moonpumpkin":["双环月镰","星环收获镰","双首星镰","月轮巨镰"],
+}
 const MIN_HITS := 3
 
 const GRADES := ["D","C","B","A","S"]
@@ -74,12 +88,14 @@ func setup(farm: Node) -> void:
   for id in STOCK.keys()+GIANTS.keys():
    var entry: Variant=saved_book.get(id)
    if entry is Dictionary:
-    var shape:=clampi(_number(entry,"form",1),0,3)
+    var shape:=clampi(_number(entry,"form",1),0,FORM_LEVELS.size())
     var stock_id:=_known(entry,"id",STOCK)
     if stock_id=="":stock_id=id if STOCK.has(id) else "iron"
-    var record: Dictionary={"id":stock_id,"form":shape,"hits":_number(entry,"hits",[0,MIN_HITS,7,10][shape]),
+    var fallback_hits: int=FORM_LEVELS[shape-1] if shape>0 else 0
+    var record: Dictionary={"id":stock_id,"hits":_number(entry,"hits",fallback_hits),
      "grade":clampi(_number(entry,"grade"),0,4),"value":mini(_number(entry,"value"),COIN_LIMIT),
      "giant":id if GIANTS.has(id) else _known(entry,"giant",GIANTS),"mutation":clampi(_number(entry,"mutation"),0,3)}
+    record["form"]=form(record)
     var family_id:=family(record)
     if not book.has(family_id) or int(record["value"])>int(book[family_id]["value"]):book[family_id]=record
  farm.progress_data[SAVE_KEY]={"draft":draft,"book":book}
@@ -135,12 +151,14 @@ func begin(farm: Node,id: String) -> bool:
 
 func form(job: Dictionary) -> int:
  var hits: int=job["hits"]
- if hits>=10:return 3
- if hits>=7:return 2
- return 1 if hits>=MIN_HITS else 0
+ var tier:=0
+ for edge in FORM_LEVELS:
+  if hits<edge:break
+  tier+=1
+ return tier
 
 func mutations(job: Dictionary) -> int:
- var tier:=form(job)
+ var tier:=mini(3,form(job))
  @warning_ignore("integer_division")
  return tier+maxi(0,int(job["hits"])-10)/5
 
@@ -159,9 +177,10 @@ func title(job: Dictionary) -> String:
  var shape: int=job.get("form",form(job))
  var line: String=family(job)
  var names: Array=GIANTS[line]["forms"] if GIANTS.has(line) else STOCK[line]["forms"]
+ var name_copy: String=names[shape] if shape<4 else HIGH_FORMS[line][shape-4]
  var style: int=job.get("mutation",0)
  var adornment: String=MUTATION_NAMES[style]+" · " if style>0 else ""
- return "%s%s +%d"%[adornment,names[shape],int(job["hits"])]
+ return "%s%s +%d"%[adornment,name_copy,int(job["hits"])]
 
 func tint(job: Dictionary) -> Color:
  var metal:=Color(STOCK[job["id"]]["tint"])
@@ -180,7 +199,8 @@ func quality(job: Dictionary) -> float:
 
 func multiplier(job: Dictionary) -> float:
  var count:=float(mutations(job))
- return 1.+count*.22+count*count*.035
+ var proven:=maxf(0.,float(job["hits"])-13.)
+ return (1.+count*.22+count*count*.035)*(1.+proven*.12+proven*proven*.023)
 
 func price(job: Dictionary) -> int:
  if job["id"]==STORY_BLANK:return 0
@@ -207,7 +227,7 @@ func odds(job: Dictionary,protected: bool=false) -> Dictionary:
  if not can_strike(job):return {}
  var meal:=active_meal(job)
  if protected or is_frenzy(job) or frenzy_ready(job):
-  var critical:=mini(90,56+int(meal.get("crit",0)))
+  var critical:=mini(66,37+int(meal.get("crit",0)))
   return {"steady":100-critical,"crit":critical,"chip":0,"shatter":0}
  var heat: int=job["heat"]
  var hits: int=job["hits"]
@@ -222,7 +242,7 @@ func odds(job: Dictionary,protected: bool=false) -> Dictionary:
    roundi(int(job["brittle"])*.32)+int(meal.get("shatter",0)),0,82)
  var chip:=mini(25,4+mini(12,hits)+unstable)
  chip=mini(100-shatter,chip)
- var crit:=mini(100-shatter-chip,(23 if ideal else (14 if workable else 7))+int(meal.get("crit",0)))
+ var crit:=mini(100-shatter-chip,(16 if ideal else (10 if workable else 5))+int(meal.get("crit",0)))
  var chart:={"steady":100-shatter-chip-crit,"crit":crit,"chip":chip,"shatter":shatter}
  # The same roll shown on the board includes outcomes that would exhaust the metal.
  for outcome in ["steady","crit","chip"]:
@@ -265,7 +285,7 @@ func preview(job: Dictionary,outcome: String="steady",variant_roll: int=0,protec
   return next
  if started:next["frenzy"]=FRENZY_SECONDS
  if fast:next["charge"]=0
- else:next["charge"]=mini(FRENZY_CHARGE,int(job["charge"])+(3 if outcome=="crit" else 1))
+ else:next["charge"]=mini(FRENZY_CHARGE,int(job["charge"])+(2 if outcome=="crit" else (0 if outcome=="chip" else 1)))
  if mutations(next)>mutations(job):
   var before: int=job["mutation"]
   next["mutation"]=1+variant_roll%3 if before==0 else 1+(before+variant_roll%2)%3
@@ -283,7 +303,8 @@ func preview(job: Dictionary,outcome: String="steady",variant_roll: int=0,protec
   next[key]=clampi(int(job[key])+boost[i],0,100)
  if job["id"]!=STORY_BLANK:
   var rise:=9 if outcome=="crit" else (1 if outcome=="chip" else 4)
-  next["quote"]=maxi(price(next),mini(COIN_LIMIT,price(job)+roundi(rise*multiplier(next))))
+  var increase:=roundi(minf(COIN_LIMIT,rise*multiplier(next)))
+  next["quote"]=maxi(price(next),mini(COIN_LIMIT,price(job)+increase))
  return next
 
 func strike(farm: Node,protected: bool=false) -> bool:
@@ -327,28 +348,49 @@ func apply_supply(farm: Node,kind: String,id: String) -> bool:
 
 func can_treat(job: Dictionary,mode: String) -> bool:
  if not can_strike(job) or is_frenzy(job):return false
- if mode=="heat":return int(job["heat"])<96
+ if mode=="heat":return true
  return mode=="quench" and int(job["heat"])>=38 and int(job["strain"])>0
 
-func thermal_band(job: Dictionary,mode: String) -> Vector2:
- if mode=="quench":return QUENCH_WINDOW
- return Vector2(maxf(0.,(60.-float(job["heat"]))/HEAT_RATE),(78.-float(job["heat"]))/HEAT_RATE)
+func start_firing(job: Dictionary) -> Dictionary:
+ return {"faces":Vector2.ONE*float(job["heat"]),"pressure":.0,"exposed":0,"hold":.0,"peak":float(job["heat"])}
 
-func temper(job: Dictionary,mode: String,elapsed: float) -> Dictionary:
- var band:=thermal_band(job,mode)
- var timing:="ideal" if elapsed>=band.x and elapsed<=band.y else ("early" if elapsed<band.x else "late")
+func fan_fire(firing: Dictionary,pump: bool,delta: float) -> void:
+ var pressure:=lerpf(float(firing["pressure"]),1. if pump else 0.,1.-exp(-delta*(8. if pump else 4.9)))
+ firing["pressure"]=pressure
+ var faces: Vector2=firing["faces"]
+ var exposed: int=firing["exposed"]
+ var sheltered:=1-exposed
+ var exchange:=(faces[exposed]-faces[sheltered])*1.30
+ var transfer:=clampf(delta,0.,.08)
+ faces[exposed]=clampf(faces[exposed]+(pressure*48.-(faces[exposed]-22.)*.28-exchange)*transfer,22.,100.)
+ faces[sheltered]=clampf(faces[sheltered]+(pressure*15.-(faces[sheltered]-22.)*.24+exchange)*transfer,22.,100.)
+ firing["faces"]=faces
+ firing["peak"]=maxf(float(firing["peak"]),maxf(faces.x,faces.y))
+ var together:=minf(faces.x,faces.y)>=FIRING_ZONE.x and maxf(faces.x,faces.y)<=FIRING_ZONE.y
+ firing["hold"]=minf(FIRING_HOLD,float(firing["hold"])+transfer) if together else 0.
+
+func finish_firing(job: Dictionary,firing: Dictionary) -> Dictionary:
  var next:=job.duplicate()
- if mode=="heat":
-  var heat:=clampi(int(job["heat"])+roundi(HEAT_RATE*elapsed),0,100)
-  next["heat"]=heat
-  next["brittle"]=clampi(int(job["brittle"])+maxi(0,heat-84)- (3 if timing=="ideal" else 0),0,60)
-  next["strain"]=mini(99,int(job["strain"])+maxi(0,heat-88))
- else:
-  next["heat"]=maxi(9,int(job["heat"])-roundi(39.*elapsed))
-  var relief:=30 if timing=="ideal" else (5 if timing=="early" else 16)
-  next["strain"]=maxi(0,int(job["strain"])-maxi(2,relief-int(job["soaks"])*9))
-  next["soaks"]=mini(5,int(job["soaks"])+1)
-  next["brittle"]=clampi(int(job["brittle"])+(1 if timing=="ideal" else (4 if timing=="early" else 13)),0,60)
+ var faces: Vector2=firing["faces"]
+ var mean:=roundi((faces.x+faces.y)*.5)
+ var new_peak:=maxf(0.,float(firing["peak"])-maxf(84.,float(job["heat"])))
+ var scorched:=roundi(new_peak*.65+maxi(0,mean-84)*.31)
+ var even: bool=float(firing["hold"])>=FIRING_HOLD
+ var uneven:=absf(faces.x-faces.y)>15.
+ next["heat"]=mean
+ next["brittle"]=clampi(int(job["brittle"])+scorched+(3 if uneven else 0)-(5 if even else 0),0,60)
+ next["strain"]=mini(99,int(job["strain"])+maxi(0,mean-86))
+ var timing:="均热" if even else ("火势过旺" if mean>78 or scorched>0 else ("受热不匀" if uneven else ("火候偏低" if mean<60 else "火候合适")))
+ return {"job":next,"timing":timing,"good":even}
+
+func quench(job: Dictionary,elapsed: float) -> Dictionary:
+ var timing:="ideal" if elapsed>=QUENCH_WINDOW.x and elapsed<=QUENCH_WINDOW.y else ("early" if elapsed<QUENCH_WINDOW.x else "late")
+ var next:=job.duplicate()
+ next["heat"]=maxi(9,int(job["heat"])-roundi(39.*elapsed))
+ var relief:=30 if timing=="ideal" else (5 if timing=="early" else 16)
+ next["strain"]=maxi(0,int(job["strain"])-maxi(2,relief-int(job["soaks"])*9))
+ next["soaks"]=mini(5,int(job["soaks"])+1)
+ next["brittle"]=clampi(int(job["brittle"])+(1 if timing=="ideal" else (4 if timing=="early" else 13)),0,60)
  return {"job":next,"timing":timing}
 
 func settle(farm: Node,scrap: bool=false) -> bool:

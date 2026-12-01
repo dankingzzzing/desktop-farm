@@ -32,10 +32,13 @@ const GRIPS := {
 }
 const MARKS := 16
 const Prism := preload("res://shaders/forge_prism.gdshader")
+const HeatCoat := preload("res://shaders/forge_heat.gdshader")
 
 var _key := ""
 var _family := ""
 var _grade := -1
+var _form := -1
+var _apex := 0
 var _level := -1
 var _mutation := 0
 var _revisions := 0
@@ -51,17 +54,20 @@ var _head_material: StandardMaterial3D
 var _tint := Color.WHITE
 var _prism: ShaderMaterial
 var _prism_on := false
-var _prism_strength := .9
-var _prism_phase := 0.
+var _heat_coat: ShaderMaterial
+var _heat_visible:=false
+var _hot_parts: Array[Node]=[]
 
 func display(family: String,shape: int,heat: int,tint: Color,cracked: bool=false,level: int=0,infusion: String="",mutation: int=0) -> void:
  var style: String=family if infusion=="" or family=="moon" else infusion
  @warning_ignore("integer_division")
  var revision:=maxi(0,level-10)/5
- if _key!=family or _grade!=shape or _cracked!=cracked or _infusion!=infusion or _mutation!=mutation or _revisions!=revision:
+ if _key!=family or _form!=shape or _cracked!=cracked or _infusion!=infusion or _mutation!=mutation or _revisions!=revision:
   _key=family
   _family=style
-  _grade=shape
+  _form=shape
+  _grade=mini(3,shape)
+  _apex=maxi(0,shape-3)
   _cracked=cracked
   _infusion=infusion
   _mutation=mutation
@@ -74,7 +80,7 @@ func display(family: String,shape: int,heat: int,tint: Color,cracked: bool=false
   _reshape()
  set_heat(heat)
 
-func set_heat(heat: int) -> void:
+func set_heat(heat: int,facing_heat: float=-1.) -> void:
  if not is_instance_valid(_steel):return
  var warmth:=smoothstep(42.,100.,float(heat))
  _steel.albedo_color=Color("a9abb0").lerp(_tint,.40+_grade*.13).lerp(Color("fa6b39"),warmth*.74)
@@ -84,24 +90,35 @@ func set_heat(heat: int) -> void:
   _head_material.albedo_color=_tint.darkened(.16).lerp(Color("ff7b35"),warmth*.70)
   _head_material.emission=Color("f45022")
   _head_material.emission_energy_multiplier=warmth*.46
+ var reading:=float(heat) if facing_heat<0. else facing_heat
+ var glow:=smoothstep(39.,96.,reading)
+ var active:=glow>.028
+ if active:
+  if _heat_coat==null:
+   _heat_coat=ShaderMaterial.new()
+   _heat_coat.shader=HeatCoat
+  _heat_coat.set_shader_parameter("temperature",glow)
+ if active!=_heat_visible:
+  _heat_visible=active
+  _coat_parts(self)
+ _blade.scale.y=1.+.14*glow
 
 func prism(active: bool,phase: float=0.,strength: float=.90) -> void:
  var changed:=_prism_on!=active
  _prism_on=active
- _prism_phase=phase
- _prism_strength=strength
  if active:
   if _prism==null:
    _prism=ShaderMaterial.new()
    _prism.shader=Prism
   _prism.set_shader_parameter("phase",phase)
   _prism.set_shader_parameter("strength",strength)
- if changed:_prism_parts(self)
+ if changed:_coat_parts(self)
 
-func _prism_parts(root: Node3D) -> void:
- if root is GeometryInstance3D:root.material_overlay=_prism if _prism_on else null
+func _coat_parts(root: Node3D) -> void:
+ if root is GeometryInstance3D:
+  root.material_overlay=_prism if _prism_on else (_heat_coat if _heat_visible and root in _hot_parts else null)
  for part in root.get_children():
-  if part is Node3D:_prism_parts(part)
+  if part is Node3D:_coat_parts(part)
 
 func _rebuild() -> void:
  for child in get_children():
@@ -135,7 +152,33 @@ func _rebuild() -> void:
   elif _family=="corn":_corn_crown()
   else:_edge_details()
   _mutation_grip()
- _prism_parts(self)
+  if _apex>0:_ascendant_parts()
+ _hot_parts=_head.find_children("*","GeometryInstance3D",true,false)
+ _hot_parts.append(_blade)
+ if _fragment:_hot_parts.append(_fragment)
+ _coat_parts(self)
+
+func _ascendant_parts() -> void:
+ var edge_tint:=_tint.lerp(Color("ead8a9"),.33)
+ var span:=.73+_apex*.13
+ for side in [-1,1]:
+  var side_edge:=Vector3(.19,.059,side*(.19+.031*_apex))
+  _leaf(_head,side_edge,side*(1.16+.13*_apex),span,edge_tint)
+  if _apex>=3:_leaf(_head,Vector3(-.83,.024,.06*side),PI+side*.48,span*.92,_tint.lightened(.18))
+  if _apex>=4:_leaf(_head,Vector3(.55,.061,.25*side),side*.69,1.03,edge_tint.lightened(.16))
+ if _family=="pumpkin" and _apex>=3:
+  var counterweight:=_paint(_tint.lightened(.12),.37,.38)
+  for i in 6:
+   var angle:=i*TAU/6.
+   _orb(_head,Vector3(-1.00+cos(angle)*.108,.10,sin(angle)*.115),.17,Vector3(1.,.75,1.),counterweight)
+ if _apex>=2:
+  var hoop:=TorusMesh.new()
+  hoop.inner_radius=.151
+  hoop.outer_radius=.186
+  hoop.rings=28
+  hoop.ring_segments=7
+  var collar:=_mesh(_head,hoop,Vector3(.038,.058,0.),_paint(edge_tint,.28,.49))
+  collar.scale=Vector3(1.08,1.,1.29+.08*_apex)
 
 func _paint(tint: Color,roughness: float=.62,metallic: float=.13) -> StandardMaterial3D:
  var paint:=StandardMaterial3D.new()
@@ -227,7 +270,7 @@ func _mutation_grip() -> void:
 func _pumpkin_crown() -> void:
  _head_material=_paint(_tint,.44,.34)
  _head_material.emission_enabled=true
- var radius:=.39+_grade*.039
+ var radius:=.39+_grade*.039+_apex*.014
  for i in 9:
   var angle:=float(i)*TAU/9.
   var at:=Vector3(.51+cos(angle)*radius*.41,.116,sin(angle)*radius*.46)
@@ -256,13 +299,13 @@ func _corn_crown() -> void:
  var seeds:=MultiMesh.new()
  seeds.transform_format=MultiMesh.TRANSFORM_3D
  seeds.mesh=grain
- seeds.instance_count=(7+_grade)*6
+ seeds.instance_count=(7+_grade+_apex)*6
  for i in seeds.instance_count:
   var column:=i%6
   @warning_ignore("integer_division")
   var row:=i/6
   var angle:=TAU*(float(column)/6.+.035*row)
-  var spread:=sin(PI*(.20+.65*float(row)/float(6+_grade)))*.096
+  var spread:=sin(PI*(.20+.65*float(row)/float(6+_grade+_apex)))*.096
   var center:=Vector3(.15+.081*row,.125+cos(angle)*spread,sin(angle)*spread)
   seeds.set_instance_transform(i,Transform3D(Basis.from_scale(Vector3(.66,.68,.73)),center))
  var kernels:=MultiMeshInstance3D.new()
@@ -315,14 +358,14 @@ func _reshape() -> void:
  var vertices: Array=HARVEST_PROFILES.get(_family,old_profile)
  if _family in ["pumpkin","corn"]:vertices=BLANK
  var gain:=.006*minf(128.,float(_level))+.085*sin(float(_level%5)*.61)
- var canopy:=.79+_grade*.080
+ var canopy:=.79+_grade*.080+_apex*.079
  var points:=PackedVector2Array()
  for vertex_copy in vertices:
   var vertex: Vector2=vertex_copy
   var edge:=smoothstep(-.40,.72,vertex.x)
   var arc:=sin(clampf((vertex.x+.40)/1.40,0.,1.)*PI)
-  vertex.x+=edge*(gain*.36+_grade*.042)
-  vertex.y=vertex.y*(1.+arc*gain)*canopy+edge*tilt
+  vertex.x+=edge*(gain*.36+_grade*.042+_apex*.032)
+  vertex.y=vertex.y*(1.+arc*gain)*canopy+edge*(tilt+sin(vertex.x*3.)*_apex*.027)
   points.append(vertex)
  _head.scale=Vector3(1.+gain*.11,1.+gain*.095,1.+gain*.17)
  _head.rotation.y=.06*sin(float(_level)*.44+_mutation*.73)

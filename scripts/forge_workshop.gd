@@ -11,8 +11,15 @@ const DECK := Rect2(-2.36,-1.86,4.72,4.05)
 const BENCH := Vector3(0,.92,-.50)
 const SIGHT := Vector3(.0,.94,-.65)
 const CLOSE_VIEW := Vector3(.0,2.83,2.70)
+const FIRE_VIEW := Vector3(-1.41,2.33,2.17)
+const FIRE_SIGHT := Vector3(-1.25,.78,-.71)
+const QUENCH_VIEW := Vector3(1.32,2.38,2.14)
+const QUENCH_SIGHT := Vector3(1.38,.82,-.89)
 const HAMMER_REST := Vector3(.96,.82,.09)
 const OVEN := Vector3(-1.59,.64,-1.02)
+const FIRING_REST := Vector3(-1.32,.748,-.60)
+const SWING_PERIOD := .40
+const FRENZY_PERIOD := .25
 const WATER := Vector3(1.59,.67,-1.17)
 const PICK_AREA := AABB(Vector3(-2.62,.04,-2.21),Vector3(5.24,3.61,4.39))
 const Picker := preload("res://scripts/prop_picker.gd")
@@ -33,6 +40,7 @@ var _work_light: OmniLight3D
 var feedback: Node3D
 var _materials: Dictionary = {}
 var _camera_tween: Tween
+var _camera_aim := SIGHT
 var _jolt: Tween
 var _transfer: Tween
 var _flames: Array[MeshInstance3D]=[]
@@ -40,6 +48,8 @@ var _embers_light: OmniLight3D
 var _steam: CPUParticles3D
 var _steam_sound: AudioStreamPlayer3D
 var _water_ring: MeshInstance3D
+var _bellows: Node3D
+var _turn: Tween
 
 func build(land: Node3D) -> void:
  name="ForgeWorkshop"
@@ -178,12 +188,21 @@ func _hearth() -> void:
   _box(self,Vector3(-1.59,.22+.25*level,-1.68),Vector3(1.08,.244,.41),tint)
   for x in [-1.99,-1.19]:
    _box(self,Vector3(x,.22+.25*level,-1.23),Vector3(.27,.244,.50),tint)
- _box(self,Vector3(-1.59,1.07,-1.00),Vector3(1.13,.16,.52),Color("7e6e60"))
+ _box(self,Vector3(-1.59,1.13,-1.085),Vector3(1.13,.16,.36),Color("7e6e60"))
  _box(self,Vector3(-1.59,.20,-1.00),Vector3(1.13,.22,.53),Color("968069"))
  _box(self,Vector3(-1.59,.61,-1.46),Vector3(.72,.63,.05),Color("3d2823"))
  for i in 6:
   var at:=Vector3(-1.86+.10*i,.35,-1.13-.08*sin(i*1.8))
-  _box(self,at,Vector3(.14,.115,.18),Color("f78949"),.52+.19*(i%3)).rotation.y=i*.57
+  _box(self,at,Vector3(.14,.115,.18),Color("d7733c"),.32+.15*(i%3)).rotation.y=i*.57
+ var iron:=Color("53615a")
+ for rail in range(3):
+  _box(self,Vector3(-1.40,.665,-1.08+.17*rail),Vector3(1.05,.035,.048),iron,0.,.48)
+ for x in [-1.84,-.94]:
+  _box(self,Vector3(x,.653,-.91),Vector3(.064,.06,.45),iron,0.,.52)
+  _box(self,Vector3(x,.40,-.77),Vector3(.076,.50,.081),iron)
+ _box(self,Vector3(-1.04,.447,-.48),Vector3(.067,.45,.076),iron)
+ _box(self,Vector3(-1.04,.688,-.45),Vector3(.23,.037,.19),iron,0.,.48)
+ _build_bellows()
  _embers_light=_light(Vector3(-1.50,.66,-.89),Color("ffc385"),.81,2.36)
  for i in 3:
   var tongue:=PrismMesh.new()
@@ -219,6 +238,20 @@ func _hearth() -> void:
  _work_light=_light(Vector3(.14,2.31,.39),Color("ffe8c3"),1.15,3.6)
  _work_light.hide()
  _build_steam()
+
+func _build_bellows() -> void:
+ var at:=Vector3(-1.27,.17,-.10)
+ _box(self,at,Vector3(.63,.12,.36),Color("754637"))
+ _bellows=Node3D.new()
+ _bellows.name="FurnaceBellows"
+ _bellows.position=at+Vector3(-.28,.09,0.)
+ add_child(_bellows)
+ _box(_bellows,Vector3(.28,.020,0.),Vector3(.59,.071,.34),Color("a77751"))
+ for i in 3:
+  _box(_bellows,Vector3(.23+.074*i,-.055,0.),Vector3(.059,.094,.316),Color("654541"))
+ _box(_bellows,Vector3(.58,.052,0.),Vector3(.21,.044,.096),Color("805445"))
+ _box(self,Vector3(-1.58,.26,-.40),Vector3(.093,.092,.60),Color("5a5b4d"),0.,.3).rotation.x=.12
+ _bellows.rotation.z=.27
 
 func _build_steam() -> void:
  var mist:=SphereMesh.new()
@@ -319,8 +352,21 @@ func _landmark() -> void:
   var twig:=_box(_emblem,Vector3(side*.131,2.134,2.151),Vector3(.075,.086,.032),Color("84af76"),.10)
   twig.rotation.z=side*.52
  for side in [-1,1]:
-  _box(self,Vector3(side*1.40,1.18,2.015),Vector3(.17,.27,.15),Color("dcaa5f"),.37)
-  _box(self,Vector3(side*1.40,1.34,2.013),Vector3(.23,.05,.21),FRAME)
+  _mount_lantern(side*2.29)
+
+func _mount_lantern(x: float) -> void:
+ var metal:=Color("42463b")
+ var bracket:=_box(self,Vector3(x,1.69,1.986),Vector3(.147,.22,.084),metal,0.,.32)
+ bracket.name="ForgeLanternBracketLeft" if x<0. else "ForgeLanternBracketRight"
+ _box(self,Vector3(x,1.73,2.12),Vector3(.062,.058,.33),metal,0.,.40)
+ _box(self,Vector3(x,1.65,2.109),Vector3(.043,.24,.044),metal).rotation.x=-.58
+ _round(self,Vector3(x,1.645,2.255),.026,.16,metal,0.,.49)
+ _box(self,Vector3(x,1.43,2.255),Vector3(.154,.197,.154),Color("f2bf76"),.50)
+ for dx in [-.084,.084]:
+  for dz in [-.084,.084]:
+   _box(self,Vector3(x+dx,1.427,2.255+dz),Vector3(.027,.22,.027),metal)
+ _box(self,Vector3(x,1.314,2.255),Vector3(.187,.043,.186),metal)
+ _box(self,Vector3(x,1.554,2.255),Vector3(.215,.055,.205),metal)
 
 func _path(land: Node3D) -> void:
  var places: Array=Layout.FORGE_TRAIL
@@ -344,18 +390,25 @@ func focus(enabled: bool) -> void:
   _blade.hide()
   _rim.hide()
   feedback.stop()
-  stop_treatment()
+  stop_treatment(false)
   _blade.prism(false)
   if _jolt and _jolt.is_valid():_jolt.kill()
   camera.v_offset=0.
   return
  camera.make_current()
- _look_from(CLOSE_VIEW+Vector3(0,.12,.12))
- _camera_tween=create_tween()
- _camera_tween.tween_method(_look_from,CLOSE_VIEW+Vector3(0,.12,.12),CLOSE_VIEW,.36).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+ _look_from(CLOSE_VIEW+Vector3(0,.12,.12),SIGHT)
+ _frame_view(CLOSE_VIEW,SIGHT)
 
-func _look_from(at: Vector3) -> void:
- camera.look_at_from_position(to_global(at),to_global(SIGHT))
+func _look_from(at: Vector3,aim: Vector3=SIGHT) -> void:
+ _camera_aim=aim
+ camera.look_at_from_position(to_global(at),to_global(aim))
+
+func _frame_view(at: Vector3,aim: Vector3) -> void:
+ if _camera_tween:_camera_tween.kill()
+ var before:=camera.position
+ var old_aim:=_camera_aim
+ _camera_tween=create_tween()
+ _camera_tween.tween_method(func(ratio: float):_look_from(before.lerp(at,ratio),old_aim.lerp(aim,ratio)),0.,1.,.35).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
 func show_blade(job: Dictionary,form: int,tint: Color) -> void:
  _blade.visible=not job.is_empty()
@@ -389,13 +442,14 @@ func drag_workpiece(screen: Vector2) -> void:
 
 func place_workpiece(mode: String="") -> void:
  if _transfer and _transfer.is_valid():_transfer.kill()
+ if _turn and _turn.is_valid():_turn.kill()
  var destination:=BENCH
  var tilt:=Vector3.ZERO
  var shrink:=.94
  if mode=="heat":
-  destination=OVEN+Vector3(.39,.05,.23)
-  tilt=Vector3(.0,2.70,-.09)
-  shrink=.68
+  destination=FIRING_REST
+  tilt=Vector3(.0,2.39,-.055)
+  shrink=.72
  elif mode=="quench":
   destination=WATER+Vector3(-.27,.27,.15)
   tilt=Vector3(0.,.20,-.74)
@@ -409,26 +463,40 @@ func place_workpiece(mode: String="") -> void:
 
 func start_treatment(mode: String) -> void:
  place_workpiece(mode)
- if mode=="quench":
+ if mode=="heat":_frame_view(FIRE_VIEW,FIRE_SIGHT)
+ else:
+  _frame_view(QUENCH_VIEW,QUENCH_SIGHT)
   _steam.emitting=true
   _water_ring.show()
   if not Farm.muted:_steam_sound.play()
 
-func treatment_frame(mode: String,elapsed: float,heat: int) -> void:
- _blade.set_heat(heat)
+func turn_workpiece() -> bool:
+ if _turn and _turn.is_running():return false
+ var step:=0. if _blade.rotation.x>1.5 else PI
+ _turn=create_tween()
+ _turn.tween_property(_blade,"position:y",FIRING_REST.y+.13,.10)
+ _turn.parallel().tween_property(_blade,"rotation:x",step,.22).set_trans(Tween.TRANS_CUBIC)
+ _turn.tween_property(_blade,"position:y",FIRING_REST.y,.09)
+ return true
+
+func treatment_frame(mode: String,elapsed: float,heat: int,pressure: float=0.,surface: float=-1.) -> void:
+ _blade.set_heat(heat,surface)
  if mode=="quench":
   var radius:=.79+.96*fposmod(elapsed*2.4,1.)
   _water_ring.scale=Vector3(radius,1.,radius)
  else:
-  _embers_light.light_energy=1.45+.34*sin(elapsed*31.)
+  _bellows.rotation.z=.27-pressure*(.14+.12*sin(elapsed*16.))
+  _embers_light.light_energy=.68+pressure*(1.05+.20*sin(elapsed*31.))
   for i in _flames.size():
-   _flames[i].scale.y=1.28+.30*sin(elapsed*18.+i*1.9)
+   _flames[i].scale.y=.78+pressure*(1.08+.28*sin(elapsed*18.+i*1.9))
 
-func stop_treatment() -> void:
+func stop_treatment(return_to_bench: bool=true) -> void:
+ if return_to_bench:_frame_view(CLOSE_VIEW,SIGHT)
  _steam.emitting=false
  _water_ring.hide()
  _steam_sound.stop()
  _embers_light.light_energy=.81
+ _bellows.rotation.z=.27
  for flame in _flames:flame.scale.y=1.
 
 func hit_test(screen: Vector2) -> bool:
@@ -442,16 +510,17 @@ func hit_test(screen: Vector2) -> bool:
 
 func play_swing(landed: Callable,recovered: Callable,fast: bool) -> void:
  var hit:=create_tween()
- var lift:=.039 if fast else .067
- var fall:=.060 if fast else .111
+ var period:=FRENZY_PERIOD if fast else SWING_PERIOD
+ var lift:=period*.19
+ var fall:=period*.31
  hit.tween_property(_hammer,"position",Vector3(.50,1.23,.23),lift)
  hit.parallel().tween_property(_hammer,"rotation:z",.13,lift)
  hit.tween_property(_hammer,"position",Vector3(-.31,.752,-.49),fall).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
  hit.parallel().tween_property(_hammer,"rotation:z",-1.03,fall).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
  hit.tween_callback(func():
-  var outcome: String=landed.call()
+  var outcome: String=await landed.call()
   var recovery:=create_tween()
-  var rebound:=.083 if fast else .143
+  var rebound:=period-lift-fall
   if outcome=="crit" and not fast:recovery.tween_interval(.060)
   recovery.tween_property(_hammer,"position",HAMMER_REST,rebound).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
   recovery.parallel().tween_property(_hammer,"rotation:z",-.47,rebound)

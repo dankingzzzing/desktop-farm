@@ -42,6 +42,12 @@ var treatment_readout: Label
 var track: Control
 var green_band: ColorRect
 var needle: ColorRect
+var rear_needle: ColorRect
+var bellows: Button
+var turn_face: Button
+var _firing: Dictionary={}
+var _pump_key:=false
+var _pump_button:=false
 var pull: Button
 var tags: Dictionary = {}
 var shape_note: Label
@@ -65,6 +71,7 @@ var finish_button: Button
 var scrap_button: Button
 var exit_button: Button
 var _locked := false
+var last_impact_us: int = 0
 var _pointer := false
 var _on_button := false
 var _held_swing := false
@@ -257,12 +264,17 @@ func _build_treatment() -> void:
  row.add_theme_constant_override("separation",7)
  panel.add_child(row)
  treatment_symbol=_image(row,"heat",38)
- treatment_title=_line(row,"",20)
+ treatment_title=_line(row,"",18)
+ treatment_title.autowrap_mode=TextServer.AUTOWRAP_OFF
  treatment_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  treatment_title.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
- pull=_key(row,"取回坯料","ForgePull",_take_out,Vector2(142,40))
+ bellows=_key(row,"风箱","ForgeBellows",func():pass,Vector2(79,40))
+ bellows.button_down.connect(func():_pump_button=true)
+ bellows.button_up.connect(func():_pump_button=false)
+ turn_face=_key(row,"翻面","ForgeTurnFace",_flip_face,Vector2(80,40))
+ pull=_key(row,"取回坯料","ForgePull",_take_out,Vector2(130,40))
  track=Panel.new()
- track.custom_minimum_size.y=19
+ track.custom_minimum_size.y=24
  track.add_theme_stylebox_override("panel",_flat(Color("1b2822"),5))
  panel.add_child(track)
  green_band=ColorRect.new()
@@ -273,6 +285,10 @@ func _build_treatment() -> void:
  needle.color=Color("ffe2a7")
  needle.mouse_filter=Control.MOUSE_FILTER_IGNORE
  track.add_child(needle)
+ rear_needle=ColorRect.new()
+ rear_needle.color=Color("b7dcee")
+ rear_needle.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ track.add_child(rear_needle)
  treatment_readout=_line(panel,"",16,MUTED)
  treatment_panel.hide()
 
@@ -361,7 +377,7 @@ func _image(parent: Node,icon: String,size: float) -> TextureRect:
 func _key(parent: Node,copy: String,id: String,callback: Callable,extent: Vector2) -> Button:
  var button: Button=game.hud.button(parent,copy,callback,"",extent)
  button.name=id
- var icons: Dictionary={"ForgeHeat":"heat","ForgeCool":"quench","ForgeSwing":"hammer","ForgeFinish":"sell",
+ var icons: Dictionary={"ForgeHeat":"heat","ForgeCool":"quench","ForgeBellows":"heat","ForgeTurnFace":"return","ForgeSwing":"hammer","ForgeFinish":"sell",
   "ForgeScrap":"scrap","ForgeExit":"return","ForgePull":"return","ForgeInfuse":"star","ForgeEat":"buff"}
  if icons.has(id):
   button.icon=Icons.icon(icons[id])
@@ -433,6 +449,7 @@ func leave() -> void:
  set_process(false)
  _clear_press()
  _rainbow_time=0.
+ last_impact_us=0
  if _burst_tween and _burst_tween.is_valid():_burst_tween.kill()
  burst.hide()
  hide()
@@ -453,6 +470,8 @@ func _process(delta: float) -> void:
  _place_tags(job)
  if not get_window().has_focus():
   _clear_press()
+  _pump_key=false
+  _pump_button=false
   return
  if _treatment!="":_tick_treatment(delta)
  if forge.is_frenzy(job):
@@ -557,13 +576,21 @@ func _clear_press() -> void:
  _queued=false
 
 func handle_input(event: InputEvent) -> void:
+ if event is InputEventKey and _treatment=="heat" and event.keycode==KEY_SPACE:
+  _pump_key=event.pressed
+  get_viewport().set_input_as_handled()
+  return
  if event is InputEventKey and event.pressed and not event.echo:
   match event.keycode:
    KEY_ESCAPE:
     if _dragging:_clear_press()
     else:leave()
    KEY_SPACE:
+    if _treatment=="quench":_take_out()
+   KEY_E,KEY_ENTER:
     if _treatment!="":_take_out()
+   KEY_Q:
+    if _treatment=="heat":_flip_face()
    KEY_F11:game.toggle_fullscreen()
   get_viewport().set_input_as_handled()
   return
@@ -591,7 +618,7 @@ func handle_input(event: InputEvent) -> void:
 func click_bench(event: InputEvent) -> void:
  if not event is InputEventMouseButton or not event.pressed or event.button_index!=MOUSE_BUTTON_LEFT:return
  if _treatment!="":
-  if workshop.device_at(event.position)==_treatment:
+  if _treatment=="quench" and workshop.device_at(event.position)==_treatment:
    _take_out()
    get_viewport().set_input_as_handled()
   return
@@ -637,8 +664,14 @@ func _begin_treatment(mode: String) -> void:
  _treatment=mode
  _treatment_source=job
  _treatment_time=-.19
+ _pump_button=false
+ _pump_key=false
+ _firing=Farm.smithy.start_firing(job) if mode=="heat" else {}
+ bellows.visible=mode=="heat"
+ turn_face.visible=mode=="heat"
+ rear_needle.visible=mode=="heat"
  treatment_symbol.texture=Icons.icon(mode)
- treatment_title.text="回炉 · 在绿区取回" if mode=="heat" else "淬火 · 在绿区提起"
+ treatment_title.text="风箱控温" if mode=="heat" else "淬火 · 在绿区提起"
  treatment_panel.show()
  workshop.start_treatment(mode)
  _refresh()
@@ -648,40 +681,68 @@ func _tick_treatment(delta: float) -> void:
  _treatment_time+=delta
  var seconds:=clampf(_treatment_time,0.,Rules.THERMAL_LIMIT)
  var forge=Farm.smithy
- var sample: Dictionary=forge.temper(_treatment_source,_treatment,seconds)["job"]
- var window: Vector2=forge.thermal_band(_treatment_source,_treatment)
- var per_second:=track.size.x/Rules.THERMAL_LIMIT
- var from:=clampf(window.x,0.,Rules.THERMAL_LIMIT)*per_second
- var to:=clampf(window.y,0.,Rules.THERMAL_LIMIT)*per_second
- green_band.position=Vector2(from,2.)
- green_band.size=Vector2(maxf(0.,to-from),15.)
- needle.position=Vector2(clampf(seconds*per_second-2.,0.,maxf(0.,track.size.x-4.)),0.)
- needle.size=Vector2(4.,19.)
+ var heating:=_treatment=="heat"
+ if heating and _treatment_time>=0.:forge.fan_fire(_firing,_pump_key or _pump_button,delta)
+ var sample: Dictionary
+ var tint:=MUTED
+ if heating:
+  sample=forge.finish_firing(_treatment_source,_firing)["job"]
+  var faces: Vector2=_firing["faces"]
+  var progress: float=float(_firing["hold"])/Rules.FIRING_HOLD
+  var exposed: String="正面" if _firing["exposed"]==0 else "背面"
+  treatment_readout.text="%s朝火   正面 %d   背面 %d   均热 %d%%"%[exposed,roundi(faces.x),roundi(faces.y),roundi(progress*100.)]
+  _draw_heat_strip(Rules.FIRING_ZONE/100.,faces.x/100.,faces.y/100.)
+  if progress>=1.:tint=Color("bde6b0")
+  elif maxf(faces.x,faces.y)>Rules.FIRING_ZONE.y:tint=RUST
+  workshop.treatment_frame(_treatment,_treatment_time,sample["heat"],float(_firing["pressure"]),faces[int(_firing["exposed"])])
+ else:
+  sample=forge.quench(_treatment_source,seconds)["job"]
+  treatment_readout.text="%.2f 秒   火候 %d   应力 %d   脆化 %d"%[seconds,sample["heat"],sample["strain"],sample["brittle"]]
+  _draw_heat_strip(Rules.QUENCH_WINDOW/Rules.THERMAL_LIMIT,seconds/Rules.THERMAL_LIMIT)
+  tint=RUST if seconds>Rules.QUENCH_WINDOW.y else (Color("bde6b0") if seconds>=Rules.QUENCH_WINDOW.x else MUTED)
+  workshop.treatment_frame(_treatment,seconds,sample["heat"])
  var chart: Dictionary=forge.odds(sample)
  for outcome in Rules.OUTCOMES:odds_labels[outcome].text="%d%%"%int(chart.get(outcome,0))
  stats["heat"].text="火候   %d"%sample["heat"]
  stats["strain"].text="应力   %d"%sample["strain"]
  bars["heat"].value=sample["heat"]
  bars["strain"].value=sample["strain"]
- treatment_readout.text="%.2f 秒   火候 %d   应力 %d   脆化 %d   下一锤碎裂 %d%%"%[
-  seconds,sample["heat"],sample["strain"],sample["brittle"],chart.get("shatter",0)]
- treatment_readout.add_theme_color_override("font_color",RUST if seconds>window.y else (Color("bde6b0") if seconds>=window.x else MUTED))
+ treatment_readout.text+="   取回碎裂 %d%%"%chart.get("shatter",0)
+ treatment_readout.add_theme_color_override("font_color",tint)
  pull.disabled=_treatment_time<0.
- workshop.treatment_frame(_treatment,seconds,sample["heat"])
- if _treatment_time>=Rules.THERMAL_LIMIT:_take_out()
+ if not heating and _treatment_time>=Rules.THERMAL_LIMIT:_take_out()
+
+func _draw_heat_strip(band: Vector2,front: float,back: float=-1.) -> void:
+ var width:=maxf(0.,track.size.x)
+ green_band.position=Vector2(band.x*width,2.)
+ green_band.size=Vector2((band.y-band.x)*width,20.)
+ needle.position=Vector2(clampf(front*width-2.,0.,maxf(0.,width-4.)),0.)
+ needle.size=Vector2(4.,24. if back<0. else 11.)
+ if back>=0.:
+  rear_needle.position=Vector2(clampf(back*width-2.,0.,maxf(0.,width-4.)),13.)
+  rear_needle.size=Vector2(4.,11.)
+
+func _flip_face() -> void:
+ if _treatment!="heat" or _treatment_time<0. or not workshop.turn_workpiece():return
+ _firing["exposed"]=1-int(_firing["exposed"])
 
 func _take_out() -> void:
  if _treatment=="" or _treatment_time<0.:return
  var forge=Farm.smithy
- var outcome: Dictionary=forge.temper(_treatment_source,_treatment,minf(_treatment_time,Rules.THERMAL_LIMIT))
+ var heating:=_treatment=="heat"
+ var outcome: Dictionary=forge.finish_firing(_treatment_source,_firing) if heating else forge.quench(_treatment_source,minf(_treatment_time,Rules.THERMAL_LIMIT))
  var next: Dictionary=outcome["job"]
  forge.state(Farm)["draft"]=next
  var wording: Dictionary={"ideal":"正好","early":"取回偏早","late":"停留过久"}
- var noun: String="回炉" if _treatment=="heat" else "淬火"
- _notice("%s · %s   火候 %d → %d   应力 %d → %d"%[noun,wording[outcome["timing"]],_treatment_source["heat"],
-  next["heat"],_treatment_source["strain"],next["strain"]],GOLD if outcome["timing"]=="ideal" else RUST)
+ var timing: String=outcome["timing"] if heating else wording[outcome["timing"]]
+ var success: bool=outcome["good"] if heating else outcome["timing"]=="ideal"
+ _notice("%s · %s   火候 %d → %d   应力 %d → %d"%["回炉" if heating else "淬火",timing,_treatment_source["heat"],
+  next["heat"],_treatment_source["strain"],next["strain"]],GOLD if success else RUST)
  _treatment=""
  _treatment_source={}
+ _firing={}
+ _pump_key=false
+ _pump_button=false
  treatment_panel.hide()
  workshop.stop_treatment()
  workshop.place_workpiece()
@@ -706,8 +767,13 @@ func _request_swing(deliberate: bool=true) -> void:
  workshop.play_swing(_land_hit.bind(job,fast),_end_swing,fast)
 
 func _land_hit(old: Dictionary,fast: bool) -> String:
+ var period: float=workshop.FRENZY_PERIOD if fast else workshop.SWING_PERIOD
+ var impact_after:=last_impact_us+roundi(period*1000000.)
+ while Time.get_ticks_usec()<impact_after:
+  await get_tree().process_frame
  var forge=Farm.smithy
  var had_frenzy: bool=forge.is_frenzy(old)
+ last_impact_us=Time.get_ticks_usec()
  if not forge.strike(Farm,fast):return ""
  var job: Dictionary=forge.draft(Farm)
  var outcome: String=job["last"]
@@ -847,7 +913,8 @@ func _refresh() -> void:
  if _treatment!="":forecast.text="火候和应力按取回时的状态结算。"
  _chain_status(job)
  action_hint.text="点按或长按铁砧落锤 · 拖动坯料回炉或淬火"
- if _treatment!="":action_hint.text="指针进入绿区时按空格，或点「取回坯料」。"
+ if _treatment=="heat":action_hint.text="长按空格或风箱加热 · Q 翻面 · 双针进绿区后按 E 取回"
+ elif _treatment=="quench":action_hint.text="指针进入绿区时按空格，或点「取回坯料」。"
  elif story:action_hint.text="铸成 B 级即可交付。拖动坯料可以调整火候和应力。"
  elif can_story and not working:action_hint.text="主线封印坯已备好。选「守护者的封印坯」开始委托。"
  heat_button.disabled=_busy() or not forge.can_treat(job,"heat")
@@ -868,7 +935,7 @@ func _chain_status(job: Dictionary) -> void:
  var tone:=Color("ecb179") if remaining>0. else (GOLD if forge.frenzy_ready(job) else Color("b1cb95"))
  if fill.bg_color!=tone:fill.bg_color=tone
  if remaining>0.:
-  chain_title.text="虹纹狂热 · 长按连锤"
+  chain_title.text="虹纹狂热 · 每秒最多 4 锤"
   chain_count.text="%.1f 秒"%remaining
   chain_bar.value=100.*remaining/Rules.FRENZY_SECONDS
  elif forge.frenzy_ready(job):
@@ -876,7 +943,7 @@ func _chain_status(job: Dictionary) -> void:
   chain_count.text="碎裂 0%"
   chain_bar.value=100.
  else:
-  chain_title.text="连铸蓄力"
+  chain_title.text="连铸蓄力 · 暴击加 2"
   chain_count.text="%d / %d"%[job["charge"],Rules.FRENZY_CHARGE]
   chain_bar.value=100.*int(job["charge"])/Rules.FRENZY_CHARGE
 

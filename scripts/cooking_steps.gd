@@ -4,16 +4,18 @@ const GAMES={
  "cut":preload("res://scripts/cooking_cut.gd"),
  "stir":preload("res://scripts/cooking_stir.gd"),
  "heat":preload("res://scripts/cooking_heat.gd"),
+ "season":preload("res://scripts/cooking_season.gd"),
  "flip":preload("res://scripts/cooking_flip.gd"),
  "plate":preload("res://scripts/cooking_plate.gd"),
 }
-const TITLES={"cut":"食材处理","stir":"搅拌","heat":"火候控制","flip":"翻炒","plate":"摆盘"}
+const TITLES={"cut":"三维切配","stir":"搅拌","heat":"火候控制","flip":"翻炒","season":"调味","plate":"三维摆盘"}
 const PROMPTS={
- "cut":"指针到达绿线时点击砧板或按空格",
+ "cut":"对准砧板上的切线按左键，切好的食材会放到旁边的碗里",
  "stir":"按 A / D 或按住左键沿碗边拖动",
  "heat":"按空格开始 · 按住空格或鼠标左键升温",
  "flip":"指针到达绿区时点击锅面或按空格",
- "plate":"拖到对应编号 · 偏离时可重新摆放",
+ "season":"点击调料瓶或按 1 / 2 / 3，按瓶上方标出的目标份量撒料",
+ "plate":"把食材拖进餐盘，滚轮旋转。留出间距后点击确认或按回车",
 }
 const RECIPES={
  "beef_stew":[{"kind":"cut","item":"beef"},{"kind":"flip","item":"beef"},{"kind":"heat","ideal":Vector2(48,68)}],
@@ -50,6 +52,7 @@ var ticket: RefCounted
 var recipe := ""
 var amount := 1
 var stage := 0
+var sequence: Array=[]
 var scores: Array[int]=[]
 var content: VBoxContainer
 var card: PanelContainer
@@ -90,6 +93,7 @@ func setup(owner: CanvasLayer) -> void:
  instructions=hud.text(content,"",16)
  result_panel=hud.panel(content,Vector2(0,0))
  result_label=hud.text(result_panel,"",17)
+ result_label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
  result_panel.hide()
  next_button=hud.button(content,"",_next,"",Vector2(240,38))
  next_button.focus_mode=Control.FOCUS_NONE
@@ -114,6 +118,8 @@ func begin(key: String,count: int,reveal_dish: bool=false) -> bool:
  var focus=get_viewport().gui_get_focus_owner()
  if focus:focus.release_focus()
  recipe=key
+ sequence=_steps_for(key)
+ hud.toast.hide()
  _reveal_dish=reveal_dish
  amount=count
  stage=0
@@ -122,16 +128,27 @@ func begin(key: String,count: int,reveal_dish: bool=false) -> bool:
  _show_stage()
  return visible
 
+func _steps_for(key: String) -> Array:
+ var result: Array=RECIPES[key].duplicate()
+ var seasoning:=result.size()
+ for index in result.size():
+  if result[index].kind in ["heat","flip","plate"]:
+   seasoning=index
+   break
+ result.insert(seasoning,{"kind":"season"})
+ if not result.any(func(spec):return spec.kind=="plate"):result.append({"kind":"plate"})
+ return result
+
 func _show_stage() -> void:
  _clear_game()
  waiting=false
  next_button.hide()
  result_panel.hide()
  instructions.show()
- var spec: Dictionary=RECIPES[recipe][stage]
+ var spec: Dictionary=sequence[stage]
  var dish: String=Farm.PRODUCTS[recipe]["name"] if _reveal_dish or Farm.kitchen.is_known(Farm,recipe) else "神秘的一锅"
  heading.text="%s · %d 份"%[dish,amount]
- var count: int=RECIPES[recipe].size()
+ var count:=sequence.size()
  progress_label.text="%s  %d / %d   %s%s%s"%[TITLES[spec.kind],stage+1,count,"● ".repeat(stage),"◉ ","○ ".repeat(count-stage-1)]
  instructions.text=PROMPTS[spec.kind]
  if spec.has("item"):
@@ -149,11 +166,13 @@ func _show_stage() -> void:
   "flip":
    game.speed=spec.get("speed",1.15)
    game.width=spec.get("width",.06)
-  "plate":
+  "season","plate":
    var ingredients: Dictionary=Farm.kitchen.RECIPES[recipe]["ingredients"]
-   game.items=ingredients.keys()
-   while game.items.size()<3:
-    game.items.append(game.items[0])
+   game.recipe=recipe
+   if spec.kind=="season":game.ingredients=ingredients.keys()
+   else:
+    game.items=ingredients.keys()
+    if game.items.size()<3:game.items.append("leaf")
  stage_host.add_child(game)
  game.modulate.a=.6
  game.create_tween().tween_property(game,"modulate:a",1.,.14)
@@ -170,11 +189,11 @@ func _stage_finished(score: int) -> void:
  var rating:="完美" if score>=95 else ("优秀" if score>=80 else ("合格" if score>=60 else "未达标"))
  result_label.add_theme_color_override("font_color",hud.GREEN if score>=60 else Color("a7583d"))
  result_label.text="%s · %d 分    当前平均 %d 分"%[rating,score,average]
- var last: bool=stage+1==RECIPES[recipe].size()
+ var last:=stage+1==sequence.size()
  if last:
   var final_rating:="完美" if average>=95 else ("优秀" if average>=80 else ("合格" if average>=60 else "制作失败"))
   var parts:=PackedStringArray()
-  for i in scores.size():parts.append("%s %d 分"%[TITLES[RECIPES[recipe][i].kind],scores[i]])
+  for i in scores.size():parts.append("%s %d 分"%[TITLES[sequence[i].kind],scores[i]])
   result_label.text="工序总结 · %d 分 · %s\n%s"%[average,final_rating,"  /  ".join(parts)]
  if last:
   result_label.add_theme_color_override("font_color",hud.GREEN if average>=60 else Color("a7583d"))
@@ -191,7 +210,7 @@ func _average_score() -> int:
 func _next() -> void:
  if not visible or not waiting or Farm.paused or not Farm.kitchen.manual_active(ticket):return
  if scores.size()!=stage+1:return
- if stage+1<RECIPES[recipe].size():
+ if stage+1<sequence.size():
   stage+=1
   _show_stage()
   return
@@ -207,9 +226,11 @@ func _next() -> void:
 func handle_key(event: InputEventKey) -> void:
  if not event.pressed or event.echo:return
  if event.keycode==KEY_ESCAPE:cancel()
- elif event.keycode==KEY_SPACE and not waiting and game:
-  if RECIPES[recipe][stage].kind=="heat":game.start()
-  elif game.has_method("strike"):game.strike()
+ elif not waiting and game:
+  if game.has_method("handle_key"):game.handle_key(event)
+  if event.keycode==KEY_SPACE:
+   if sequence[stage].kind=="heat":game.start()
+   elif game.has_method("strike"):game.strike()
 
 func _toggle_pause() -> void:
  if not visible:return
@@ -231,6 +252,7 @@ func cancel() -> void:
  if ticket!=null:Farm.kitchen.cancel_manual(ticket)
  ticket=null
  scores.clear()
+ sequence.clear()
  recipe=""
  stage=0
  _clear_game()
