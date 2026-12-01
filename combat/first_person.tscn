@@ -1,0 +1,55 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://combat/first_person.gd" id="2_player"]
+
+[sub_resource type="StandardMaterial3D" id="Material_cover"]
+albedo_color = Color(0.56, 0.42, 0.31, 1)
+roughness = 0.88
+
+[sub_resource type="StandardMaterial3D" id="Material_wood"]
+albedo_color = Color(0.84, 0.66, 0.38, 1)
+roughness = 0.8
+
+[sub_resource type="CapsuleShape3D" id="Shape_player"]
+radius = 0.32
+height = 1.8
+
+[sub_resource type="BoxMesh" id="Mesh_weapon"]
+material = SubResource("Material_wood")
+size = Vector3(0.095, 0.47, 0.075)
+
+[sub_resource type="BoxMesh" id="Mesh_guard"]
+material = SubResource("Material_cover")
+size = Vector3(0.19, 0.07, 0.095)
+
+[node name="Player" type="CharacterBody3D"]
+position = Vector3(0, 0.03, 3)
+collision_layer = 2
+collision_mask = 13
+script = ExtResource("2_player")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+position = Vector3(0, 0.9, 0)
+shape = SubResource("Shape_player")
+
+[node name="Pitch" type="Node3D" parent="."]
+position = Vector3(0, 1.55, 0)
+
+[node name="Camera" type="Camera3D" parent="Pitch"]
+current = true
+fov = 75.0
+near = 0.05
+
+[node name="Weapon" type="Node3D" parent="Pitch/Camera"]
+position = Vector3(0.33, -0.26, -0.67)
+
+[node name="Wood" type="MeshInstance3D" parent="Pitch/Camera/Weapon"]
+position = Vector3(0.08, 0.18, -0.1)
+rotation_degrees = Vector3(-20, 0, -15)
+mesh = SubResource("Mesh_weapon")
+cast_shadow = 0
+
+[node name="Guard" type="MeshInstance3D" parent="Pitch/Camera/Weapon"]
+position = Vector3(0.04, 0.065, -0.05)
+mesh = SubResource("Mesh_guard")
+cast_shadow = 0

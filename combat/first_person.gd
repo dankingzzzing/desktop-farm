@@ -48,6 +48,7 @@ func movement_axis() -> Vector2:
 	).limit_length()
 
 const WeaponProfile = preload("res://combat/weapon_profile.gd")
+const Hurtbox = preload("res://combat/hurtbox.gd")
 const Feedback = preload("res://combat/combat_feedback.gd")
 const Settings = preload("res://combat/combat_settings.gd")
 @export var settings: Settings = preload("res://combat/test_settings.tres")
@@ -237,6 +238,7 @@ func _resolve_hit() -> void:
 	query.shape = _slash_shape
 	query.transform.origin = origin
 	query.collision_mask = TARGET_MASK
+	query.collide_with_areas = true
 	var space := get_world_3d().direct_space_state
 	var cone := cos(deg_to_rad(settings.slash_arc_degrees * 0.5))
 	var visited: Dictionary = {}
@@ -244,17 +246,26 @@ func _resolve_hit() -> void:
 	var blocked := false
 	var defeated_target := false
 	for hit in space.intersect_shape(query, 64):
-		var target := hit.collider as Node3D
+		var collider := hit.collider as Node3D
+		var target: Node3D = collider.recipient if collider is Hurtbox else collider
 		if not target or not target.has_method("apply_damage") or visited.has(target):
 			continue
-		visited[target] = true
-		var point := target.global_position + Vector3.UP * 1.15
-		var offset := point - origin
-		if offset.length_squared() > reach * reach or forward.dot(offset.normalized()) < cone:
-			continue
-		if not space.intersect_ray(PhysicsRayQueryParameters3D.create(origin, point, WORLD_MASK)).is_empty():
+		var samples: Array[Vector3] = [target.global_position + Vector3.UP * 1.15]
+		if collider is Hurtbox:
+			samples = collider.contact_points(origin)
+		var point := Vector3.INF
+		for sample in samples:
+			var offset := sample - origin
+			if offset.length_squared() > reach * reach or forward.dot(offset.normalized()) < cone:
+				continue
+			if space.intersect_ray(PhysicsRayQueryParameters3D.create(origin, sample, WORLD_MASK)).is_empty():
+				point = sample
+				break
 			blocked = true
+		if not point.is_finite():
 			continue
+		visited[target] = true
+		var offset := point - origin
 		var strength := (_equipped.damage if _equipped else damage) * (2 if _heavy else 1)
 		var success: bool
 		if target.has_method("receive_strike"):
@@ -262,7 +273,7 @@ func _resolve_hit() -> void:
 			if _equipped:
 				stagger = _equipped.heavy_stagger if _heavy else _equipped.light_stagger
 			var push := Vector3(offset.x, 0, offset.z).normalized() * (settings.heavy_knockback if _heavy else 0.0)
-			success = target.receive_strike(strength, stagger, push)
+			success = target.receive_strike(strength, stagger, push, _heavy)
 		else:
 			success = target.apply_damage(strength)
 		if success:
@@ -276,7 +287,3 @@ func _resolve_hit() -> void:
 		_kick = settings.camera_kick * (1.6 if _heavy else 1.0)
 		_feedback.play_contact()
 	attack_resolved.emit(&"hit" if connected else (&"blocked" if blocked else (&"defeated" if defeated_target else &"miss")))
-
-
-
-

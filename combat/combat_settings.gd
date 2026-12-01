@@ -47,3 +47,7 @@ extends Resource
 @export var heavy_duration: float = 0.735
 @export var heavy_impact: float = 0.273
 @export var notice_poll_interval: float = 0.12
+@export var light_stagger_guard: float = 1.8
+@export var heavy_stagger_threshold: float = 1.6
+@export var navigation_refresh: float = 0.18
+@export var stuck_repath_seconds: float = 0.7

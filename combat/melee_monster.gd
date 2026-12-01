@@ -19,6 +19,8 @@ const NAMES := [&"idle", &"patrol", &"alert", &"chase", &"windup", &"attack", &"
 @onready var cue: Label3D = $Cue
 
 var player: Player
+var pursuit_bounds := AABB()
+var navigation_target_interval := 0.0
 var coordinator: Node
 var _safe_velocity := Vector3.ZERO
 var _last_avoidance_intent := Vector3.INF
@@ -34,6 +36,17 @@ var _patrol_end := false
 var _timer := 0.8
 var _push := Vector3.ZERO
 var _goal := Vector3.INF
+var _repath := 0.0
+var _light_guard := 0.0
+var _stuck_time := 0.0
+var _stuck_turn := 1.0
+var _path_progress := Vector3.ZERO
+var _has_path_intent := false
+var recovery_attempts := 0
+var _fallback_goal := Vector3.INF
+
+func body_radius() -> float:
+	return ($CollisionShape3D.shape as CapsuleShape3D).radius
 
 func _ready() -> void:
 	_home = global_transform
@@ -62,21 +75,31 @@ func reset_monster() -> void:
 	_goal = Vector3.INF
 	_patrol_end = false
 	visual.model_mount.rotation.x = 0.0
+	_light_guard = 0.0
+	_repath = 0.0
+	_stuck_time = 0.0
+	recovery_attempts = 0
+	_has_path_intent = false
+	_path_progress = global_position
+	_fallback_goal = Vector3.INF
+	$Hurtbox.set_active(true)
 	visual.reset_health()
 	_change(State.IDLE, 0.8)
 
 func apply_damage(amount: int) -> bool:
 	return receive_strike(amount, settings.monster_stagger_resistance, Vector3.ZERO)
 
-func receive_strike(amount: int, stagger: float, push: Vector3) -> bool:
+func receive_strike(amount: int, stagger: float, push: Vector3, heavy: bool = false) -> bool:
 	if not visual.apply_damage(amount):
 		return false
 	if health == 0:
 		velocity = Vector3.ZERO
 		$CollisionShape3D.set_deferred("disabled", true)
 		agent.avoidance_enabled = false
+		$Hurtbox.set_active(false)
 		_change(State.DEFEATED)
-	elif stagger >= settings.monster_stagger_resistance:
+	elif stagger >= settings.monster_stagger_resistance and (_light_guard <= 0.0 or (heavy and stagger >= settings.heavy_stagger_threshold)):
+		_light_guard = settings.stagger_time + settings.light_stagger_guard
 		_push = push
 		_change(State.HURT, settings.stagger_time)
 	return true
@@ -85,12 +108,15 @@ func _physics_process(delta: float) -> void:
 	if not is_instance_valid(player) or state == State.DEFEATED:
 		return
 	_timer -= delta
+	_repath -= delta
+	_light_guard -= delta
 	if not model_scene:
 		_update_pose(delta)
 	velocity.x = 0
 	velocity.z = 0
+	_has_path_intent = false
 	var distance := global_position.distance_to(player.global_position)
-	var alive := player.health > 0
+	var alive := player.health > 0 and (not pursuit_bounds.has_volume() or pursuit_bounds.has_point(player.global_position))
 	match state:
 		State.IDLE, State.PATROL:
 			if alive and distance <= settings.notice_distance and _poll_visible(delta):
@@ -137,17 +163,44 @@ func _physics_process(delta: float) -> void:
 			velocity.z = _safe_velocity.z
 	velocity += _push
 	_push = _push.move_toward(Vector3.ZERO, delta * 12.0)
+	if pursuit_bounds.has_volume():
+		var limit := Vector3(body_radius(), 0.0, body_radius())
+		var next_position := global_position + velocity * delta
+		next_position = next_position.clamp(pursuit_bounds.position + limit, pursuit_bounds.end - limit)
+		velocity.x = (next_position.x - global_position.x) / delta
+		velocity.z = (next_position.z - global_position.z) / delta
 	move_and_slide()
+	if not _has_path_intent or global_position.distance_squared_to(_path_progress) > 0.08:
+		_path_progress = global_position
+		_stuck_time = 0.0
+	else:
+		_stuck_time += delta
 
 func _follow(destination: Vector3, speed: float) -> bool:
+	if pursuit_bounds.has_volume():
+		var inset := Vector3(body_radius(), 0.0, body_radius())
+		destination = destination.clamp(pursuit_bounds.position + inset, pursuit_bounds.end - inset)
 	if NavigationServer3D.map_get_iteration_id(agent.get_navigation_map()) == 0:
 		return false
-	if _goal.distance_squared_to(destination) > 0.09:
+	if _stuck_time > settings.stuck_repath_seconds:
+		_stuck_time = 0.0
+		_path_progress = global_position
+		recovery_attempts += 1
+		_stuck_turn = -_stuck_turn
+		var toward := (destination - global_position).slide(Vector3.UP).normalized()
+		_fallback_goal = NavigationServer3D.map_get_closest_point(agent.get_navigation_map(), global_position + toward.cross(Vector3.UP) * _stuck_turn * 1.2)
+		agent.target_position = _fallback_goal
+		_repath = 0.40
+	elif _repath <= 0.0 and (_fallback_goal.is_finite() or not _goal.is_finite() or _goal.distance_squared_to(destination) > 0.16):
+		_repath = navigation_target_interval if navigation_target_interval > 0.0 else settings.navigation_refresh
+		_repath += float(get_instance_id() % 5) * 0.01
+		_fallback_goal = Vector3.INF
 		_goal = destination
-		agent.target_position = destination
+		agent.target_position = NavigationServer3D.map_get_closest_point(agent.get_navigation_map(), destination)
 	var next := agent.get_next_path_position()
 	if agent.is_navigation_finished():
 		return true
+	_has_path_intent = true
 	var direction := next - global_position
 	direction.y = 0
 	direction = direction.normalized()
@@ -206,4 +259,3 @@ func _change(next: State, duration: float = 0.0) -> void:
 
 func _on_safe_velocity(safe_velocity: Vector3) -> void:
 	_safe_velocity = safe_velocity
-

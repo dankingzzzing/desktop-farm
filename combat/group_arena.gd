@@ -5,6 +5,7 @@ const MonsterScene = preload("res://combat/melee_monster.tscn")
 const Coordinator = preload("res://combat/group_coordinator.gd")
 
 @export_range(1, 30) var monster_count := 5
+@export_range(1, 8) var simultaneous_attacks := 1
 @export var attack_spacing := 0.30
 
 var spawned: Array[Monster] = []
@@ -15,6 +16,7 @@ func _ready() -> void:
 	super._ready()
 	group = Coordinator.new()
 	group.attack_spacing = attack_spacing
+	group.simultaneous_attacks = simultaneous_attacks
 	add_child(group)
 	spawned.append(monster as Monster)
 	group.add_member(spawned[0])
