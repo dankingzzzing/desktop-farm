@@ -199,7 +199,7 @@ func destination(farm: Node) -> String:
  return ""
 
 func can_travel(farm: Node,route: String) -> bool:
- return not route.is_empty() and route == destination(farm) and not farm.paused and farm.delivery.is_empty() and (route != "escort" or meal_ready(farm))
+ return route not in ["","forge"] and route == destination(farm) and not farm.paused and farm.delivery.is_empty() and (route != "escort" or meal_ready(farm))
 
 func finish_route(farm: Node,route: String,provision: String="") -> bool:
  if route.is_empty() or route != destination(farm):return false

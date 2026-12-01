@@ -6,6 +6,13 @@ const HOUSE_SCALE := 1.05
 const MILL := Vector2(-25.5,-17.4)
 const WAREHOUSE := Vector2(12.0,-10.25)
 const PICKUP := Vector2(2.6,9.55)
+const FORGE_CENTER := Vector2(12.25,13.16)
+const FORGE_PAD := Vector2(2.20,2.40)
+const FORGE_TRAIL := [
+ Vector2(7.95,7.96),Vector2(7.97,8.65),Vector2(7.98,9.36),
+ Vector2(7.99,10.05),Vector2(8.07,10.75),Vector2(8.22,11.45),
+ Vector2(8.51,12.10),Vector2(8.96,12.65),Vector2(9.55,13.01),Vector2(10.05,FORGE_CENTER.y)
+]
 const MILL_SCALE := .78
 const VIEW_TARGET := Vector3(.4,2.2,.60)
 const VIEW_SIZE := 22.4

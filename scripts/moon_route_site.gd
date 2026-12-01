@@ -1,5 +1,6 @@
 extends Node3D
 
+const Blade := preload("res://scripts/forge_blade.gd")
 const SURFACE := preload("res://shaders/moon_route_surface.gdshader")
 const MOTIF := preload("res://assets/terrain/water_flow.png")
 const PATH := Color("927a56")
@@ -18,7 +19,6 @@ var landmarks: Dictionary = {}
 var beacons: Dictionary = {}
 var circles: Dictionary = {}
 var tethers: Dictionary = {}
-var forge_marks: Array[MeshInstance3D] = []
 var foe: Node3D
 var foe_eye: StandardMaterial3D
 var freight: Node3D
@@ -35,7 +35,6 @@ func build(mode: String) -> void:
   "bridge":_bridge()
   "ruins":_ruins()
   "escort":_escort()
-  "forge":_forge()
   "core":_core()
  if route in ["bridge","escort","core"]:_build_foe()
 
@@ -90,9 +89,9 @@ func _lighting() -> void:
  _camera_focus=Vector2(0,1.28)
  camera.look_at_from_position(at(_camera_focus)+_camera_offset,at(_camera_focus,.25))
 
-func frame(delta: float,focus: Vector2,at_anvil: bool,duel: bool) -> void:
+func frame(delta: float,focus: Vector2,duel: bool) -> void:
  var follow := Vector2(clampf(focus.x,-4.4,4.4),clampf(focus.y,-4.3,4.1))
- var size := 8.2 if at_anvil else (11.8 if duel else (15.1 if route=="core" else 13.7))
+ var size := 11.8 if duel else (15.1 if route=="core" else 13.7)
  var smooth := 1.-exp(-delta*5.7)
  _camera_focus=_camera_focus.lerp(follow,smooth)
  camera.size=lerpf(camera.size,size,smooth)
@@ -179,7 +178,7 @@ func _ground(tint: Color) -> void:
 
 func _forest_edges() -> void:
  var rng:=RandomNumberGenerator.new()
- rng.seed={"bridge":83,"ruins":89,"escort":97,"forge":101}.get(route,67)
+ rng.seed={"bridge":83,"ruins":89,"escort":97}.get(route,67)
  for side in [-1,1]:
   for i in 7:
    var x: float=side*rng.randf_range(6.10,9.75)
@@ -293,50 +292,6 @@ func _escort() -> void:
  box(self,Vector3(0,2.48,-5.70),Vector3(2.59,.19,.48),Color("537280"))
  ring(Vector3(0,.04,-5.7),1.27,CYAN)
 
-func _forge() -> void:
- _ground(Color("687056"))
- var foundation:=box(self,Vector3(0,.012,-2.7),Vector3(9.5,.037,6.8),Color("6b6a69"))
- _finish(foundation,Color("797471"),Color("514b4a"),0)
- for i in 12:
-  var board:=box(self,Vector3(0,.027,-5.58+i*.52),Vector3(8.87,.016,.49),Color("66514c"))
-  _finish(board,Color("876755"),Color("583b34"),3)
- _forest_edges()
- for x in [-4.06,4.06]:
-  box(self,Vector3(x,1.26,-5.58),Vector3(.34,2.55,.34),Color("6c5444"))
-  box(self,Vector3(x,1.30,-4.46),Vector3(.27,2.0,.26),Color("785b46"))
-  box(self,Vector3(x,2.49,-4.74),Vector3(.31,.20,1.96),Color("785b46")).rotation.x=.17
-  _prop("night_lantern",Vector3(x*.92,0,-3.27),1.06)
- box(self,Vector3(0,2.63,-5.56),Vector3(8.52,.28,.42),Color("6b5349"))
- box(self,Vector3(0,2.45,-4.47),Vector3(8.52,.26,.32),Color("6f5348"))
- for i in 13:
-  box(self,Vector3(-3.9+i*.65,2.63,-5.11),Vector3(.21,.13,1.86),Color("8a674e")).rotation.x=.17
- _pedestal("anvil",Vector2(0,-2.45),AMBER)
- var top:=box(self,Vector3(0,.57,-2.45),Vector3(1.24,.27,.53),Color("464351"))
- top.rotation.y=-.18
- box(self,Vector3(2.17,.59,-3.72),Vector3(1.66,1.18,1.18),Color("5d5552"))
- box(self,Vector3(2.51,1.34,-3.92),Vector3(.57,.76,.66),Color("665957"))
- box(self,Vector3(2.17,.55,-3.115),Vector3(.92,.46,.033),Color("311f26"))
- for x in [-.24,0.,.24]:
-  var ember:=sphere(self,Vector3(2.17+x,.49,-3.09),.17,Color("eb8b53"),true)
-  ember.scale=Vector3(.62,1.18,.34)
- var flame:=OmniLight3D.new()
- flame.position=Vector3(2.17,.73,-2.92)
- flame.light_color=Color("ffab56")
- flame.light_energy=1.35
- flame.omni_range=3.25
- add_child(flame)
- _prop("firewood_stack",Vector3(3.48,.04,-2.47),.99,-.23)
- _prop("farm_tools",Vector3(-2.55,.03,-4.24),.73)
- _prop("farm_crate",Vector3(-2.90,.03,-3.19),.98,.18)
- _outcrops.append(Rect2(1.28,-4.34,1.72,1.29))
- for i in 3:
-  var mark:=box(self,Vector3(-.34+.34*i,.744,-2.45),Vector3(.12,.017,.12),Color("898185"))
-  mark.rotation.y=PI*.25
-  forge_marks.append(mark)
-
-func light_forge_mark(index: int) -> void:
- forge_marks[index].material_override=_material(CYAN,true)
-
 func _core() -> void:
  _ground(Color("242743"))
  for radius in [2.2,4.45,6.8]:
@@ -397,14 +352,18 @@ func _build_foe() -> void:
  if route=="core":foe.scale=Vector3.ONE*1.45
 
 func equip(hand: Node3D,forged: bool) -> void:
+ if forged:
+  var record: Dictionary=Farm.smithy.state(Farm)["book"].get("moon",{})
+  var sword: Node3D=Blade.new()
+  hand.add_child(sword)
+  sword.position=Vector3(-.015,-.218,.023)
+  sword.rotation=Vector3(.17,.20,-PI*.46)
+  sword.scale=Vector3.ONE*.31
+  var infused: String=record.get("giant","")
+  var color: Color=Farm.smithy.tint(record) if not record.is_empty() else CYAN
+  sword.display("moon",int(record.get("form",2)),23,color,false,int(record.get("hits",7)),infused)
+  return
  var hilt:=box(hand,Vector3(.00,-.072,.018),Vector3(.069,.19,.059),Color("594638"))
  hilt.rotation.z=-.15
- var blade:=box(hand,Vector3(-.053,-.295,.02),Vector3(.093,.36,.035),CYAN if forged else Color("a08c64"),forged)
+ var blade:=box(hand,Vector3(-.053,-.295,.02),Vector3(.093,.36,.035),Color("a08c64"))
  blade.rotation.z=-.18
- if forged:box(hand,Vector3(-.025,-.125,.021),Vector3(.22,.048,.06),AMBER)
-
-
-func equip_hammer(hand: Node3D) -> void:
- box(hand,Vector3(0,-.14,.008),Vector3(.06,.31,.067),Color("8e6541"))
- box(hand,Vector3(0,-.301,.008),Vector3(.125,.07,.088),Color("ac8859"))
- box(hand,Vector3(0,-.345,.008),Vector3(.232,.13,.128),Color("586779"))

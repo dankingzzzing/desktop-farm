@@ -12,7 +12,7 @@ const CHAPTER_PAGES := {
  Story.Stage.RUINS:["古印指向的遗迹","古印上的线纹与外婆灌渠图中的一角吻合。沿着旧渠尽头走，三块石碑围着一间没顶的石室。", "调查三块石碑"],
  Story.Stage.STUDY:["守护者的样本","饕影借月亮的饥饿吃了四百年。守卫拦车，是怕它再得到食物。\n守护者把一瓶样本交给你，试着找出送餐能量的两条支路。", "研究能量的去向"],
  Story.Stage.PIE:["把饭送到对的人手里","把月牙蜜派装好。皮卡送到传送门后，古印会把晚饭的能量导回月亮。\n剩下的那条支路上，有什么正在等你。", "安全送餐"],
- Story.Stage.FORGE:["守护者的铁砧","少了晚饭，饕影开始抢夺月亮的核心。守护者把铁砧上的旧坯翻了个面，示意你趁火候合适时落锤。", "去工坊铸剑"],
+ Story.Stage.FORGE:["守护者的铁砧","少了晚饭，饕影开始抢夺月亮的核心。守护者把封印坯送到了菜田南侧的铸剑工坊。稳住火候和应力，把它锻到 B 级。", "去工坊铸剑"],
  Story.Stage.CORE:["月心里的影子","月牙蜜派的能量已经送到。稳住供餐回路，按守护者教的方法挥剑切断三处紫线。\n接下来，它会第一次离开月亮。", "进入月心"],
  Story.Stage.EPILOGUE:["月亮又来写信了","今天的夜空刚刚好。我把昨天的碟子洗了，摆在窗边。\n要是你做了晚饭，能再给我留一份吗？\n—— 月亮", "今日的晚餐"]
 }
@@ -89,8 +89,8 @@ func _campaign_page(letter: VBoxContainer,sidebar: VBoxContainer,phase: int) -> 
    _meal_line(sidebar)
    _meal_preparation(sidebar)
   Story.Stage.FORGE:
-   _write(sidebar,"把握三次落锤时机。绿区会逐渐收窄。",17,hud.MUTED)
-   _travel(sidebar,"乘皮卡去工坊","forge")
+   _write(sidebar,"顺石板路走进工坊，在铁砧前按 E。选择封印坯，用鼠标落锤，达到 B 级即可交付。",17,hud.MUTED)
+   _action(sidebar,"查看工坊位置","LocateMoonForge",func():hud.get_parent().locate_forge())
   Story.Stage.CORE:
    _write(sidebar,"带上封印剑。先稳住回路，再切断紫线，最后向饕影出手。",17,hud.MUTED)
    _travel(sidebar,"带剑前往月心","core",true)

@@ -36,6 +36,7 @@ var harvest_fx: Control
 var recipe_discovery: Control
 var field_control: Node3D
 var moon_expedition: Node3D
+var forge_station: CanvasLayer
 var fishing: Node3D
 var _hd_fullscreen:=false
 var intro: CanvasLayer
@@ -101,6 +102,9 @@ func _ready() -> void:
  moon_expedition=preload("res://scripts/moon_expedition.gd").new()
  add_child(moon_expedition)
  moon_expedition.setup(self)
+ forge_station=preload("res://scripts/forge_station.gd").new()
+ add_child(forge_station)
+ forge_station.setup(self)
  hud.desktop_requested.connect(toggle_desktop)
  hud.fullscreen_requested.connect(toggle_fullscreen)
  hud.zoom_requested.connect(zoom)
@@ -221,6 +225,17 @@ func _sync_animals() -> void:
    animal.position=previous;animal.position.y=world.animal_floor_height(record["type"],previous.x,previous.z)+.025
    animal.target=animal.position;animal._facing=previous_yaw;animal.visual.rotation.y=previous_yaw
 
+func locate_forge() -> void:
+ hud.close_modals()
+ if field_control.active:toggle_field_mode()
+ _camera_target=world.forge_workshop.global_position+Vector3.UP*.8
+ _camera_size=9.5
+ _camera_pitch=35.
+ _camera_yaw=-68.
+ _pan=Vector3.ZERO
+ _update_camera()
+ hud.show_toast("铸剑工坊在农田南侧。按 F7 回到实地，沿石板路进入工坊。")
+
 func toggle_field_mode() -> void:
  if not _world_ready or not is_instance_valid(field_control):return
  if intro and intro.active:return
@@ -267,7 +282,7 @@ func toggle_fullscreen() -> void:
 
 func _process(delta: float) -> void:
  if not _world_ready:return
- if (intro and intro.active) or hud.moonrise.visible or moon_expedition.active:return
+ if (intro and intro.active) or hud.moonrise.visible or moon_expedition.active or forge_station.active:return
  if field_control.active:
   var axis:=Vector2.ZERO
   var can_move: bool=get_window().has_focus() and not Farm.paused and not hud.modal_open() and not decorating.active
@@ -313,6 +328,9 @@ func _notification(what: int) -> void:
 
 func _input(event: InputEvent) -> void:
  if not _world_ready:return
+ if forge_station.active:
+  forge_station.handle_key(event)
+  return
  if moon_expedition.active:
   moon_expedition.handle_input(event)
   return
@@ -401,6 +419,9 @@ func _input(event: InputEvent) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
  if not _world_ready or moon_expedition.active:return
+ if forge_station.active:
+  forge_station.click_bench(event)
+  return
  if fishing.stage!=fishing.Stage.IDLE or hud.modal_open() or decorating and decorating.active or intro and intro.active:return
  if event is InputEventMouseButton and event.pressed:
   match event.button_index:

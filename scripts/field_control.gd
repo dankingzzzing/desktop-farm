@@ -57,6 +57,7 @@ func setup(owner: Node3D) -> void:
   if bounds.size.x>.05 and bounds.size.z>.05:
    solids.append(Rect2(Vector2(bounds.position.x,bounds.position.z),Vector2(bounds.size.x,bounds.size.z)).grow(RADIUS))
  solids.append(world.kitchen.worktop_footprint().grow(RADIUS))
+ solids.append_array(world.forge_workshop.solid_rects(RADIUS))
  for zone in Layout.SHELTERS:
   var shelter: Dictionary=Layout.SHELTERS[zone]
   for block in shelter["blocked"]:
@@ -173,6 +174,8 @@ func floor_height(point: Vector2) -> float:
  if deck>-INF:return deck
  var terrain: float=world.height_at(point.x,point.y)
  terrain=world.kitchen.walk_height(point,terrain)
+ if point.distance_squared_to(Layout.FORGE_CENTER)<12.:
+  terrain=world.forge_workshop.floor_at(point,terrain)
  var step_over:=0.
  for obstacle in _ground_obstacles(point):
   if obstacle["tree"] or float(obstacle["height"])>STEP_HEIGHT:continue
@@ -263,9 +266,11 @@ func _nearest_interaction() -> Dictionary:
  var jetty: Vector3=harbor.board_point()
  if can_reach(jetty,1.28) and position.y>jetty.y-.44:
   return {"kind":"boat","point":jetty+Vector3.UP*.42,"label":"登上划艇"}
+ if world.forge_workshop.can_use_from(position):
+  return {"kind":"forge","point":world.forge_workshop.interaction_point(),"label":"使用铸剑工位"}
  var best: Dictionary={}
  var score:=INF
- if is_instance_valid(story_pickup) and story_pickup.visible and can_reach(story_pickup.position,1.55) and Farm.moon_story.destination(Farm)!="":
+ if is_instance_valid(story_pickup) and story_pickup.visible and can_reach(story_pickup.position,1.55) and Farm.moon_story.destination(Farm) not in ["","forge"]:
   best={"kind":"moon_route","point":story_pickup.position+Vector3.UP*.82,"label":"打开远征路线"}
   score=_rank(story_pickup.position)-.24
  if is_instance_valid(lab_hatch) and position.z>lab_hatch.position.z and can_reach(lab_hatch.position,1.86):
@@ -376,6 +381,7 @@ func interact() -> void:
   "moon_route":game.hud.town_ui.open("moon")
   "lab":game.hud.lab_ui.open()
   "kitchen":game.hud.kitchen_ui.open()
+  "forge":game.forge_station.enter()
   "hive":
    var index: int=item["id"]
    if int(Farm.apiary.state(Farm,index).get("ready",0))>0:
@@ -565,4 +571,3 @@ func _finish_arc(entry: Dictionary) -> void:
  var node: Variant=entry["node"]
  if not is_instance_valid(node):return
  node.end_field_action(entry["end"])
-

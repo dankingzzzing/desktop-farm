@@ -16,12 +16,11 @@ const INSCRIPTIONS:={
  "tablet_2":"石碑三：先让食物的能量流回月亮，再切开连接。"
 }
 const TITLES:={"bridge":"旧桥 · 拦路的守卫","ruins":"封印遗迹 · 旧日记录",
- "escort":"传送门 · 月亮的晚饭","forge":"守护者工坊 · 铸剑","core":"月心 · 饕影"}
+ "escort":"传送门 · 月亮的晚饭","core":"月心 · 饕影"}
 const RESULTS:={
  "bridge":["古印到手","守卫停下来时，你在它的胸口发现一枚古印。这个记号，也出现在外婆留下的灌渠图上。"],
  "ruins":["谁在吃饭","守护者确认，傀儡重启是为了阻止饕影复活。他交给你样本和备料，请回实验台找到一条安全的送餐路线。"],
  "escort":["月亮吃到了送来的饭","月牙蜜派抵达了月亮，古印切断了通往饕影的能量支路。失去食物的饕影正在争夺核心。"],
- "forge":["封印剑已铸成","剑刃上三枚古印依次亮起。带着它进入月心，先稳住供餐回路，再切断饕影的三处连接。"],
  "core":["饕影已封印","核心重新亮了起来，夜空里的月亮恢复了原来的大小。回到农场后，信箱还会收到它的晚饭订单。"]
 }
 
@@ -61,10 +60,6 @@ var _last_flash:=0.
 var _read: Dictionary={}
 var _severed: Dictionary={}
 var _stabilized:=false
-var _forging:=false
-var _marks:=0
-var _hammer_clock:=0.
-var _hammer_delay:=0.
 var _arrived:=false
 var _victory:=false
 var _overlay: CanvasLayer
@@ -74,9 +69,6 @@ var _health: Label
 var _notice: Label
 var _notice_time:=0.
 var _result: Control
-var _forge_meter: ProgressBar
-var _strike_band: ColorRect
-var _forge_needle: ColorRect
 var _saved_pause: bool
 var _saved_world: bool
 var _saved_residents: bool
@@ -127,7 +119,7 @@ func _create_attempt() -> void:
  _dash_left=0.;_dash_cooldown=0.;_invulnerable=0.;_swing_left=0.;_attack_buffer=0.
  _impact_pending=false
  _read.clear();_severed.clear()
- _stabilized=false;_forging=false;_marks=0;_hammer_clock=0.;_hammer_delay=0.
+ _stabilized=false
  _victory=false;_arrived=false
  _notice_time=0.;_last_flash=0.
  _result=null
@@ -149,8 +141,7 @@ func _create_attempt() -> void:
  avatar=Avatar.new()
  player.add_child(avatar)
  avatar.build()
- if route=="forge":site.equip_hammer(avatar.hands[1])
- elif foe_max>0:site.equip(avatar.hands[1],route=="core")
+ if foe_max>0:site.equip(avatar.hands[1],route=="core")
  if foe_max>0:
   _tell=site.box(site,Vector3.ZERO,Vector3(1,.014,1),Color("db7760"),true)
   _tell.hide()
@@ -197,21 +188,6 @@ func _build_overlay() -> void:
  _hint.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
  _notice=hud.text(info,"",17,Color("845941"))
  _notice.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
- _forge_meter=ProgressBar.new()
- _forge_meter.max_value=1.
- _forge_meter.step=0.
- _forge_meter.show_percentage=false
- _forge_meter.custom_minimum_size.y=16.
- info.add_child(_forge_meter)
- _strike_band=ColorRect.new()
- _strike_band.color=Color("9fb77bc8")
- _strike_band.mouse_filter=Control.MOUSE_FILTER_IGNORE
- _forge_meter.add_child(_strike_band)
- _forge_needle=ColorRect.new()
- _forge_needle.color=Color("355247")
- _forge_needle.mouse_filter=Control.MOUSE_FILTER_IGNORE
- _forge_meter.add_child(_forge_needle)
- _forge_meter.hide()
 
 func handle_input(event: InputEvent) -> void:
  if not active:return
@@ -229,7 +205,7 @@ func handle_input(event: InputEvent) -> void:
   match event.physical_keycode if event.physical_keycode!=0 else event.keycode:
    KEY_E:_interact()
    KEY_SHIFT:
-    if not _forging and _dash_cooldown<=0.:
+    if _dash_cooldown<=0.:
      var direction:=_axis()
      if direction.length_squared()>.001:facing=direction
      _dash_left=DASH_TIME
@@ -248,19 +224,15 @@ func _physics_process(delta: float) -> void:
  _phase_age+=delta
  _invulnerable=maxf(0.,_invulnerable-delta)
  _dash_cooldown=maxf(0.,_dash_cooldown-delta)
- _hammer_delay=maxf(0.,_hammer_delay-delta)
  _notice_time=maxf(0.,_notice_time-delta)
  _last_flash=maxf(0.,_last_flash-delta)
  _step_player(delta)
- if _forging:
-  _hammer_clock+=delta
-  _forge_meter.value=_strike_value()
  if _combat_live():_step_enemy(delta)
  if _result:return
  if route=="escort" and foe_state==Enemy.DOWN:_advance_freight(delta)
  var duel:=_combat_live() and position_xz.distance_to(_foe_position())<5.8
  var focus:=position_xz.lerp(_foe_position(),.45) if duel else position_xz
- site.frame(delta,focus,_forging,duel)
+ site.frame(delta,focus,duel)
  _update_hud()
 
 func _axis() -> Vector2:
@@ -269,7 +241,7 @@ func _axis() -> Vector2:
   float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W))).limit_length()
 
 func _step_player(delta: float) -> void:
- var motion:=Vector2.ZERO if _forging else _axis()
+ var motion:=_axis()
  var prior:=position_xz
  if motion.length_squared()>.001 and _dash_left<=0.:facing=motion.normalized()
  var speed:=WALK_SPEED*(.48 if _swing_left>0. else 1.)
@@ -425,7 +397,6 @@ func _interact() -> void:
   "ruins":_read_tablet()
   "escort":
    if _arrived and _nearest(["receiver"])!="":_show_result(true)
-  "forge":_forge_step()
   "core":_core_step()
 
 func _read_tablet() -> void:
@@ -438,27 +409,6 @@ func _read_tablet() -> void:
  _read[id]=true
  site.turn_off(id)
  _say(INSCRIPTIONS[id],4.5)
-
-func _strike_value() -> float:
- return 1.-absf(fposmod(_hammer_clock*1.36,2.)-1.)
-
-func _forge_step() -> void:
- if not _forging:
-  if _nearest(["anvil"])=="":return
-  _forging=true
-  _forge_meter.show()
-  return
- if _hammer_delay>0.:return
- _hammer_delay=.23
- _swing_left=STRIKE_TIME
- var value:=_strike_value()
- if value < .36 + _marks*.038 or value > .66 - _marks*.021:
-  _say("落锤时机偏了。等刻线进入绿区再按 E。",2.0)
-  return
- _marks+=1
- site.light_forge_mark(_marks-1)
- _say("第 %d 枚古印亮起来了。"%_marks,1.4)
- if _marks==3:_show_result(true)
 
 func _core_step() -> void:
  if not _stabilized:
@@ -495,9 +445,6 @@ func _update_hud() -> void:
   "escort":
    text="把月牙蜜派送到传送门"
    prompt="E 把晚饭送进传送门" if _arrived else ("靠近皮卡，一路陪它到传送门" if foe_state==Enemy.DOWN else _fight_hint())
-  "forge":
-   text="铸入古印  %d / 3"%_marks
-   prompt="E 落锤 · 让刻线进入绿区" if _forging else "走近铁砧，按 E 开始锻造"
   "core":
    if not _stabilized:
     text="用安全配送的回路稳定核心"
@@ -514,13 +461,6 @@ func _update_hud() -> void:
  if foe_max>0:health+="     守卫  %d / %d"%[foe_hp,foe_max] if route=="bridge" else "     对手  %d / %d"%[foe_hp,foe_max]
  if _soup_ready:health+="  ·  浓汤"
  if _health.text!=health:_health.text=health
- if _forging:
-  var left:=.36+_marks*.038
-  var right:=.66-_marks*.021
-  _strike_band.position=Vector2(_forge_meter.size.x*left,0)
-  _strike_band.size=Vector2(_forge_meter.size.x*(right-left),_forge_meter.size.y)
-  _forge_needle.position=Vector2(maxf(0.,_forge_meter.size.x*_strike_value()-2.),-2.)
-  _forge_needle.size=Vector2(4.,_forge_meter.size.y+4.)
 
 func _fight_hint() -> String:
  if foe_state==Enemy.WARN:return "Shift 向侧面闪避" if not _pulse else "圆形震波 · 离开预警圈"

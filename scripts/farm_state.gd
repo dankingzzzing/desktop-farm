@@ -25,6 +25,7 @@ var market=preload("res://scripts/town_market.gd").new()
 var rabbit_breed_day: int=-1
 var campaign=preload("res://scripts/valley_campaign.gd").new()
 var moon_story=preload("res://scripts/moon_story.gd").new()
+var smithy=preload("res://scripts/forge_progress.gd").new()
 var journey=preload("res://scripts/ranch_journey.gd").new()
 const Coats=preload("res://scripts/coat_catalog.gd")
 
@@ -330,6 +331,7 @@ func new_farm() -> void:
  journey.setup(self)
  campaign.setup(self)
  moon_story.setup(self)
+ smithy.setup(self)
  lots.setup(self);cultivation.setup(self)
  market.setup(self)
  changed.emit()
@@ -791,6 +793,7 @@ func load_game() -> bool:
   for id in animal_ids:next_id=maxi(next_id,int(id)+1)
   campaign.setup(self)
   moon_story.setup(self)
+  smithy.setup(self)
   for a in animals:a["pet_at"] = -999.0
   lots.setup(self);cultivation.setup(self)
   var elapsed := clampf(Time.get_unix_time_from_system() - float(data.get("saved_at",Time.get_unix_time_from_system())),0.0,28800.0)

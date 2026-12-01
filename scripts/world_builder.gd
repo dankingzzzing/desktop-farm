@@ -93,6 +93,7 @@ var additions: RefCounted
 var aquatic_obstacles: Array[Rect2]=[]
 var basking_stones: Array[Dictionary]=[]
 var kitchen: Node3D
+var forge_workshop: Node3D
 var lake_harbor: Node3D
 var _plot_positions := PackedVector3Array()
 var _facilities_by_zone: Dictionary = {}
@@ -166,6 +167,7 @@ func _wilds_texel(x: int,y: int) -> float:
 func _prepare_facility_pads() -> void:
  _register_ground_pad(Layout.WAREHOUSE+Vector2(0,1.55),Vector2(2.55,1.90))
  _register_ground_pad(Layout.PICKUP,Vector2(.94,1.65))
+ _register_ground_pad(Layout.FORGE_CENTER,Layout.FORGE_PAD)
  var homestead_level := _unleveled_height(Layout.HOUSE.x,Layout.HOUSE.y)
  _register_ground_pad(Layout.HOUSE+Vector2(0,.25)*Layout.HOUSE_SCALE,Vector2(2.16,2.30)*Layout.HOUSE_SCALE,homestead_level)
  for facility in Layout.facilities():
@@ -839,6 +841,12 @@ func _structures() -> void:
  var store:=model("farm_warehouse",ground_position(Layout.WAREHOUSE))
  store.name="FarmWarehouse"
  _warehouse_lab_hatch(store.position)
+ forge_workshop=preload("res://scripts/forge_workshop.gd").new()
+ add_child(forge_workshop)
+ forge_workshop.build(self)
+ dressing_clearance.append(Rect2(Layout.FORGE_CENTER-Layout.FORGE_PAD,Layout.FORGE_PAD*2.))
+ for point in Layout.FORGE_TRAIL:
+  dressing_clearance.append(Rect2(Vector2(point)-Vector2.ONE*.43,Vector2.ONE*.86))
  var pickup:=model("farm_pickup",ground_position(Layout.PICKUP),1.,-.12)
  pickup.position.y-=.075
  pickup.name="DeliveryPickup";pickup.set_meta("batchable",false)

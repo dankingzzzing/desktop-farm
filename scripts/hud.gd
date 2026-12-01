@@ -137,6 +137,7 @@ func build() -> void:
  kitchen_ui=preload("res://scripts/kitchen_ui.gd").new();add_child(kitchen_ui);kitchen_ui.build(self)
  var kitchen=button(management,"林间小厨房",func():kitchen_ui.open(),"",Vector2(190,42));kitchen.name="OpenKitchen"
  lab_ui=preload("res://scripts/lab_ui.gd").new();add_child(lab_ui);lab_ui.build(self)
+ button(management,"铸剑工坊",func():get_parent().locate_forge(),"",Vector2(190,42)).name="LocateForgeWorkshop"
  plot_bubbles=preload("res://scripts/plot_status_ui.gd").new();root.add_child(plot_bubbles);plot_bubbles.setup(self)
  _toast()
  Farm.changed.connect(refresh)

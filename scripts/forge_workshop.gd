@@ -1,0 +1,300 @@
+extends Node3D
+
+const Blade := preload("res://scripts/forge_blade.gd")
+const Impact := preload("res://scripts/forge_impact_fx.gd")
+const Layout := preload("res://scripts/ranch_layout.gd")
+const ROOF := Color("526660")
+const FRAME := Color("684731")
+const CEDAR := Color("a87954")
+const STONE := Color("777975")
+const DECK := Rect2(-2.36,-1.86,4.72,4.05)
+const BENCH := Vector3(0,.92,-.50)
+const SIGHT := Vector3(.10,1.02,-.49)
+const CLOSE_VIEW := Vector3(.31,2.31,1.55)
+const HAMMER_REST := Vector3(.85,.85,.38)
+const WALLS := [
+ Rect2(-2.33,-1.99,4.66,.17),Rect2(-2.36,-1.78,.17,3.80),Rect2(2.19,-1.78,.17,3.80),
+ Rect2(-2.19,1.91,1.16,.19),Rect2(1.03,1.91,1.16,.19),
+ Rect2(-.91,-.83,1.82,.68),Rect2(-2.12,-1.70,1.04,1.25),Rect2(1.19,-1.61,.85,.88)
+]
+
+var camera: Camera3D
+var _roof: Node3D
+var _blade: Node3D
+var _hammer: Node3D
+var _rim: Node3D
+var _work_light: OmniLight3D
+var feedback: Node3D
+var _materials: Dictionary = {}
+var _camera_tween: Tween
+var _jolt: Tween
+
+func build(land: Node3D) -> void:
+ name="ForgeWorkshop"
+ position=land.ground_position(Layout.FORGE_CENTER)
+ rotation.y=-PI*.5
+ _carpentry()
+ _hearth()
+ _anvil()
+ _path(land)
+ _sign()
+ camera=Camera3D.new()
+ camera.name="AnvilCamera"
+ camera.near=.09
+ camera.far=29.
+ camera.fov=49.
+ add_child(camera)
+ _look_from(CLOSE_VIEW)
+
+func floor_at(point: Vector2,terrain: float) -> float:
+ var local:=to_local(Vector3(point.x,global_position.y,point.y))
+ var floor:=global_position.y+.09
+ if DECK.has_point(Vector2(local.x,local.z)):return maxf(terrain,floor)
+ if absf(local.x)<1.03 and local.z>=DECK.end.y and local.z<2.57:
+  return maxf(terrain,lerpf(floor,terrain,smoothstep(DECK.end.y,2.57,local.z)))
+ return terrain
+
+func can_use_from(at: Vector3) -> bool:
+ var point:=to_local(at)
+ return absf(point.x)<1.06 and point.z>.08 and point.z<1.27 and point.y>-.22 and point.y<.53
+
+func interaction_point() -> Vector3:
+ return to_global(BENCH+Vector3.UP*.33)
+
+func solid_rects(radius: float) -> Array[Rect2]:
+ var blocks: Array[Rect2] = []
+ for rect in WALLS:
+  var center: Vector2=rect.get_center()
+  var place:=to_global(Vector3(center.x,0,center.y))
+  var extent:=Vector2(rect.size.y,rect.size.x)
+  blocks.append(Rect2(Vector2(place.x,place.z)-extent*.5,extent).grow(radius))
+ return blocks
+
+func _mat(color: Color,glow: float=0.0,metallic: float=0.) -> StandardMaterial3D:
+ var key := [color,glow,metallic]
+ if _materials.has(key):return _materials[key]
+ var paint:=StandardMaterial3D.new()
+ paint.albedo_color=color
+ paint.roughness=.89-metallic*.63
+ paint.metallic=metallic
+ paint.emission_enabled=glow>0.
+ if glow>0.:
+  paint.emission=color
+  paint.emission_energy_multiplier=glow
+ _materials[key]=paint
+ return paint
+
+func _mesh(parent: Node3D,shape: Mesh,at: Vector3,tint: Color,glow: float=0.,metallic: float=0.) -> MeshInstance3D:
+ var node:=MeshInstance3D.new()
+ node.mesh=shape
+ node.position=at
+ node.material_override=_mat(tint,glow,metallic)
+ parent.add_child(node)
+ return node
+
+func _box(parent: Node3D,at: Vector3,size: Vector3,tint: Color,glow: float=0.,metallic: float=0.) -> MeshInstance3D:
+ var shape:=BoxMesh.new()
+ shape.size=size
+ return _mesh(parent,shape,at,tint,glow,metallic)
+
+func _round(parent: Node3D,at: Vector3,radius: float,height: float,tint: Color,glow: float=0.,metallic: float=0.) -> MeshInstance3D:
+ var shape:=CylinderMesh.new()
+ shape.top_radius=radius
+ shape.bottom_radius=radius*.90
+ shape.height=height
+ shape.radial_segments=14
+ return _mesh(parent,shape,at,tint,glow,metallic)
+
+func _carpentry() -> void:
+ _box(self,Vector3(0,-.11,.10),Vector3(4.73,.29,4.08),Color("74716a"))
+ for row in 9:
+  for column in 6:
+   var tint:=Color("b5a183").lerp(Color("817d70"),.5+.39*sin(row*1.7+column*2.3))
+   _box(self,Vector3(-1.95+column*.78,.067,-1.61+row*.43),Vector3(.77,.046,.42),tint)
+ for x in [-2.29,2.29]:
+  for z in [-1.86,1.89]:
+   _box(self,Vector3(x,1.20,z),Vector3(.20,2.40,.24),FRAME)
+   _box(self,Vector3(x,.17,z),Vector3(.31,.28,.32),STONE)
+  _box(self,Vector3(x,.36,.01),Vector3(.17,.60,3.70),STONE)
+  for z in [-1.37,-.76,-.15,.46,1.06]:
+   _box(self,Vector3(x,.94,z),Vector3(.12,.71,.11),CEDAR)
+  _box(self,Vector3(x,1.31,.02),Vector3(.16,.085,3.86),FRAME)
+  _box(self,Vector3(x,2.26,.02),Vector3(.22,.21,4.12),FRAME)
+ for row in 4:
+  for i in 8:
+   var tone:=STONE.lerp(Color("a19a86"),.24+.22*cos(i*1.1+row*2.))
+   _box(self,Vector3(-1.99+i*.568,.19+row*.257,-1.88),Vector3(.556,.249,.18),tone)
+ for i in 10:
+  var board_tint:=CEDAR.lerp(FRAME,.22+.13*cos(i*1.1))
+  _box(self,Vector3(-2.02+i*.445,1.55,-1.86),Vector3(.436,.78,.12),board_tint)
+ _box(self,Vector3(0,1.92,-1.77),Vector3(4.50,.075,.16),FRAME)
+ _box(self,Vector3(.20,1.65,-1.69),Vector3(1.67,.075,.19),FRAME)
+ for i in 4:
+  var tool:=_round(self,Vector3(-.35+i*.37,1.44,-1.59),.027,.36,Color("5a4234"))
+  tool.rotation.z=.11*sin(i*2.3)
+  _box(self,Vector3(-.35+i*.37,1.31,-1.59),Vector3(.132,.078,.055),Color("54615b"),0.,.36)
+ _box(self,Vector3(0,2.27,-1.86),Vector3(4.63,.20,.21),FRAME)
+ _box(self,Vector3(0,2.29,1.92),Vector3(4.81,.20,.23),FRAME)
+ for x in [-1.67,1.67]:
+  _box(self,Vector3(x,.30,1.93),Vector3(1.17,.49,.15),STONE)
+ _box(self,Vector3(0,.049,2.31),Vector3(1.98,.13,.51),Color("b2a187")).rotation.x=.14
+ _roof=Node3D.new()
+ _roof.name="WorkshopRoof"
+ add_child(_roof)
+ for side in [-1,1]:
+  var sheet:=_box(_roof,Vector3(side*1.28,2.58,.02),Vector3(2.68,.145,4.50),ROOF)
+  sheet.rotation.z=-side*.235
+  for j in 9:
+   var trim:=_box(_roof,Vector3(side*1.28,2.67,-2.13+j*.53),Vector3(2.70,.035,.031),Color("7e8471"))
+   trim.rotation.z=sheet.rotation.z
+ _box(_roof,Vector3(0,2.93,.02),Vector3(.17,.13,4.57),FRAME)
+ _box(_roof,Vector3(-1.50,2.90,-1.39),Vector3(.60,1.04,.58),Color("6f5445"))
+ _box(_roof,Vector3(-1.50,3.47,-1.39),Vector3(.77,.14,.74),Color("45433e"))
+
+func _hearth() -> void:
+ for level in 5:
+  var tint:=Color("726655").lerp(Color("a18769"),.37+.23*sin(level*1.8))
+  _box(self,Vector3(-1.59,.22+.25*level,-1.68),Vector3(1.08,.244,.41),tint)
+  for x in [-1.99,-1.19]:
+   _box(self,Vector3(x,.22+.25*level,-1.23),Vector3(.27,.244,.50),tint)
+ _box(self,Vector3(-1.59,.83,-1.00),Vector3(1.13,.16,.52),Color("7e6e60"))
+ _box(self,Vector3(-1.59,.20,-1.00),Vector3(1.13,.22,.53),Color("968069"))
+ _box(self,Vector3(-1.59,.47,-1.46),Vector3(.72,.38,.05),Color("3d2823"))
+ for i in 6:
+  var at:=Vector3(-1.86+.10*i,.35,-1.13-.08*sin(i*1.8))
+  _box(self,at,Vector3(.14,.115,.18),Color("f78949"),.52+.19*(i%3)).rotation.y=i*.57
+ _light(Vector3(-1.50,.66,-.89),Color("ffc385"),1.05,3.15)
+ var tub:=_round(self,Vector3(1.59,.39,-1.17),.41,.58,CEDAR)
+ tub.rotation.y=.16
+ _round(self,Vector3(1.59,.60,-1.17),.422,.077,Color("465751"),0.,.4)
+ _round(self,Vector3(1.59,.653,-1.17),.361,.026,Color("476f72"),.09)
+ for i in 5:
+  var x:=1.52+.14*(i%2)
+  var z:=-1.61+.19*i
+  _round(self,Vector3(x,.17,z),.066,.43,FRAME).rotation.z=.68
+ _work_light=_light(Vector3(.14,2.31,.39),Color("ffe8c3"),1.15,3.6)
+ _work_light.hide()
+
+func _light(at: Vector3,tint: Color,energy: float,radius: float) -> OmniLight3D:
+ var node:=OmniLight3D.new()
+ node.position=at
+ node.light_color=tint
+ node.light_energy=energy
+ node.omni_range=radius
+ add_child(node)
+ return node
+
+func _anvil() -> void:
+ _box(self,Vector3(0,.65,-.59),Vector3(1.78,.17,.66),Color("40494d"),0.,.35)
+ _box(self,Vector3(0,.50,-.56),Vector3(1.28,.24,.47),Color("4d5959"),0.,.40)
+ _box(self,Vector3(0,.80,-.52),Vector3(1.89,.22,.68),Color("5e7275"),0.,.46)
+ _box(self,Vector3(0,.904,-.52),Vector3(1.84,.033,.63),Color("8d9993"),0.,.51)
+ for x in [-.66,.66]:
+  _box(self,Vector3(x,.30,-.52),Vector3(.27,.51,.62),FRAME)
+  _box(self,Vector3(x,.11,-.52),Vector3(.41,.11,.78),STONE)
+ _blade=Blade.new()
+ _blade.name="WorkingBlade"
+ _blade.position=BENCH
+ _blade.scale=Vector3.ONE*.94
+ add_child(_blade)
+ _blade.hide()
+ _hammer=Node3D.new()
+ _hammer.position=HAMMER_REST
+ _hammer.rotation.z=-.47
+ add_child(_hammer)
+ _round(_hammer,Vector3(0,.19,0),.049,.48,CEDAR)
+ _round(_hammer,Vector3(0,.37,0),.068,.14,Color("b88757"),0.,.18)
+ _box(_hammer,Vector3(0,.49,0),Vector3(.38,.18,.21),Color("526571"),0.,.57)
+ _box(_hammer,Vector3(-.16,.49,0),Vector3(.12,.20,.23),Color("8fa6a9"),0.,.45)
+ _rim=Node3D.new()
+ _rim.position=Vector3(0,.916,-.50)
+ add_child(_rim)
+ for x: float in [-.92,.92]:
+  _box(_rim,Vector3(x,0,0),Vector3(.025,.012,.60),Color("f6dc95"),.22)
+ _rim.hide()
+ feedback=Impact.new()
+ feedback.name="ForgeImpact"
+ feedback.position=BENCH+Vector3(.095,.13,0)
+ add_child(feedback)
+
+func _sign() -> void:
+ _box(self,Vector3(0,2.08,2.054),Vector3(1.62,.31,.096),Color("405b53"))
+ var plaque:=Label3D.new()
+ plaque.text="铸 剑 工 坊"
+ plaque.pixel_size=.0030
+ plaque.font_size=44
+ plaque.outline_size=0
+ plaque.font=preload("res://assets/ui/fonts/LXGWWenKaiScreen.ttf")
+ plaque.modulate=Color("fff1cf")
+ plaque.position=Vector3(0,2.10,2.106)
+ add_child(plaque)
+ for side in [-1,1]:
+  _box(self,Vector3(side*1.40,1.18,2.015),Vector3(.17,.27,.15),Color("dcaa5f"),.37)
+  _box(self,Vector3(side*1.40,1.34,2.013),Vector3(.23,.05,.21),FRAME)
+
+func _path(land: Node3D) -> void:
+ var places: Array=Layout.FORGE_TRAIL
+ for i in places.size():
+  var point: Vector2=places[i]
+  var at:=to_local(land.ground_position(point))
+  var slab:=_box(self,at+Vector3.UP*.044,Vector3(.88,.14,.57),STONE.lerp(Color("b1a893"),.65+.21*cos(i*1.2)))
+  if i<places.size()-1:
+   var heading: Vector2=places[i+1]-point
+   slab.rotation.y=atan2(heading.x,heading.y)-rotation.y
+  else:slab.rotation.y=.5*PI-rotation.y
+
+func focus(enabled: bool) -> void:
+ if _camera_tween:_camera_tween.kill()
+ _roof.visible=not enabled
+ _work_light.visible=enabled
+ _hammer.visible=enabled
+ if not enabled:
+  _rim.hide()
+  feedback.stop()
+  if _jolt and _jolt.is_valid():_jolt.kill()
+  camera.v_offset=0.
+  return
+ camera.make_current()
+ _look_from(CLOSE_VIEW+Vector3(0,.12,.12))
+ _camera_tween=create_tween()
+ _camera_tween.tween_method(_look_from,CLOSE_VIEW+Vector3(0,.12,.12),CLOSE_VIEW,.36).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+
+func _look_from(at: Vector3) -> void:
+ camera.look_at_from_position(to_global(at),to_global(SIGHT))
+
+func show_blade(job: Dictionary,form: int,tint: Color) -> void:
+ _blade.visible=not job.is_empty()
+ _rim.visible=_blade.visible
+ if _blade.visible:
+  _blade.display(job["id"],form,int(job["heat"]),tint,int(job["strain"])>=100,int(job["hits"]),job.get("giant",""))
+
+func hit_test(screen: Vector2) -> bool:
+ var origin:=camera.project_ray_origin(screen)
+ var normal:=camera.project_ray_normal(screen)
+ if absf(normal.y)<.0001:return false
+ var depth:=(to_global(BENCH).y-origin.y)/normal.y
+ if depth<=0.:return false
+ var point:=to_local(origin+normal*depth)-BENCH
+ return absf(point.x)<1.08 and absf(point.z)<.61
+
+func play_swing(landed: Callable,recovered: Callable) -> void:
+ var hit:=create_tween()
+ hit.tween_property(_hammer,"position",Vector3(.50,1.23,.23),.075)
+ hit.parallel().tween_property(_hammer,"rotation:z",.13,.075)
+ hit.tween_property(_hammer,"position",Vector3(-.31,.752,-.49),.115).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+ hit.parallel().tween_property(_hammer,"rotation:z",-1.03,.115).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+ hit.tween_callback(func():
+  var outcome: String=landed.call()
+  var recovery:=create_tween()
+  if outcome=="crit":recovery.tween_interval(.075)
+  recovery.tween_property(_hammer,"position",HAMMER_REST,.18).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+  recovery.parallel().tween_property(_hammer,"rotation:z",-.47,.18)
+  recovery.finished.connect(recovered)
+ )
+
+func impact(outcome: String,cap: int) -> void:
+ feedback.play(outcome,cap)
+ if _jolt and _jolt.is_valid():_jolt.kill()
+ camera.v_offset=.025 if outcome=="crit" else .012
+ _jolt=create_tween()
+ _jolt.tween_property(camera,"v_offset",0.,.19).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
