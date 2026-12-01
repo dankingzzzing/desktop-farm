@@ -33,9 +33,9 @@
 | --- | --- | --- |
 | 种植与图鉴 | 点击或走近田块按 E 收获成熟作物，空地选择种子。水分逐步消耗，可浇水、除草、捉虫。育种模式、照料和星级影响收成，还能收集巨果、异色作物以及月牙南瓜、奶茶树等奇异植物。 | [成熟巨型南瓜](docs/screenshots/giant_crop.jpg) |
 | 牧场与养蜂 | 给动物添粮加水、摸摸增进亲密、从蛋窝和动物处收取产品。可以开关围栏门、骑乘部分动物、照料幼崽并收集异色。仓库前两座蜂箱成熟后可分别采蜜。 | [异色动物](docs/screenshots/rare_coat.jpg) · [蜂箱](docs/screenshots/apiary.jpg) |
-| 家常料理与探索 | 33 道菜谱。自由选择食材比例与厨具，在三维台面上切配、控火、调味和摆盘。煎、蒸或炸同一份溪鱼，可以发现三道不同的菜。食材星级与操作成绩共同影响成品品质。 | [选厨具](docs/screenshots/kitchen_tools.jpg) · [煎牛排](docs/screenshots/kitchen_pan.jpg) · [装盘](docs/screenshots/service_pan.jpg) |
+| 家常料理与探索 | 33 道菜谱。直接点选台面上的七件三维厨具，自定食材比例、入锅顺序和调味时机。煎、蒸或炸同一份溪鱼，可以发现三道不同的菜。食材星级与操作成绩共同影响成品品质。 | [选厨具](docs/screenshots/kitchen_tools.jpg) · [拖动下料](docs/screenshots/kitchen_drag.jpg) · [装盘](docs/screenshots/service_pan.jpg) |
 | 钓鱼、划船与收集 | 溪流、池塘和湖泊共 8 种鱼。可以从码头划船到湖心，挑战只在湖里出现的银瀑鳟和夜潮鲤。以左键控张力，用反方向键化解冲刺，择机抬竿或放线。钓鱼经验、鱼竿和饵料会影响手感与鱼获。 | [收线搏鱼](docs/screenshots/fishing.jpg) · [湖泊图鉴](docs/screenshots/fish_book.jpg) |
-| 铸剑工坊 | 在全景点击铜锤工坊，或走到铁砧前按 E。长按连锤，用风箱和翻面均热，或在水槽里定时淬火。巨型作物可锻成锤、枪和匕首，后期还会长出双锋、环刃和双锤头。 | [工坊入口](docs/screenshots/forge_exterior.jpg) · [概率板](docs/screenshots/forge_workbench.jpg) · [虹纹狂热](docs/screenshots/forge_frenzy.jpg) |
+| 铸剑工坊 | 在全景点击铜锤工坊，或走到铁砧前按 E。落锤会迸出火星与金属回响。风箱和翻面控制火候，三档淬火可以侧重韧性、卸力或锋利。巨型作物可以锻成锤、枪和匕首，强化后会演变出双锋、环刃和双锤头。 | [工坊入口](docs/screenshots/forge_exterior.jpg) · [落锤](docs/screenshots/forge_sparks.jpg) · [水槽淬火](docs/screenshots/forge_quench_profiles.jpg) |
 | 实验台 | 从仓库实验台进入。教学引导把样品移到设备槽、托盘和检测槽，读出成分与体积，再按要求操作研磨、萃取、加热、过滤、蒸发等装置。成品可用于钓鱼、种植和繁育，主线另外有一份守护者样本。 | [常规实验台](docs/screenshots/lab.jpg) · [主线分流](docs/screenshots/06_moon_sample.jpg) |
 | 行情与报纸 | 分类查看商品买卖报价和 7、21、60 天走势。每日有小幅波动，报纸事件会进一步影响对应品类。结合仓库决定买入、存货、装车出售，价格随订单锁定并在送达后结算。 | [分类行情](docs/screenshots/market.jpg) · [每日晨报](docs/screenshots/newspaper.jpg) |
 | 邻里订单与料理委托 | 牧场小日记提供普通、精品和收藏订单。信箱另有带需求和时效的料理委托，接单时可核对奖励，装车后等送达。 | [料理委托](docs/screenshots/commission.jpg) |
@@ -46,7 +46,9 @@
 
 ## 手作厨房
 
-在「自由下锅」选食材与份量，再用鼠标点选厨具。三维操作台可以点砧板下料、拖动火力、点调料瓶撒料，也能点锅内模型或器具按钮操作。凉菜和奶昔用搅拌碗。
+在「自由下锅」直接点一排模型中的厨具，悬停可查看操作方法。选择食材和份量后进入三维操作台，逐件把食材从砧板拖到锅内，也可以点「全部下料」。预热、下料、开盖、翻面和调味的时机由你控制。熟度超过约三分之一后再补食材，出品会计入后下食材的熟度损失。
+
+揭盖或打开炉门后才能继续投料，炸篮需要先提起。点调料瓶撒料，拖动炉火调整温度。烤盘跟着开门滑出，炸篮和食材一起升降。台面交互借鉴了公开资料中《Cooking Simulator》的自由取用工具，以及《Chef Life》的专用工位。 [Cooking Simulator](https://store.steampowered.com/app/641320/Cooking_Simulator/) · [Chef Life](https://www.nacongaming.com/en-US/chef-life)
 
 | 做法 | 厨具和餐具 | 操作 | 实机 |
 | --- | --- | --- | --- |
@@ -56,6 +58,7 @@
 | 煮 | 双耳汤锅 → 深口汤碗 | 保持轻沸，间歇搅动并补汤 | [汤锅](docs/screenshots/kitchen_pot.jpg) · [汤碗](docs/screenshots/service_pot.jpg) |
 | 炸 | 提篮炸锅 → 衬纸炸篮 | 热油下篮，金黄后提篮并等沥油 | [提篮](docs/screenshots/kitchen_fry_drain.jpg) · [炸篮](docs/screenshots/service_fry.jpg) |
 | 炒 | 圆底炒锅 → 浅口炒菜盘 | 热锅下料，沿锅面划动或点锅铲翻炒 | [炒锅](docs/screenshots/kitchen_wok.jpg) · [菜盘](docs/screenshots/service_wok.jpg) |
+| 拌 | 搅拌碗 → 手作餐碗 | 放入配菜或奶昔食材，沿碗边划动让食材拌匀 | [搅拌碗](docs/screenshots/kitchen_mix.jpg) · [餐碗](docs/screenshots/service_mix.jpg) |
 
 切配、火候、熟度、手法、调味、摆盘分别给分，权重依次为 12%、18%、24%、16%、20%、10%。系统按实际参与的工序折算总分。盐、黑胡椒、蒜末、生抽、米醋等按份加入，过量会扣分，油和葱花还看下料时机。成品星级综合原料与操作。自由试做配法不对，或熟度和成绩未达标时，会得到像素大杂烩。 [评分明细](docs/screenshots/kitchen_grade.jpg)
 
@@ -67,11 +70,19 @@
 
 点按铁砧落锤，长按连续锤击。稳铸蓄力 1 点，暴击蓄力 2 点，积满 12 点后的下一锤开启 2.9 秒的「虹纹狂热」。平常每锤间隔至少 0.4 秒，狂热期间至少 0.25 秒，碎裂概率为零。虹纹会流过刃、锤头和柄，狂热结束后重新按下可继续。 [虹纹狂热实机](docs/screenshots/forge_frenzy.jpg)
 
-拖坯料进 **火炉** 后，按住 **空格** 或「风箱」升温，松开后风势逐渐消退。按 **Q** 翻面，让两根指针同时稳定在固定的绿色温度带 60–78，均热达到 100% 后按 **E** 取回。坯料会随升温发红和发亮，过热或温差过大都会增加脆化。进 **水槽** 后看浸泡时间，落在 0.52–1.02 秒的绿区时按 **空格** 取回，可大幅清掉应力。左侧概率板会预报此时取回的下一锤风险。 [刚入炉](docs/screenshots/forge_reheat_cold.jpg) · [均热后](docs/screenshots/forge_reheat.jpg) · [水槽淬火](docs/screenshots/forge_quench.jpg)
+拖坯料进 **火炉** 后，按住 **空格** 或「风箱」升温。按 **Q** 会把坯料带出炉口翻面，再送回炉内。让两根指针同时稳定在绿色温度带 60–78，均热达到 100% 后按 **E** 取回。坯料会随升温发红和发亮，过热或温差过大都会增加脆化。 [火炉翻面](docs/screenshots/forge_solid_reverse.jpg)
+
+坯料入水后开始计时，按 **空格** 取回。三种效果持续接下来两锤，反复淬同一锤之前的坯料会减少卸力效果。左侧概率板会按当前火候、应力和淬火效果预报下一锤。 [水槽淬火](docs/screenshots/forge_quench_profiles.jpg)
+
+| 淬火 | 浸泡时间 | 效果 |
+| --- | --- | --- |
+| 柔韧 | 0.42–0.69 秒 | 降低碎裂率和应力增长，幸存时韧性额外 +3 |
+| 均衡 | 0.69–1.02 秒 | 本次最大卸力，幸存时锋利、韧性、元素共鸣各额外 +1 |
+| 硬锋 | 1.02–1.29 秒 | 锋利额外 +4，暴击概率提高 4 个百分点，坯料更脆 |
 
 每次锻打幸存强化 +1，等级可以继续增长。+3、+7、+10 后每升 5 级仍有异变，在 +20、+25、+35、+50 会额外改变轮廓。高强化和异变会共同放大估价。普通成品强化到 +3 就可按当时估价出售。
 
-武器有实体厚度与双面刃口，回炉翻面时会按轮廓抬起。铁砧和水槽也会按各形态的尺寸调整放置。 [铁砧实机](docs/screenshots/forge_solid_blade.jpg) · [翻面实机](docs/screenshots/forge_solid_reverse.jpg)
+按当前强化等级计算基础碎裂率。+0 到 +3 的基础碎裂率为 0%，+12 为 5%，+25 为 16%，+50 为 32%。火候、应力、脆化、料理和淬火会影响现场显示的概率。铁锤根据坯料实际表面落点，火花从接触处迸出。 [落锤实机](docs/screenshots/forge_sparks.jpg)
 
 仓库里的巨型南瓜、番茄、玉米、草莓或月牙南瓜，可分别锻成瓜棱大锤、花萼弯刀、穗粒长枪、莓心匕首与月瓜弯镰。材料会改变武器模型、护手和柄缠。每件装备还可用一份仓库料理强化短期表现。 [+35 双瓜重锤实机](docs/screenshots/forge_giant.jpg)
 
@@ -90,7 +101,7 @@
 | 镜头 | 滚轮缩放，右键拖拽转向，观景时中键拖拽平移。**F7** 切换实地与观景，**F8** 切换桌面模式，**F11** 切换全屏，**Tab** 切换 HUD。 |
 | 远征 | **WASD** 移动，**WASD + Shift** 闪避，**左键 / 空格** 攻击，**E** 收印、读碑或稳定供餐回路。**Esc** 离开。 |
 | 铸剑 | 全景点铜锤工坊，实地到铁砧前按 **E**。**左键** 点按或长按锤击，拖坯料回炉或淬火。回炉时按住 **空格** 鼓风，**Q** 翻面，**E** 取回。淬火时按 **空格** 取回，**Esc** 返回农场。 |
-| 手作料理 | 鼠标选厨具，点砧板下料、点调料瓶撒料、拖炉火控温。按厨具提示操作，拖动食材装盘，滚轮旋转，**回车** 确认摆盘。 |
+| 手作料理 | 鼠标点厨具模型，拖食材入锅、点调料瓶撒料、拖炉火控温。按厨具提示操作，拖动食材装盘，滚轮旋转，**回车** 确认摆盘。 |
 | 钓鱼 | 到钓点按 **E**，咬钩时按左键；收线时按住或松开左键维持张力。**Q** 逗饵，**空格** 抬竿，**R** 放线，鱼跑线时用反方向扳回。 |
 | 划船 | 码头旁按 **E** 上船，**WASD** 划船，湖中按 **E** 抛竿，**F** 回港。 |
 
@@ -110,3 +121,8 @@
 - scenes/main.tscn 和 scripts/main.gd 负责启动以及农场、远征和界面之间的切换。
 - scripts/farm_state.gd 管理存档、种植、养殖和经营状态。scripts/moon_story.gd 管理章节条件及结算，scripts/moon_expedition.gd 与 scripts/moon_route_site.gd 负责远征战斗和场景。
 - assets 与 shaders 存放美术、音频和着色器。字体许可在 assets/ui/fonts。截图采自独立验收存档，位于 docs/screenshots。
+
+## 厨具和锻造音效素材
+
+- 厨房的平底锅、汤锅、搅拌碗、刀和餐盘来自 Kay Lousberg 的 KayKit Restaurant Bits 1.0，采用 CC0。项目把模型转为 GLB，并让厨具共用一张原贴图。 [源文件](https://github.com/KayKit-Game-Assets/KayKit-Restaurant-Bits-1.0/tree/153c8a7535b48237854cb54ff6890679f8c574d1/addons/kaykit_restaurant_bits/Assets/gltf) · [许可](https://github.com/KayKit-Game-Assets/KayKit-Restaurant-Bits-1.0/blob/153c8a7535b48237854cb54ff6890679f8c574d1/LICENSE.txt)
+- 两条金属回响混入了 rubberduck 发布的 `hammer_02`、`hammer_03`、`metal_hit_02` 和 `metal_hit_05` 样本。源样本采用 CC0。 [OpenGameArt 音效包](https://opengameart.org/content/100-cc0-metal-and-wood-sfx)

@@ -8,6 +8,7 @@ const TOMATO := Color("d95240")
 const AMBER := Color("f5ab50")
 const BAKED := Color("c98648")
 const LEAF := Color("68903e")
+const KNIFE := preload("res://assets/workbench/knife.glb")
 const CUT_ART := {
  "tomato":[Color("cf493d"),Color("f6845c"),Color("ffd98c")],
  "carrot":[Color("e77735"),Color("f9a84d"),Color("f3c778")],
@@ -28,6 +29,8 @@ const CUT_ART := {
 var viewport: SubViewport
 var world: Node3D
 var camera: Camera3D
+var draw_counter := true
+var decorate_counter := true
 var _materials: Dictionary={}
 var _sphere:=SphereMesh.new()
 
@@ -71,7 +74,7 @@ func _ready() -> void:
  _sphere.height=2.
  _sphere.radial_segments=16
  _sphere.rings=8
- _counter()
+ if draw_counter:_counter()
 
 func screen(at: Vector3) -> Vector2:
  return camera.unproject_position(at)*size/Vector2(viewport.size)
@@ -87,6 +90,14 @@ func holder(at: Vector3,parent: Node3D=null) -> Node3D:
  (world if parent==null else parent).add_child(node)
  node.position=at
  return node
+
+func asset(scene: PackedScene,parent: Node3D,at: Vector3,dimensions: Vector3,yaw: float=0.) -> Node3D:
+ var model:=scene.instantiate() as Node3D
+ parent.add_child(model)
+ model.position=at
+ model.scale=dimensions
+ model.rotation.y=yaw
+ return model
 
 func _material(tint: Color,roughness: float,metal: float) -> StandardMaterial3D:
  var key: Array=[tint,roughness,metal]
@@ -141,9 +152,10 @@ func _counter() -> void:
    box(world,cloth+Vector3(-.8+stripe*.27,.009,0),Vector3(.078,.003,1.19),Color("c8d1a6"))
   for stripe in 4:
    box(world,cloth+Vector3(0,.010,-.48+stripe*.32),Vector3(1.88,.004,.049),Color("d2d1a9"))
- var little:=vessel(Vector3(-3.60,.175,-1.65),.47,JADE)
- for i in 4:
-  herb(little,Vector3(cos(i*1.75)*.10,.07,sin(i*1.75)*.12),i*.9,.65)
+ if decorate_counter:
+  var little:=vessel(Vector3(-3.60,.175,-1.65),.47,JADE)
+  for i in 4:
+   herb(little,Vector3(cos(i*1.75)*.10,.07,sin(i*1.75)*.12),i*.9,.65)
 
 func board(at: Vector3,dimensions: Vector2) -> Node3D:
  var block:=holder(at)
@@ -196,15 +208,8 @@ func herb(parent: Node3D,at: Vector3,angle: float,scale_value: float=1.) -> void
 
 func blade_tool() -> Node3D:
  var knife:=holder(Vector3.ZERO)
- var shape:=PrismMesh.new()
- shape.size=Vector3(.124,.32,.89)
- var blade:=_mesh(knife,shape,Vector3(0,.12,-.13),Color("bdced1"),.22,.59)
- blade.rotation.z=PI*.5
- box(knife,Vector3(0,.071,-.124),Vector3(.091,.016,.84),Color("f4e7cf"),.24,.36)
- box(knife,Vector3(0,.135,.31),Vector3(.146,.23,.15),Color("c2ab70"),.35,.52)
- box(knife,Vector3(0,.14,.585),Vector3(.15,.15,.46),Color("634239"),.48)
- for z in [.46,.66,.76]:
-  orb(knife,Vector3(.075,.14,z),Vector3(.014,.025,.025),Color("d9b987"))
+ var blade:=asset(KNIFE,knife,Vector3(0,.245,.30),Vector3.ONE)
+ blade.basis=Basis(Vector3.BACK,PI*.5)*Basis(Vector3.RIGHT,-PI*.5)*Basis.from_scale(Vector3(1.22,1.29,1.02))
  return knife
 
 func cut_segment(ingredient: String,index: int,count: int) -> Node3D:

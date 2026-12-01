@@ -41,6 +41,7 @@ var treatment_symbol: TextureRect
 var treatment_readout: Label
 var track: Control
 var green_band: ColorRect
+var quench_bands: Dictionary={}
 var needle: ColorRect
 var rear_needle: ColorRect
 var bellows: Button
@@ -281,6 +282,15 @@ func _build_treatment() -> void:
  green_band.color=Color("72976c")
  green_band.mouse_filter=Control.MOUSE_FILTER_IGNORE
  track.add_child(green_band)
+ for id in Rules.QUENCH_ORDER:
+  var segment:=ColorRect.new()
+  segment.color=Color(Rules.QUENCH_PROFILES[id]["color"])
+  segment.mouse_filter=Control.MOUSE_FILTER_PASS
+  segment.tooltip_text="%s   %.2f–%.2f 秒\n%s"%[
+   Rules.QUENCH_PROFILES[id]["label"],Rules.QUENCH_PROFILES[id]["band"].x,
+   Rules.QUENCH_PROFILES[id]["band"].y,Rules.QUENCH_PROFILES[id]["hint"]]
+  track.add_child(segment)
+  quench_bands[id]=segment
  needle=ColorRect.new()
  needle.color=Color("ffe2a7")
  needle.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -474,6 +484,9 @@ func _process(delta: float) -> void:
   _pump_button=false
   return
  if _treatment!="":_tick_treatment(delta)
+ elif _queued and not _locked and not workshop.workpiece_moving():
+  _queued=false
+  _request_swing()
  if forge.is_frenzy(job):
   job["frenzy"]=maxf(0.,float(job["frenzy"])-delta)
   _chain_status(job)
@@ -663,7 +676,7 @@ func _begin_treatment(mode: String) -> void:
  workshop.workpiece_prism(false)
  _treatment=mode
  _treatment_source=job
- _treatment_time=-.19
+ _treatment_time=-1.
  _pump_button=false
  _pump_key=false
  _firing=Farm.smithy.start_firing(job) if mode=="heat" else {}
@@ -671,14 +684,15 @@ func _begin_treatment(mode: String) -> void:
  turn_face.visible=mode=="heat"
  rear_needle.visible=mode=="heat"
  treatment_symbol.texture=Icons.icon(mode)
- treatment_title.text="风箱控温" if mode=="heat" else "淬火 · 在绿区提起"
+ treatment_title.text="风箱控温" if mode=="heat" else "淬火时机"
  treatment_panel.show()
  workshop.start_treatment(mode)
  _refresh()
  _tick_treatment(0.)
 
 func _tick_treatment(delta: float) -> void:
- _treatment_time+=delta
+ if _treatment_time<0. and not workshop.workpiece_moving():_treatment_time=0.
+ if _treatment_time>=0.:_treatment_time+=delta
  var seconds:=clampf(_treatment_time,0.,Rules.THERMAL_LIMIT)
  var forge=Farm.smithy
  var heating:=_treatment=="heat"
@@ -696,10 +710,13 @@ func _tick_treatment(delta: float) -> void:
   elif maxf(faces.x,faces.y)>Rules.FIRING_ZONE.y:tint=RUST
   workshop.treatment_frame(_treatment,_treatment_time,sample["heat"],float(_firing["pressure"]),faces[int(_firing["exposed"])])
  else:
-  sample=forge.quench(_treatment_source,seconds)["job"]
-  treatment_readout.text="%.2f 秒   火候 %d   应力 %d   脆化 %d"%[seconds,sample["heat"],sample["strain"],sample["brittle"]]
+  var attempt: Dictionary=forge.quench(_treatment_source,seconds)
+  sample=attempt["job"]
+  var selected: Dictionary=Rules.QUENCH_PROFILES.get(attempt["timing"],{})
+  var label: String=selected.get("label","过久" if seconds>Rules.QUENCH_WINDOW.y else "入水")
+  treatment_readout.text="%.2f 秒   %s   火候 %d   应力 %d   脆化 %d"%[seconds,label,sample["heat"],sample["strain"],sample["brittle"]]
   _draw_heat_strip(Rules.QUENCH_WINDOW/Rules.THERMAL_LIMIT,seconds/Rules.THERMAL_LIMIT)
-  tint=RUST if seconds>Rules.QUENCH_WINDOW.y else (Color("bde6b0") if seconds>=Rules.QUENCH_WINDOW.x else MUTED)
+  tint=Color(selected["color"]).lightened(.2) if not selected.is_empty() else (RUST if seconds>Rules.QUENCH_WINDOW.y else MUTED)
   workshop.treatment_frame(_treatment,seconds,sample["heat"])
  var chart: Dictionary=forge.odds(sample)
  for outcome in Rules.OUTCOMES:odds_labels[outcome].text="%d%%"%int(chart.get(outcome,0))
@@ -709,13 +726,22 @@ func _tick_treatment(delta: float) -> void:
  bars["strain"].value=sample["strain"]
  treatment_readout.text+="   取回碎裂 %d%%"%chart.get("shatter",0)
  treatment_readout.add_theme_color_override("font_color",tint)
- pull.disabled=_treatment_time<0.
+ pull.disabled=_treatment_time<0. or workshop.workpiece_moving()
+ turn_face.disabled=pull.disabled
  if not heating and _treatment_time>=Rules.THERMAL_LIMIT:_take_out()
 
 func _draw_heat_strip(band: Vector2,front: float,back: float=-1.) -> void:
  var width:=maxf(0.,track.size.x)
  green_band.position=Vector2(band.x*width,2.)
  green_band.size=Vector2((band.y-band.x)*width,20.)
+ green_band.visible=back>=0.
+ for id in quench_bands:
+  var segment: ColorRect=quench_bands[id]
+  segment.visible=back<0.
+  if not segment.visible:continue
+  var span: Vector2=Rules.QUENCH_PROFILES[id]["band"]/Rules.THERMAL_LIMIT
+  segment.position=Vector2(span.x*width,2.)
+  segment.size=Vector2((span.y-span.x)*width-1.,20.)
  needle.position=Vector2(clampf(front*width-2.,0.,maxf(0.,width-4.)),0.)
  needle.size=Vector2(4.,24. if back<0. else 11.)
  if back>=0.:
@@ -727,15 +753,16 @@ func _flip_face() -> void:
  _firing["exposed"]=1-int(_firing["exposed"])
 
 func _take_out() -> void:
- if _treatment=="" or _treatment_time<0.:return
+ if _treatment=="" or _treatment_time<0. or workshop.workpiece_moving():return
  var forge=Farm.smithy
  var heating:=_treatment=="heat"
  var outcome: Dictionary=forge.finish_firing(_treatment_source,_firing) if heating else forge.quench(_treatment_source,minf(_treatment_time,Rules.THERMAL_LIMIT))
  var next: Dictionary=outcome["job"]
  forge.state(Farm)["draft"]=next
- var wording: Dictionary={"ideal":"正好","early":"取回偏早","late":"停留过久"}
- var timing: String=outcome["timing"] if heating else wording[outcome["timing"]]
- var success: bool=outcome["good"] if heating else outcome["timing"]=="ideal"
+ var wording: Dictionary={"early":"取回偏早","late":"停留过久"}
+ var timing: String=outcome["timing"]
+ if not heating:timing=Rules.QUENCH_PROFILES.get(timing,{}).get("label",wording.get(timing,timing))
+ var success: bool=outcome["good"]
  _notice("%s · %s   火候 %d → %d   应力 %d → %d"%["回炉" if heating else "淬火",timing,_treatment_source["heat"],
   next["heat"],_treatment_source["strain"],next["strain"]],GOLD if success else RUST)
  _treatment=""
@@ -755,6 +782,9 @@ func _request_swing(deliberate: bool=true) -> void:
  if not active or _dragging or _treatment!="":return
  if _locked:
   if deliberate:_queued=true
+  return
+ if workshop.workpiece_moving():
+  _queued=true
   return
  var forge=Farm.smithy
  var job: Dictionary=forge.draft(Farm)
@@ -914,7 +944,10 @@ func _refresh() -> void:
  _chain_status(job)
  action_hint.text="点按或长按铁砧落锤 · 拖动坯料回炉或淬火"
  if _treatment=="heat":action_hint.text="长按空格或风箱加热 · Q 翻面 · 双针进绿区后按 E 取回"
- elif _treatment=="quench":action_hint.text="指针进入绿区时按空格，或点「取回坯料」。"
+ elif _treatment=="quench":action_hint.text="按空格取回   青色柔韧 · 绿色均衡 · 橙色硬锋"
+ elif int(job.get("quench_left",0))>0:
+  var profile: Dictionary=Rules.QUENCH_PROFILES.get(job.get("quench",""),{})
+  if not profile.is_empty():action_hint.text="%s · 下 %d 锤生效   %s"%[profile["label"],job["quench_left"],profile["hint"]]
  elif story:action_hint.text="铸成 B 级即可交付。拖动坯料可以调整火候和应力。"
  elif can_story and not working:action_hint.text="主线封印坯已备好。选「守护者的封印坯」开始委托。"
  heat_button.disabled=_busy() or not forge.can_treat(job,"heat")

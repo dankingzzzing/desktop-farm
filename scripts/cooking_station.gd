@@ -29,6 +29,7 @@ var jars: Dictionary={}
 var spice_tweens: Dictionary={}
 var audio: AudioStreamPlayer
 var _loading_food := false
+var _held := -1
 var _sweeping := false
 var _distance := 0.
 var _refresh_in := 0.
@@ -44,6 +45,7 @@ func _ready() -> void:
  view.gui_input.connect(_use_model)
  add_child(view)
  worktop=Worktop.new()
+ worktop.decorate_counter=false
  view.add_child(worktop)
  worktop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
  tools=Tools.new(worktop,method,recipe,contents.keys())
@@ -66,7 +68,9 @@ func _ready() -> void:
  _refresh()
 
 func _condiments() -> void:
- var shelf:=worktop.board(Vector3(.04,.21,-1.67),Vector2(7.8,1.04))
+ var shelf_origin:=Vector3(2.66,.21,-1.66) if method=="oven" else Vector3(.04,.21,-1.67)
+ var spacing:=.66 if method=="oven" else 1.67
+ var shelf:=worktop.board(shelf_origin,Vector2(3.48 if method=="oven" else 7.8,1.04))
  shelf.name="SeasoningShelf"
  var row:=HBoxContainer.new()
  row.add_theme_constant_override("separation",5)
@@ -75,7 +79,7 @@ func _condiments() -> void:
  for key in state.doses:
   var id: String=key
   var spec: Array=Rules.SPICES[id]
-  var at:=Vector3(-3.33+1.67*index,.291,-1.69)
+  var at:=shelf_origin+Vector3((index-2)*spacing,.081,-.02)
   jars[id]=worktop.season_jar(at,Color(spec[1]))
   jars[id].set_meta("shelf",at)
   var b: Button=hud.button(row,"",_season.bind(id),"",Vector2(159,37))
@@ -102,7 +106,7 @@ func _controls() -> void:
   heating.tooltip_text="拖动调节炉火，温度会逐渐变化。"
   heating.value_changed.connect(func(value: float):state.power=value*.01)
   top.add_child(heating)
- load_button=hud.button(top,"放入食材",_load_food,"",Vector2(103,39))
+ load_button=hud.button(top,"全部下料",_load_food,"",Vector2(103,39))
  load_button.name="CookingLoadIngredients"
  use_button=hud.button(top,"",_operate,"",Vector2(118,39))
  use_button.name="CookingOperateTool"
@@ -130,20 +134,31 @@ func _can_act() -> bool:
 func _use_model(event: InputEvent) -> void:
  if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT:
   _sweeping=false
-  if not _can_act() or not event.pressed:return
-  if not state.loaded and worktop.screen(Tools.TRAY+Vector3.UP*.13).distance_to(event.position)<78.:
-   _load_food()
-  else:
-   for id in jars:
-    var position: Vector3=jars[id].get_meta("shelf")
-    if worktop.screen(position+Vector3.UP*.30).distance_to(event.position)<27.:
-     _season(id)
-     view.accept_event()
-     return
-   if worktop.screen(tools.active_spot()).distance_to(event.position)<89.:
-    _operate()
-    _sweeping=method in ["wok","pot","mix"] and state.loaded
-    _distance=0.
+  if not event.pressed:
+   if _held>=0:_drop_ingredient(event.position)
+   view.accept_event()
+   return
+  if not _can_act():return
+  if _pick_ingredient(event.position):
+   view.accept_event()
+   return
+  for id in jars:
+   var position: Vector3=jars[id].get_meta("shelf")
+   if worktop.screen(position+Vector3.UP*.30).distance_to(event.position)<27.:
+    _season(id)
+    view.accept_event()
+    return
+  if worktop.screen(tools.active_spot()).distance_to(event.position)<(45. if method in ["steam","fry","oven"] else 78.):
+   _operate()
+   _sweeping=method in ["wok","pot","mix"] and state.loaded
+   _distance=0.
+  view.accept_event()
+ elif event is InputEventMouseMotion and _held>=0:
+  if (event.button_mask&MOUSE_BUTTON_MASK_LEFT)==0:
+   _return_ingredient()
+   return
+  var at:=worktop.surface(event.position,_lift_height())
+  tools.ingredients[_held].position=Vector3(clampf(at.x,-3.3,4.3),at.y,clampf(at.z,-.52,2.88))
   view.accept_event()
  elif event is InputEventMouseMotion and _sweeping:
   if (event.button_mask&MOUSE_BUTTON_MASK_LEFT)==0:
@@ -156,44 +171,106 @@ func _use_model(event: InputEvent) -> void:
    _operate()
   view.accept_event()
 
+func _pick_ingredient(point: Vector2) -> bool:
+ if _held>=0 or tools.is_moving() or _pouring():return false
+ var radius:=clampf(view.size.x*.028,21.,34.)
+ for index in tools.ingredients.size():
+  if tools.installed.has(index):continue
+  var distance:=tools.ingredient_spot(index).distance_to(point)
+  if distance>=radius:continue
+  radius=distance
+  _held=index
+ if _held<0:return false
+ var piece:=tools.ingredients[_held]
+ piece.reparent(worktop.world,true)
+ piece.position.y=_lift_height()
+ view.mouse_default_cursor_shape=Control.CURSOR_DRAG
+ return true
+
+func _lift_height() -> float:
+ return 1.73 if method=="oven" else 1.57
+
+func _drop_ingredient(point: Vector2) -> void:
+ if not _can_act() or not _tool_open() or not tools.accepts_drop(point):
+  _return_ingredient()
+  return
+ var index:=_held
+ _held=-1
+ view.mouse_default_cursor_shape=Control.CURSOR_ARROW
+ _transfer([index])
+
+func _return_ingredient() -> void:
+ if _held<0:return
+ var piece:=tools.ingredients[_held]
+ piece.reparent(tools.tray,false)
+ piece.position=tools.prep_spots[_held]
+ _held=-1
+ view.mouse_default_cursor_shape=Control.CURSOR_ARROW
+
+func _tool_open() -> bool:
+ return not state.covered and not state.dipped and not tools.is_moving() and not _pouring()
+
 func _load_food() -> void:
- if not _can_act() or not state.load_food():return
+ if not _can_act() or not _tool_open() or _held>=0:return
+ var pending: Array[int]=[]
+ for index in tools.ingredients.size():
+  if not tools.installed.has(index):pending.append(index)
+ if not pending.is_empty():_transfer(pending)
+
+func _transfer(indices: Array) -> void:
  _loading_food=true
- if method in ["steam","oven"]:tools.animate_action(state)
- var food:=tools.food
- var destination:=tools.food_center()
- var shift:=create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
- shift.tween_property(food,"position",food.position.lerp(destination,.41)+Vector3.UP*.67,.16)
- shift.tween_property(food,"position",destination,.24)
- shift.tween_callback(func():
-  tools.home_food()
+ var timer:=create_tween()
+ for j in indices.size():
+  var index: int=indices[j]
+  var piece:=tools.ingredients[index]
+  if piece.get_parent()!=worktop.world:piece.reparent(worktop.world,true)
+  var destination:=tools.food.to_global(tools.meal_spots[index])
+  var height:=_lift_height()+.035*j
+  var shift:=create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+  if j>0:shift.tween_interval(float(j)*.072)
+  shift.tween_property(piece,"position:y",height,.10)
+  shift.tween_property(piece,"position",Vector3(destination.x,height,destination.z),.20)
+  shift.tween_property(piece,"position",destination,.16)
+  shift.tween_callback(_seat_ingredient.bind(index))
+ timer.tween_interval(.48+.072*(indices.size()-1))
+ timer.tween_callback(func():
   _loading_food=false
-  _play(CHOP_SOUND)
   _refresh())
  _refresh()
 
+func _seat_ingredient(index: int) -> void:
+ if not state.load_food():state.note_addition()
+ tools.place_ingredient(index)
+ _play(CHOP_SOUND)
+
 func _operate() -> void:
- if not _can_act() or not state.action():return
- tools.animate_action(state)
+ if not _can_act() or _held>=0 or tools.is_moving() or _pouring() or not state.action():return
+ tools.animate_action(state).finished.connect(_refresh)
  _play(WATER_SOUND if method in ["pot","fry","steam"] else CHOP_SOUND)
  _refresh()
 
 func _season(id: String) -> void:
- if not _can_act():return
- var prior: Tween=spice_tweens.get(id)
- if prior and prior.is_running():return
+ if not _can_act() or _held>=0 or not _tool_open():return
  if not state.add_spice(id):return
  var jar: Node3D=jars[id]
  var home: Vector3=jar.get_meta("shelf")
- var target:=tools.food.position+Vector3(.08,.92,.15)
+ var target:=tools.food.position+Vector3(.08,.79,.13)
  var motion:=create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
  spice_tweens[id]=motion
+ motion.tween_property(jar,"position:y",target.y,.10)
  motion.tween_property(jar,"position",target,.18)
  motion.parallel().tween_property(jar,"rotation:z",1.65,.19)
  motion.tween_callback(func():_scatter(id,jar))
- motion.tween_property(jar,"position",home,.25)
- motion.parallel().tween_property(jar,"rotation:z",0.,.23)
+ motion.tween_property(jar,"rotation:z",0.,.15)
+ motion.tween_property(jar,"position",Vector3(home.x,target.y,home.z),.20)
+ motion.tween_property(jar,"position",home,.13)
+ motion.finished.connect(_refresh)
  _refresh()
+
+func _pouring() -> bool:
+ for motion: Tween in spice_tweens.values():
+  if motion.is_running():return true
+ return false
 
 func _scatter(id: String,jar: Node3D) -> void:
  var tint:=Color(Rules.SPICES[id][1]).lightened(.23)
@@ -219,9 +296,10 @@ func _play(sound: AudioStream) -> void:
 
 func _process(delta: float) -> void:
  if Farm.paused or not get_window().has_focus():
+  _return_ingredient()
   _sweeping=false
   return
- if not _loading_food:state.update(minf(.08,delta))
+ state.update(minf(.08,delta))
  tools.update(state)
  _refresh_in-=delta
  if _refresh_in<=0.:
@@ -230,16 +308,23 @@ func _process(delta: float) -> void:
 
 func _refresh() -> void:
  var tool: Dictionary=Rules.TOOLS[method]
- view_note.text=String(tool["tool"])+(" · 食材已入锅" if state.loaded else " · 点击砧板下料")
+ var loaded:=tools.installed.size()
+ var total:=tools.ingredients.size()
+ var loading_tip:=""
+ if state.covered:loading_tip="打开炉门" if method=="oven" else "揭开蒸笼"
+ elif state.dipped:loading_tip="提篮沥油"
+ elif loaded<total:loading_tip="拖食材入锅"
+ view_note.text="%s   %d/%d%s"%[tool["tool"],loaded,total," · "+loading_tip if loading_tip!="" else ""]
  for id in condiment_buttons:
   var b: Button=condiment_buttons[id]
   b.text="%s %d / %d"%[Rules.SPICES[id][0],state.doses[id],state.target_spices[id]]
- load_button.disabled=state.loaded
- use_button.disabled=_loading_food or (not state.loaded and method not in ["steam","oven"])
+  b.disabled=_loading_food or not _tool_open()
+ load_button.disabled=loaded>=total or _loading_food or not _tool_open()
+ use_button.disabled=_loading_food or tools.is_moving() or _pouring() or (not state.loaded and method not in ["steam","oven"])
  use_button.text=tool["action"]
  if state.covered:use_button.text="揭开蒸笼" if method=="steam" else "打开炉门"
  if method=="fry" and state.dipped:use_button.text="提篮沥油"
- plate_button.disabled=not state.loaded or _loading_food
+ plate_button.disabled=loaded<total or _loading_food or not _tool_open()
  if water_button:water_button.disabled=state.water>.86
  var band:=state.band
  var parts:=PackedStringArray()
@@ -255,7 +340,7 @@ func _refresh() -> void:
  progress.value=state.completion()
 
 func _finish() -> void:
- if not _can_act() or not state.loaded:return
+ if not _can_act() or tools.installed.size()<tools.ingredients.size() or not _tool_open():return
  _sweeping=false
  set_process(false)
  if heating:heating.editable=false

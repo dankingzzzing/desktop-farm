@@ -7,7 +7,14 @@ const FRENZY_SECONDS := 2.90
 const FIRING_ZONE := Vector2(60.,78.)
 const FIRING_HOLD := .42
 const FORM_LEVELS := [3,7,10,20,25,35,50]
-const QUENCH_WINDOW := Vector2(.52,1.02)
+const QUENCH_WINDOW := Vector2(.42,1.29)
+const QUENCH_ORDER := ["spring","balance","edge"]
+const QUENCH_PROFILES := {
+ "spring":{"label":"柔韧","band":Vector2(.42,.69),"color":"81b9af","relief":25,"brittle":-4,"shatter":-4,"shock":-3,"chip":-2,"boost":Vector3i(0,3,0),"hint":"降低下一锤碎裂和应力，额外增加韧性"},
+ "balance":{"label":"均衡","band":Vector2(.69,1.02),"color":"9fbc76","relief":35,"brittle":-1,"shatter":-2,"shock":0,"chip":0,"boost":Vector3i(1,1,1),"hint":"卸去最多应力，三项属性均有小幅加成"},
+ "edge":{"label":"硬锋","band":Vector2(1.02,1.29),"color":"d9a96d","relief":23,"brittle":4,"shatter":0,"shock":0,"chip":0,"crit":4,"boost":Vector3i(4,0,0),"hint":"锋利和暴击更高，脆化也会增加"},
+}
+const RISK_LEVELS := [Vector2(3,0),Vector2(7,2),Vector2(12,5),Vector2(18,10),Vector2(25,16),Vector2(35,23),Vector2(50,32),Vector2(75,44),Vector2(110,54)]
 const THERMAL_LIMIT := 2.15
 const COIN_LIMIT := 9007199254740991
 const MUTATION_NAMES := ["","藤络","霜晶","蜜纹"]
@@ -69,13 +76,14 @@ func setup(farm: Node) -> void:
   var id:=_known(source,"id",STOCK)
   if id!="" and (id!=STORY_BLANK or story_available(farm)):
    draft=_new_job(id)
-   for key in STATS+["heat","strain","brittle","soaks","charge","mutation","meal_left"]:
-    var limit: int={"brittle":60,"soaks":5,"charge":FRENZY_CHARGE,"mutation":3,"meal_left":BUFF_HITS}.get(key,100)
+   for key in STATS+["heat","strain","brittle","soaks","charge","mutation","meal_left","quench_left"]:
+    var limit: int={"brittle":60,"soaks":5,"charge":FRENZY_CHARGE,"mutation":3,"meal_left":BUFF_HITS,"quench_left":2}.get(key,100)
     draft[key]=clampi(_number(source,key,draft[key]),0,limit)
    draft["hits"]=_number(source,"hits")
    draft["quote"]=mini(_number(source,"quote"),COIN_LIMIT)
    draft["giant"]=_known(source,"giant",GIANTS)
    draft["meal"]=_known(source,"meal",MEALS)
+   draft["quench"]=_known(source,"quench",QUENCH_PROFILES)
    if draft["meal"]=="":draft["meal_left"]=0
    var remaining: Variant=source.get("frenzy",0.)
    if (remaining is int or remaining is float) and is_finite(float(remaining)):
@@ -113,7 +121,7 @@ func _number(data: Dictionary,key: String,fallback: int=0) -> int:
 func _new_job(id: String) -> Dictionary:
  var base: Vector3i=STOCK[id]["base"]
  return {"id":id,"heat":74,"strain":0,"brittle":0,"soaks":0,"hits":0,"sharp":base.x,"body":base.y,"tone":base.z,
-  "giant":"","meal":"","meal_left":0,"quote":0,"last":"","charge":0,"frenzy":0.,"mutation":0}
+  "giant":"","meal":"","meal_left":0,"quench":"","quench_left":0,"quote":0,"last":"","charge":0,"frenzy":0.,"mutation":0}
 
 func story_available(farm: Node) -> bool:
  return farm.moon_story.stage(farm)==farm.moon_story.Stage.FORGE
@@ -223,26 +231,38 @@ func is_frenzy(job: Dictionary) -> bool:
 func active_meal(job: Dictionary) -> Dictionary:
  return MEALS.get(job.get("meal",""),{}) if int(job.get("meal_left",0))>0 else {}
 
+func active_quench(job: Dictionary) -> Dictionary:
+ return QUENCH_PROFILES.get(job.get("quench",""),{}) if int(job.get("quench_left",0))>0 else {}
+
+func level_risk(level: int) -> int:
+ if level<=3:return 0
+ for i in range(1,RISK_LEVELS.size()):
+  var upper: Vector2=RISK_LEVELS[i]
+  if level>upper.x:continue
+  var lower: Vector2=RISK_LEVELS[i-1]
+  return roundi(lerpf(lower.y,upper.y,inverse_lerp(lower.x,upper.x,float(level))))
+ return roundi(54.+13.*(1.-exp(-(float(level)-110.)/75.)))
+
 func odds(job: Dictionary,protected: bool=false) -> Dictionary:
  if not can_strike(job):return {}
  var meal:=active_meal(job)
+ var treatment:=active_quench(job)
+ var focus_bonus:=int(meal.get("crit",0))+int(treatment.get("crit",0))
  if protected or is_frenzy(job) or frenzy_ready(job):
-  var critical:=mini(66,37+int(meal.get("crit",0)))
+  var critical:=mini(66,37+focus_bonus)
   return {"steady":100-critical,"crit":critical,"chip":0,"shatter":0}
  var heat: int=job["heat"]
  var hits: int=job["hits"]
  var ideal:=heat>=60 and heat<=78
  var workable:=heat>=48 and heat<=87
- var unstable:=0 if ideal else (3 if workable else (17 if heat<35 else 10))
+ var unstable:=0 if ideal else (2 if workable else (11 if heat<35 else 7))
  var shatter:=0
  if hits>=3:
-  var step:=float(hits)-2.
-  var climb:=roundi(57.*step*step/(62.+step*step))
-  shatter=clampi(maxi(1,climb)+floori(maxi(0,int(job["strain"])-53)*.40)+unstable+
-   roundi(int(job["brittle"])*.32)+int(meal.get("shatter",0)),0,82)
- var chip:=mini(25,4+mini(12,hits)+unstable)
+  shatter=clampi(level_risk(hits)+floori(maxi(0,int(job["strain"])-61)*.29)+unstable+
+   roundi(int(job["brittle"])*.24)+int(meal.get("shatter",0))+int(treatment.get("shatter",0)),0,83)
+ var chip:=clampi(4+mini(12,hits)+unstable+int(treatment.get("chip",0)),0,25)
  chip=mini(100-shatter,chip)
- var crit:=mini(100-shatter-chip,(16 if ideal else (10 if workable else 5))+int(meal.get("crit",0)))
+ var crit:=mini(100-shatter-chip,(16 if ideal else (10 if workable else 5))+focus_bonus)
  var chart:={"steady":100-shatter-chip-crit,"crit":crit,"chip":chip,"shatter":shatter}
  # The same roll shown on the board includes outcomes that would exhaust the metal.
  for outcome in ["steady","crit","chip"]:
@@ -253,8 +273,8 @@ func odds(job: Dictionary,protected: bool=false) -> Dictionary:
 
 func _shock(job: Dictionary,outcome: String,meal: Dictionary) -> int:
  var heat: int=job["heat"]
- var base:=7 if heat>=60 and heat<=78 else (10 if heat>=48 and heat<=87 else 16)
- var shock:=base+mini(19,floori(log(1.+float(job["hits"]))*4.))+floori(int(job["brittle"])*.11)+int(meal.get("shock",0))
+ var base:=5 if heat>=60 and heat<=78 else (8 if heat>=48 and heat<=87 else 13)
+ var shock:=base+mini(17,floori(log(1.+float(job["hits"]))*3.3))+floori(int(job["brittle"])*.10)+int(meal.get("shock",0))+int(active_quench(job).get("shock",0))
  if outcome=="chip":shock+=6
  elif outcome=="crit":shock-=2
  return maxi(1,shock)
@@ -273,9 +293,11 @@ func preview(job: Dictionary,outcome: String="steady",variant_roll: int=0,protec
  var fast:=started or is_frenzy(job) or protected
  var heat: int=job["heat"]
  var meal:=active_meal(job)
+ var treatment:=active_quench(job)
  next["hits"]=int(job["hits"])+1
  next["soaks"]=0
  next["meal_left"]=maxi(0,int(job.get("meal_left",0))-1)
+ next["quench_left"]=maxi(0,int(job.get("quench_left",0))-1)
  next["heat"]=maxi(9,heat-(3 if fast else (10 if outcome=="crit" else 8)))
  var shock:=_shock(job,outcome,meal)
  next["strain"]=100 if outcome=="shatter" else mini(96 if fast else 100,int(job["strain"])+(mini(4,shock) if fast else shock))
@@ -297,7 +319,7 @@ func preview(job: Dictionary,outcome: String="steady",variant_roll: int=0,protec
  if outcome=="crit":boost=boost*2+Vector3i(2,1,2)
  elif outcome=="chip":boost=Vector3i(maxi(1,floori(boost.x/3.)),-2,maxi(1,floori(boost.z/3.)))
  var bonus: Vector3i=meal.get("boost",Vector3i.ZERO)
- boost+=bonus
+ boost+=bonus+Vector3i(treatment.get("boost",Vector3i.ZERO))
  for i in STATS.size():
   var key: String=STATS[i]
   next[key]=clampi(int(job[key])+boost[i],0,100)
@@ -384,14 +406,23 @@ func finish_firing(job: Dictionary,firing: Dictionary) -> Dictionary:
  return {"job":next,"timing":timing,"good":even}
 
 func quench(job: Dictionary,elapsed: float) -> Dictionary:
- var timing:="ideal" if elapsed>=QUENCH_WINDOW.x and elapsed<=QUENCH_WINDOW.y else ("early" if elapsed<QUENCH_WINDOW.x else "late")
+ var profile: Dictionary={}
+ var timing:="early" if elapsed<QUENCH_WINDOW.x else "late"
+ for id in QUENCH_ORDER:
+  var item: Dictionary=QUENCH_PROFILES[id]
+  if elapsed>=item.band.x and elapsed<=item.band.y:
+   profile=item
+   timing=id
+   break
  var next:=job.duplicate()
- next["heat"]=maxi(9,int(job["heat"])-roundi(39.*elapsed))
- var relief:=30 if timing=="ideal" else (5 if timing=="early" else 16)
- next["strain"]=maxi(0,int(job["strain"])-maxi(2,relief-int(job["soaks"])*9))
+ next["heat"]=maxi(9,int(job["heat"])-roundi(34.*elapsed))
+ var relief:=int(profile.get("relief",5 if timing=="early" else 15))
+ next["strain"]=maxi(0,int(job["strain"])-maxi(2,relief-int(job["soaks"])*10))
  next["soaks"]=mini(5,int(job["soaks"])+1)
- next["brittle"]=clampi(int(job["brittle"])+(1 if timing=="ideal" else (4 if timing=="early" else 13)),0,60)
- return {"job":next,"timing":timing}
+ next["brittle"]=clampi(int(job["brittle"])+int(profile.get("brittle",0 if timing=="early" else 12)),0,60)
+ next["quench"]=timing if not profile.is_empty() else ""
+ next["quench_left"]=2 if not profile.is_empty() else 0
+ return {"job":next,"timing":timing,"good":not profile.is_empty()}
 
 func settle(farm: Node,scrap: bool=false) -> bool:
  var job:=draft(farm)

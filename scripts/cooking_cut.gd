@@ -3,6 +3,7 @@ extends Control
 signal finished(score: int)
 
 const Worktop := preload("res://scripts/cooking_worktop.gd")
+const Contact := preload("res://scripts/model_contact.gd")
 const CUT_SOUND := preload("res://assets/audio/harvest_soft.wav")
 const LIMIT := 22.
 const COUNT := 4
@@ -87,7 +88,9 @@ func strike() -> void:
 func _slice_landed() -> void:
  var piece:=gathered[COUNT-1-cuts]
  var angle:=float(cuts)*1.8
- var plate:=RECEIVE+Vector3(.44*cos(angle),.217+.032*cuts,.41*sin(angle))
+ var turn:=Vector3(.02*sin(angle),angle,PI*.50)
+ var edge: AABB=Transform3D(Basis.from_euler(turn)*Basis.from_scale(Vector3.ONE*.81),Vector3.ZERO)*Contact.bounds(piece)
+ var plate:=RECEIVE+Vector3(.31*cos(angle),.066+.042*cuts-edge.position.y,.32*sin(angle))
  cuts+=1
  total+=last_points
  feedback="切得整齐" if last_points==100 else ("已切开" if last_points>=62 else "偏离标线")
@@ -96,8 +99,10 @@ func _slice_landed() -> void:
  guide.position.x=target_x()
  var settle:=create_tween()
  settle.tween_property(piece,"position",piece.position+Vector3(.20,.24,0),.12).set_trans(Tween.TRANS_CUBIC)
- settle.tween_property(piece,"position",plate,.27).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
- settle.parallel().tween_property(piece,"rotation",Vector3(0.,angle,PI*.50),.27)
+ settle.tween_property(piece,"position",Vector3(plate.x,1.03,plate.z),.16).set_trans(Tween.TRANS_SINE)
+ settle.parallel().tween_property(piece,"rotation",turn,.16)
+ settle.parallel().tween_property(piece,"scale",Vector3.ONE*.81,.16)
+ settle.tween_property(piece,"position",plate,.13).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
  queue_redraw()
 
 func _finish() -> void:

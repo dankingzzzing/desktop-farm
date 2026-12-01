@@ -41,18 +41,22 @@ func setup(land: Node3D):
   if absf(x+1.)<.17:continue
   _box(Vector3(x,2.257,-.74),Vector3(.013,.012,1.16),wood)
  _box(Vector3(0,.57,-.61),Vector3(2.94,.91,.83),sage)
- _box(Vector3(0,1.05,-.60),Vector3(3.08,.10,.97),milk)
+ # Four counter pieces make room for the inset basin.
+ _box(Vector3(-.445,1.05,-.60),Vector3(2.19,.10,.97),milk)
+ _box(Vector3(1.385,1.05,-.60),Vector3(.31,.10,.97),milk)
+ _box(Vector3(.94,1.05,-.990),Vector3(.58,.10,.19),milk)
+ _box(Vector3(.94,1.05,-.240),Vector3(.58,.10,.25),milk)
  for x in [-.96,0.,.96]:
   _box(Vector3(x,.57,-.179),Vector3(.88,.72,.035),wood)
   _box(Vector3(x,.68,-.145),Vector3(.19,.035,.045),iron)
- for z in [-.82,-.42]:
-  _cylinder(Vector3(-.93,1.116,z),.18,.018,iron)
+ for x in [-.94,-.47]:_cylinder(Vector3(x,1.116,-.60),.201,.025,iron)
  _vessel(Vector3(-.94,1.13,-.60),.27,.33,terracotta)
  _cylinder(Vector3(-.94,1.153,-.60),.198,.018,iron)
  for side in [-1,1]:_box(Vector3(-.94+side*.30,1.31,-.60),Vector3(.15,.055,.10),iron)
- _box(Vector3(.94,1.112,-.63),Vector3(.63,.02,.56),iron)
  _box(Vector3(.94,1.055,-.63),Vector3(.49,.025,.43),iron)
  for side in [-1.,1.]:
+  _box(Vector3(.94+side*.291,1.11,-.63),Vector3(.044,.02,.552),iron)
+  _box(Vector3(.94,1.11,-.63+side*.246),Vector3(.587,.02,.053),iron)
   _box(Vector3(.94+side*.263,1.107,-.63),Vector3(.037,.10,.50),stone)
   _box(Vector3(.94,1.107,-.63+side*.232),Vector3(.55,.10,.037),stone)
  _cylinder(Vector3(1.18,1.26,-.95),.024,.28,iron)
@@ -108,7 +112,7 @@ func tick(delta: float=0.):
  if busy!=_busy:_busy=busy;steam.emitting=busy;chimney_smoke.emitting=busy
  steam.speed_scale=0. if Farm.paused else 1.;chimney_smoke.speed_scale=steam.speed_scale
  if not Farm.paused:_cook_clock+=delta
- lid.rotation.z=lerp_angle(lid.rotation.z,-.72 if busy else -PI*.5,.12)
+ lid.rotation.z=lerp_angle(lid.rotation.z,-.22 if busy else -PI*.5,.12)
  spoon.rotation.y=_cook_clock*1.5 if busy else .35
  spoon.rotation.z=.18+sin(_cook_clock*2.)*.09 if busy else .15
  flame.visible=busy;soup.visible=busy;spoon.visible=busy;simmering.visible=busy;prep.visible=busy
@@ -143,7 +147,8 @@ func _details():
  c.mount(self)
 
 func _cookware():
- lid=Node3D.new();lid.name="HingedPotLid";add_child(lid);lid.position=Vector3(-1.19,1.45,-.60);lid.rotation.z=-PI*.5
+ lid=Node3D.new();lid.name="HingedPotLid";add_child(lid);lid.position=Vector3(-1.209,1.45,-.60);lid.rotation.z=-PI*.5
+ _cylinder(Vector3(-1.211,1.439,-.60),.035,.052,world.material("kitchen_lid_hinge",Color("726650")))
  var c=preload("res://scripts/mesh_craft.gd").new();c.egg(Vector3(0,.25,0),Vector3(.045,.55,.55),"PotLid",Color("e4d9bb"));c.egg(Vector3(-.04,.25,0),Vector3(.07,.09,.09),"LidHandle",Color("97794f"));c.mount(lid)
  soup=_cylinder(Vector3(-.94,1.405,-.60),.225,.016,world.material("warm_soup",Color("cfaa67")))
  simmering=Node3D.new();simmering.name="IngredientsInActualPot";simmering.position=Vector3(-.94,1.42,-.60);add_child(simmering)

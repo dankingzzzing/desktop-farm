@@ -11,6 +11,9 @@ const DECK := Rect2(-2.36,-1.86,4.72,4.05)
 const BENCH := Vector3(0,.92,-.50)
 const ANVIL_SURFACE := .921
 const HEARTH_SURFACE := .705
+const FURNACE_AXIS := -1.59
+const FURNACE_TIP := -1.345
+const FURNACE_APPROACH := .55
 const SIGHT := Vector3(.0,.94,-.65)
 const CLOSE_VIEW := Vector3(.0,2.83,2.70)
 const FIRE_VIEW := Vector3(-1.41,2.33,2.17)
@@ -19,7 +22,8 @@ const QUENCH_VIEW := Vector3(1.32,2.38,2.14)
 const QUENCH_SIGHT := Vector3(1.38,.82,-.89)
 const HAMMER_REST := Vector3(.96,.82,.09)
 const OVEN := Vector3(-1.59,.64,-1.02)
-const FIRING_REST := Vector3(-1.32,.748,-.60)
+const TRANSFER_HEIGHT := 1.54
+const HAMMER_FACE := Vector3(-.22,.49,0)
 const SWING_PERIOD := .40
 const FRENZY_PERIOD := .25
 const WATER := Vector3(1.59,.67,-1.17)
@@ -28,7 +32,8 @@ const Picker := preload("res://scripts/prop_picker.gd")
 const WALLS := [
  Rect2(-2.33,-1.99,4.66,.17),Rect2(-2.36,-1.78,.17,3.80),Rect2(2.19,-1.78,.17,3.80),
  Rect2(-2.19,1.91,1.16,.19),Rect2(1.03,1.91,1.16,.19),
- Rect2(-.91,-.83,1.82,.68),Rect2(-2.12,-1.70,1.04,1.25),Rect2(1.19,-1.61,.85,.88)
+ Rect2(-.91,-.83,1.82,.68),Rect2(-2.12,-1.70,1.04,1.25),Rect2(1.19,-1.61,.85,.88),
+ Rect2(.65,-.05,.44,.27),Rect2(-1.61,-.34,.69,.43)
 ]
 
 var camera: Camera3D
@@ -55,6 +60,7 @@ var _turn: Tween
 var _shape_bounds := AABB()
 var _workpiece_mode := ""
 var _carrying := false
+var _last_contact := BENCH
 
 func build(land: Node3D) -> void:
  name="ForgeWorkshop"
@@ -184,8 +190,11 @@ func _carpentry() -> void:
    var trim:=_box(_roof,Vector3(side*1.28,2.67,-2.13+j*.53),Vector3(2.70,.035,.031),Color("7e8471"))
    trim.rotation.z=sheet.rotation.z
  _box(_roof,Vector3(0,2.93,.02),Vector3(.17,.13,4.57),FRAME)
- _box(_roof,Vector3(-1.50,2.90,-1.39),Vector3(.60,1.04,.58),Color("6f5445"))
- _box(_roof,Vector3(-1.50,3.47,-1.39),Vector3(.77,.14,.74),Color("45433e"))
+ for sign_value in [-1,1]:
+  _box(_roof,Vector3(-1.50+sign_value*.24,2.90,-1.39),Vector3(.12,1.04,.58),Color("6f5445"))
+  _box(_roof,Vector3(-1.50,2.90,-1.39+sign_value*.23),Vector3(.367,1.04,.12),Color("80604e"))
+  _box(_roof,Vector3(-1.50+sign_value*.295,3.47,-1.39),Vector3(.18,.14,.74),Color("45433e"))
+  _box(_roof,Vector3(-1.50,3.47,-1.39+sign_value*.295),Vector3(.413,.14,.15),Color("45433e"))
 
 func _hearth() -> void:
  for level in 5:
@@ -200,13 +209,11 @@ func _hearth() -> void:
   var at:=Vector3(-1.86+.10*i,.35,-1.13-.08*sin(i*1.8))
   _box(self,at,Vector3(.14,.115,.18),Color("d7733c"),.32+.15*(i%3)).rotation.y=i*.57
  var iron:=Color("53615a")
- for rail in range(3):
-  _box(self,Vector3(-1.40,.665,-1.08+.17*rail),Vector3(1.05,.035,.048),iron,0.,.48)
- for x in [-1.84,-.94]:
-  _box(self,Vector3(x,.653,-.91),Vector3(.064,.06,.45),iron,0.,.52)
-  _box(self,Vector3(x,.40,-.77),Vector3(.076,.50,.081),iron)
- _box(self,Vector3(-1.04,.447,-.48),Vector3(.067,.45,.076),iron)
- _box(self,Vector3(-1.04,.688,-.45),Vector3(.23,.037,.19),iron,0.,.48)
+ for z in [-1.03,-.73,-.37]:
+  _box(self,Vector3(FURNACE_AXIS,.673,z),Vector3(.52,.064,.061),iron,0.,.48)
+ for x in [FURNACE_AXIS-.137,FURNACE_AXIS+.137]:
+  _box(self,Vector3(x,.677,-.713),Vector3(.058,.056,.88),iron,0.,.52)
+  _box(self,Vector3(x,.384,-.37),Vector3(.074,.533,.079),iron)
  _build_bellows()
  _embers_light=_light(Vector3(-1.50,.66,-.89),Color("ffc385"),.81,2.36)
  for i in 3:
@@ -228,6 +235,12 @@ func _hearth() -> void:
  var wood:=tub.material_override.duplicate() as StandardMaterial3D
  wood.cull_mode=BaseMaterial3D.CULL_DISABLED
  tub.material_override=wood
+ var liner:=barrel.duplicate() as CylinderMesh
+ liner.top_radius=.399
+ liner.bottom_radius=.317
+ _mesh(self,liner,tub.position,Color("847656")).rotation.y=tub.rotation.y
+ var footing:=_round(self,Vector3(WATER.x,.098,WATER.z),.342,.035,FRAME)
+ footing.name="QuenchTubBase"
  for height in [.279,.685]:
   var hoop:=TorusMesh.new()
   hoop.inner_radius=.318 if height<.5 else .385
@@ -235,7 +248,11 @@ func _hearth() -> void:
   hoop.rings=30
   hoop.ring_segments=6
   _mesh(self,hoop,Vector3(1.59,height,-1.17),Color("495e53"),0.,.32)
- _round(self,Vector3(1.59,.647,-1.17),.387,.022,Color("599f9b"),.16,.14)
+ var surface:=_round(self,Vector3(1.59,.647,-1.17),.394,.019,Color("599f9b"),.16,.14)
+ var water_paint:=surface.material_override.duplicate() as StandardMaterial3D
+ water_paint.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+ water_paint.albedo_color=Color(.32,.60,.57,.70)
+ surface.material_override=water_paint
  for i in 5:
   var x:=1.52+.14*(i%2)
   var z:=-1.61+.19*i
@@ -317,6 +334,9 @@ func _anvil() -> void:
  for x in [-.66,.66]:
   _box(self,Vector3(x,.30,-.52),Vector3(.27,.51,.62),FRAME)
   _box(self,Vector3(x,.11,-.52),Vector3(.41,.11,.78),STONE)
+ _box(self,Vector3(.941,.377,.085),Vector3(.133,.57,.18),FRAME)
+ _box(self,Vector3(.941,.704,.085),Vector3(.295,.141,.26),CEDAR)
+ _box(self,Vector3(.77,.646,.085),Vector3(.23,.081,.18),Color("566566"),0.,.48)
  _blade=Blade.new()
  _blade.name="WorkingBlade"
  _blade.position=BENCH
@@ -392,6 +412,8 @@ func focus(enabled: bool) -> void:
  _work_light.visible=enabled
  _hammer.visible=enabled
  if not enabled:
+  if _transfer:_transfer.kill()
+  if _turn:_turn.kill()
   _blade.hide()
   _rim.hide()
   feedback.stop()
@@ -443,20 +465,20 @@ func drag_workpiece(screen: Vector2) -> void:
  var origin:=camera.project_ray_origin(screen)
  var ray:=camera.project_ray_normal(screen)
  if absf(ray.y)<.0001:return
- var height:=BENCH.y+.25
+ var height:=TRANSFER_HEIGHT
  var point:=to_local(origin+ray*((to_global(Vector3(0,height,0)).y-origin.y)/ray.y))
  _carrying=true
- _blade.position=Vector3(clampf(point.x,-1.96,1.96),height,clampf(point.z,-1.51,.66))
+ _blade.position=Vector3(clampf(point.x,-1.96,1.96),height,clampf(point.z,-1.31,.66))
  _blade.rotation=Vector3(.07,0.,-.13)
  _blade.scale=Vector3.ONE*.82
  _rim.hide()
 
 func _bench_scale() -> float:
- return minf(.94,minf(2.02/maxf(.1,_shape_bounds.size.x),.93/maxf(.1,_shape_bounds.size.z)))
+ return minf(.94,minf(1.80/maxf(.1,_shape_bounds.size.x),.68/maxf(.1,_shape_bounds.size.z)))
 
 func _bench_position(fit: float) -> Vector3:
  var middle:=_shape_bounds.get_center()
- return Vector3(BENCH.x-middle.x*fit,ANVIL_SURFACE-_shape_bounds.position.y*fit+.014,BENCH.z-middle.z*fit)
+ return Vector3(BENCH.x-middle.x*fit,ANVIL_SURFACE-_shape_bounds.position.y*fit+.003,BENCH.z-middle.z*fit)
 
 func _oriented_bounds(tilt: Vector3,fit: float) -> AABB:
  return Transform3D(Basis.from_euler(tilt).scaled(Vector3.ONE*fit),Vector3.ZERO)*_shape_bounds
@@ -465,24 +487,35 @@ func place_workpiece(mode: String="") -> void:
  if _transfer and _transfer.is_valid():_transfer.kill()
  if _turn and _turn.is_valid():_turn.kill()
  _carrying=false
+ var prior:=_workpiece_mode
  _workpiece_mode=mode
  var tilt:=Vector3.ZERO
  var shrink:=_bench_scale()
  var destination:=_bench_position(shrink)
  if mode=="heat":
-  destination=FIRING_REST
-  tilt=Vector3(.0,2.39,-.055)
-  shrink=minf(.72,1.64/maxf(.1,_shape_bounds.size.x))
-  destination.y=HEARTH_SURFACE-_oriented_bounds(tilt,shrink).position.y+.012
+  tilt=Vector3(0.,PI*.5,0.)
+  shrink=minf(.73,minf(1.53/maxf(.10,_shape_bounds.size.x),.219/maxf(.1,_cross_radius())))
+  var extent:=_oriented_bounds(tilt,shrink)
+  destination=Vector3(FURNACE_AXIS-extent.get_center().x,HEARTH_SURFACE-extent.position.y+.004,FURNACE_TIP-extent.position.z)
  elif mode=="quench":
-  tilt=Vector3(0.,.20,-.74)
-  shrink=minf(.65,.87/maxf(.1,_shape_bounds.size.z))
-  var point:=Vector3(lerpf(_shape_bounds.position.x,_shape_bounds.end.x,.82),0.,0.)
-  destination=WATER+Vector3(-.025,-.029,.13)-Basis.from_euler(tilt)*(point*shrink)
- _transfer=create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
- _transfer.tween_property(_blade,"position",destination,.20)
- _transfer.tween_property(_blade,"rotation",tilt,.20)
- _transfer.tween_property(_blade,"scale",Vector3.ONE*shrink,.20)
+  tilt=Vector3(0.,0.,-.61)
+  shrink=minf(.60,.33/maxf(.1,_shape_bounds.size.z))
+  var tip:=Vector3(_shape_bounds.end.x,0.,_shape_bounds.get_center().z)
+  destination=WATER+Vector3(.095,-.109,0.)-Basis.from_euler(tilt)*(tip*shrink)
+ if prior=="" and mode=="" and _blade.position.is_equal_approx(destination) and _blade.rotation.is_equal_approx(tilt):
+  _rim.show()
+  _hammer.show()
+  return
+ _transfer=create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+ if prior=="heat":
+  _transfer.tween_property(_blade,"position:z",_blade.position.z+FURNACE_APPROACH,.11)
+ var reach:=destination+(Vector3.BACK*FURNACE_APPROACH if mode=="heat" else Vector3.ZERO)
+ _transfer.tween_property(_blade,"position:y",TRANSFER_HEIGHT,.12)
+ _transfer.tween_property(_blade,"position",Vector3(reach.x,TRANSFER_HEIGHT,reach.z),.18)
+ _transfer.parallel().tween_property(_blade,"rotation",tilt,.18)
+ _transfer.parallel().tween_property(_blade,"scale",Vector3.ONE*shrink,.18)
+ _transfer.tween_property(_blade,"position",reach,.13)
+ if mode=="heat":_transfer.tween_property(_blade,"position",destination,.12)
  _rim.visible=mode==""
  _hammer.visible=mode==""
 
@@ -491,23 +524,34 @@ func start_treatment(mode: String) -> void:
  if mode=="heat":_frame_view(FIRE_VIEW,FIRE_SIGHT)
  else:
   _frame_view(QUENCH_VIEW,QUENCH_SIGHT)
-  _steam.emitting=true
-  _water_ring.show()
-  if not Farm.muted:_steam_sound.play()
+  if _transfer:
+   _transfer.tween_callback(func():
+    _steam.emitting=true
+    _water_ring.show()
+    if not Farm.muted:_steam_sound.play())
+
+func workpiece_moving() -> bool:
+ return (_transfer and _transfer.is_running()) or (_turn and _turn.is_running())
+
+func _cross_radius() -> float:
+ return Vector2(maxf(absf(_shape_bounds.position.y),absf(_shape_bounds.end.y)),
+  maxf(absf(_shape_bounds.position.z),absf(_shape_bounds.end.z))).length()
 
 func turn_workpiece() -> bool:
- if _turn and _turn.is_running():return false
+ if workpiece_moving():return false
  var step:=0. if _blade.rotation.x>1.5 else PI
  var tilt: Vector3=_blade.rotation
  tilt.x=step
  var fit: float=_blade.scale.x
- var landing:=HEARTH_SURFACE-_oriented_bounds(tilt,fit).position.y+.012
- var cross_section:=Vector2(maxf(absf(_shape_bounds.position.y),absf(_shape_bounds.end.y)),maxf(absf(_shape_bounds.position.z),absf(_shape_bounds.end.z)))
- var lifted:=maxf(_blade.position.y,HEARTH_SURFACE+cross_section.length()*fit)+.14
+ var extent:=_oriented_bounds(tilt,fit)
+ var destination:=Vector3(FURNACE_AXIS-extent.get_center().x,HEARTH_SURFACE-extent.position.y+.004,FURNACE_TIP-extent.position.z)
+ var lifted:=maxf(_blade.position.y,HEARTH_SURFACE+_cross_radius()*fit)+.075
  _turn=create_tween()
+ _turn.tween_property(_blade,"position:z",_blade.position.z+FURNACE_APPROACH,.10)
  _turn.tween_property(_blade,"position:y",lifted,.10)
  _turn.tween_property(_blade,"rotation:x",step,.17).set_trans(Tween.TRANS_CUBIC)
- _turn.tween_property(_blade,"position:y",landing,.10)
+ _turn.tween_property(_blade,"position",destination+Vector3.BACK*FURNACE_APPROACH,.10)
+ _turn.tween_property(_blade,"position",destination,.10)
  return true
 
 func treatment_frame(mode: String,elapsed: float,heat: int,pressure: float=0.,surface: float=-1.) -> void:
@@ -544,13 +588,13 @@ func play_swing(landed: Callable,recovered: Callable,fast: bool) -> void:
  var period:=FRENZY_PERIOD if fast else SWING_PERIOD
  var lift:=period*.19
  var fall:=period*.31
- var top: float=_blade.position.y+_shape_bounds.end.y*_blade.scale.y
- var height:=top+.105
- var contact:=Vector3(.11,height,BENCH.z)-Basis(Vector3.BACK,-1.03)*Vector3(0,.49,0)
- hit.tween_property(_hammer,"position",Vector3(.50,maxf(1.34,top+.42),.23),lift)
- hit.parallel().tween_property(_hammer,"rotation:z",.13,lift)
+ _last_contact=_strike_point()
+ var angle:=PI*.5
+ var contact:=_last_contact-Basis(Vector3.BACK,angle)*HAMMER_FACE
+ hit.tween_property(_hammer,"position",Vector3(contact.x+.12,_last_contact.y+.49,contact.z+.16),lift)
+ hit.parallel().tween_property(_hammer,"rotation:z",.93,lift)
  hit.tween_property(_hammer,"position",contact,fall).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
- hit.parallel().tween_property(_hammer,"rotation:z",-1.03,fall).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+ hit.parallel().tween_property(_hammer,"rotation:z",angle,fall).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
  hit.tween_callback(func():
   var outcome: String=await landed.call()
   var recovery:=create_tween()
@@ -561,7 +605,33 @@ func play_swing(landed: Callable,recovered: Callable,fast: bool) -> void:
   recovery.finished.connect(recovered)
  )
 
+func _strike_point() -> Vector3:
+ var extent: AABB=_blade.transform*_shape_bounds
+ var inverse:=global_transform.affine_inverse()
+ var middle:=extent.get_center()
+ for fraction in [.69,.62,.79,.53,.41,.85,.34]:
+  var x:=clampf(lerpf(extent.position.x,extent.end.x,fraction),-.86,.86)
+  for z_offset in [0.,.12,-.12,.22,-.22]:
+   var z:=clampf(middle.z+extent.size.z*z_offset,-.81,-.23)
+   var front:=Vector3(x,extent.end.y+.03,z)
+   var back:=Vector3(x,ANVIL_SURFACE-.015,z)
+   var top:=-INF
+   for part: MeshInstance3D in _blade.find_children("*","MeshInstance3D",true,false):
+    if not part.mesh or not part.is_visible_in_tree():continue
+    var local:=inverse*part.global_transform
+    var to_mesh:=local.affine_inverse()
+    var start:=to_mesh*front
+    var end:=to_mesh*back
+    if part.get_aabb().grow(.002).intersects_segment(start,end)==null:continue
+    var triangles:=part.mesh.get_faces()
+    for i in range(0,triangles.size(),3):
+     var hit: Variant=Geometry3D.segment_intersects_triangle(start,end,triangles[i],triangles[i+1],triangles[i+2])
+     if hit!=null:top=maxf(top,(local*hit).y)
+   if is_finite(top):return Vector3(x,top,z)
+ return Vector3(0,ANVIL_SURFACE,BENCH.z)
+
 func impact(outcome: String,fast: bool) -> void:
+ feedback.position=_last_contact+Vector3.UP*.012
  feedback.play(outcome,Engine.max_fps)
  if _jolt and _jolt.is_valid():_jolt.kill()
  camera.v_offset=.0 if fast else (.013 if outcome=="crit" else .006)

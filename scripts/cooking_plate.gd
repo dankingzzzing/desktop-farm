@@ -4,17 +4,17 @@ signal finished(score: int)
 
 const Worktop := preload("res://scripts/cooking_worktop.gd")
 const Tools := preload("res://scripts/cooking_tools.gd")
+const Contact := preload("res://scripts/model_contact.gd")
 const LIMIT := 32.
 const DISH := Vector3(-1.18,.174,.35)
-const FOOD_Y := .248
-const SOURCE_Y := .319
-const RADIUS := 1.38
+const SOURCE_Y := .376
 const INK := Color("fff1d5")
 var items: Array=[]
 var recipe := ""
 var method := ""
 var worktop: SubViewportContainer
 var dishes: Array[Node3D]=[]
+var bounds: Array[AABB]=[]
 var layout: Array[Vector3]=[]
 var landed: Dictionary={}
 var landing_tweens: Dictionary={}
@@ -36,7 +36,6 @@ func _ready() -> void:
  worktop.board(Vector3(2.62,.237,.43),Vector2(3.17,2.28))
  for i in items.size():
   var angle: float=-PI*.50+TAU*float(i)/float(items.size())
-  layout.append(Vector3(DISH.x+.83*cos(angle),_serving_height(),DISH.z+.78*sin(angle)*_depth()))
   var model: Node3D
   if items[i]=="beef" and recipe in ["pepper_steak","roast_beef"]:
    model=worktop.holder(Vector3.ZERO)
@@ -47,10 +46,17 @@ func _ready() -> void:
    steak.position.y=.102
   elif items[i]=="fish" and method in ["steam","fry"]:model=Tools.fish_piece(worktop,method,true)
   else:model=worktop.garnish(items[i],i)
-  var source:=tray(i)
-  model.position=source
+  var extent:=Contact.bounds(model)
+  var cap:=.45 if items.size()>4 or recipe=="moon_pie" else .62
+  var width:=maxf(extent.size.x,extent.size.z)
+  model.scale=Vector3.ONE*minf(1.,cap/maxf(.01,width))
+  bounds.append(extent)
   dishes.append(model)
-  worktop.vessel(source-Vector3.UP*.057,.41,Color("a48767"))
+  var guide_radius:=.48 if recipe=="moon_pie" else .74
+  if method=="pot":guide_radius=minf(guide_radius,.66)
+  layout.append(Vector3(DISH.x+guide_radius*cos(angle),_serving_height(i),DISH.z+guide_radius*sin(angle)*_depth()))
+  model.position=tray(i)
+  worktop.vessel(Vector3(model.position.x,.315,model.position.z),.41,Color("a48767"))
  if recipe=="moon_pie":
   var crust: MeshInstance3D=worktop.cylinder(worktop.world,DISH+Vector3.UP*.102,.69,.77,.11,Color("c38a4c"))
   crust.scale.z=.79
@@ -76,13 +82,15 @@ func _ready() -> void:
 func _depth() -> float:
  return .77 if method in ["pan","oven","fry"] else 1.
 
-func _serving_height() -> float:
- return FOOD_Y+.035 if method in ["pot","steam","fry","oven"] else FOOD_Y
+func _serving_height(index: int) -> float:
+ var bottom:=bounds[index].position.y*dishes[index].scale.y
+ var floor_y:=.181 if recipe=="moon_pie" else Tools.serving_floor(method)
+ return DISH.y+floor_y-bottom+.004
 
 func tray(index: int) -> Vector3:
  @warning_ignore("integer_division")
  var row:=index/2
- return Vector3(1.96+1.2*(index%2),SOURCE_Y,-.08+row*1.04)
+ return Vector3(1.96+1.2*(index%2),SOURCE_Y-bounds[index].position.y*dishes[index].scale.y,-.08+row*.84)
 
 func target(index: int) -> Vector2:
  return worktop.screen(layout[index])
@@ -137,12 +145,20 @@ func _pick(point: Vector2) -> void:
 
 func _drop(point: Vector2) -> void:
  var index:=held
- var on_plate: Vector3=worktop.surface(point,_serving_height())
- var rim:=Vector2(on_plate.x-DISH.x,(on_plate.z-DISH.z)/_depth())
+ var on_plate: Vector3=worktop.surface(point,_serving_height(index))
+ var shape: AABB=_footprint(index,on_plate)
+ var center:=shape.get_center()
+ var offset:=Vector2(center.x-DISH.x,center.z-DISH.z)
+ var half:=Vector2(shape.size.x,shape.size.z)*.5
+ var interior:=Vector2(.86,.72) if recipe=="moon_pie" else Tools.serving_area(method)
  var collision:=false
  for other in landed:
-  if other!=index and on_plate.distance_to(landed[other])<.48:collision=true
- if rim.length()<=RADIUS and not collision:
+  if other==index:continue
+  var existing:=_footprint(other,landed[other])
+  var existing_rect:=Rect2(Vector2(existing.position.x,existing.position.z),Vector2(existing.size.x,existing.size.z))
+  var candidate:=Rect2(Vector2(shape.position.x,shape.position.z),Vector2(shape.size.x,shape.size.z))
+  if candidate.grow(.017).intersects(existing_rect):collision=true
+ if Contact.footprint_fits(offset,half,interior,method in ["oven","fry"] and recipe!="moon_pie") and not collision:
   landed[index]=on_plate
   var landing:=create_tween()
   landing_tweens[index]=landing
@@ -150,6 +166,10 @@ func _drop(point: Vector2) -> void:
  else:_cancel_drag()
  held=-1
  done.disabled=landed.size()!=items.size()
+
+func _footprint(index: int,at: Vector3) -> AABB:
+ var item:=dishes[index]
+ return Transform3D(Basis(Vector3.UP,item.rotation.y).scaled(item.scale),at)*bounds[index]
 
 func handle_key(event: InputEventKey) -> void:
  if event.keycode in [KEY_ENTER,KEY_KP_ENTER]:_confirm()

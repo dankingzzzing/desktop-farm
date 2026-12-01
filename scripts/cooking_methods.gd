@@ -43,6 +43,7 @@ var start_quality := 0.
 var target_spices: Dictionary = {}
 var doses: Dictionary = {}
 var timing_losses := 0
+var late_additions := 0.
 
 static func preferred(recipe_key: String) -> String:
  match recipe_key:
@@ -82,6 +83,10 @@ func load_food() -> bool:
  covered=false
  start_quality=_temperature_quality()
  return true
+
+func note_addition() -> void:
+ var progress:=maxf(cooked.x,cooked.y) if mode=="pan" else completion()
+ late_additions+=maxf(0.,progress-.35)
 
 func add_spice(id: String) -> bool:
  if not doses.has(id) or int(doses[id])>=6:return false
@@ -157,7 +162,7 @@ func _doneness(face: float) -> float:
 func grade() -> Dictionary:
  var doneness:=_doneness(cooked.x)
  if mode=="pan":doneness=minf(doneness,_doneness(cooked.y))
- doneness=clampf(doneness-scorch*.34,0.,1.)
+ doneness=clampf(doneness-scorch*.34-minf(.36,late_additions*.20),0.,1.)
  var handling:=1.
  match mode:
   "pan":handling=clampf(completion()/.9-maxi(0,moves-5)*.035,0.,1.)

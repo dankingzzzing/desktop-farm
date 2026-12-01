@@ -2,6 +2,7 @@ extends Node
 
 const Steps=preload("res://scripts/cooking_steps.gd")
 const Methods=preload("res://scripts/cooking_methods.gd")
+const ToolRack=preload("res://scripts/cooking_tool_rack.gd")
 var steps: Control
 const Gear=preload("res://scripts/fishing_progress.gd")
 const Art=preload("res://scripts/cartoon_art.gd")
@@ -27,7 +28,7 @@ var cook_button: Button
 var book_tab: Button
 var batch=1
 var method := ""
-var method_buttons: Dictionary={}
+var rack: ToolRack
 var pantry_group="all"
 var pantry_tabs: HBoxContainer
 var selected: Dictionary={}
@@ -55,7 +56,15 @@ func build(owner_hud: CanvasLayer):
  hud.button(tabs,"溪谷实验台",func():hud.lab_ui.open(),"",Vector2(146,44))
  status=hud.text(box,"",16,hud.GREEN)
  status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
- var experiment=HBoxContainer.new();experiment.add_theme_constant_override("separation",16);experiment.size_flags_vertical=Control.SIZE_EXPAND_FILL;box.add_child(experiment);pages.append(experiment)
+ var bench:=VBoxContainer.new()
+ bench.add_theme_constant_override("separation",12)
+ bench.size_flags_vertical=Control.SIZE_EXPAND_FILL
+ box.add_child(bench)
+ pages.append(bench)
+ rack=ToolRack.new()
+ rack.picked.connect(_select_method)
+ bench.add_child(rack)
+ var experiment=HBoxContainer.new();experiment.add_theme_constant_override("separation",16);experiment.size_flags_vertical=Control.SIZE_EXPAND_FILL;bench.add_child(experiment)
  var left=VBoxContainer.new();left.size_flags_horizontal=Control.SIZE_EXPAND_FILL;experiment.add_child(left)
  hud.text(left,"选些食材",23);hud.text(left,"至少两种，每份用量由你决定。",16,hud.MUTED)
  pantry_tabs=HBoxContainer.new();pantry_tabs.add_theme_constant_override("separation",6);left.add_child(pantry_tabs)
@@ -63,7 +72,7 @@ func build(owner_hud: CanvasLayer):
   var id: String=spec[0];var b=hud.button(pantry_tabs,spec[1],func():pantry_group=id;refresh(true),"",Vector2(98,32));b.name="PantryFilter_"+id;b.add_theme_font_size_override("font_size",16)
  var shelf=ScrollContainer.new();shelf.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;shelf.size_flags_vertical=Control.SIZE_EXPAND_FILL;left.add_child(shelf)
  pantry=GridContainer.new();pantry.columns=2;pantry.add_theme_constant_override("h_separation",10);pantry.add_theme_constant_override("v_separation",8);shelf.add_child(pantry)
- var right=hud.panel(experiment,Vector2(370,440))
+ var right=hud.panel(experiment,Vector2(370,331))
  var column:=VBoxContainer.new()
  right.add_child(column)
  pot_controls=VBoxContainer.new()
@@ -74,29 +83,6 @@ func build(owner_hud: CanvasLayer):
  var bowl=HBoxContainer.new();pot.add_child(bowl);Art.picture(bowl,"veg_soup",Vector2(64,64))
  pot_title=hud.text(bowl,"今天试什么？",23);pot_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  pot_rows=GridContainer.new();pot_rows.columns=2;pot_rows.add_theme_constant_override("h_separation",8);pot_rows.add_theme_constant_override("v_separation",8);pot_rows.size_flags_vertical=Control.SIZE_EXPAND_FILL;pot.add_child(pot_rows)
- var tools:=GridContainer.new()
- tools.columns=2
- tools.add_theme_constant_override("h_separation",6)
- tools.add_theme_constant_override("v_separation",4)
- pot.add_child(tools)
- var group:=ButtonGroup.new()
- for key in Methods.ORDER:
-  var id: String=key
-  var spec: Dictionary=Methods.TOOLS[id]
-  var button: Button=hud.button(tools,"%s · %s"%[spec["name"],spec["tool"]],_select_method.bind(id),"",Vector2(158,33))
-  button.name="CookMethod_"+id
-  button.toggle_mode=true
-  button.button_group=group
-  button.add_theme_font_size_override("font_size",15)
-  button.add_theme_color_override("font_pressed_color",Color("365744"))
-  button.add_theme_color_override("font_hover_pressed_color",Color("365744"))
-  var pressed: StyleBoxFlat=hud.style(Color("d6e3c8"),9,Color("9fb78f"))
-  pressed.shadow_size=0
-  pressed.content_margin_top=3
-  pressed.content_margin_bottom=3
-  button.add_theme_stylebox_override("pressed",pressed)
-  button.tooltip_text=spec["hint"]
-  method_buttons[id]=button
  pot_hint=hud.text(pot,"",16,hud.MUTED);pot_hint.custom_minimum_size.x=320;pot_hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
  quality_toggle=hud.button(pot,"食材选择：先用普通品质",func():Farm.cooking_best=not Farm.cooking_best;refresh(true),"",Vector2(320,34));quality_toggle.name="CookingQualityPolicy"
  var batch_row=HBoxContainer.new();pot.add_child(batch_row);hud.text(batch_row,"份数",17)
@@ -194,6 +180,7 @@ func refresh(force: bool=false):
  if moon_order_button.visible:
   moon_order_button.text="回信箱装车" if Farm.moon_story.meal_ready(Farm) else "查看月亮订单"
  var busy=not Farm.kitchen_data.is_empty()
+ rack.available=not busy
  wait_box.visible=busy
  pot_controls.visible=not busy
  if busy:
@@ -224,8 +211,8 @@ func refresh(force: bool=false):
  _clear(pot_rows);pot_title.text="%d 种食材 · %d 份"%[selected.size(),batch] if not selected.is_empty() else "今天试什么？"
  for key in selected:
   var row=HBoxContainer.new();pot_rows.add_child(row);row.custom_minimum_size=Vector2(150,34);Art.picture(row,key,Vector2(26,26));hud.text(row,"%s × %d"%[Farm.PRODUCTS[key]["name"],int(selected[key])*batch],16)
- for id in method_buttons:method_buttons[id].set_pressed_no_signal(id==method)
- pot_hint.text="选一件厨具。投料比例、做法和操作共同决定出品。" if method.is_empty() else Methods.TOOLS[method]["hint"]
+ rack.choose(method)
+ pot_hint.text="点台面上的厨具，再选这锅要用的食材。" if method.is_empty() else "%s · %s"%[Methods.TOOLS[method]["tool"],Methods.TOOLS[method]["hint"]]
  var ready=not busy and not method.is_empty() and selected.size()>=2 and selected.size()<=6
  for key in selected:ready=ready and int(Farm.inventory.get(key,0))>=int(selected[key])*batch
  cook_button.disabled=not ready;cook_button.text="进入操作台 · %d 份"%batch
