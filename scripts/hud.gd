@@ -137,7 +137,10 @@ func build() -> void:
  kitchen_ui=preload("res://scripts/kitchen_ui.gd").new();add_child(kitchen_ui);kitchen_ui.build(self)
  var kitchen=button(management,"林间小厨房",func():kitchen_ui.open(),"",Vector2(190,42));kitchen.name="OpenKitchen"
  lab_ui=preload("res://scripts/lab_ui.gd").new();add_child(lab_ui);lab_ui.build(self)
- button(management,"铸剑工坊",func():get_parent().locate_forge(),"",Vector2(190,42)).name="LocateForgeWorkshop"
+ var forge_button:=button(management,"铸剑工坊",func():get_parent().locate_forge(),"",Vector2(190,42))
+ forge_button.name="LocateForgeWorkshop"
+ forge_button.icon=preload("res://scripts/forge_art.gd").icon("anvil")
+ forge_button.add_theme_constant_override("icon_max_width",24)
  plot_bubbles=preload("res://scripts/plot_status_ui.gd").new();root.add_child(plot_bubbles);plot_bubbles.setup(self)
  _toast()
  Farm.changed.connect(refresh)
@@ -605,6 +608,17 @@ func _refresh_settings() -> void:
  text(settings_body,"画面与声音",13,MUTED)
  button(settings_body,"重看开场 · 风从溪谷来",func():close_modals();get_parent().play_prologue(),"play",Vector2(450,44)).name="ReplayPrologue"
  button(settings_body,"画面：高清 / 立体光照 / 细腻抗锯齿" if Farm.quality == 1 else "画面：轻盈 / 节省功耗",func():Farm.quality=1-Farm.quality;quality_changed.emit();_refresh_settings(),"leaf",Vector2(450,44))
+ var rate_row:=HBoxContainer.new()
+ rate_row.add_theme_constant_override("separation",8)
+ settings_body.add_child(rate_row)
+ var rate_title:=text(rate_row,"帧率上限",16)
+ rate_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ rate_title.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+ for cap in Farm.FRAME_LIMITS:
+  var rate_button:=button(rate_row,"%d FPS"%cap,_set_frame_limit.bind(cap),"",Vector2(84,42))
+  rate_button.name="FrameLimit%d"%cap
+  rate_button.toggle_mode=true
+  rate_button.set_pressed_no_signal(Farm.frame_limit==cap)
  button(settings_body,"声音：已关闭" if Farm.muted else "声音：轻轻响着",func():Farm.muted=not Farm.muted;audio_changed.emit();_refresh_settings(),"mute" if Farm.muted else "sound",Vector2(450,44))
  button(settings_body,"桌面陪伴小窗  ·  F8",func():close_modals();desktop_requested.emit(),"pin",Vector2(450,44))
  button(settings_body,"原生分辨率全屏  ·  F11",func():close_modals();fullscreen_requested.emit(),"zoom_in",Vector2(450,44))
@@ -626,6 +640,14 @@ func _refresh_settings() -> void:
  wind.drag_ended.connect(func(_changed):Farm.save_game())
  text(settings_body,"每 30 秒自动存档 · 退出时再保存一次",12,MUTED)
  button(settings_body,"保存当前进度",func():show_toast("这一刻的小牧场，已经记好了" if Farm.save_game() else "暂时没能写入存档，请检查磁盘空间"),"basket",Vector2(450,42))
+
+func _set_frame_limit(cap: int) -> void:
+ var previous:=Farm.frame_limit
+ Farm.frame_limit=cap
+ if not Farm.save_game():
+  Farm.frame_limit=previous
+  show_toast("帧率设置未写入存档，请重试。")
+ _refresh_settings()
 
 func _toast() -> void:
  toast = panel(root,Vector2(360,47))

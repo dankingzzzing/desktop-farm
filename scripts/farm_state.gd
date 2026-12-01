@@ -258,6 +258,8 @@ var weather: String = "sun"
 var weather_mode: String = "auto"
 var paused: bool = false
 var quality: int = 1
+const FRAME_LIMITS := [30,60,120]
+var frame_limit := 60
 var muted: bool = false
 var animals: Array = []
 var plots: Array = []
@@ -720,6 +722,7 @@ func ready_count() -> int:
 func save_game() -> bool:
  lots.reconcile()
  var data := {"schema":13,"dish_mail":dish_mail.data,"recipe_mastery":recipe_mastery,"inventory_lots":inventory_lots,"planting_mode":planting_mode,"plant_serial":plant_serial,"cooking_best":cooking_best,"apiary_data":apiary_data,"recipe_book":recipe_book,"cooking_trials":cooking_trials,"kitchen_data":kitchen_data,"market_data":market_data,"rabbit_breed_day":rabbit_breed_day,"progress_data":progress_data,"active_seconds":active_seconds,"market_seed":market_seed,"pen_supplies":pen_supplies,"coat_samples":coat_samples,"coins":coins,"feed":feed,"seeds":seeds,"food":food,"water":water,"minute":minute,"day":day,"weather":weather,"weather_mode":weather_mode,"quality":quality,"muted":muted,"animals":animals,"plots":plots,"inventory":inventory,"tasks":tasks,"decorations":decorations,"next_id":next_id,"selected_crop":selected_crop,"discovered_animals":discovered_animals,"discovered_crops":discovered_crops,"harvest_records":harvest_records,"discovered_coats":discovered_coats,"wild_residents":wild_residents,"delivery":delivery,"gates":gates,"rain_direction":rain_direction,"saved_at":Time.get_unix_time_from_system()}
+ data["frame_limit"]=frame_limit
  var pending := save_dir.path_join("farm.pending")
  var file := FileAccess.open(pending,FileAccess.WRITE)
  if file == null:return false
@@ -793,6 +796,10 @@ func load_game() -> bool:
   for id in animal_ids:next_id=maxi(next_id,int(id)+1)
   campaign.setup(self)
   moon_story.setup(self)
+  var old_smithy: Variant=progress_data.get("smithy")
+  var legacy_rate: Variant=old_smithy.get("fps",60) if old_smithy is Dictionary else 60
+  var rate: Variant=data.get("frame_limit",legacy_rate)
+  frame_limit=int(rate) if (rate is int or rate is float) and is_finite(float(rate)) and int(rate) in FRAME_LIMITS else 60
   smithy.setup(self)
   for a in animals:a["pet_at"] = -999.0
   lots.setup(self);cultivation.setup(self)

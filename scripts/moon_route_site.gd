@@ -361,7 +361,7 @@ func equip(hand: Node3D,forged: bool) -> void:
   sword.scale=Vector3.ONE*.31
   var infused: String=record.get("giant","")
   var color: Color=Farm.smithy.tint(record) if not record.is_empty() else CYAN
-  sword.display("moon",int(record.get("form",2)),23,color,false,int(record.get("hits",7)),infused)
+  sword.display("moon",int(record.get("form",2)),23,color,false,int(record.get("hits",7)),infused,int(record.get("mutation",0)))
   return
  var hilt:=box(hand,Vector3(.00,-.072,.018),Vector3(.069,.19,.059),Color("594638"))
  hilt.rotation.z=-.15

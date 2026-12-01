@@ -2,22 +2,28 @@ extends RefCounted
 
 const SAVE_KEY := "smithy"
 const STORY_BLANK := "moon"
-const MAX_HITS := 12
+const FRENZY_CHARGE := 6
+const FRENZY_SECONDS := 2.65
+const HEAT_RATE := 36.
+const QUENCH_WINDOW := Vector2(.52,1.02)
+const THERMAL_LIMIT := 2.15
+const COIN_LIMIT := 9007199254740991
+const MUTATION_NAMES := ["","藤络","霜晶","蜜纹"]
 const MIN_HITS := 3
-const QUENCHES := 2
+
 const GRADES := ["D","C","B","A","S"]
 const STATS := ["sharp","body","tone"]
 const BUFF_HITS := 3
-const FPS_CAPS := [30,60,120]
+
 const OUTCOMES := ["steady","crit","chip","shatter"]
 const OUTCOME_NAMES := {"steady":"稳铸","crit":"暴击","chip":"损伤","shatter":"碎裂"}
 const OUTCOME_COLORS := {"steady":"c5d3ae","crit":"fbd588","chip":"e6a476","shatter":"ff9688"}
 const GIANTS := {
- "pumpkin":{"prefix":"瓜纹","tint":"e9a158","boost":Vector3i(0,10,7),"note":"金瓜甲片 · 韧性 +10、共鸣 +7"},
- "tomato":{"prefix":"赤玉","tint":"f0886b","boost":Vector3i(5,0,12),"note":"赤玉纹 · 锋利 +5、共鸣 +12"},
- "corn":{"prefix":"穗晶","tint":"f3d379","boost":Vector3i(10,0,6),"note":"金穗尖棱 · 锋利 +10、共鸣 +6"},
- "strawberry":{"prefix":"莓晶","tint":"eb8ea9","boost":Vector3i(0,6,12),"note":"莓晶护脊 · 韧性 +6、共鸣 +12"},
- "moonpumpkin":{"prefix":"月瓜","tint":"c7b3f4","boost":Vector3i(3,0,16),"note":"月瓜晶钩 · 锋利 +3、共鸣 +16"},
+ "pumpkin":{"forms":["南瓜锤坯","金瓜钉锤","藤冠南瓜锤","丰年王锤"],"prefix":"瓜纹","tint":"e9a158","boost":Vector3i(0,10,7),"note":"韧性 +10、共鸣 +7","lore":"厚实的瓜棱环成锤头，果梗和细藤护住铜箍，异变后会长出一圈锤钉。"},
+ "tomato":{"forms":["番茄刀坯","花萼短刀","赤藤弯刀","熟霞双萼刃"],"prefix":"赤玉","tint":"f0886b","boost":Vector3i(5,0,12),"note":"锋利 +5、共鸣 +12","lore":"透红弯刀沿着果皮弧线收锋，绿色花萼围住短柄。"},
+ "corn":{"forms":["玉米枪坯","甜穗短枪","金穗长枪","千粒芒枪"],"prefix":"穗晶","tint":"f3d379","boost":Vector3i(10,0,6),"note":"锋利 +10、共鸣 +6","lore":"金色穗粒排列成枪头，草叶护住杆颈，异变时尖芒进一步伸展。"},
+ "strawberry":{"forms":["莓心匕坯","莓花匕首","赤籽心刃","糖露双叶匕"],"prefix":"莓晶","tint":"eb8ea9","boost":Vector3i(0,6,12),"note":"韧性 +6、共鸣 +12","lore":"心形莓刃上点缀果籽，短柄以嫩叶护手，晶化时边缘像裹了糖霜。"},
+ "moonpumpkin":{"forms":["月瓜镰坯","弯月果镰","星藤镰","月轮收获镰"],"prefix":"月瓜","tint":"c7b3f4","boost":Vector3i(3,0,16),"note":"锋利 +3、共鸣 +16","lore":"淡紫镰锋向内回弯，月瓜的细藤一路缠到柄尾。"},
 }
 const MEALS := {
  "pumpkin_soup":{"note":"每锤应力少增 4，基础碎裂率最多降低 6 个百分点","shock":-4,"shatter":-6},
@@ -41,47 +47,60 @@ const STOCK := {
 var rng := RandomNumberGenerator.new()
 
 func setup(farm: Node) -> void:
- var raw: Variant = farm.progress_data.get(SAVE_KEY)
- var saved: Dictionary = raw if raw is Dictionary else {}
- var source: Variant = saved.get("draft")
- var draft: Dictionary = {}
+ var raw: Variant=farm.progress_data.get(SAVE_KEY)
+ var saved: Dictionary=raw if raw is Dictionary else {}
+ var draft: Dictionary={}
+ var source: Variant=saved.get("draft")
  if source is Dictionary:
-  var id: String = str(source.get("id",""))
-  if STOCK.has(id) and (id != STORY_BLANK or story_available(farm)):
-   draft = {"id":id,"heat":_number(source,"heat",74,100),"strain":_number(source,"strain",0,100),
-    "hits":_number(source,"hits",0,MAX_HITS),"quenches":_number(source,"quenches",QUENCHES,QUENCHES)}
-   var base: Vector3i = STOCK[id]["base"]
-   for index in STATS.size():
-    draft[STATS[index]] = _number(source,STATS[index],base[index],100)
-   draft["giant"] = _known(source,"giant",GIANTS)
-   draft["meal"] = _known(source,"meal",MEALS)
-   draft["meal_left"] = _number(source,"meal_left",0,BUFF_HITS) if draft["meal"]!="" else 0
-   draft["quote"] = _number(source,"quote",0,1000)
-   var last: String = String(source.get("last",""))
-   draft["last"] = last if last in OUTCOMES else ""
- var saved_book: Variant = saved.get("book")
- var book: Dictionary = {}
+  var id:=_known(source,"id",STOCK)
+  if id!="" and (id!=STORY_BLANK or story_available(farm)):
+   draft=_new_job(id)
+   for key in STATS+["heat","strain","brittle","soaks","charge","mutation","meal_left"]:
+    var limit: int={"brittle":60,"soaks":5,"charge":FRENZY_CHARGE,"mutation":3,"meal_left":BUFF_HITS}.get(key,100)
+    draft[key]=clampi(_number(source,key,draft[key]),0,limit)
+   draft["hits"]=_number(source,"hits")
+   draft["quote"]=mini(_number(source,"quote"),COIN_LIMIT)
+   draft["giant"]=_known(source,"giant",GIANTS)
+   draft["meal"]=_known(source,"meal",MEALS)
+   if draft["meal"]=="":draft["meal_left"]=0
+   var remaining: Variant=source.get("frenzy",0.)
+   if (remaining is int or remaining is float) and is_finite(float(remaining)):
+    draft["frenzy"]=clampf(float(remaining),0.,FRENZY_SECONDS)
+   var last: String=String(source.get("last",""))
+   draft["last"]=last if last in OUTCOMES else ""
+ var saved_book: Variant=saved.get("book")
+ var book: Dictionary={}
  if saved_book is Dictionary:
-  for id in STOCK:
-   var entry: Variant = saved_book.get(id)
+  for id in STOCK.keys()+GIANTS.keys():
+   var entry: Variant=saved_book.get(id)
    if entry is Dictionary:
-    var shape := _number(entry,"form",1,3)
-    book[id] = {"id":id,"form":shape,"hits":_number(entry,"hits",[0,MIN_HITS,7,10][shape],MAX_HITS),
-     "grade":_number(entry,"grade",0,4),"value":_number(entry,"value",0,1000),"giant":_known(entry,"giant",GIANTS)}
- var cap := _number(saved,"fps",60,120)
- farm.progress_data[SAVE_KEY] = {"draft":draft,"book":book,"fps":cap if cap in FPS_CAPS else 60}
+    var shape:=clampi(_number(entry,"form",1),0,3)
+    var stock_id:=_known(entry,"id",STOCK)
+    if stock_id=="":stock_id=id if STOCK.has(id) else "iron"
+    var record: Dictionary={"id":stock_id,"form":shape,"hits":_number(entry,"hits",[0,MIN_HITS,7,10][shape]),
+     "grade":clampi(_number(entry,"grade"),0,4),"value":mini(_number(entry,"value"),COIN_LIMIT),
+     "giant":id if GIANTS.has(id) else _known(entry,"giant",GIANTS),"mutation":clampi(_number(entry,"mutation"),0,3)}
+    var family_id:=family(record)
+    if not book.has(family_id) or int(record["value"])>int(book[family_id]["value"]):book[family_id]=record
+ farm.progress_data[SAVE_KEY]={"draft":draft,"book":book}
 
 func _known(data: Dictionary,key: String,catalog: Dictionary) -> String:
- var id := str(data.get(key,""))
+ var id:=str(data.get(key,""))
  return id if catalog.has(id) else ""
 
-func _number(data: Dictionary,key: String,fallback: int,limit: int) -> int:
- var raw: Variant = data.get(key)
- if (raw is int or raw is float) and is_finite(float(raw)):return clampi(int(raw),0,limit)
+func _number(data: Dictionary,key: String,fallback: int=0) -> int:
+ var raw: Variant=data.get(key)
+ if raw is int:return maxi(0,raw)
+ if raw is float and is_finite(raw):return maxi(0,int(minf(raw,9.0e18)))
  return fallback
 
+func _new_job(id: String) -> Dictionary:
+ var base: Vector3i=STOCK[id]["base"]
+ return {"id":id,"heat":74,"strain":0,"brittle":0,"soaks":0,"hits":0,"sharp":base.x,"body":base.y,"tone":base.z,
+  "giant":"","meal":"","meal_left":0,"quote":0,"last":"","charge":0,"frenzy":0.,"mutation":0}
+
 func story_available(farm: Node) -> bool:
- return farm.moon_story.stage(farm) == farm.moon_story.Stage.FORGE
+ return farm.moon_story.stage(farm)==farm.moon_story.Stage.FORGE
 
 func state(farm: Node) -> Dictionary:
  return farm.progress_data[SAVE_KEY]
@@ -91,88 +110,121 @@ func draft(farm: Node) -> Dictionary:
 
 func can_begin(farm: Node,id: String) -> bool:
  if not STOCK.has(id) or not draft(farm).is_empty():return false
- if id == STORY_BLANK:return story_available(farm)
- var stock: Dictionary = STOCK[id]
- return farm.coins >= int(stock["cost"]) and (stock["item"] == "" or int(farm.inventory.get(stock["item"],0)) > 0)
+ if id==STORY_BLANK:return story_available(farm)
+ var stock: Dictionary=STOCK[id]
+ return farm.coins>=int(stock["cost"]) and (stock["item"]=="" or int(farm.inventory.get(stock["item"],0))>0)
 
 func begin(farm: Node,id: String) -> bool:
  if not can_begin(farm,id):return false
- var stock: Dictionary = STOCK[id]
- var old_inventory: Dictionary = farm.inventory.duplicate(true)
- var old_lots: Dictionary = farm.inventory_lots.duplicate(true)
- if stock["item"] != "" and farm.lots.take(stock["item"],1,1,"",false,true).is_empty():return false
- var cost: int = stock["cost"]
- var base: Vector3i = stock["base"]
- var data := state(farm)
- farm.coins -= cost
- data["draft"] = {"id":id,"heat":74,"strain":0,"hits":0,"quenches":QUENCHES,"sharp":base.x,"body":base.y,"tone":base.z,
-  "giant":"","meal":"","meal_left":0,"quote":0,"last":""}
+ var stock: Dictionary=STOCK[id]
+ var old_inventory: Dictionary=farm.inventory.duplicate(true)
+ var old_lots: Dictionary=farm.inventory_lots.duplicate(true)
+ if stock["item"]!="" and farm.lots.take(stock["item"],1,1,"",false,true).is_empty():return false
+ var cost: int=stock["cost"]
+ var data:=state(farm)
+ farm.coins-=cost
+ data["draft"]=_new_job(id)
  if not farm.save_game():
-  farm.coins += cost
-  farm.inventory = old_inventory
-  farm.inventory_lots = old_lots
-  data["draft"] = {}
+  farm.coins+=cost
+  farm.inventory=old_inventory
+  farm.inventory_lots=old_lots
+  data["draft"]={}
   return false
  farm.changed.emit()
  return true
 
 func form(job: Dictionary) -> int:
- var hits: int = job["hits"]
- if hits >= 10:return 3
- if hits >= 7:return 2
- return 1 if hits >= MIN_HITS else 0
+ var hits: int=job["hits"]
+ if hits>=10:return 3
+ if hits>=7:return 2
+ return 1 if hits>=MIN_HITS else 0
+
+func mutations(job: Dictionary) -> int:
+ var tier:=form(job)
+ @warning_ignore("integer_division")
+ return tier+maxi(0,int(job["hits"])-10)/5
+
+func next_morph(job: Dictionary) -> int:
+ var hits: int=job["hits"]
+ if hits<3:return 3
+ if hits<7:return 7
+ if hits<10:return 10
+ return hits+5-(hits-10)%5
+
+func family(job: Dictionary) -> String:
+ var fruit: String=job.get("giant","")
+ return fruit if fruit!="" and job["id"]!=STORY_BLANK else job["id"]
 
 func title(job: Dictionary) -> String:
- var shape: int = job.get("form",form(job))
- var label: String = STOCK[job["id"]]["forms"][shape]
- var giant: String = job.get("giant","")
- if giant!="":label=String(GIANTS[giant]["prefix"])+" · "+label
- return "%s +%d"%[label,int(job["hits"])]
+ var shape: int=job.get("form",form(job))
+ var line: String=family(job)
+ var names: Array=GIANTS[line]["forms"] if GIANTS.has(line) else STOCK[line]["forms"]
+ var style: int=job.get("mutation",0)
+ var adornment: String=MUTATION_NAMES[style]+" · " if style>0 else ""
+ return "%s%s +%d"%[adornment,names[shape],int(job["hits"])]
 
 func tint(job: Dictionary) -> Color:
- var metal := Color(STOCK[job["id"]]["tint"])
- var giant: String = job.get("giant","")
- return metal if giant=="" else metal.lerp(Color(GIANTS[giant]["tint"]),.68)
+ var metal:=Color(STOCK[job["id"]]["tint"])
+ var fruit: String=job.get("giant","")
+ return metal if fruit=="" else metal.lerp(Color(GIANTS[fruit]["tint"]),.80)
 
 func grade(job: Dictionary) -> int:
- var score := quality(job)
- if score >= 87:return 4
- if score >= 71:return 3
- if score >= 53:return 2
- return 1 if score >= 34 else 0
+ var score:=quality(job)
+ if score>=87:return 4
+ if score>=71:return 3
+ if score>=53:return 2
+ return 1 if score>=34 else 0
 
 func quality(job: Dictionary) -> float:
- return .42 * int(job["sharp"]) + .30 * int(job["body"]) + .28 * int(job["tone"]) - maxf(0.,int(job["strain"])-62)*.32
+ return .42*int(job["sharp"])+.30*int(job["body"])+.28*int(job["tone"])-maxf(0.,int(job["strain"])-62)*.32
+
+func multiplier(job: Dictionary) -> float:
+ var count:=float(mutations(job))
+ return 1.+count*.22+count*count*.035
 
 func price(job: Dictionary) -> int:
- if job["id"] == STORY_BLANK:return 0
- if int(job["strain"]) >= 100:return 4
- return maxi(int(job.get("quote",0)),roundi((10. + quality(job)*.67 + int(job["hits"])*2.25)*(1.+grade(job)*.09)))
+ if job["id"]==STORY_BLANK:return 0
+ if int(job["strain"])>=100:return 4
+ var base: float=(10.+quality(job)*.67+float(job["hits"])*2.8)*(1.+grade(job)*.09)
+ return maxi(int(job.get("quote",0)),roundi(minf(COIN_LIMIT,base*multiplier(job))))
 
 func finished(job: Dictionary) -> bool:
- return not job.is_empty() and int(job["hits"]) >= MIN_HITS and int(job["strain"]) < 100 and (job["id"] != STORY_BLANK or grade(job) >= 2)
+ return can_strike(job) and int(job["hits"])>=MIN_HITS and (job["id"]!=STORY_BLANK or grade(job)>=2)
 
 func can_strike(job: Dictionary) -> bool:
- return not job.is_empty() and int(job["strain"])<100 and int(job["hits"])<MAX_HITS
+ return not job.is_empty() and int(job["strain"])<100
+
+func frenzy_ready(job: Dictionary) -> bool:
+ return int(job.get("charge",0))>=FRENZY_CHARGE
+
+func is_frenzy(job: Dictionary) -> bool:
+ return float(job.get("frenzy",0.))>0.
 
 func active_meal(job: Dictionary) -> Dictionary:
  return MEALS.get(job.get("meal",""),{}) if int(job.get("meal_left",0))>0 else {}
 
-func odds(job: Dictionary) -> Dictionary:
+func odds(job: Dictionary,protected: bool=false) -> Dictionary:
  if not can_strike(job):return {}
- var heat: int = job["heat"]
- var hits: int = job["hits"]
- var ideal := heat>=60 and heat<=76
- var workable := heat>=49 and heat<=85
- var meal := active_meal(job)
- var unstable := 0 if ideal else (2 if workable else 8)
- var shatter := 0
+ var meal:=active_meal(job)
+ if protected or is_frenzy(job) or frenzy_ready(job):
+  var critical:=mini(90,56+int(meal.get("crit",0)))
+  return {"steady":100-critical,"crit":critical,"chip":0,"shatter":0}
+ var heat: int=job["heat"]
+ var hits: int=job["hits"]
+ var ideal:=heat>=60 and heat<=78
+ var workable:=heat>=48 and heat<=87
+ var unstable:=0 if ideal else (3 if workable else (17 if heat<35 else 10))
+ var shatter:=0
  if hits>=3:
-  shatter=clampi(1+roundi((hits-3)*(hits-2)/3.)+floori(maxi(0,int(job["strain"])-57)*.35)+unstable+int(meal.get("shatter",0)),0,65)
- var chip := mini(29,4+hits+unstable)
- var crit := mini(100-shatter-chip,(21 if ideal else (14 if workable else 7))+int(meal.get("crit",0)))
- var chart := {"steady":100-shatter-chip-crit,"crit":crit,"chip":chip,"shatter":shatter}
- # Any roll which would exceed the metal's strain limit counts toward the displayed break risk.
+  var step:=float(hits)-2.
+  var climb:=roundi(57.*step*step/(62.+step*step))
+  shatter=clampi(maxi(1,climb)+floori(maxi(0,int(job["strain"])-53)*.40)+unstable+
+   roundi(int(job["brittle"])*.32)+int(meal.get("shatter",0)),0,82)
+ var chip:=mini(25,4+mini(12,hits)+unstable)
+ chip=mini(100-shatter,chip)
+ var crit:=mini(100-shatter-chip,(23 if ideal else (14 if workable else 7))+int(meal.get("crit",0)))
+ var chart:={"steady":100-shatter-chip-crit,"crit":crit,"chip":chip,"shatter":shatter}
+ # The same roll shown on the board includes outcomes that would exhaust the metal.
  for outcome in ["steady","crit","chip"]:
   if int(job["strain"])+_shock(job,outcome,meal)>=100:
    chart["shatter"]+=chart[outcome]
@@ -180,69 +232,83 @@ func odds(job: Dictionary) -> Dictionary:
  return chart
 
 func _shock(job: Dictionary,outcome: String,meal: Dictionary) -> int:
- var heat: int = job["heat"]
- var base := 7 if heat>=60 and heat<=76 else (10 if heat>=49 and heat<=85 else 16)
- var shock := base+floori(int(job["hits"])*.56)+int(meal.get("shock",0))
+ var heat: int=job["heat"]
+ var base:=7 if heat>=60 and heat<=78 else (10 if heat>=48 and heat<=87 else 16)
+ var shock:=base+mini(19,floori(log(1.+float(job["hits"]))*4.))+floori(int(job["brittle"])*.11)+int(meal.get("shock",0))
  if outcome=="chip":shock+=6
  elif outcome=="crit":shock-=2
  return maxi(1,shock)
 
 func choose_outcome(chart: Dictionary,roll: int) -> String:
- var cursor := roll
+ var cursor:=roll
  for outcome in OUTCOMES:
   cursor-=int(chart[outcome])
   if cursor<=0:return outcome
  return "shatter"
 
-func preview(job: Dictionary,outcome: String="steady") -> Dictionary:
+func preview(job: Dictionary,outcome: String="steady",variant_roll: int=0,protected: bool=false) -> Dictionary:
  if not can_strike(job):return {}
- var next := job.duplicate()
- var heat: int = job["heat"]
- var meal := active_meal(job)
- next["hits"] = int(job["hits"])+1
- next["meal_left"] = maxi(0,int(job.get("meal_left",0))-1)
- next["heat"] = maxi(10,heat-(10 if outcome=="crit" else 8))
- next["strain"] = 100 if outcome=="shatter" else mini(100,int(job["strain"])+_shock(job,outcome,meal))
- next["last"] = "shatter" if next["strain"]>=100 else outcome
- if next["last"]=="shatter":return next
- var steady := heat>=60 and heat<=76
- var workable := heat>=49 and heat<=85
- var boost := Vector3i(8,6,6) if steady else (Vector3i(5,4,4) if workable else Vector3i(2,1,2))
- var bias: Vector3i = STOCK[job["id"]]["bias"]
- if workable:boost+=bias
+ var next:=job.duplicate()
+ var started:=not is_frenzy(job) and frenzy_ready(job)
+ var fast:=started or is_frenzy(job) or protected
+ var heat: int=job["heat"]
+ var meal:=active_meal(job)
+ next["hits"]=int(job["hits"])+1
+ next["soaks"]=0
+ next["meal_left"]=maxi(0,int(job.get("meal_left",0))-1)
+ next["heat"]=maxi(9,heat-(3 if fast else (10 if outcome=="crit" else 8)))
+ var shock:=_shock(job,outcome,meal)
+ next["strain"]=100 if outcome=="shatter" else mini(96 if fast else 100,int(job["strain"])+(mini(4,shock) if fast else shock))
+ next["last"]="shatter" if next["strain"]>=100 else outcome
+ if next["last"]=="shatter":
+  next["frenzy"]=0.
+  return next
+ if started:next["frenzy"]=FRENZY_SECONDS
+ if fast:next["charge"]=0
+ else:next["charge"]=mini(FRENZY_CHARGE,int(job["charge"])+(3 if outcome=="crit" else 1))
+ if mutations(next)>mutations(job):
+  var before: int=job["mutation"]
+  next["mutation"]=1+variant_roll%3 if before==0 else 1+(before+variant_roll%2)%3
+ var optimal:=heat>=60 and heat<=78
+ var usable:=heat>=48 and heat<=87
+ var boost:=Vector3i(8,6,6) if optimal else (Vector3i(5,4,4) if usable else Vector3i(2,1,2))
+ var bias: Vector3i=STOCK[job["id"]]["bias"]
+ if usable:boost+=bias
  if outcome=="crit":boost=boost*2+Vector3i(2,1,2)
  elif outcome=="chip":boost=Vector3i(maxi(1,floori(boost.x/3.)),-2,maxi(1,floori(boost.z/3.)))
- var bonus: Vector3i = meal.get("boost",Vector3i.ZERO)
+ var bonus: Vector3i=meal.get("boost",Vector3i.ZERO)
  boost+=bonus
- for index in STATS.size():
-  var key: String=STATS[index]
-  next[key]=clampi(int(job[key])+boost[index],0,100)
- var rise := 9 if outcome=="crit" else (1 if outcome=="chip" else 4)
- if job["id"]!=STORY_BLANK:next["quote"]=maxi(price(next),price(job)+rise)
+ for i in STATS.size():
+  var key: String=STATS[i]
+  next[key]=clampi(int(job[key])+boost[i],0,100)
+ if job["id"]!=STORY_BLANK:
+  var rise:=9 if outcome=="crit" else (1 if outcome=="chip" else 4)
+  next["quote"]=maxi(price(next),mini(COIN_LIMIT,price(job)+roundi(rise*multiplier(next))))
  return next
 
-func strike(farm: Node) -> bool:
- var job := draft(farm)
- var chart := odds(job)
+func strike(farm: Node,protected: bool=false) -> bool:
+ var job:=draft(farm)
+ var chart:=odds(job,protected)
  if chart.is_empty():return false
- var outcome := choose_outcome(chart,rng.randi_range(1,100))
- state(farm)["draft"]=preview(job,outcome)
+ var outcome:=choose_outcome(chart,rng.randi_range(1,100))
+ var roll:=rng.randi_range(0,179) if int(job["hits"])+1==next_morph(job) else 0
+ state(farm)["draft"]=preview(job,outcome,roll,protected)
  return true
 
 func can_apply(job: Dictionary,kind: String) -> bool:
- if job.is_empty() or int(job["strain"])>=100:return false
+ if not can_strike(job):return false
  if kind=="giant":return job.get("giant","")==""
- return kind=="meal" and can_strike(job) and job.get("meal","")==""
+ return kind=="meal" and job.get("meal","")==""
 
 func apply_supply(farm: Node,kind: String,id: String) -> bool:
- var job := draft(farm)
- if kind not in ["giant","meal"] or not can_apply(job,kind):return false
- var giant := kind=="giant"
+ var job:=draft(farm)
+ if not can_apply(job,kind):return false
+ var giant:=kind=="giant"
  if not (GIANTS if giant else MEALS).has(id):return false
- var old_inventory: Dictionary = farm.inventory.duplicate(true)
- var old_lots: Dictionary = farm.inventory_lots.duplicate(true)
+ var old_inventory: Dictionary=farm.inventory.duplicate(true)
+ var old_lots: Dictionary=farm.inventory_lots.duplicate(true)
  if farm.lots.take(id,1,1,"giant" if giant else "",false,true).is_empty():return false
- var next := job.duplicate()
+ var next:=job.duplicate()
  next[kind]=id
  if giant:
   var bonus: Vector3i=GIANTS[id]["boost"]
@@ -259,48 +325,53 @@ func apply_supply(farm: Node,kind: String,id: String) -> bool:
  farm.changed.emit()
  return true
 
-func heat(farm: Node) -> bool:
- var job := draft(farm)
- if not can_heat(job):return false
- job["heat"] = mini(100,int(job["heat"])+24)
- return true
+func can_treat(job: Dictionary,mode: String) -> bool:
+ if not can_strike(job) or is_frenzy(job):return false
+ if mode=="heat":return int(job["heat"])<96
+ return mode=="quench" and int(job["heat"])>=38 and int(job["strain"])>0
 
-func can_heat(job: Dictionary) -> bool:
- return not job.is_empty() and int(job["strain"])<100 and int(job["heat"])<=76 and int(job["hits"])<MAX_HITS
+func thermal_band(job: Dictionary,mode: String) -> Vector2:
+ if mode=="quench":return QUENCH_WINDOW
+ return Vector2(maxf(0.,(60.-float(job["heat"]))/HEAT_RATE),(78.-float(job["heat"]))/HEAT_RATE)
 
-func cool(farm: Node) -> bool:
- var job := draft(farm)
- if not can_cool(job):return false
- job["quenches"] = int(job["quenches"])-1
- job["heat"] = maxi(12,int(job["heat"])-18)
- job["strain"] = maxi(0,int(job["strain"])-26)
- return true
-
-func can_cool(job: Dictionary) -> bool:
- return not job.is_empty() and int(job["strain"])>0 and int(job["strain"])<100 and int(job["heat"])>=45 and int(job["quenches"])>0
+func temper(job: Dictionary,mode: String,elapsed: float) -> Dictionary:
+ var band:=thermal_band(job,mode)
+ var timing:="ideal" if elapsed>=band.x and elapsed<=band.y else ("early" if elapsed<band.x else "late")
+ var next:=job.duplicate()
+ if mode=="heat":
+  var heat:=clampi(int(job["heat"])+roundi(HEAT_RATE*elapsed),0,100)
+  next["heat"]=heat
+  next["brittle"]=clampi(int(job["brittle"])+maxi(0,heat-84)- (3 if timing=="ideal" else 0),0,60)
+  next["strain"]=mini(99,int(job["strain"])+maxi(0,heat-88))
+ else:
+  next["heat"]=maxi(9,int(job["heat"])-roundi(39.*elapsed))
+  var relief:=30 if timing=="ideal" else (5 if timing=="early" else 16)
+  next["strain"]=maxi(0,int(job["strain"])-maxi(2,relief-int(job["soaks"])*9))
+  next["soaks"]=mini(5,int(job["soaks"])+1)
+  next["brittle"]=clampi(int(job["brittle"])+(1 if timing=="ideal" else (4 if timing=="early" else 13)),0,60)
+ return {"job":next,"timing":timing}
 
 func settle(farm: Node,scrap: bool=false) -> bool:
- var job := draft(farm)
+ var job:=draft(farm)
  if job.is_empty() or (not scrap and not finished(job)):return false
- var story: bool = job["id"] == STORY_BLANK
+ var story: bool=job["id"]==STORY_BLANK
  if story and not story_available(farm):return false
- var data := state(farm)
- var old_book: Dictionary = data["book"].duplicate(true)
- var award := (0 if story else 4) if scrap else price(job)
+ var data:=state(farm)
+ var old_book: Dictionary=data["book"].duplicate(true)
+ var award: int=(0 if story else 4) if scrap else price(job)
  if not scrap:
-  var existing: Dictionary = data["book"].get(job["id"],{})
-  var result := {"id":job["id"],"form":form(job),"hits":job["hits"],"giant":job.get("giant",""),"grade":grade(job),"value":award}
-  var prior_form: int = existing.get("form",-1)
-  if result["form"]>prior_form or (result["form"]==prior_form and award>=int(existing.get("value",-1))):
-   data["book"][job["id"]] = result
- data["draft"] = {}
- farm.coins += award
- # The story transition saves its sword result in the same snapshot as the chapter.
- var saved: bool = farm.moon_story.finish_route(farm,"forge") if story and not scrap else farm.save_game()
+  var id: String=family(job)
+  var existing: Dictionary=data["book"].get(id,{})
+  var record:={"id":job["id"],"form":form(job),"hits":job["hits"],"giant":job["giant"],"mutation":job["mutation"],"grade":grade(job),"value":award}
+  if story or record["hits"]>int(existing.get("hits",-1)) or award>int(existing.get("value",-1)):
+   data["book"][id]=record
+ data["draft"]={}
+ farm.coins+=award
+ var saved: bool=farm.moon_story.finish_route(farm,"forge") if story and not scrap else farm.save_game()
  if not saved:
-  farm.coins -= award
-  data["draft"] = job
-  data["book"] = old_book
+  farm.coins-=award
+  data["draft"]=job
+  data["book"]=old_book
   return false
  if not (story and not scrap):farm.changed.emit()
  return true

@@ -1,12 +1,16 @@
 extends CanvasLayer
 
 const Rules := preload("res://scripts/forge_progress.gd")
+const Icons := preload("res://scripts/forge_art.gd")
+const Goods := preload("res://scripts/cartoon_art.gd")
 const PAPER := Color("faeed5")
 const MUTED := Color("b8c9ba")
 const GOLD := Color("efc482")
 const RUST := Color("fa9c82")
 const DESIGN_SIZE := Vector2(1440,810)
 const STAT_KEYS := ["sharp","body","tone","heat","strain"]
+const TOOLS := {"heat":"火炉","quench":"水槽"}
+const HOLD_DELAY := .17
 
 var active := false
 var game: Node3D
@@ -23,16 +27,28 @@ var giant_apply: Button
 var meal_apply: Button
 var giant_note: Label
 var meal_note: Label
-var cap_picker: OptionButton
-var frame_counter: Label
 var burst: Label
 var _burst_tween: Tween
-var _fps_clock := 0.
-var _prior_fps: int
+var weapon_preview: TextureRect
+var growth: Label
+var chain_panel: Control
+var chain_title: Label
+var chain_count: Label
+var chain_bar: ProgressBar
+var treatment_panel: Control
+var treatment_title: Label
+var treatment_symbol: TextureRect
+var treatment_readout: Label
+var track: Control
+var green_band: ColorRect
+var needle: ColorRect
+var pull: Button
+var tags: Dictionary = {}
 var shape_note: Label
 var pick: Dictionary = {}
 var book_title: Label
 var book: Label
+var book_scroll: ScrollContainer
 var blade_name: Label
 var element: Label
 var price: Label
@@ -49,6 +65,17 @@ var finish_button: Button
 var scrap_button: Button
 var exit_button: Button
 var _locked := false
+var _pointer := false
+var _on_button := false
+var _held_swing := false
+var _dragging := false
+var _press_origin := Vector2.ZERO
+var _press_wait := 0.
+var _queued := false
+var _treatment := ""
+var _treatment_time := 0.
+var _treatment_source: Dictionary = {}
+var _rainbow_time := 0.
 var _scrap_pending := false
 var _prior_pause: bool
 var _prior_hud: bool
@@ -74,20 +101,28 @@ func setup(owner: Node3D) -> void:
  hide()
 
 func _build() -> void:
- var header:=_panel(Vector2(24,23),Vector2(395,90))
- _line(header,"溪谷铸剑工坊",32).autowrap_mode=TextServer.AUTOWRAP_OFF
- _line(header,"点击砧上的剑坯，或点下方的锤击按钮。",16,MUTED).autowrap_mode=TextServer.AUTOWRAP_OFF
+ var header:=_panel(Vector2(24,23),Vector2(363,76))
+ var brand:=HBoxContainer.new()
+ brand.add_theme_constant_override("separation",8)
+ header.add_child(brand)
+ _image(brand,"anvil",47)
+ var heading:=VBoxContainer.new()
+ brand.add_child(heading)
+ _line(heading,"溪谷铸剑工坊",29).autowrap_mode=TextServer.AUTOWRAP_OFF
+ _line(heading,"点按落锤 · 长按连锤",15,MUTED).autowrap_mode=TextServer.AUTOWRAP_OFF
  exit_button=_key(screen,"退出工位 · Esc","ForgeExit",leave,Vector2(168,44))
  exit_button.position=Vector2(1248,24)
- _build_fps()
+ _build_chain()
 
- var left:=_panel(Vector2(24,132),Vector2(307,0))
+ var left:=_panel(Vector2(24,114),Vector2(288,0))
  left_heading=_line(left,"坯料与锻造记录",24)
  choices=VBoxContainer.new()
  choices.add_theme_constant_override("separation",6)
  left.add_child(choices)
  for key in Rules.STOCK:
   pick[key]=_key(choices,"","ForgePick_"+key,_begin.bind(key),Vector2(0,50))
+  pick[key].icon=Icons.icon(key)
+  pick[key].alignment=HORIZONTAL_ALIGNMENT_LEFT
  odds_board=GridContainer.new()
  odds_board.name="ForgeOdds"
  odds_board.columns=2
@@ -98,28 +133,45 @@ func _build() -> void:
   var tile:=PanelContainer.new()
   tile.size_flags_horizontal=Control.SIZE_EXPAND_FILL
   var frame:=_flat(Color("344741"),7)
-  frame.content_margin_left=10.
-  frame.content_margin_right=10.
+  frame.content_margin_left=6.
+  frame.content_margin_right=6.
   frame.content_margin_top=5.
   frame.content_margin_bottom=6.
   tile.add_theme_stylebox_override("panel",frame)
   odds_board.add_child(tile)
+  var result_row:=HBoxContainer.new()
+  result_row.add_theme_constant_override("separation",4)
+  tile.add_child(result_row)
+  _image(result_row,outcome,26)
   var content:=VBoxContainer.new()
   content.add_theme_constant_override("separation",1)
-  tile.add_child(content)
-  _line(content,Rules.OUTCOME_NAMES[outcome],15,MUTED)
+  result_row.add_child(content)
+  _line(content,Rules.OUTCOME_NAMES[outcome],15,MUTED).autowrap_mode=TextServer.AUTOWRAP_OFF
   odds_labels[outcome]=_line(content,"—",25,Color(Rules.OUTCOME_COLORS[outcome]))
+  odds_labels[outcome].autowrap_mode=TextServer.AUTOWRAP_OFF
  _build_supplies(left)
  left.add_child(HSeparator.new())
  book_title=_line(left,"",19,GOLD)
- book=_line(left,"",16,MUTED)
- book.custom_minimum_size.y=43.
+ book_scroll=ScrollContainer.new()
+ book_scroll.custom_minimum_size.y=118.
+ book_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+ left.add_child(book_scroll)
+ book=_line(book_scroll,"",16,MUTED)
+ book.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  shape_note=_line(left,"",16,MUTED)
 
- var right:=_panel(Vector2(1050,98),Vector2(366,544))
- blade_name=_line(right,"",26)
+ var right:=_panel(Vector2(1109,104),Vector2(307,0))
+ var weapon:=HBoxContainer.new()
+ weapon.add_theme_constant_override("separation",7)
+ right.add_child(weapon)
+ weapon_preview=_image(weapon,"anvil",54)
+ weapon_preview.name="ForgeWeaponPreview"
+ blade_name=_line(weapon,"",22)
+ blade_name.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ blade_name.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
  element=_line(right,"",18,GOLD)
- price=_line(right,"",32)
+ price=_line(right,"",28)
+ growth=_line(right,"",16,MUTED)
  right.add_child(HSeparator.new())
  for i in STAT_KEYS.size():
   var key: String=STAT_KEYS[i]
@@ -135,7 +187,7 @@ func _build() -> void:
   right.add_child(gauge)
   bars[key]=gauge
  lore=_line(right,"",16,MUTED)
- lore.custom_minimum_size.y=57
+ lore.custom_minimum_size.y=46
  forecast=_line(right,"",17,GOLD)
  forecast.custom_minimum_size.y=66
 
@@ -146,16 +198,30 @@ func _build() -> void:
  heat_button=_key(controls,"回炉","ForgeHeat",_heat,Vector2(104,42))
  cool_button=_key(controls,"淬火","ForgeCool",_cool,Vector2(119,42))
  hammer_button=_key(controls,"锤击","ForgeSwing",_swing,Vector2(116,42))
+ hammer_button.button_down.connect(_tool_down)
+ hammer_button.button_up.connect(func():_on_button=false)
  finish_button=_key(controls,"收工出售","ForgeFinish",_finish,Vector2(176,42))
  scrap_button=_key(controls,"回收坯料","ForgeScrap",_scrap,Vector2(145,42))
  action_hint=_line(footer,"",17,MUTED)
  action_hint.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
  result=_line(footer,"",18,GOLD)
  result.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+ _build_treatment()
+ for mode in TOOLS:
+  var marker:=_panel(Vector2.ZERO,Vector2(100,35))
+  var row:=HBoxContainer.new()
+  row.add_theme_constant_override("separation",3)
+  marker.add_child(row)
+  _image(row,mode,25)
+  _line(row,TOOLS[mode],16).autowrap_mode=TextServer.AUTOWRAP_OFF
+  marker.mouse_filter=Control.MOUSE_FILTER_IGNORE
+  marker.get_parent().mouse_filter=Control.MOUSE_FILTER_IGNORE
+  row.mouse_filter=Control.MOUSE_FILTER_IGNORE
+  tags[mode]=marker.get_parent()
  burst=_line(screen,"",40)
  burst.mouse_filter=Control.MOUSE_FILTER_IGNORE
  burst.name="ForgeBurst"
- burst.position=Vector2(510,124)
+ burst.position=Vector2(510,164)
  burst.size=Vector2(420,62)
  burst.pivot_offset=Vector2(210,31)
  burst.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
@@ -163,17 +229,52 @@ func _build() -> void:
  burst.add_theme_color_override("font_outline_color",Color("242930"))
  burst.hide()
 
-func _build_fps() -> void:
- var panel:=_panel(Vector2(928,22),Vector2(306,52))
+func _build_chain() -> void:
+ var panel:=_panel(Vector2(514,28),Vector2(412,71))
+ chain_panel=panel.get_parent()
+ chain_panel.name="ForgeFrenzy"
  var row:=HBoxContainer.new()
  row.add_theme_constant_override("separation",7)
  panel.add_child(row)
- frame_counter=_line(row,"实测 — FPS",15,MUTED)
- frame_counter.size_flags_horizontal=Control.SIZE_EXPAND_FILL
- frame_counter.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
- cap_picker=_option(row,"ForgeFPS",118)
- for cap in Rules.FPS_CAPS:cap_picker.add_item("上限 %d"%cap,cap)
- cap_picker.item_selected.connect(_set_frame_cap)
+ _image(row,"crit",27)
+ chain_title=_line(row,"连铸蓄力",19)
+ chain_title.autowrap_mode=TextServer.AUTOWRAP_OFF
+ chain_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ chain_count=_line(row,"",16,GOLD)
+ chain_count.autowrap_mode=TextServer.AUTOWRAP_OFF
+ chain_bar=ProgressBar.new()
+ chain_bar.show_percentage=false
+ chain_bar.custom_minimum_size.y=7
+ chain_bar.add_theme_stylebox_override("background",_flat(Color("4c594f"),5))
+ chain_bar.add_theme_stylebox_override("fill",_flat(Color("b1cb95"),5))
+ panel.add_child(chain_bar)
+
+func _build_treatment() -> void:
+ var panel:=_panel(Vector2(405,494),Vector2(630,138))
+ treatment_panel=panel.get_parent()
+ treatment_panel.name="ForgeTempering"
+ var row:=HBoxContainer.new()
+ row.add_theme_constant_override("separation",7)
+ panel.add_child(row)
+ treatment_symbol=_image(row,"heat",38)
+ treatment_title=_line(row,"",20)
+ treatment_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ treatment_title.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+ pull=_key(row,"取回坯料","ForgePull",_take_out,Vector2(142,40))
+ track=Panel.new()
+ track.custom_minimum_size.y=19
+ track.add_theme_stylebox_override("panel",_flat(Color("1b2822"),5))
+ panel.add_child(track)
+ green_band=ColorRect.new()
+ green_band.color=Color("72976c")
+ green_band.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ track.add_child(green_band)
+ needle=ColorRect.new()
+ needle.color=Color("ffe2a7")
+ needle.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ track.add_child(needle)
+ treatment_readout=_line(panel,"",16,MUTED)
+ treatment_panel.hide()
 
 func _build_supplies(left: VBoxContainer) -> void:
  supplies=VBoxContainer.new()
@@ -184,13 +285,13 @@ func _build_supplies(left: VBoxContainer) -> void:
  var crops:=HBoxContainer.new()
  crops.add_theme_constant_override("separation",5)
  supplies.add_child(crops)
- giant_picker=_option(crops,"ForgeGiantStock",182)
+ giant_picker=_option(crops,"ForgeGiantStock",161)
  giant_apply=_key(crops,"融入","ForgeInfuse",_use_supply.bind("giant"),Vector2(52,34))
  giant_note=_line(supplies,"",14,MUTED)
  var meals:=HBoxContainer.new()
  meals.add_theme_constant_override("separation",5)
  supplies.add_child(meals)
- meal_picker=_option(meals,"ForgeMealStock",182)
+ meal_picker=_option(meals,"ForgeMealStock",161)
  meal_apply=_key(meals,"食用","ForgeEat",_use_supply.bind("meal"),Vector2(52,34))
  meal_note=_line(supplies,"",14,MUTED)
  giant_picker.item_selected.connect(func(_index: int):_refresh_supplies(Farm.smithy.draft(Farm)))
@@ -200,6 +301,9 @@ func _option(parent: Node,id: String,width: float) -> OptionButton:
  var button:=OptionButton.new()
  button.name=id
  button.custom_minimum_size=Vector2(width,35)
+ button.fit_to_longest_item=false
+ button.clip_text=true
+ button.add_theme_constant_override("icon_max_width",21)
  button.add_theme_font_size_override("font_size",15)
  button.add_theme_stylebox_override("normal",_flat(Color("41554a"),6))
  button.add_theme_stylebox_override("hover",_flat(Color("566955"),6))
@@ -244,9 +348,25 @@ func _line(parent: Node,copy: String,point_size: int,tint: Color=PAPER) -> Label
  label.mouse_filter=Control.MOUSE_FILTER_IGNORE
  return label
 
+func _image(parent: Node,icon: String,size: float) -> TextureRect:
+ var picture:=TextureRect.new()
+ picture.texture=Icons.icon(icon)
+ picture.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+ picture.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+ picture.custom_minimum_size=Vector2.ONE*size
+ picture.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ parent.add_child(picture)
+ return picture
+
 func _key(parent: Node,copy: String,id: String,callback: Callable,extent: Vector2) -> Button:
  var button: Button=game.hud.button(parent,copy,callback,"",extent)
  button.name=id
+ var icons: Dictionary={"ForgeHeat":"heat","ForgeCool":"quench","ForgeSwing":"hammer","ForgeFinish":"sell",
+  "ForgeScrap":"scrap","ForgeExit":"return","ForgePull":"return","ForgeInfuse":"star","ForgeEat":"buff"}
+ if icons.has(id):
+  button.icon=Icons.icon(icons[id])
+  button.add_theme_constant_override("icon_max_width",23)
+  button.add_theme_constant_override("h_separation",4)
  button.add_theme_font_size_override("font_size",17)
  var shades: Dictionary={"normal":Color("46564b"),"hover":Color("61705b"),"pressed":Color("788164"),"disabled":Color("374239")}
  for state in shades:
@@ -266,10 +386,13 @@ func _fit() -> void:
  screen.position=(available-DESIGN_SIZE*zoom)*.5
  screen.scale=Vector2.ONE*zoom
 
-func enter() -> bool:
- if active or Farm.paused or game.moon_expedition.active:return false
+func enter(from_panorama: bool=false) -> bool:
+ if active or game.moon_expedition.active:return false
  var field: Node3D=game.field_control
- if not field.active or not workshop.can_use_from(field.position) or field.riding.busy() or is_instance_valid(field.held) or field._pending.is_valid():return false
+ if from_panorama:
+  if field.active:return false
+ elif not field.active or not workshop.can_use_from(field.position) or field.riding.busy() or is_instance_valid(field.held) or field._pending.is_valid():
+  return false
  if game.fishing.stage!=game.fishing.Stage.IDLE:return false
  game.hud.close_modals()
  game.hud.toast.hide()
@@ -278,7 +401,6 @@ func enter() -> bool:
  _prior_field=field.visible
  _prior_weather=game.weather_fx.visible
  _prior_rain_audio=game.weather_fx.rain_audio.stream_paused
- _prior_fps=Engine.max_fps
  Farm.paused=true
  field.hide()
  game.weather_fx.hide()
@@ -290,24 +412,27 @@ func enter() -> bool:
  _scrap_pending=false
  show()
  _fit()
- _fps_clock=1.
- var cap: int=Farm.smithy.state(Farm)["fps"]
- cap_picker.select(Rules.FPS_CAPS.find(cap))
- Engine.max_fps=cap
  set_process(true)
  _refill_supplies()
  _notice("剑坯会保存，回来可以接着锻打。" if not Farm.smithy.draft(Farm).is_empty() else "先从左边选一块坯料。")
  _refresh()
+ if not Farm.smithy.draft(Farm).is_empty():
+  workshop.place_workpiece()
+  if Farm.smithy.is_frenzy(Farm.smithy.draft(Farm)):workshop.workpiece_prism(true,randf_range(0.,TAU))
  return true
 
 func leave() -> void:
  if not active or _locked:return
+ if _treatment!="":
+  _take_out()
+  return
  if not Farm.smithy.draft(Farm).is_empty() and not Farm.save_game():
   _notice("存档暂时写不进去。可重试退出工位。",RUST)
   return
  active=false
  set_process(false)
- Engine.max_fps=_prior_fps
+ _clear_press()
+ _rainbow_time=0.
  if _burst_tween and _burst_tween.is_valid():_burst_tween.kill()
  burst.hide()
  hide()
@@ -323,27 +448,40 @@ func leave() -> void:
  game.hud.refresh()
 
 func _process(delta: float) -> void:
- _fps_clock+=delta
- if _fps_clock<.34:return
- _fps_clock=0.
- var visible_cap: int=10 if get_window().mode==Window.MODE_MINIMIZED else Farm.smithy.state(Farm)["fps"]
- if Engine.max_fps!=visible_cap:Engine.max_fps=visible_cap
- frame_counter.text="实测 %d FPS"%Engine.get_frames_per_second()
-
-func _set_frame_cap(index: int) -> void:
- if not active:return
- var data: Dictionary=Farm.smithy.state(Farm)
- var cap: int=cap_picker.get_item_id(index)
- var old: int=data["fps"]
- if old==cap:return
- data["fps"]=cap
- if not Farm.save_game():
-  data["fps"]=old
-  cap_picker.select(Rules.FPS_CAPS.find(old))
-  _notice("帧率设置还未写入存档。",RUST)
+ var forge=Farm.smithy
+ var job: Dictionary=forge.draft(Farm)
+ _place_tags(job)
+ if not get_window().has_focus():
+  _clear_press()
   return
- Engine.max_fps=cap
- _fps_clock=1.
+ if _treatment!="":_tick_treatment(delta)
+ if forge.is_frenzy(job):
+  job["frenzy"]=maxf(0.,float(job["frenzy"])-delta)
+  _chain_status(job)
+  if not forge.is_frenzy(job):
+   _pointer=false
+   _on_button=false
+   _queued=false
+   _held_swing=true
+   _notice("狂热结束 · 查看概率，再按下锤击。")
+   _refresh()
+ _rainbow_time=maxf(0.,_rainbow_time-delta)
+ if _rainbow_time==0. and not forge.is_frenzy(job) and workshop._blade._prism_on:
+  workshop.workpiece_prism(false)
+ if (_pointer or _on_button) and not _dragging and not _held_swing:
+  _press_wait+=delta
+  if _press_wait>=HOLD_DELAY:
+   _held_swing=true
+   _request_swing(false)
+
+func _place_tags(job: Dictionary) -> void:
+ for mode in tags:
+  var badge: Control=tags[mode]
+  badge.visible=_treatment=="" and Farm.smithy.can_strike(job)
+  if not badge.visible:continue
+  var point: Vector2=(workshop.device_screen(mode)-screen.position)/screen.scale.x
+  badge.position=point+Vector2(-badge.size.x*.50,-55.)
+  badge.modulate.a=1. if _dragging and Farm.smithy.can_treat(job,mode) else .73
 
 func _selected(picker: OptionButton) -> String:
  if picker.selected<0:return ""
@@ -366,7 +504,7 @@ func _fill_stock(picker: OptionButton,catalog: Dictionary,giant: bool) -> void:
   if count<=0:continue
   var item: String=Farm.PRODUCTS[key]["name"]
   var index:=picker.item_count
-  picker.add_item("%s%s ×%d"%["巨型" if giant else "",item,count])
+  picker.add_icon_item(Goods.texture(key),"%s%s ×%d"%["巨型" if giant else "",item,count])
   picker.set_item_metadata(index,key)
   if key==current:picker.select(index)
  if picker.item_count==0:
@@ -375,7 +513,7 @@ func _fill_stock(picker: OptionButton,catalog: Dictionary,giant: bool) -> void:
  if picker.selected<0:picker.select(0)
 
 func _use_supply(kind: String) -> void:
- if not active or _locked:return
+ if _busy():return
  var giant:=kind=="giant"
  var id:=_selected(giant_picker if giant else meal_picker)
  if id=="":return
@@ -384,7 +522,7 @@ func _use_supply(kind: String) -> void:
   return
  _scrap_pending=false
  var item: String=Farm.PRODUCTS[id]["name"]
- _notice("融入巨型%s，刃面结出新的纹晶。"%item if giant else "%s已食用，加成持续三锤。"%item)
+ _notice("融入巨型%s · 武器外形已改变。"%item if giant else "%s已食用，加成持续三锤。"%item)
  _refill_supplies()
  _refresh()
 
@@ -393,12 +531,13 @@ func _refresh_supplies(job: Dictionary) -> void:
  var dish:=_selected(meal_picker)
  var infused: String=job.get("giant","")
  var active_dish: String=job.get("meal","")
- giant_picker.disabled=_locked or infused!="" or incoming==""
- meal_picker.disabled=_locked or active_dish!="" or dish==""
+ giant_picker.disabled=_busy() or infused!="" or incoming==""
+ meal_picker.disabled=_busy() or active_dish!="" or dish==""
  giant_apply.disabled=giant_picker.disabled or not Farm.smithy.can_apply(job,"giant")
  meal_apply.disabled=meal_picker.disabled or not Farm.smithy.can_apply(job,"meal")
- if infused!="":giant_note.text="已融入巨型%s · %s"%[Farm.PRODUCTS[infused]["name"],Rules.GIANTS[infused]["note"]]
- else:giant_note.text=Rules.GIANTS[incoming]["note"] if incoming!="" else "巨果会改变外形，并提高属性。"
+ if infused!="":giant_note.text="已入炉 · %s"%Farm.PRODUCTS[infused]["name"]
+ elif incoming!="":giant_note.text="%s\n%s"%[Rules.GIANTS[incoming]["forms"][1],Rules.GIANTS[incoming]["note"]]
+ else:giant_note.text="巨果可锻成锤、枪、匕首或镰刃。"
  if active_dish!="":
   var count: int=job.get("meal_left",0)
   meal_note.text="%s · 剩 %d 锤"%( [Farm.PRODUCTS[active_dish]["name"],count] )
@@ -406,70 +545,191 @@ func _refresh_supplies(job: Dictionary) -> void:
  else:meal_note.text=String(Rules.MEALS[dish]["note"])+"，持续 3 锤。" if dish!="" else "料理可为接下来的 3 锤加成。"
 
 
-func handle_key(event: InputEvent) -> void:
+func _busy() -> bool:
+ return not active or _locked or _dragging or _treatment!=""
+
+func _clear_press() -> void:
+ if _dragging:workshop.place_workpiece()
+ _pointer=false
+ _on_button=false
+ _held_swing=false
+ _dragging=false
+ _queued=false
+
+func handle_input(event: InputEvent) -> void:
  if event is InputEventKey and event.pressed and not event.echo:
   match event.keycode:
-   KEY_ESCAPE:leave()
+   KEY_ESCAPE:
+    if _dragging:_clear_press()
+    else:leave()
+   KEY_SPACE:
+    if _treatment!="":_take_out()
    KEY_F11:game.toggle_fullscreen()
   get_viewport().set_input_as_handled()
+  return
+ if not _pointer:return
+ if event is InputEventMouseMotion and not _locked and not _held_swing:
+  var limit:=11.*screen.scale.x
+  if _dragging or event.position.distance_squared_to(_press_origin)>limit*limit:
+   _dragging=true
+   workshop.drag_workpiece(event.position)
+   get_viewport().set_input_as_handled()
+ elif event is InputEventMouseButton:
+  if event.button_index==MOUSE_BUTTON_RIGHT and event.pressed:
+   _clear_press()
+   get_viewport().set_input_as_handled()
+  elif event.button_index==MOUSE_BUTTON_LEFT and not event.pressed:
+   _pointer=false
+   if _dragging:
+    _dragging=false
+    var zone: String=workshop.device_at(event.position)
+    if zone!="" and Farm.smithy.can_treat(Farm.smithy.draft(Farm),zone):_begin_treatment(zone)
+    else:workshop.place_workpiece()
+   elif not _held_swing:_request_swing()
+   get_viewport().set_input_as_handled()
 
 func click_bench(event: InputEvent) -> void:
- if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT and workshop.hit_test(event.position):
-  _swing()
-  get_viewport().set_input_as_handled()
+ if not event is InputEventMouseButton or not event.pressed or event.button_index!=MOUSE_BUTTON_LEFT:return
+ if _treatment!="":
+  if workshop.device_at(event.position)==_treatment:
+   _take_out()
+   get_viewport().set_input_as_handled()
+  return
+ if not Farm.smithy.can_strike(Farm.smithy.draft(Farm)) or not workshop.hit_test(event.position):return
+ _pointer=true
+ _held_swing=false
+ _press_wait=0.
+ _press_origin=event.position
+ get_viewport().set_input_as_handled()
+
+func _tool_down() -> void:
+ _on_button=true
+ _held_swing=false
+ _press_wait=0.
 
 func _notice(copy: String,tint: Color=GOLD) -> void:
  result.text=copy
  result.add_theme_color_override("font_color",tint)
 
 func _begin(id: String) -> void:
- if not active or _locked:return
+ if _busy():return
  if not Farm.smithy.begin(Farm,id):
   _notice("坯料尚未备齐，或存档暂时写不进去。",RUST)
   return
  _scrap_pending=false
- _notice("坯料已上砧。左边看下一锤的概率，右边看估价。")
+ _notice("点按或长按铁砧。火候不足时，把坯料拖进火炉。")
+ workshop.place_workpiece()
  _refresh()
 
 func _heat() -> void:
- if not active or _locked:return
- _scrap_pending=false
- if Farm.smithy.heat(Farm):_notice("回炉升温。60–76 是最佳火候。")
- _refresh()
+ _begin_treatment("heat")
 
 func _cool() -> void:
- if not active or _locked:return
+ _begin_treatment("quench")
+
+func _begin_treatment(mode: String) -> void:
+ var job: Dictionary=Farm.smithy.draft(Farm)
+ if _busy() or not Farm.smithy.can_treat(job,mode):return
+ _clear_press()
  _scrap_pending=false
- var before: int=Farm.smithy.draft(Farm).get("strain",0)
- if Farm.smithy.cool(Farm):
-  var after: int=Farm.smithy.draft(Farm)["strain"]
-  _notice("淬火完成。应力 %d → %d，火候同时降低。"%[before,after])
+ _rainbow_time=0.
+ workshop.workpiece_prism(false)
+ _treatment=mode
+ _treatment_source=job
+ _treatment_time=-.19
+ treatment_symbol.texture=Icons.icon(mode)
+ treatment_title.text="回炉 · 在绿区取回" if mode=="heat" else "淬火 · 在绿区提起"
+ treatment_panel.show()
+ workshop.start_treatment(mode)
+ _refresh()
+ _tick_treatment(0.)
+
+func _tick_treatment(delta: float) -> void:
+ _treatment_time+=delta
+ var seconds:=clampf(_treatment_time,0.,Rules.THERMAL_LIMIT)
+ var forge=Farm.smithy
+ var sample: Dictionary=forge.temper(_treatment_source,_treatment,seconds)["job"]
+ var window: Vector2=forge.thermal_band(_treatment_source,_treatment)
+ var per_second:=track.size.x/Rules.THERMAL_LIMIT
+ var from:=clampf(window.x,0.,Rules.THERMAL_LIMIT)*per_second
+ var to:=clampf(window.y,0.,Rules.THERMAL_LIMIT)*per_second
+ green_band.position=Vector2(from,2.)
+ green_band.size=Vector2(maxf(0.,to-from),15.)
+ needle.position=Vector2(clampf(seconds*per_second-2.,0.,maxf(0.,track.size.x-4.)),0.)
+ needle.size=Vector2(4.,19.)
+ var chart: Dictionary=forge.odds(sample)
+ for outcome in Rules.OUTCOMES:odds_labels[outcome].text="%d%%"%int(chart.get(outcome,0))
+ stats["heat"].text="火候   %d"%sample["heat"]
+ stats["strain"].text="应力   %d"%sample["strain"]
+ bars["heat"].value=sample["heat"]
+ bars["strain"].value=sample["strain"]
+ treatment_readout.text="%.2f 秒   火候 %d   应力 %d   脆化 %d   下一锤碎裂 %d%%"%[
+  seconds,sample["heat"],sample["strain"],sample["brittle"],chart.get("shatter",0)]
+ treatment_readout.add_theme_color_override("font_color",RUST if seconds>window.y else (Color("bde6b0") if seconds>=window.x else MUTED))
+ pull.disabled=_treatment_time<0.
+ workshop.treatment_frame(_treatment,seconds,sample["heat"])
+ if _treatment_time>=Rules.THERMAL_LIMIT:_take_out()
+
+func _take_out() -> void:
+ if _treatment=="" or _treatment_time<0.:return
+ var forge=Farm.smithy
+ var outcome: Dictionary=forge.temper(_treatment_source,_treatment,minf(_treatment_time,Rules.THERMAL_LIMIT))
+ var next: Dictionary=outcome["job"]
+ forge.state(Farm)["draft"]=next
+ var wording: Dictionary={"ideal":"正好","early":"取回偏早","late":"停留过久"}
+ var noun: String="回炉" if _treatment=="heat" else "淬火"
+ _notice("%s · %s   火候 %d → %d   应力 %d → %d"%[noun,wording[outcome["timing"]],_treatment_source["heat"],
+  next["heat"],_treatment_source["strain"],next["strain"]],GOLD if outcome["timing"]=="ideal" else RUST)
+ _treatment=""
+ _treatment_source={}
+ treatment_panel.hide()
+ workshop.stop_treatment()
+ workshop.place_workpiece()
  _refresh()
 
 func _swing() -> void:
- if not active or _locked:return
- var job: Dictionary=Farm.smithy.draft(Farm)
- if not Farm.smithy.can_strike(job):return
+ if not _held_swing:_request_swing()
+
+func _request_swing(deliberate: bool=true) -> void:
+ if not active or _dragging or _treatment!="":return
+ if _locked:
+  if deliberate:_queued=true
+  return
+ var forge=Farm.smithy
+ var job: Dictionary=forge.draft(Farm)
+ var chart: Dictionary=forge.odds(job)
+ if chart.is_empty() or (not deliberate and chart["shatter"]==100):return
  _scrap_pending=false
  _locked=true
+ var fast: bool=forge.is_frenzy(job) or forge.frenzy_ready(job)
  _refresh()
- workshop.play_swing(_land_hit.bind(job),_end_swing)
+ workshop.play_swing(_land_hit.bind(job,fast),_end_swing,fast)
 
-func _land_hit(old: Dictionary) -> String:
- if not Farm.smithy.strike(Farm):return ""
- var job: Dictionary=Farm.smithy.draft(Farm)
+func _land_hit(old: Dictionary,fast: bool) -> String:
+ var forge=Farm.smithy
+ var had_frenzy: bool=forge.is_frenzy(old)
+ if not forge.strike(Farm,fast):return ""
+ var job: Dictionary=forge.draft(Farm)
  var outcome: String=job["last"]
- workshop.impact(outcome,Engine.max_fps)
  var tint:=Color(Rules.OUTCOME_COLORS[outcome])
+ var changed: bool=forge.mutations(job)>forge.mutations(old)
+ var started: bool=forge.is_frenzy(job) and not had_frenzy
+ workshop.impact(outcome,fast)
  if outcome=="shatter":
-  _notice("%s · 碎裂，可回收碎料。"%Farm.smithy.title(job),tint)
+  _rainbow_time=0.
+  workshop.workpiece_prism(false)
+  _notice("%s · 已碎裂，可回收碎料。"%forge.title(job),tint)
+  _show_burst("碎裂  +1",tint)
  else:
-  var gain: int=Farm.smithy.price(job)-Farm.smithy.price(old)
-  var worth: String="封印委托" if job["id"]==Rules.STORY_BLANK else "估价 %+d"%gain
-  _notice("%s · %s   锋利 %+d   韧性 %+d   共鸣 %+d   %s"%[
-   Farm.smithy.title(job),Rules.OUTCOME_NAMES[outcome],int(job["sharp"])-int(old["sharp"]),
+  var worth: String="封印委托" if job["id"]==Rules.STORY_BLANK else "估价 +%s"%_coins(forge.price(job)-forge.price(old))
+  _notice("%s   锋利 %+d   韧性 %+d   共鸣 %+d   %s"%[Rules.OUTCOME_NAMES[outcome],int(job["sharp"])-int(old["sharp"]),
    int(job["body"])-int(old["body"]),int(job["tone"])-int(old["tone"]),worth],tint)
- if outcome in ["crit","shatter"]:_show_burst(Rules.OUTCOME_NAMES[outcome]+"  +1",tint)
+  if outcome=="crit" or started:
+   _rainbow_time=.94
+   workshop.workpiece_prism(true,randf_range(0.,TAU))
+  if started:_show_burst("虹纹狂热 · 继续长按",GOLD)
+  elif changed:_show_burst(Rules.MUTATION_NAMES[job["mutation"]]+" 异变",GOLD)
+  elif outcome=="crit" and not fast:_show_burst("暴击  +1",tint)
  _refresh()
  return outcome
 
@@ -488,10 +748,14 @@ func _show_burst(copy: String,tint: Color) -> void:
 
 func _end_swing() -> void:
  _locked=false
- if active:_refresh()
+ if not active:return
+ var again:=_queued or ((_pointer or _on_button) and _held_swing)
+ _queued=false
+ if again:_request_swing(false)
+ if not _locked:_refresh()
 
 func _finish() -> void:
- if not active or _locked:return
+ if _busy():return
  var job: Dictionary=Farm.smithy.draft(Farm)
  if not Farm.smithy.finished(job):return
  var story: bool=job["id"]==Rules.STORY_BLANK
@@ -501,6 +765,7 @@ func _finish() -> void:
  if not Farm.smithy.settle(Farm):
   _notice("成品还在砧上。存档恢复后可以再结算。",RUST)
   return
+ _clear_press()
  _scrap_pending=false
  if story:
   leave()
@@ -511,7 +776,7 @@ func _finish() -> void:
  _refresh()
 
 func _scrap() -> void:
- if not active or _locked:return
+ if _busy():return
  var job: Dictionary=Farm.smithy.draft(Farm)
  if job.is_empty():return
  if not _scrap_pending and int(job["strain"])<100:
@@ -522,6 +787,7 @@ func _scrap() -> void:
  if not Farm.smithy.settle(Farm,true):
   _notice("回收尚未写入存档。请再试。",RUST)
   return
+ _clear_press()
  _scrap_pending=false
  _notice("坯料已回收。" if job["id"]==Rules.STORY_BLANK else "回收坯料 +4 金币")
  _refresh()
@@ -537,8 +803,8 @@ func _refresh() -> void:
  choices.visible=not working
  odds_board.visible=working
  supplies.visible=working
- book.visible=not working
- left_heading.text="下一锤概率" if working else "坯料与锻造记录"
+ book_scroll.visible=not working
+ left_heading.text=("取回时概率" if _treatment!="" else "下一锤概率") if working else "坯料与锻造记录"
  var chart: Dictionary=forge.odds(job)
  for outcome in Rules.OUTCOMES:
   odds_labels[outcome].text="%d%%"%int(chart[outcome]) if not chart.is_empty() else "—"
@@ -548,65 +814,87 @@ func _refresh() -> void:
   var spec: Dictionary=Rules.STOCK[key]
   var row: Button=pick[key]
   row.visible=key!=Rules.STORY_BLANK or can_story
-  row.disabled=_locked or not forge.can_begin(Farm,key)
+  row.disabled=_busy() or not forge.can_begin(Farm,key)
   var materials: String="" if spec["item"]=="" else " + "+String(Farm.PRODUCTS[spec["item"]]["name"])
-  row.text="%s   %s"%[spec["name"],"主线" if key==Rules.STORY_BLANK else "%d 金币%s"%[spec["cost"],materials]]
+  row.text="%s\n%s"%[spec["name"],"主线" if key==Rules.STORY_BLANK else "%d 金币%s"%[spec["cost"],materials]]
   row.tooltip_text=spec["lore"]
-  if book_data.has(key):
-   var record: Dictionary=book_data[key]
-   entries.append("%s   %s"%[forge.title(record),Rules.GRADES[int(record["grade"])]])
- book_title.text="已铸成 %d / %d · 金币 %d"%[book_data.size(),Rules.STOCK.size(),Farm.coins]
- book.text="铸成各类刀剑后，记录会保存在这里。" if entries.is_empty() else "\n".join(entries)
+ for record in book_data.values():
+  entries.append("%s   %s"%[forge.title(record),Rules.GRADES[int(record["grade"])]])
+ book_title.text="完成 %d / %d · 金币 %s"%[book_data.size(),Rules.STOCK.size()+Rules.GIANTS.size(),_coins(Farm.coins)]
+ book.text="完成的武器会记在这里。" if entries.is_empty() else "\n".join(entries)
  shape_note.visible=working
  if working:
-  var hits: int=job["hits"]
-  var target: int=3 if hits<3 else (7 if hits<7 else 10)
-  shape_note.text="下次轮廓进阶 · +%d"%target if hits<10 else "最终轮廓 · +%d / +%d"%[hits,Rules.MAX_HITS]
+  shape_note.text="下一次异变 · +%d"%forge.next_morph(job) if forge.can_strike(job) else "可回收碎料。"
  var form_id: int=forge.form(job) if working else 0
  var color: Color=forge.tint(job) if working else Color.WHITE
  workshop.show_blade(job,form_id,color)
+ if _treatment!="":workshop._rim.hide()
+ weapon_preview.texture=Icons.icon(forge.family(job) if working else "anvil")
  blade_name.text=forge.title(job) if working else "铁砧待命"
  var affinity: String=stock.get("element","")
  var fruit: String=job.get("giant","")
  if fruit!="":affinity+=" / "+String(Rules.GIANTS[fruit]["prefix"])
  element.text="%s  ·  %s 级"%[affinity,Rules.GRADES[forge.grade(job)]] if working else "选坯后显示元素和评级"
- price.text=("封印委托" if story else "估价  %d 金币"%forge.price(job)) if working else "估价  —"
+ price.text=("封印委托" if story else "估价 %s 金币"%_coins(forge.price(job))) if working else "估价 —"
+ growth.text=("%d 次异变"%forge.mutations(job) if story else "%d 次异变  ·  估价 ×%.2f"%[forge.mutations(job),forge.multiplier(job)]) if working else ""
  for key in STAT_KEYS:
   var val: int=int(job.get(key,0))
   var label: Label=stats[key]
   label.text="%s   %s"%[{"sharp":"锋利","body":"韧性","tone":"元素共鸣","heat":"火候","strain":"应力"}[key],str(val) if working else "—"]
   bars[key].value=val
- lore.text=stock["lore"] if working else "麦子、蜂蜜和溪鱼可以改变剑坯的元素和成形方向。"
+ lore.text=Rules.GIANTS[fruit]["lore"] if fruit!="" and not story else (stock["lore"] if working else "麦子、蜂蜜和溪鱼会改变坯料的元素。")
  _forecast(job,chart,story)
- action_hint.text="至少锤 3 下即可收工。继续锤打可成新形，淬火次数有限。"
- if story:action_hint.text="铸成 B 级即可交给守护者。继续锤打可改变封印剑外形。"
+ if _treatment!="":forecast.text="火候和应力按取回时的状态结算。"
+ _chain_status(job)
+ action_hint.text="点按或长按铁砧落锤 · 拖动坯料回炉或淬火"
+ if _treatment!="":action_hint.text="指针进入绿区时按空格，或点「取回坯料」。"
+ elif story:action_hint.text="铸成 B 级即可交付。拖动坯料可以调整火候和应力。"
  elif can_story and not working:action_hint.text="主线封印坯已备好。选「守护者的封印坯」开始委托。"
- heat_button.disabled=_locked or not forge.can_heat(job)
- cool_button.disabled=_locked or not forge.can_cool(job)
- cool_button.text="淬火 %d / %d"%[job.get("quenches",0),Rules.QUENCHES]
- hammer_button.disabled=_locked or chart.is_empty()
- finish_button.disabled=_locked or not forge.finished(job)
+ heat_button.disabled=_busy() or not forge.can_treat(job,"heat")
+ cool_button.disabled=_busy() or not forge.can_treat(job,"quench")
+ hammer_button.disabled=chart.is_empty() or _treatment!=""
+ finish_button.disabled=_busy() or not forge.finished(job)
  finish_button.text="交付封印剑" if story else "收工出售"
- scrap_button.disabled=_locked or not working
+ scrap_button.disabled=_busy() or not working
  scrap_button.text="确认回收" if _scrap_pending else "回收坯料"
  exit_button.disabled=_locked
+
+func _chain_status(job: Dictionary) -> void:
+ var forge=Farm.smithy
+ chain_panel.visible=forge.can_strike(job)
+ if not chain_panel.visible:return
+ var remaining: float=job["frenzy"]
+ var fill:=chain_bar.get_theme_stylebox("fill") as StyleBoxFlat
+ var tone:=Color("ecb179") if remaining>0. else (GOLD if forge.frenzy_ready(job) else Color("b1cb95"))
+ if fill.bg_color!=tone:fill.bg_color=tone
+ if remaining>0.:
+  chain_title.text="虹纹狂热 · 长按连锤"
+  chain_count.text="%.1f 秒"%remaining
+  chain_bar.value=100.*remaining/Rules.FRENZY_SECONDS
+ elif forge.frenzy_ready(job):
+  chain_title.text="虹纹就绪 · 下一锤点燃"
+  chain_count.text="碎裂 0%"
+  chain_bar.value=100.
+ else:
+  chain_title.text="连铸蓄力"
+  chain_count.text="%d / %d"%[job["charge"],Rules.FRENZY_CHARGE]
+  chain_bar.value=100.*int(job["charge"])/Rules.FRENZY_CHARGE
 
 func _forecast(job: Dictionary,chart: Dictionary,story: bool) -> void:
  forecast.add_theme_color_override("font_color",GOLD)
  if chart.is_empty():
-  forecast.text="碎坯可以回收。" if int(job.get("strain",0))>=100 else "已达到本坯的强化上限。" if not job.is_empty() else "每次落锤强化 +1，同时累积应力。"
+  forecast.text="碎坯可以回收。" if int(job.get("strain",0))>=100 else "每次落锤强化 +1，同时累积应力。"
   return
  if chart["shatter"]==100:
   forecast.text="下一锤碎裂 100%。"
-  if Farm.smithy.can_cool(job):forecast.text+="可先淬火降低应力。"
-  elif Farm.smithy.can_heat(job):forecast.text+="可先回炉，再核对概率。"
-  elif Farm.smithy.finished(job):forecast.text+="现在仍可收工。"
+  forecast.text+="可先调整火候、降低应力，或收工。"
   forecast.add_theme_color_override("font_color",RUST)
   return
  var label := "steady" if chart["steady"]>0 else ("crit" if chart["crit"]>0 else "chip")
  var forge=Farm.smithy
  var next: Dictionary=forge.preview(job,label)
- forecast.text="%s预计  锋利 %+d  韧性 %+d  共鸣 %+d\n应力 %d → %d"%[
-  Rules.OUTCOME_NAMES[label],int(next["sharp"])-int(job["sharp"]),int(next["body"])-int(job["body"]),
-  int(next["tone"])-int(job["tone"]),job["strain"],next["strain"]]
- if not story:forecast.text+="  ·  估价 %+d"%int(forge.price(next)-forge.price(job))
+ forecast.text="%s预估 · 应力 %d → %d\n脆化 %d"%[Rules.OUTCOME_NAMES[label],job["strain"],next["strain"],job["brittle"]]
+ if not story:forecast.text+="   估价 +%s"%_coins(forge.price(next)-forge.price(job))
+
+func _coins(value: int) -> String:
+ return str(value) if value<1000000 else "%.2f 万"%(float(value)/10000.)

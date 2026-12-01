@@ -49,7 +49,7 @@ var _residents_dirty:=true
 
 func _ready() -> void:
  qa_mode = Farm.test_mode
- Engine.max_fps = 60
+ _apply_frame_limit()
  # Activate the render features before the bulk of the meshes/materials are loaded.
  get_viewport().msaa_3d=Viewport.MSAA_DISABLED if Farm.quality==1 else Viewport.MSAA_2X
  get_viewport().use_taa=Farm.quality==1
@@ -234,7 +234,7 @@ func locate_forge() -> void:
  _camera_yaw=-68.
  _pan=Vector3.ZERO
  _update_camera()
- hud.show_toast("铸剑工坊在农田南侧。按 F7 回到实地，沿石板路进入工坊。")
+ hud.show_toast("点击带铜锤标志的工坊即可进入。实地模式可到铁砧前按 E。")
 
 func toggle_field_mode() -> void:
  if not _world_ready or not is_instance_valid(field_control):return
@@ -281,6 +281,7 @@ func toggle_fullscreen() -> void:
  call_deferred("_apply_quality")
 
 func _process(delta: float) -> void:
+ _apply_frame_limit()
  if not _world_ready:return
  if (intro and intro.active) or hud.moonrise.visible or moon_expedition.active or forge_station.active:return
  if field_control.active:
@@ -314,12 +315,13 @@ func _process(delta: float) -> void:
   selected.set_selected(false)
   selected = null
  var focus := get_window().has_focus()
- if not qa_mode:
-  var fps_cap: int = 10 if get_window().mode == Window.MODE_MINIMIZED else 60
-  if Engine.max_fps != fps_cap:Engine.max_fps = fps_cap
  if focus != _was_focused and not qa_mode:
   _was_focused = focus
   if not focus:Farm.save_game()
+
+func _apply_frame_limit() -> void:
+ var cap: int=10 if get_window().mode==Window.MODE_MINIMIZED else Farm.frame_limit
+ if Engine.max_fps!=cap:Engine.max_fps=cap
 
 func _notification(what: int) -> void:
  if what == NOTIFICATION_WM_CLOSE_REQUEST:
@@ -329,7 +331,7 @@ func _notification(what: int) -> void:
 func _input(event: InputEvent) -> void:
  if not _world_ready:return
  if forge_station.active:
-  forge_station.handle_key(event)
+  forge_station.handle_input(event)
   return
  if moon_expedition.active:
   moon_expedition.handle_input(event)
@@ -400,7 +402,6 @@ func _input(event: InputEvent) -> void:
     if world.lake_harbor.field!=field_control:field_control.riding.toggle()
     get_viewport().set_input_as_handled()
    KEY_Q:
-    if field_control.active:field_control.manual_camera_input()
     _camera_yaw-=7.5
     _camera_dirty=true
    KEY_E:
@@ -444,7 +445,6 @@ func _unhandled_input(event: InputEvent) -> void:
   _clamp_pan()
   _camera_dirty=true
  if event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
-  if field_control.active:field_control.manual_camera_input()
   _camera_yaw=wrapf(_camera_yaw-event.relative.x*.20,-180.,180.)
   _camera_pitch = clampf(_camera_pitch+event.relative.y*.12,14.0,65.0)
   _camera_dirty=true
@@ -486,6 +486,9 @@ func _pick_observation(screen: Vector2) -> void:
   if world._geometry_bounds(prop).intersects_ray(origin,direction)==null:continue
   var hit_distance=preload("res://scripts/prop_picker.gd").distance(prop,origin,direction,prop_distance)
   if hit_distance<prop_distance:prop_distance=hit_distance;picked_prop=label
+ if world.forge_workshop.selection_distance(origin,direction,prop_distance)<prop_distance:
+  if forge_station.enter(true):_select(null)
+  return
  if picked_prop!="":
   _select(null)
   if picked_prop.begins_with("WorkingBeehive_"):Farm.apiary.collect(Farm,int(picked_prop.trim_prefix("WorkingBeehive_")));return

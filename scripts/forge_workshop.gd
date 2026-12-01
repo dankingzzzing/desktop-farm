@@ -9,9 +9,13 @@ const CEDAR := Color("a87954")
 const STONE := Color("777975")
 const DECK := Rect2(-2.36,-1.86,4.72,4.05)
 const BENCH := Vector3(0,.92,-.50)
-const SIGHT := Vector3(.10,1.02,-.49)
-const CLOSE_VIEW := Vector3(.31,2.31,1.55)
-const HAMMER_REST := Vector3(.85,.85,.38)
+const SIGHT := Vector3(.0,.94,-.65)
+const CLOSE_VIEW := Vector3(.0,2.83,2.70)
+const HAMMER_REST := Vector3(.96,.82,.09)
+const OVEN := Vector3(-1.59,.64,-1.02)
+const WATER := Vector3(1.59,.67,-1.17)
+const PICK_AREA := AABB(Vector3(-2.62,.04,-2.21),Vector3(5.24,3.61,4.39))
+const Picker := preload("res://scripts/prop_picker.gd")
 const WALLS := [
  Rect2(-2.33,-1.99,4.66,.17),Rect2(-2.36,-1.78,.17,3.80),Rect2(2.19,-1.78,.17,3.80),
  Rect2(-2.19,1.91,1.16,.19),Rect2(1.03,1.91,1.16,.19),
@@ -20,6 +24,8 @@ const WALLS := [
 
 var camera: Camera3D
 var _roof: Node3D
+var _emblem: Node3D
+var _entry_beam: MeshInstance3D
 var _blade: Node3D
 var _hammer: Node3D
 var _rim: Node3D
@@ -28,6 +34,12 @@ var feedback: Node3D
 var _materials: Dictionary = {}
 var _camera_tween: Tween
 var _jolt: Tween
+var _transfer: Tween
+var _flames: Array[MeshInstance3D]=[]
+var _embers_light: OmniLight3D
+var _steam: CPUParticles3D
+var _steam_sound: AudioStreamPlayer3D
+var _water_ring: MeshInstance3D
 
 func build(land: Node3D) -> void:
  name="ForgeWorkshop"
@@ -37,7 +49,7 @@ func build(land: Node3D) -> void:
  _hearth()
  _anvil()
  _path(land)
- _sign()
+ _landmark()
  camera=Camera3D.new()
  camera.name="AnvilCamera"
  camera.near=.09
@@ -60,6 +72,15 @@ func can_use_from(at: Vector3) -> bool:
 
 func interaction_point() -> Vector3:
  return to_global(BENCH+Vector3.UP*.33)
+
+func selection_distance(origin: Vector3,direction: Vector3,nearest: float) -> float:
+ var inverse:=global_transform.affine_inverse()
+ if PICK_AREA.intersects_ray(inverse*origin,inverse.basis*direction)==null:return nearest
+ var distance:=Picker.distance(_roof,origin,direction,nearest)
+ distance=Picker.distance(_emblem,origin,direction,distance)
+ if distance<nearest:return distance
+ var body: Variant=AABB(Vector3(-2.30,.10,-1.93),Vector3(4.60,2.13,3.96)).intersects_ray(inverse*origin,inverse.basis*direction)
+ return minf(nearest,origin.distance_to(to_global(body))) if body!=null else nearest
 
 func solid_rects(radius: float) -> Array[Rect2]:
  var blocks: Array[Rect2] = []
@@ -134,7 +155,7 @@ func _carpentry() -> void:
   tool.rotation.z=.11*sin(i*2.3)
   _box(self,Vector3(-.35+i*.37,1.31,-1.59),Vector3(.132,.078,.055),Color("54615b"),0.,.36)
  _box(self,Vector3(0,2.27,-1.86),Vector3(4.63,.20,.21),FRAME)
- _box(self,Vector3(0,2.29,1.92),Vector3(4.81,.20,.23),FRAME)
+ _entry_beam=_box(self,Vector3(0,2.29,1.92),Vector3(4.81,.20,.23),FRAME)
  for x in [-1.67,1.67]:
   _box(self,Vector3(x,.30,1.93),Vector3(1.17,.49,.15),STONE)
  _box(self,Vector3(0,.049,2.31),Vector3(1.98,.13,.51),Color("b2a187")).rotation.x=.14
@@ -157,23 +178,89 @@ func _hearth() -> void:
   _box(self,Vector3(-1.59,.22+.25*level,-1.68),Vector3(1.08,.244,.41),tint)
   for x in [-1.99,-1.19]:
    _box(self,Vector3(x,.22+.25*level,-1.23),Vector3(.27,.244,.50),tint)
- _box(self,Vector3(-1.59,.83,-1.00),Vector3(1.13,.16,.52),Color("7e6e60"))
+ _box(self,Vector3(-1.59,1.07,-1.00),Vector3(1.13,.16,.52),Color("7e6e60"))
  _box(self,Vector3(-1.59,.20,-1.00),Vector3(1.13,.22,.53),Color("968069"))
- _box(self,Vector3(-1.59,.47,-1.46),Vector3(.72,.38,.05),Color("3d2823"))
+ _box(self,Vector3(-1.59,.61,-1.46),Vector3(.72,.63,.05),Color("3d2823"))
  for i in 6:
   var at:=Vector3(-1.86+.10*i,.35,-1.13-.08*sin(i*1.8))
   _box(self,at,Vector3(.14,.115,.18),Color("f78949"),.52+.19*(i%3)).rotation.y=i*.57
- _light(Vector3(-1.50,.66,-.89),Color("ffc385"),1.05,3.15)
- var tub:=_round(self,Vector3(1.59,.39,-1.17),.41,.58,CEDAR)
+ _embers_light=_light(Vector3(-1.50,.66,-.89),Color("ffc385"),.81,2.36)
+ for i in 3:
+  var tongue:=PrismMesh.new()
+  tongue.size=Vector3(.13,.28,.09)
+  var fire:=_mesh(self,tongue,Vector3(-1.77+.16*i,.49,-1.12),Color("f89545").lerp(Color("ffce63"),i*.25),.8+i*.22)
+  fire.rotation.y=.19+i*.13
+  _flames.append(fire)
+ var barrel:=CylinderMesh.new()
+ barrel.top_radius=.426
+ barrel.bottom_radius=.344
+ barrel.height=.61
+ barrel.radial_segments=18
+ barrel.rings=0
+ barrel.cap_top=false
+ barrel.cap_bottom=false
+ var tub:=_mesh(self,barrel,Vector3(1.59,.39,-1.17),CEDAR)
  tub.rotation.y=.16
- _round(self,Vector3(1.59,.60,-1.17),.422,.077,Color("465751"),0.,.4)
- _round(self,Vector3(1.59,.653,-1.17),.361,.026,Color("476f72"),.09)
+ var wood:=tub.material_override.duplicate() as StandardMaterial3D
+ wood.cull_mode=BaseMaterial3D.CULL_DISABLED
+ tub.material_override=wood
+ for height in [.279,.685]:
+  var hoop:=TorusMesh.new()
+  hoop.inner_radius=.318 if height<.5 else .385
+  hoop.outer_radius=.381 if height<.5 else .442
+  hoop.rings=30
+  hoop.ring_segments=6
+  _mesh(self,hoop,Vector3(1.59,height,-1.17),Color("495e53"),0.,.32)
+ _round(self,Vector3(1.59,.647,-1.17),.387,.022,Color("599f9b"),.16,.14)
  for i in 5:
   var x:=1.52+.14*(i%2)
   var z:=-1.61+.19*i
   _round(self,Vector3(x,.17,z),.066,.43,FRAME).rotation.z=.68
  _work_light=_light(Vector3(.14,2.31,.39),Color("ffe8c3"),1.15,3.6)
  _work_light.hide()
+ _build_steam()
+
+func _build_steam() -> void:
+ var mist:=SphereMesh.new()
+ mist.radius=.076
+ mist.height=.117
+ mist.radial_segments=6
+ mist.rings=3
+ var vapor:=StandardMaterial3D.new()
+ vapor.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+ vapor.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+ vapor.vertex_color_use_as_albedo=true
+ mist.material=vapor
+ _steam=CPUParticles3D.new()
+ _steam.position=WATER+Vector3.UP*.020
+ _steam.amount=32
+ _steam.lifetime=.87
+ _steam.emitting=false
+ _steam.direction=Vector3.UP
+ _steam.gravity=Vector3(0,.46,0)
+ _steam.spread=29.
+ _steam.initial_velocity_min=.37
+ _steam.initial_velocity_max=.90
+ _steam.emission_shape=CPUParticles3D.EMISSION_SHAPE_SPHERE
+ _steam.emission_sphere_radius=.19
+ _steam.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+ var fade:=Gradient.new()
+ fade.colors=PackedColorArray([Color(.89,.97,.92,.64),Color(.95,1.,.97,0.)])
+ _steam.color_ramp=fade
+ _steam.mesh=mist
+ add_child(_steam)
+ var ripple:=TorusMesh.new()
+ ripple.inner_radius=.15
+ ripple.outer_radius=.17
+ ripple.rings=24
+ ripple.ring_segments=5
+ _water_ring=_mesh(self,ripple,WATER+Vector3.UP*.006,Color("7ac5ba"),.52)
+ _water_ring.hide()
+ _steam_sound=AudioStreamPlayer3D.new()
+ _steam_sound.position=WATER
+ _steam_sound.stream=preload("res://assets/audio/water_soft.wav")
+ _steam_sound.volume_db=-5.
+ add_child(_steam_sound)
 
 func _light(at: Vector3,tint: Color,energy: float,radius: float) -> OmniLight3D:
  var node:=OmniLight3D.new()
@@ -217,17 +304,20 @@ func _anvil() -> void:
  feedback.position=BENCH+Vector3(.095,.13,0)
  add_child(feedback)
 
-func _sign() -> void:
- _box(self,Vector3(0,2.08,2.054),Vector3(1.62,.31,.096),Color("405b53"))
- var plaque:=Label3D.new()
- plaque.text="铸 剑 工 坊"
- plaque.pixel_size=.0030
- plaque.font_size=44
- plaque.outline_size=0
- plaque.font=preload("res://assets/ui/fonts/LXGWWenKaiScreen.ttf")
- plaque.modulate=Color("fff1cf")
- plaque.position=Vector3(0,2.10,2.106)
- add_child(plaque)
+func _landmark() -> void:
+ _emblem=Node3D.new()
+ _emblem.name="CopperHammerLandmark"
+ add_child(_emblem)
+ var disk:=_round(_emblem,Vector3(0,2.24,2.078),.294,.12,Color("345954"),0.,.28)
+ disk.rotation.x=PI*.50
+ var bronze:=Color("f3b970")
+ var handle:=_box(_emblem,Vector3(-.023,2.19,2.158),Vector3(.064,.31,.041),bronze,.17,.27)
+ handle.rotation.z=-.38
+ var head:=_box(_emblem,Vector3(.043,2.32,2.158),Vector3(.264,.084,.048),bronze,.27,.38)
+ head.rotation.z=-.38
+ for side in [-1,1]:
+  var twig:=_box(_emblem,Vector3(side*.131,2.134,2.151),Vector3(.075,.086,.032),Color("84af76"),.10)
+  twig.rotation.z=side*.52
  for side in [-1,1]:
   _box(self,Vector3(side*1.40,1.18,2.015),Vector3(.17,.27,.15),Color("dcaa5f"),.37)
   _box(self,Vector3(side*1.40,1.34,2.013),Vector3(.23,.05,.21),FRAME)
@@ -246,11 +336,16 @@ func _path(land: Node3D) -> void:
 func focus(enabled: bool) -> void:
  if _camera_tween:_camera_tween.kill()
  _roof.visible=not enabled
+ _emblem.visible=not enabled
+ _entry_beam.visible=not enabled
  _work_light.visible=enabled
  _hammer.visible=enabled
  if not enabled:
+  _blade.hide()
   _rim.hide()
   feedback.stop()
+  stop_treatment()
+  _blade.prism(false)
   if _jolt and _jolt.is_valid():_jolt.kill()
   camera.v_offset=0.
   return
@@ -266,7 +361,75 @@ func show_blade(job: Dictionary,form: int,tint: Color) -> void:
  _blade.visible=not job.is_empty()
  _rim.visible=_blade.visible
  if _blade.visible:
-  _blade.display(job["id"],form,int(job["heat"]),tint,int(job["strain"])>=100,int(job["hits"]),job.get("giant",""))
+  _blade.display(job["id"],form,int(job["heat"]),tint,int(job["strain"])>=100,int(job["hits"]),job.get("giant",""),int(job.get("mutation",0)))
+
+func workpiece_prism(active: bool,phase: float=0.) -> void:
+ _blade.prism(active,phase)
+
+func device_screen(mode: String) -> Vector2:
+ var pin:=OVEN if mode=="heat" else WATER
+ return camera.unproject_position(to_global(pin))
+
+func device_at(screen: Vector2) -> String:
+ var radius:=get_viewport().get_visible_rect().size.y*.094
+ if screen.distance_to(device_screen("heat"))<=radius:return "heat"
+ return "quench" if screen.distance_to(device_screen("quench"))<=radius else ""
+
+func drag_workpiece(screen: Vector2) -> void:
+ if _transfer and _transfer.is_valid():_transfer.kill()
+ var origin:=camera.project_ray_origin(screen)
+ var ray:=camera.project_ray_normal(screen)
+ if absf(ray.y)<.0001:return
+ var height:=BENCH.y+.25
+ var point:=to_local(origin+ray*((to_global(Vector3(0,height,0)).y-origin.y)/ray.y))
+ _blade.position=Vector3(clampf(point.x,-1.96,1.96),height,clampf(point.z,-1.51,.66))
+ _blade.rotation=Vector3(.07,0.,-.13)
+ _blade.scale=Vector3.ONE*.82
+ _rim.hide()
+
+func place_workpiece(mode: String="") -> void:
+ if _transfer and _transfer.is_valid():_transfer.kill()
+ var destination:=BENCH
+ var tilt:=Vector3.ZERO
+ var shrink:=.94
+ if mode=="heat":
+  destination=OVEN+Vector3(.39,.05,.23)
+  tilt=Vector3(.0,2.70,-.09)
+  shrink=.68
+ elif mode=="quench":
+  destination=WATER+Vector3(-.27,.27,.15)
+  tilt=Vector3(0.,.20,-.74)
+  shrink=.65
+ _transfer=create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+ _transfer.tween_property(_blade,"position",destination,.20)
+ _transfer.tween_property(_blade,"rotation",tilt,.20)
+ _transfer.tween_property(_blade,"scale",Vector3.ONE*shrink,.20)
+ _rim.visible=mode==""
+ _hammer.visible=mode==""
+
+func start_treatment(mode: String) -> void:
+ place_workpiece(mode)
+ if mode=="quench":
+  _steam.emitting=true
+  _water_ring.show()
+  if not Farm.muted:_steam_sound.play()
+
+func treatment_frame(mode: String,elapsed: float,heat: int) -> void:
+ _blade.set_heat(heat)
+ if mode=="quench":
+  var radius:=.79+.96*fposmod(elapsed*2.4,1.)
+  _water_ring.scale=Vector3(radius,1.,radius)
+ else:
+  _embers_light.light_energy=1.45+.34*sin(elapsed*31.)
+  for i in _flames.size():
+   _flames[i].scale.y=1.28+.30*sin(elapsed*18.+i*1.9)
+
+func stop_treatment() -> void:
+ _steam.emitting=false
+ _water_ring.hide()
+ _steam_sound.stop()
+ _embers_light.light_energy=.81
+ for flame in _flames:flame.scale.y=1.
 
 func hit_test(screen: Vector2) -> bool:
  var origin:=camera.project_ray_origin(screen)
@@ -277,24 +440,27 @@ func hit_test(screen: Vector2) -> bool:
  var point:=to_local(origin+normal*depth)-BENCH
  return absf(point.x)<1.08 and absf(point.z)<.61
 
-func play_swing(landed: Callable,recovered: Callable) -> void:
+func play_swing(landed: Callable,recovered: Callable,fast: bool) -> void:
  var hit:=create_tween()
- hit.tween_property(_hammer,"position",Vector3(.50,1.23,.23),.075)
- hit.parallel().tween_property(_hammer,"rotation:z",.13,.075)
- hit.tween_property(_hammer,"position",Vector3(-.31,.752,-.49),.115).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
- hit.parallel().tween_property(_hammer,"rotation:z",-1.03,.115).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+ var lift:=.039 if fast else .067
+ var fall:=.060 if fast else .111
+ hit.tween_property(_hammer,"position",Vector3(.50,1.23,.23),lift)
+ hit.parallel().tween_property(_hammer,"rotation:z",.13,lift)
+ hit.tween_property(_hammer,"position",Vector3(-.31,.752,-.49),fall).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+ hit.parallel().tween_property(_hammer,"rotation:z",-1.03,fall).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
  hit.tween_callback(func():
   var outcome: String=landed.call()
   var recovery:=create_tween()
-  if outcome=="crit":recovery.tween_interval(.075)
-  recovery.tween_property(_hammer,"position",HAMMER_REST,.18).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-  recovery.parallel().tween_property(_hammer,"rotation:z",-.47,.18)
+  var rebound:=.083 if fast else .143
+  if outcome=="crit" and not fast:recovery.tween_interval(.060)
+  recovery.tween_property(_hammer,"position",HAMMER_REST,rebound).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+  recovery.parallel().tween_property(_hammer,"rotation:z",-.47,rebound)
   recovery.finished.connect(recovered)
  )
 
-func impact(outcome: String,cap: int) -> void:
- feedback.play(outcome,cap)
+func impact(outcome: String,fast: bool) -> void:
+ feedback.play(outcome,Engine.max_fps)
  if _jolt and _jolt.is_valid():_jolt.kill()
- camera.v_offset=.025 if outcome=="crit" else .012
+ camera.v_offset=.0 if fast else (.013 if outcome=="crit" else .006)
  _jolt=create_tween()
  _jolt.tween_property(camera,"v_offset",0.,.19).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)

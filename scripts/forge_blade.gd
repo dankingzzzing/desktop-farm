@@ -19,168 +19,333 @@ const PROFILES := {
   [Vector2(-.43,-.11),Vector2(-.02,-.25),Vector2(.38,-.40),Vector2(.82,-.41),Vector2(.98,-.25),Vector2(.63,-.23),Vector2(.42,-.10),Vector2(.35,.16),Vector2(.54,.34),Vector2(.20,.34),Vector2(-.43,.11)]]
 }
 const BLANK := [Vector2(-.43,-.09),Vector2(.43,-.10),Vector2(.59,0),Vector2(.43,.10),Vector2(-.43,.09)]
-const FRUIT_CONTOURS := {
- "pumpkin":Vector3(.24,.05,0.),
- "tomato":Vector3(.04,-.04,.04),
- "corn":Vector3(-.16,.02,-.06),
- "strawberry":Vector3(.11,-.06,.02),
- "moonpumpkin":Vector3(.06,.12,.065),
+const HARVEST_PROFILES := {
+ "tomato":[Vector2(-.43,-.08),Vector2(.13,-.21),Vector2(.54,-.27),Vector2(.89,-.42),Vector2(.77,-.09),Vector2(.40,.15),Vector2(-.11,.22),Vector2(-.43,.10)],
+ "strawberry":[Vector2(-.43,0),Vector2(-.24,-.28),Vector2(.10,-.41),Vector2(.40,-.33),Vector2(.73,-.15),Vector2(.92,0),Vector2(.71,.15),Vector2(.39,.34),Vector2(.07,.41),Vector2(-.25,.26)],
+ "moonpumpkin":[Vector2(-.43,-.10),Vector2(.00,-.10),Vector2(.21,-.29),Vector2(.54,-.49),Vector2(.93,-.49),Vector2(1.08,-.39),Vector2(.76,-.32),Vector2(.51,-.15),Vector2(.39,.01),Vector2(.45,.17),Vector2(.73,.31),Vector2(.41,.37),Vector2(.18,.29),Vector2(-.43,.10)]
 }
+const GRIPS := {
+ "iron":[.39,.057,"633f35","bf9460"], "wheat":[.48,.048,"627440","d3ac50"], "honey":[.45,.058,"874c37","ca813d"],
+ "fish":[.48,.054,"244c55","66a3a7"], "moon":[.44,.050,"43486b","8eb8c4"],
+ "pumpkin":[.52,.071,"594630","eb9d38"], "tomato":[.44,.052,"6e3c42","c0795c"],
+ "corn":[.64,.045,"746345","dfb653"], "strawberry":[.38,.048,"6e454f","e09aab"], "moonpumpkin":[.57,.054,"594d77","b194cc"],
+}
+const MARKS := 16
+const Prism := preload("res://shaders/forge_prism.gdshader")
 
 var _key := ""
+var _family := ""
 var _grade := -1
 var _level := -1
+var _mutation := 0
+var _revisions := 0
 var _infusion := ""
 var _cracked := false
 var _blade: MeshInstance3D
 var _fragment: MeshInstance3D
+var _head: Node3D
+var _grip: Node3D
 var _etching: MultiMesh
 var _steel: StandardMaterial3D
+var _head_material: StandardMaterial3D
 var _tint := Color.WHITE
+var _prism: ShaderMaterial
+var _prism_on := false
+var _prism_strength := .9
+var _prism_phase := 0.
 
-func display(family: String,shape: int,heat: int,tint: Color,cracked: bool=false,level: int=0,infusion: String="") -> void:
- if _key!=family or _grade!=shape or _cracked!=cracked or _infusion!=infusion:
+func display(family: String,shape: int,heat: int,tint: Color,cracked: bool=false,level: int=0,infusion: String="",mutation: int=0) -> void:
+ var style: String=family if infusion=="" or family=="moon" else infusion
+ @warning_ignore("integer_division")
+ var revision:=maxi(0,level-10)/5
+ if _key!=family or _grade!=shape or _cracked!=cracked or _infusion!=infusion or _mutation!=mutation or _revisions!=revision:
   _key=family
+  _family=style
   _grade=shape
   _cracked=cracked
   _infusion=infusion
+  _mutation=mutation
+  _revisions=revision
   _tint=tint
   _level=-1
   _rebuild()
  if _level!=level:
   _level=level
   _reshape()
- var warmth := smoothstep(30.,96.,float(heat))
- _steel.albedo_color = Color("93a9b2").lerp(_tint,.24+shape*.12).lerp(Color("f59556"),warmth*.64)
- _steel.emission = _tint.lerp(Color("ff683f"),warmth*.72)
- _steel.emission_energy_multiplier=.035+warmth*.36+shape*.052
+ set_heat(heat)
+
+func set_heat(heat: int) -> void:
+ if not is_instance_valid(_steel):return
+ var warmth:=smoothstep(42.,100.,float(heat))
+ _steel.albedo_color=Color("a9abb0").lerp(_tint,.40+_grade*.13).lerp(Color("fa6b39"),warmth*.74)
+ _steel.emission=_tint.lerp(Color("ff4a1b"),warmth*.72)
+ _steel.emission_energy_multiplier=.024+warmth*.50+_grade*.064
+ if _head_material:
+  _head_material.albedo_color=_tint.darkened(.16).lerp(Color("ff7b35"),warmth*.70)
+  _head_material.emission=Color("f45022")
+  _head_material.emission_energy_multiplier=warmth*.46
+
+func prism(active: bool,phase: float=0.,strength: float=.90) -> void:
+ var changed:=_prism_on!=active
+ _prism_on=active
+ _prism_phase=phase
+ _prism_strength=strength
+ if active:
+  if _prism==null:
+   _prism=ShaderMaterial.new()
+   _prism.shader=Prism
+  _prism.set_shader_parameter("phase",phase)
+  _prism.set_shader_parameter("strength",strength)
+ if changed:_prism_parts(self)
+
+func _prism_parts(root: Node3D) -> void:
+ if root is GeometryInstance3D:root.material_overlay=_prism if _prism_on else null
+ for part in root.get_children():
+  if part is Node3D:_prism_parts(part)
 
 func _rebuild() -> void:
  for child in get_children():
   remove_child(child)
   child.queue_free()
- _steel=StandardMaterial3D.new()
+ _steel=_paint(_tint,.39,.46)
  _steel.vertex_color_use_as_albedo=true
  _steel.cull_mode=BaseMaterial3D.CULL_DISABLED
- _steel.metallic=.47
- _steel.roughness=.33
  _steel.emission_enabled=true
+ _head_material=null
+ _fragment=null
  _blade=MeshInstance3D.new()
  _blade.material_override=_steel
  add_child(_blade)
  if _cracked:
   _fragment=MeshInstance3D.new()
   _fragment.material_override=_steel
-  _fragment.position=Vector3(.083,-.01,.086)
-  _fragment.rotation.y=-.18
+  _fragment.position=Vector3(.11,.023,.13)
+  _fragment.rotation.y=-.27
   add_child(_fragment)
+ _head=Node3D.new()
+ _head.name="WeaponHead"
+ add_child(_head)
+ _grip=Node3D.new()
+ _grip.name="WeaponGrip"
+ add_child(_grip)
+ _build_grip()
  _make_etching()
- var leather:=CylinderMesh.new()
- leather.top_radius=.057
- leather.bottom_radius=.064
- leather.height=.40
- leather.radial_segments=12
- _mesh(leather,Vector3(-.64,0,0),Color("514035"),.84).rotation.z=PI*.5
- var brass:=BoxMesh.new()
- brass.size=Vector3(.108,.093,.36+_grade*.047)
- _mesh(brass,Vector3(-.43,.006,0),Color("b89458"),.39)
- var counterweight:=SphereMesh.new()
- counterweight.radius=.078
- counterweight.height=.15
- counterweight.radial_segments=12
- _mesh(counterweight,Vector3(-.84,0,0),_tint,.43)
+ if not _cracked:
+  if _family=="pumpkin":_pumpkin_crown()
+  elif _family=="corn":_corn_crown()
+  else:_edge_details()
+  _mutation_grip()
+ _prism_parts(self)
+
+func _paint(tint: Color,roughness: float=.62,metallic: float=.13) -> StandardMaterial3D:
+ var paint:=StandardMaterial3D.new()
+ paint.albedo_color=tint
+ paint.roughness=roughness
+ paint.metallic=metallic
+ return paint
+
+func _mesh(parent: Node3D,shape: Mesh,at: Vector3,paint: Material) -> MeshInstance3D:
+ var part:=MeshInstance3D.new()
+ part.mesh=shape
+ part.material_override=paint
+ part.position=at
+ parent.add_child(part)
+ return part
+
+func _cylinder(parent: Node3D,at: Vector3,length: float,radius: float,tint: Color,sides: int=12,metallic: float=.12) -> MeshInstance3D:
+ var ring:=CylinderMesh.new()
+ ring.height=length
+ ring.top_radius=radius
+ ring.bottom_radius=radius*.93
+ ring.radial_segments=sides
+ ring.rings=0
+ var part:=_mesh(parent,ring,at,_paint(tint,.55,metallic))
+ part.rotation.z=PI*.5
+ return part
+
+func _orb(parent: Node3D,at: Vector3,radius: float,squash: Vector3,paint: Material) -> MeshInstance3D:
+ var shape:=SphereMesh.new()
+ shape.radius=radius
+ shape.height=radius*2.
+ shape.radial_segments=12
+ shape.rings=6
+ var part:=_mesh(parent,shape,at,paint)
+ part.scale=squash
+ return part
+
+func _leaf(parent: Node3D,at: Vector3,facing: float,length: float,tint: Color) -> void:
+ var leaf:=_beveled(PackedVector2Array([Vector2(-.08,0),Vector2(0,-.068),Vector2(.22,-.050),Vector2(.34,0),Vector2(.19,.062),Vector2(0,.051)]))
+ var paint:=_paint(tint,.56,.21)
+ paint.cull_mode=BaseMaterial3D.CULL_DISABLED
+ var part:=_mesh(parent,leaf,at,paint)
+ part.rotation.y=facing
+ part.scale=Vector3(length,.84,length)
+
+func _build_grip() -> void:
+ var recipe: Array=GRIPS[_family]
+ var length: float=recipe[0]
+ var grip_tone:=Color(recipe[2])
+ var metal:=Color(recipe[3])
+ var radius: float=recipe[1]
+ var left:=-.39-length
+ _cylinder(_grip,Vector3(-.39-length*.48,0,0),length,radius,grip_tone,12,.12)
+ for i in 4+_grade:
+  var t:=float(i+1)/float(5+_grade)
+  var wrap:=_cylinder(_grip,Vector3(lerpf(left,-.405,t),0,0),.025+(i%2)*.008,radius*1.07,grip_tone.lightened(.10+i%2*.12),11)
+  wrap.rotation.y=sin(i*1.16)*(.11+_mutation*.07)
+ _cylinder(_grip,Vector3(left,0,0),.09,radius*1.25,metal,6 if _family=="honey" else 12,.42)
+ _cylinder(_grip,Vector3(-.38,0,0),.09,radius*1.42,metal.lightened(.10),12,.37)
+ if _family in ["honey","iron","fish","moon"]:
+  var guard:=BoxMesh.new()
+  guard.size=Vector3(.094,.073,.31+_grade*.071)
+  var bend:=_mesh(_grip,guard,Vector3(-.36,.005,0),_paint(metal,.44,.53))
+  bend.rotation.y=.17 if _family=="iron" else -.24
+  if _family=="fish":_leaf(_grip,Vector3(-.36,.044,.04),-1.3,1.11,metal)
+  if _family=="moon":_leaf(_grip,Vector3(-.43,.033,-.033),1.2,.90,metal.lightened(.22))
+ else:
+  for side in [-1,1]:
+   _leaf(_grip,Vector3(-.395,.037,.028*side),side*(.88+_grade*.14),.81+_grade*.12,Color("5d9054").lerp(_tint,.17))
+ _orb(_grip,Vector3(left-.042,.008,0),radius*1.03,Vector3(1.13,.90,1.02),_paint(_tint,.39,.31))
+
+func _mutation_grip() -> void:
+ match _mutation:
+  1:
+   for side in [-1,1]:
+    _leaf(_grip,Vector3(-.51,.050,side*.05),side*1.46,.72+_grade*.12,Color("76ab67"))
+  2:
+   var quartz:=_paint(Color("aabbe5"),.27,.34)
+   for i in 3:
+    var crystal:=PrismMesh.new()
+    crystal.size=Vector3(.072,.109+.022*i,.071)
+    var shard:=_mesh(_grip,crystal,Vector3(-.40+.069*i,.079+.013*i,-.039+.047*i),quartz)
+    shard.rotation=Vector3(.22*i,.4*i,-.13+i*.21)
+  3:
+   for i in 3:
+    var wax:=_cylinder(_grip,Vector3(-.48+.073*i,.068,.01+.028*(i%2)),.033,.047,Color("f0ba65"),6,.38)
+    wax.rotation=Vector3(0,.52,0)
+
+func _pumpkin_crown() -> void:
+ _head_material=_paint(_tint,.44,.34)
+ _head_material.emission_enabled=true
+ var radius:=.39+_grade*.039
+ for i in 9:
+  var angle:=float(i)*TAU/9.
+  var at:=Vector3(.51+cos(angle)*radius*.41,.116,sin(angle)*radius*.46)
+  _orb(_head,at,radius*.70,Vector3(.93,.72,.93),_head_material)
+ var stem:=_cylinder(_head,Vector3(.48,.34,0),.24,.069,Color("616b39"),7)
+ stem.rotation=Vector3(.13,0.,-.24)
+ for i in 2+_grade:
+  var azimuth:=float(i)*TAU/float(2+_grade)+_mutation*.54
+  _leaf(_head,Vector3(.48+.10*cos(azimuth),.247,.10*sin(azimuth)),-azimuth,1.+_grade*.13,Color("74a456").lerp(_tint,.17))
  if _grade>=2:
-  var jewel:=PrismMesh.new()
-  jewel.size=Vector3(.17,.075,.135)
-  var detail:=_mesh(jewel,Vector3(-.18,.065,0),_tint.lightened(.22),.25)
-  detail.rotation.y=PI*.5
-  if _key=="honey":
-   for pair in [Vector2(.37,-.10),Vector2(.54,0),Vector2(.72,-.10),Vector2(.43,.12),Vector2(.69,.12)]:
-    var hex:=CylinderMesh.new()
-    hex.radial_segments=6
-    hex.top_radius=.066
-    hex.bottom_radius=.077
-    hex.height=.023
-    var inlay:=_mesh(hex,Vector3(pair.x,.068,pair.y),Color("b1784a"),.34)
-    inlay.rotation.y=.52
+  var metal:=_paint(Color("f6bb64"),.36,.50)
+  for i in 7:
+   var angle:=float(i)*TAU/7.
+   _orb(_head,Vector3(.51+cos(angle)*radius*.66,.244+.025*cos(angle*3.),sin(angle)*radius*.73),.047,Vector3(.65,1.08,.65),metal)
 
- if _infusion!="":
-  _mount_fruit_inlay()
+func _corn_crown() -> void:
+ _head_material=_paint(Color("e7af43"),.43,.22)
+ _head_material.emission_enabled=true
+ _cylinder(_head,Vector3(.21,.035,0),1.13,.068,Color("69744b"),9)
+ var grain:=SphereMesh.new()
+ grain.radius=.081
+ grain.height=.162
+ grain.radial_segments=8
+ grain.rings=4
+ grain.material=_head_material
+ var seeds:=MultiMesh.new()
+ seeds.transform_format=MultiMesh.TRANSFORM_3D
+ seeds.mesh=grain
+ seeds.instance_count=(7+_grade)*6
+ for i in seeds.instance_count:
+  var column:=i%6
+  @warning_ignore("integer_division")
+  var row:=i/6
+  var angle:=TAU*(float(column)/6.+.035*row)
+  var spread:=sin(PI*(.20+.65*float(row)/float(6+_grade)))*.096
+  var center:=Vector3(.15+.081*row,.125+cos(angle)*spread,sin(angle)*spread)
+  seeds.set_instance_transform(i,Transform3D(Basis.from_scale(Vector3(.66,.68,.73)),center))
+ var kernels:=MultiMeshInstance3D.new()
+ kernels.multimesh=seeds
+ _head.add_child(kernels)
+ for side in [-1,1]:
+  _leaf(_head,Vector3(.039,.064,side*.08),side*.61,1.43+_grade*.12,Color("85995a"))
+ if _grade>0:_leaf(_head,Vector3(.70+_grade*.059,.091,0),-.13,.99,Color("e3c37c"))
 
-func _mount_fruit_inlay() -> void:
- for i in 3:
-  var seed:=SphereMesh.new()
-  seed.radius=.071-i*.011
-  seed.height=.098
-  seed.radial_segments=10
-  seed.rings=4
-  var angle:=TAU*i/3.
-  var detail:=_mesh(seed,Vector3(-.24+.066*cos(angle),.065,.085*sin(angle)),_tint.lightened(.16),.34)
-  detail.scale=Vector3(1.36,.64,.90)
-  detail.rotation.y=angle
-  var finish: StandardMaterial3D=detail.material_override
-  finish.emission_enabled=true
-  finish.emission=_tint
-  finish.emission_energy_multiplier=.24
+func _edge_details() -> void:
+ if _infusion!="" or _mutation>0:
+  var seed_tone:=_tint.lightened(.17)
+  for i in mini(11,3+_grade*2+_revisions%3):
+   var left:=-.17+.085*i
+   var wave:=sin(i*2.1+_mutation*.9)
+   _orb(_head,Vector3(left,.067+.009*(i%2),wave*.052),.034+(_mutation%2)*.013,Vector3(1.33,.52,.80),_paint(seed_tone,.42,.30))
+ if _family=="strawberry":
+  var seed_paint:=_paint(Color("f4d095"),.45,.27)
+  for side in [-1,1]:
+   for i in 5+_grade:
+    var spread: float=sin(.50+i*.31)*.204*side
+    _orb(_head,Vector3(-.22+.098*i,.071,spread),.019,Vector3(1.37,.38,.74),seed_paint)
+ if _grade>=2 and _family=="honey":
+  for anchor in [Vector2(.37,-.10),Vector2(.55,0),Vector2(.72,-.10),Vector2(.42,.15),Vector2(.67,.13)]:
+   var crystal:=_cylinder(_head,Vector3(anchor.x,.067,anchor.y),.042,.068,Color("dfa565"),6,.37)
+   crystal.rotation=Vector3(0.,.49,0.)
+ if _grade>=2 and _mutation>0:
+  _leaf(_head,Vector3(-.17,.054,.078),-1.20+.31*_mutation,.71,_tint.lightened(.11))
 
 func _make_etching() -> void:
  var mark:=BoxMesh.new()
- mark.size=Vector3(.027,.008,.083)
- var frame:=StandardMaterial3D.new()
- frame.albedo_color=_tint.lightened(.12)
- frame.emission_enabled=true
- frame.emission=_tint
- frame.emission_energy_multiplier=.43
- frame.roughness=.38
- mark.material=frame
+ mark.size=Vector3(.025,.007,.054)
+ var gilding:=_paint(_tint.lightened(.25),.38,.37)
+ gilding.emission_enabled=true
+ gilding.emission=_tint
+ gilding.emission_energy_multiplier=.18
+ mark.material=gilding
  _etching=MultiMesh.new()
  _etching.transform_format=MultiMesh.TRANSFORM_3D
  _etching.mesh=mark
- _etching.instance_count=12
- for i in 12:
-  var angle:=.47 if i%2==0 else -.47
-  var point:=Vector3(-.32+.059*i,.065,cos(i*1.39)*.010)
-  _etching.set_instance_transform(i,Transform3D(Basis(Vector3.UP,angle),point))
- var pattern:=MultiMeshInstance3D.new()
- pattern.multimesh=_etching
- pattern.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
- add_child(pattern)
+ _etching.instance_count=MARKS
+ var display_marks:=MultiMeshInstance3D.new()
+ display_marks.multimesh=_etching
+ display_marks.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+ add_child(display_marks)
 
 func _reshape() -> void:
- var vertices:=Array(BLANK if _grade==0 else PROFILES[_key][_grade-1])
+ var tilt:=float(_mutation-1)*.038 if _mutation>0 else 0.
+ var old_profile: Array=BLANK if _grade==0 else PROFILES[_key][_grade-1]
+ var vertices: Array=HARVEST_PROFILES.get(_family,old_profile)
+ if _family in ["pumpkin","corn"]:vertices=BLANK
+ var gain:=.006*minf(128.,float(_level))+.085*sin(float(_level%5)*.61)
+ var canopy:=.79+_grade*.080
  var points:=PackedVector2Array()
- var fruit: Vector3=FRUIT_CONTOURS.get(_infusion,Vector3.ZERO)
- for i in vertices.size():
-  var vertex: Vector2=vertices[i]
-  var weight := smoothstep(-.40,.72,vertex.x)
-  var shoulder := sin(clampf((vertex.x+.40)/1.39,0.,1.)*PI)
-  vertex.x+=weight*(.009*_level+fruit.y)
-  vertex.y*=1.+weight*.014*_level+shoulder*fruit.x
-  vertex.y+=weight*fruit.z
-  if i>0 and i<vertices.size()-1:vertex.y+=weight*.008*sin(i*2.+_level*.73)
+ for vertex_copy in vertices:
+  var vertex: Vector2=vertex_copy
+  var edge:=smoothstep(-.40,.72,vertex.x)
+  var arc:=sin(clampf((vertex.x+.40)/1.40,0.,1.)*PI)
+  vertex.x+=edge*(gain*.36+_grade*.042)
+  vertex.y=vertex.y*(1.+arc*gain)*canopy+edge*tilt
   points.append(vertex)
- _etching.visible_instance_count=0 if _cracked else clampi(_level,0,_etching.instance_count)
+ _head.scale=Vector3(1.+gain*.11,1.+gain*.095,1.+gain*.17)
+ _head.rotation.y=.06*sin(float(_level)*.44+_mutation*.73)
+ _grip.scale=Vector3(1.+gain*.06,1.+.021*_grade,1.+.021*_grade)
+ _shape_marks()
  if _cracked:
-  var cut:=PackedVector2Array([Vector2(.14,-1),Vector2(.178,-1),Vector2(.23,1),Vector2(.19,1)])
+  var cut:=PackedVector2Array([Vector2(.08,-2.),Vector2(.14,-2.),Vector2(.22,2.),Vector2(.17,2.)])
   var shards:=Geometry2D.clip_polygons(points,cut)
-  if shards.size()==2:
-   if shards[0][0].x>shards[1][0].x:shards.reverse()
+  if shards.size()>=2:
    _blade.mesh=_beveled(shards[0])
    _fragment.mesh=_beveled(shards[1])
    return
  _blade.mesh=_beveled(points)
 
-func _mesh(shape: Mesh,at: Vector3,tint: Color,roughness: float) -> MeshInstance3D:
- var item:=MeshInstance3D.new()
- var mat:=StandardMaterial3D.new()
- mat.albedo_color=tint
- mat.roughness=roughness
- item.mesh=shape
- item.material_override=mat
- item.position=at
- add_child(item)
- return item
-
+func _shape_marks() -> void:
+ var coat_count:=mini(MARKS,_level)
+ _etching.visible_instance_count=0 if _cracked else coat_count
+ for i in coat_count:
+  var p:=float(i)/maxf(1.,float(coat_count-1))
+  var lane:=.028*sin(p*PI*2.+_level*.42)+(_mutation-1)*.011
+  var angle:=.42*cos(i*1.7+_mutation)+.18*sin(_level*.50)
+  var point:=Vector3(-.28+p*(.75+_grade*.068),.067,lane)
+  _etching.set_instance_transform(i,Transform3D(Basis(Vector3.UP,angle),point))
 func _beveled(points: PackedVector2Array) -> ArrayMesh:
  var surface:=SurfaceTool.new()
  surface.begin(Mesh.PRIMITIVE_TRIANGLES)

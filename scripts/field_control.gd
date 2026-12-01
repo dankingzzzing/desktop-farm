@@ -36,9 +36,7 @@ var prompt_text: Label
 var _interactable: Dictionary={}
 var action_duration:=.43
 var _pending: Callable
-var _walking := false
-var _walk_basis: float = 0.
-var _manual_camera_delay: float = 0.
+var _follow_y := 0.
 
 func setup(owner: Node3D) -> void:
  game=owner;world=game.world
@@ -84,8 +82,7 @@ func set_active(enabled: bool) -> void:
  if enabled:
   _turn_view={"target":game._camera_target,"pan":game._pan,"size":game._camera_size,"view":game._view_mode,"pitch":game._camera_pitch,"yaw":game._camera_yaw}
   game._view_mode=0;game._camera_size=FOLLOW_SIZE;game._camera_pitch=34.;game._pan=Vector3.ZERO
-  _walking=false
-  _manual_camera_delay=0.
+  _follow_y=position.y
   game._camera_target=position+Vector3.UP*.50
   game._camera_dirty=true
   avatar.reset_feet()
@@ -184,10 +181,6 @@ func floor_height(point: Vector2) -> float:
   step_over=maxf(step_over,float(obstacle["height"])*(1.-smoothstep(.0,.21,edge)))
  return terrain+step_over
 
-func manual_camera_input() -> void:
- _manual_camera_delay=1.65
- _walking=false
-
 func step(axis: Vector2,delta: float,sprint: bool=false) -> void:
  if delta<=0.:
   if prompt:prompt.hide()
@@ -195,30 +188,34 @@ func step(axis: Vector2,delta: float,sprint: bool=false) -> void:
  if game.fishing.stage!=game.fishing.Stage.IDLE:
   prompt.hide()
   if world.lake_harbor.field==self:world.lake_harbor.float_during_fishing(delta)
-  _walking=false
+  _follow_y=position.y
   game.fishing.step(delta)
   return
  if world.lake_harbor.field==self:
-  _walking=false
   world.lake_harbor.tick(delta,axis)
+  _follow_y=position.y
   game._camera_target=position+Vector3.UP*.55
   game._camera_dirty=true
   _update_prompt()
   return
  if riding.busy():
   prompt.hide()
-  _walking=false
   riding.step(axis,delta)
+  _follow_y=position.y
   return
  if _pending.is_valid():axis=Vector2.ZERO;velocity=Vector2.ZERO
  var old:=Vector2(position.x,position.z)
- _manual_camera_delay=maxf(0.,_manual_camera_delay-delta)
- # Keep a held movement key on the same world direction while the camera orbits.
- if axis!=Vector2.ZERO and not _walking:_walk_basis=deg_to_rad(game._camera_yaw)
- _walking=axis!=Vector2.ZERO
- var direction:=Vector2(axis.x,-axis.y).rotated(-_walk_basis)
+ # Walking translates the camera; only a camera control changes its compass.
+ var direction:=Vector2(axis.x,-axis.y).rotated(-deg_to_rad(game._camera_yaw))
  var wanted:=direction.limit_length()*(4.22 if sprint else 2.48)
- velocity=velocity.move_toward(wanted,delta*(8.0 if axis!=Vector2.ZERO else 11.))
+ if wanted==Vector2.ZERO:
+  velocity=velocity.move_toward(Vector2.ZERO,14.*delta)
+ else:
+  # Keep forward acceleration gentle while damping sideways carry during turns.
+  var forward:=wanted.normalized()
+  var speed:=velocity.dot(forward)
+  var lateral:=velocity-forward*speed
+  velocity=forward*move_toward(maxf(0.,speed),wanted.length(),11.*delta)+lateral*exp(-30.*delta)
  var movement:=velocity*minf(.05,delta)
  var next:=old
  var next_height := NAN
@@ -249,12 +246,11 @@ func step(axis: Vector2,delta: float,sprint: bool=false) -> void:
   commit.call()
  _update_held()
  _update_arcs(delta)
- if _walking and travel>.001 and _manual_camera_delay<=0.:
-  var rear_yaw:=heading+PI
-  game._camera_yaw=rad_to_deg(lerp_angle(deg_to_rad(game._camera_yaw),rear_yaw,1.-exp(-delta*3.4)))
- var ahead:=Vector3(velocity.x,0.,velocity.y)*.115
- game._camera_target=position+Vector3.UP*.52+ahead
- game._camera_dirty=game._camera_dirty or travel>.0001 or ahead.length_squared()>.0001
+ _follow_y=lerpf(_follow_y,position.y,1.-exp(-delta*5.2))
+ var aim:=Vector3(position.x,_follow_y+.52,position.z)
+ if game._camera_target.distance_squared_to(aim)>.0000001:
+  game._camera_target=aim
+  game._camera_dirty=true
  _update_prompt()
 
 func _nearest_interaction() -> Dictionary:
