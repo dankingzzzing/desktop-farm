@@ -1,0 +1,7 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://combat/maps/checkpoint_expedition.tscn" id="base"]
+
+[node name="CheckpointBossExpedition" instance=ExtResource("base")]
+boss_required = true
+phase_caps = PackedInt32Array(8, 8, 8, 8, 8)

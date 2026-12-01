@@ -19,6 +19,7 @@ const NAMES := [&"idle", &"patrol", &"alert", &"chase", &"windup", &"attack", &"
 @onready var cue: Label3D = $Cue
 
 var player: Player
+var expedition_pursuit := false
 var pursuit_bounds := AABB()
 var navigation_target_interval := 0.0
 var coordinator: Node
@@ -70,7 +71,7 @@ func reset_monster() -> void:
 	_safe_velocity = Vector3.ZERO
 	_last_avoidance_intent = Vector3.INF
 	_notice_poll = fposmod(float(get_instance_id() % 97) * 0.003, maxf(0.01, settings.notice_poll_interval))
-	agent.avoidance_enabled = is_instance_valid(coordinator)
+	agent.avoidance_enabled = expedition_pursuit or is_instance_valid(coordinator)
 	_goal = Vector3.INF
 	_patrol_end = false
 	visual.model_mount.rotation.x = 0.0
@@ -82,7 +83,7 @@ func reset_monster() -> void:
 	_fallback_goal = Vector3.INF
 	$Hurtbox.set_active(true)
 	visual.reset_health()
-	_change(State.IDLE, 0.8)
+	_change(State.CHASE if expedition_pursuit else State.IDLE, 0.8)
 
 func apply_damage(amount: int) -> bool:
 	return receive_strike(amount, 1.0, Vector3.ZERO)
@@ -128,7 +129,7 @@ func _physics_process(delta: float) -> void:
 			if _timer <= 0:
 				_change(State.CHASE)
 		State.CHASE:
-			if not alive or distance > settings.lose_distance:
+			if not alive or (not expedition_pursuit and distance > settings.lose_distance):
 				_change(State.PATROL)
 			elif _can_strike(distance) and (not coordinator or coordinator.claim_attack(self)):
 				var aim := player.global_position - global_position
@@ -245,7 +246,7 @@ func _change(next: State, duration: float = 0.0) -> void:
 	_timer = duration
 	var label: StringName = NAMES[state]
 	cue.text = "!" if state == State.WINDUP else ("?" if state == State.ALERT else "")
-	visual.play_animation(animation_names.get(label, label))
+	visual.play_animation(animation_for_state(label))
 	state_changed.emit(label)
 
 
@@ -256,3 +257,6 @@ func _change(next: State, duration: float = 0.0) -> void:
 
 func _on_safe_velocity(safe_velocity: Vector3) -> void:
 	_safe_velocity = safe_velocity
+
+func animation_for_state(label: StringName) -> StringName:
+	return animation_names.get(label, label)

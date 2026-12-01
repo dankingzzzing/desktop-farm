@@ -1,0 +1,15 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://combat/melee_monster.tscn" id="base"]
+[ext_resource type="Script" path="res://combat/maps/expedition_boss.gd" id="boss"]
+[ext_resource type="Script" path="res://combat/combat_settings.gd" id="settings"]
+
+[sub_resource type="Resource" id="stats"]
+script = ExtResource("settings")
+monster_health = 18
+windup_time = 1.1
+special_hit_control = 0.2
+
+[node name="CheckpointGuardian" instance=ExtResource("base")]
+script = ExtResource("boss")
+settings = SubResource("stats")

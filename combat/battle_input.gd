@@ -3,6 +3,9 @@ extends Node
 var player: CharacterBody3D
 var reset: Callable
 var owns_pause := false
+var interact: Callable
+var use_supply: Callable
+signal pause_changed(paused: bool)
 
 func setup(actor: CharacterBody3D, reset_action: Callable) -> void:
 	player = actor
@@ -22,6 +25,7 @@ func set_paused(value: bool) -> void:
 		return
 	owns_pause = value
 	get_tree().paused = value
+	pause_changed.emit(value)
 	release_pointer()
 
 func _exit_tree() -> void:
@@ -33,8 +37,20 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event is InputEventKey and not event.echo:
 		var key: Key = event.physical_keycode if event.physical_keycode != 0 else event.keycode
+		if event.pressed and key in [KEY_1, KEY_2, KEY_3] and use_supply.is_valid() and not get_tree().paused:
+			use_supply.call(int(key) - int(KEY_1))
+			get_viewport().set_input_as_handled()
+			return
 		if event.pressed and key == KEY_ESCAPE and player.health > 0:
 			set_paused(not owns_pause)
+			get_viewport().set_input_as_handled()
+			return
+		if event.pressed and key in [KEY_1, KEY_2, KEY_3] and use_supply.is_valid() and not get_tree().paused:
+			use_supply.call(int(key) - int(KEY_1))
+			get_viewport().set_input_as_handled()
+			return
+		if event.pressed and key == KEY_E and interact.is_valid() and not get_tree().paused:
+			interact.call()
 			get_viewport().set_input_as_handled()
 			return
 		if event.pressed and key == KEY_R:

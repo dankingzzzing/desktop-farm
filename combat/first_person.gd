@@ -24,7 +24,7 @@ var _weapon_rest: Transform3D
 var _camera_rest: Vector3
 
 func request_dodge(direction: Vector2) -> bool:
-	if health <= 0 or _control_left > 0.0 or not is_on_floor() or _charge_time >= 0.0 or _swing_left > 0.0 or _dodge_left > 0.0 or dodge_charges <= 0:
+	if consuming_supply or health <= 0 or _control_left > 0.0 or not is_on_floor() or _charge_time >= 0.0 or _swing_left > 0.0 or _dodge_left > 0.0 or dodge_charges <= 0:
 		return false
 	dodge_charges -= 1
 	if dodge_recharge_left <= 0.0:
@@ -36,7 +36,20 @@ func request_dodge(direction: Vector2) -> bool:
 	defense_feedback.emit(&"dodge")
 	return true
 
+var scripted_movement: Callable
+var consuming_supply := false
+var supply_attack := 1.0
+var supply_speed := 1.0
+var _swing_supply_attack := 1.0
+
+func recover_health(amount: int) -> void:
+	if health > 0 and amount > 0:
+		health = mini(health + amount, settings.player_health)
+		health_changed.emit(health, settings.player_health)
+
 func movement_axis() -> Vector2:
+	if scripted_movement.is_valid():
+		return Vector2(scripted_movement.call()).limit_length()
 	return Vector2(
 		float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A)),
 		float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
@@ -121,7 +134,7 @@ func finish_heavy_input() -> bool:
 	return charged and request_attack(true)
 
 func _can_attack() -> bool:
-	return _control_left <= 0.0 and _swing_left <= 0.0 and _charge_time < 0.0 and health > 0 and _dodge_left <= 0.0
+	return not consuming_supply and _control_left <= 0.0 and _swing_left <= 0.0 and _charge_time < 0.0 and health > 0 and _dodge_left <= 0.0
 
 func look_relative(motion: Vector2) -> void:
 	rotate_y(-motion.x * 0.0025)
@@ -174,7 +187,7 @@ func step_dodge_recharge(delta: float) -> void:
 		dodge_recharge_left = 0.0
 
 func request_attack(heavy: bool = false) -> bool:
-	if _control_left > 0.0:
+	if consuming_supply or _control_left > 0.0:
 		return false
 	if not heavy and _swing_left > 0.0 and not _heavy and _charge_time < 0.0 and health > 0:
 		_light_buffered = true
@@ -184,6 +197,7 @@ func request_attack(heavy: bool = false) -> bool:
 	_heavy = heavy
 	combo_step = 0 if heavy else ((combo_step % 3) + 1 if _combo_left > 0.0 else 1)
 	_swing_weapon = _equipped
+	_swing_supply_attack = supply_attack
 	var speed := _swing_weapon.swing_speed if _swing_weapon else 1.0
 	_swing_duration = maxf(0.1, settings.heavy_duration if heavy else settings.light_duration) / speed
 	_impact_time = clampf((settings.heavy_impact if heavy else settings.light_impact) / speed, 0.01, _swing_duration - 0.01)
@@ -223,7 +237,7 @@ func reset_at(spawn: Transform3D) -> void:
 
 func _physics_process(delta: float) -> void:
 	var input := Vector2.ZERO
-	if health > 0 and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and get_window().has_focus():
+	if health > 0 and (scripted_movement.is_valid() or (Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and get_window().has_focus())):
 		input = movement_axis()
 	if health > 0:
 		step_shift(delta)
@@ -254,7 +268,7 @@ func _physics_process(delta: float) -> void:
 		request_attack()
 
 func step_movement(delta: float, direction: Vector2, sprint: bool) -> void:
-	var speed := settings.sprint_speed if sprint else walk_speed
+	var speed := (settings.sprint_speed if sprint else walk_speed) * supply_speed
 	var axis := direction.limit_length() if _control_left <= 0.0 else Vector2.ZERO
 	var movement := global_basis * Vector3(axis.x, 0.0, axis.y) * speed
 	velocity.x = move_toward(velocity.x, movement.x, settings.acceleration * delta)
@@ -333,7 +347,7 @@ func _resolve_hit() -> void:
 			continue
 		visited[target] = true
 		var offset := point - origin
-		var strength := roundi((_swing_weapon.damage if _swing_weapon else damage) * (settings.heavy_damage_multiplier if _heavy else 1.0))
+		var strength := roundi((_swing_weapon.damage if _swing_weapon else damage) * (settings.heavy_damage_multiplier if _heavy else 1.0) * _swing_supply_attack)
 		var success: bool
 		if target.has_method("receive_strike"):
 			var stagger := settings.heavy_stagger if _heavy else settings.light_stagger
