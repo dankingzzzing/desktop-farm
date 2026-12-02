@@ -1,0 +1,4 @@
+[gd_scene format=3]
+[ext_resource type="Script" path="res://combat/integration/expedition_preparation.gd" id="main"]
+[node name="ExpeditionPreparation" type="Node"]
+script = ExtResource("main")

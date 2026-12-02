@@ -1,0 +1,17 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://combat/melee_monster.tscn" id="monster"]
+[ext_resource type="Script" path="res://combat/combat_settings.gd" id="settings"]
+
+[sub_resource type="Resource" id="elite_settings"]
+script = ExtResource("settings")
+monster_health = 10
+windup_time = 0.85
+
+[node name="EliteSentinel" instance=ExtResource("monster")]
+settings = SubResource("elite_settings")
+
+[node name="Hurtbox" parent="." index="3"]
+radius = 0.57
+height = 2.15
+center_height = 1.15

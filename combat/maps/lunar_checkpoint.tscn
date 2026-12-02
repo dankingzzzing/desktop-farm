@@ -1,0 +1,7 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://combat/maps/battle_map.tscn" id="map"]
+[ext_resource type="Resource" path="res://combat/maps/checkpoint_config.tres" id="config"]
+
+[node name="LunarTransportCheckpoint" instance=ExtResource("map")]
+config = ExtResource("config")

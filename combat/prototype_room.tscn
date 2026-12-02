@@ -1,0 +1,181 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://combat/prototype_room.gd" id="1_room"]
+[ext_resource type="PackedScene" path="res://combat/first_person.tscn" id="combat_player"]
+[ext_resource type="PackedScene" path="res://combat/training_target.tscn" id="3_target"]
+[ext_resource type="FontFile" path="res://assets/ui/fonts/LXGWWenKaiScreen.ttf" id="4_font"]
+
+[sub_resource type="Environment" id="Environment_room"]
+background_mode = 1
+background_color = Color(0.31, 0.35, 0.4, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.87, 0.92, 1, 1)
+ambient_light_energy = 0.65
+
+[sub_resource type="StandardMaterial3D" id="Material_floor"]
+albedo_color = Color(0.42, 0.44, 0.46, 1)
+roughness = 0.93
+
+[sub_resource type="BoxMesh" id="Mesh_floor"]
+material = SubResource("Material_floor")
+size = Vector3(12, 0.3, 10)
+
+[sub_resource type="BoxShape3D" id="Shape_floor"]
+size = Vector3(12, 0.3, 10)
+
+[sub_resource type="StandardMaterial3D" id="Material_wall"]
+albedo_color = Color(0.69, 0.73, 0.76, 1)
+roughness = 0.9
+
+[sub_resource type="BoxMesh" id="Mesh_wall"]
+material = SubResource("Material_wall")
+size = Vector3(12, 3, 0.2)
+
+[sub_resource type="BoxShape3D" id="Shape_wall"]
+size = Vector3(12, 3, 0.2)
+
+[sub_resource type="StandardMaterial3D" id="Material_cover"]
+albedo_color = Color(0.56, 0.42, 0.31, 1)
+roughness = 0.88
+
+[sub_resource type="BoxMesh" id="Mesh_cover"]
+material = SubResource("Material_cover")
+size = Vector3(1.6, 1.85, 0.45)
+
+[sub_resource type="BoxShape3D" id="Shape_cover"]
+size = Vector3(1.6, 1.85, 0.45)
+
+[sub_resource type="StandardMaterial3D" id="Material_wood"]
+albedo_color = Color(0.84, 0.66, 0.38, 1)
+roughness = 0.8
+
+[node name="FirstPersonPrototypeRoom" type="Node3D"]
+script = ExtResource("1_room")
+
+[node name="Environment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_room")
+
+[node name="KeyLight" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-50, -25, 0)
+shadow_enabled = true
+
+[node name="Floor" type="StaticBody3D" parent="."]
+position = Vector3(0, -0.15, 0)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="Floor"]
+mesh = SubResource("Mesh_floor")
+
+[node name="Collision" type="CollisionShape3D" parent="Floor"]
+shape = SubResource("Shape_floor")
+
+[node name="NorthWall" type="StaticBody3D" parent="."]
+position = Vector3(0, 1.5, -5)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="NorthWall"]
+mesh = SubResource("Mesh_wall")
+
+[node name="Collision" type="CollisionShape3D" parent="NorthWall"]
+shape = SubResource("Shape_wall")
+
+[node name="SouthWall" type="StaticBody3D" parent="."]
+position = Vector3(0, 1.5, 5)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="SouthWall"]
+mesh = SubResource("Mesh_wall")
+
+[node name="Collision" type="CollisionShape3D" parent="SouthWall"]
+shape = SubResource("Shape_wall")
+
+[node name="WestWall" type="StaticBody3D" parent="."]
+position = Vector3(-6, 1.5, 0)
+rotation_degrees = Vector3(0, 90, 0)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="WestWall"]
+mesh = SubResource("Mesh_wall")
+
+[node name="Collision" type="CollisionShape3D" parent="WestWall"]
+shape = SubResource("Shape_wall")
+
+[node name="EastWall" type="StaticBody3D" parent="."]
+position = Vector3(6, 1.5, 0)
+rotation_degrees = Vector3(0, 90, 0)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="EastWall"]
+mesh = SubResource("Mesh_wall")
+
+[node name="Collision" type="CollisionShape3D" parent="EastWall"]
+shape = SubResource("Shape_wall")
+
+[node name="Cover" type="StaticBody3D" parent="."]
+position = Vector3(2.4, 0.925, 1.8)
+collision_mask = 0
+
+[node name="Mesh" type="MeshInstance3D" parent="Cover"]
+mesh = SubResource("Mesh_cover")
+
+[node name="Collision" type="CollisionShape3D" parent="Cover"]
+shape = SubResource("Shape_cover")
+
+[node name="TrainingTarget" parent="." instance=ExtResource("3_target")]
+position = Vector3(0, 0, 0.8)
+
+[node name="Player" parent="." instance=ExtResource("combat_player")]
+
+[node name="HUD" type="CanvasLayer" parent="."]
+
+[node name="CrosshairHorizontal" type="ColorRect" parent="HUD"]
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -8.0
+offset_top = -1.0
+offset_right = 8.0
+offset_bottom = 1.0
+mouse_filter = 2
+color = Color(1, 0.96, 0.81, 1)
+
+[node name="CrosshairVertical" type="ColorRect" parent="HUD"]
+anchors_preset = 8
+anchor_left = 0.5
+anchor_top = 0.5
+anchor_right = 0.5
+anchor_bottom = 0.5
+offset_left = -1.0
+offset_top = -8.0
+offset_right = 1.0
+offset_bottom = 8.0
+mouse_filter = 2
+color = Color(1, 0.96, 0.81, 1)
+
+[node name="Status" type="Label" parent="HUD"]
+offset_left = 30.0
+offset_top = 28.0
+offset_right = 620.0
+offset_bottom = 145.0
+mouse_filter = 2
+theme_override_colors/font_outline_color = Color(0.12, 0.17, 0.2, 1)
+theme_override_constants/outline_size = 6
+theme_override_fonts/font = ExtResource("4_font")
+theme_override_font_sizes/font_size = 27
+
+[node name="Hint" type="Label" parent="HUD"]
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_top = -82.0
+offset_bottom = -24.0
+mouse_filter = 2
+theme_override_colors/font_outline_color = Color(0.12, 0.17, 0.2, 1)
+theme_override_constants/outline_size = 6
+theme_override_fonts/font = ExtResource("4_font")
+theme_override_font_sizes/font_size = 25
+text = "点击画面捕获鼠标 · R 重置"
+horizontal_alignment = 1
+vertical_alignment = 1

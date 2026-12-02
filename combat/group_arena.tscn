@@ -1,0 +1,7 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://combat/monster_arena.tscn" id="base"]
+[ext_resource type="Script" path="res://combat/group_arena.gd" id="group"]
+
+[node name="GroupArena" instance=ExtResource("base")]
+script = ExtResource("group")
