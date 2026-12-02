@@ -18,10 +18,10 @@ func run() -> void:
 	for tick in 10:
 		await physics_frame
 	var player = map.player
-	check(player.health == 5 and player.damage == 1 and map.charge_duration == 90, "default configuration")
+	check(player.health == 5 and player.damage == 1 and map.charge_duration == map.DEFAULT_CHARGE_DURATION, "default configuration")
 	var left = map._spawn(map.config.default_enemy, player.position + Vector3(-0.9, 0, -1.0))
 	var right = map._spawn(map.config.default_enemy, player.position + Vector3(0.9, 0, -1.0))
-	for tick in 8:
+	for tick in 128:
 		await physics_frame
 	check(left.state == left.State.WINDUP and right.state == right.State.WINDUP, "simultaneous independent windup")
 	for tick in 43:
@@ -45,5 +45,9 @@ func run() -> void:
 			await RenderingServer.frame_post_draw
 		var output: String = root.get_node("Farm").save_dir.path_join("portal-charging.png")
 		check(root.get_texture().get_image().save_png(output) == OK, "Vulkan capture")
+	map.finish(&"abandoned")
+	for frame in 4: await physics_frame
+	map.queue_free()
+	for frame in 4: await physics_frame
 	print("EXPEDITION RUNTIME errors ", failures)
 	quit(int(failures > 0))

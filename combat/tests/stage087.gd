@@ -20,7 +20,7 @@ func run() -> void:
 	map.charge_duration = 0.4
 	root.add_child(map)
 	await ticks(10)
-	check(map.enemies.size() > 0 and map.groups.is_empty(), "initial random spawn and no scripted groups")
+	check(map.enemies.size() > 0 and map.groups.is_empty(), "initial marker spawn and no scripted groups")
 	map.player.position = map.portal + Vector3.UP * 0.04
 	map.interact()
 	await ticks(5)
@@ -31,7 +31,7 @@ func run() -> void:
 	var existing: Array = map.enemies.duplicate()
 	map.player.position = map.portal + Vector3.UP * 0.04
 	await ticks(32)
-	check(map.phase == map.Expedition.OPEN and map.charged == map.charge_duration and not existing.is_empty() and map.enemies == existing, "ordinary portal opens with existing enemies")
+	check(map.phase == map.Expedition.OPEN and map.charged == map.charge_duration and not existing.is_empty() and existing.all(func(enemy): return map.enemies.has(enemy)), "ordinary portal opens with existing enemies")
 	map.interact()
 	check(map.result.get("outcome") == &"success", "enter settles")
 	map.finish(&"defeated")
@@ -54,10 +54,13 @@ func run() -> void:
 	map.interact()
 	await ticks(8)
 	var boss = map.boss
-	check(is_instance_valid(boss) and map.enemies.size() == 1, "one guardian spawns")
+	check(is_instance_valid(boss) and map.enemies.count(boss) == 1 and map.enemies.size() > 1, "one guardian spawns alongside immediate reinforcement")
 	if not is_instance_valid(boss):
 		quit(1)
 		return
+	for enemy in map.enemies:
+		if enemy != boss:
+			enemy.set_physics_process(false)
 	boss.receive_strike(1, 99.0, Vector3.ZERO, false, 1.0)
 	check(boss.health == 17 and boss.poise == 5.0 and not boss.stunned, "poise protects from stagger, not health damage")
 	await ticks(10)

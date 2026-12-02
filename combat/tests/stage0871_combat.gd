@@ -17,6 +17,11 @@ var switches := 0
 var charging := false
 var sprinting := false
 var use_food := false
+var no_attack := false
+var enemy_windups := 0
+var charge_windups := 0
+var charge_spawns := 0
+var tracked := {}
 var route_id := "checkpoint"
 var heading := Vector3.FORWARD
 
@@ -27,6 +32,7 @@ func run() -> void:
 	var args := OS.get_cmdline_user_args()
 	var mode := "boss" if "--boss" in args else "normal"
 	use_food = "--with-food" in args
+	no_attack = "--no-attack" in args
 	var seed_number := 8701
 	for arg in args:
 		if arg.begins_with("--map="): route_id = arg.get_slice("=",1)
@@ -41,6 +47,10 @@ func run() -> void:
 		mode = "boss"
 	root.add_child(map)
 	current_scene = map
+	if map.has_signal(&"reinforcement_spawned"):
+		map.connect(&"reinforcement_spawned", func(details):
+			charge_spawns += int(details.during_charge)
+			print("SPAWN marker=%s distance=%.3f path=%.3f charge=%s" % [details.marker, details.distance, details.path_length, details.during_charge]))
 	var actor = map.player
 	actor.scripted_movement = func(): return axis
 	actor.attack_resolved.connect(func(outcome):
@@ -56,6 +66,18 @@ func run() -> void:
 		await physics_frame
 		if map.phase == map.Expedition.ENDED:
 			break
+		for enemy: Node3D in map.enemies:
+			var id := enemy.get_instance_id()
+			if not tracked.has(id):
+				tracked[id] = true
+				if not map.has_signal(&"reinforcement_spawned") and map.phase == map.Expedition.CHARGING:
+					charge_spawns += 1
+				var spawned_at: float = map.elapsed
+				enemy.state_changed.connect(func(next):
+					if next == &"windup":
+						enemy_windups += 1
+						charge_windups += int(map.phase == map.Expedition.CHARGING)
+						print("WINDUP age=%.3f charge=%s" % [map.elapsed - spawned_at, map.phase == map.Expedition.CHARGING]))
 		var stunned: bool = is_instance_valid(map.boss) and map.boss.stunned
 		if stunned and not was_stunned: poise_breaks += 1
 		was_stunned = stunned
@@ -65,6 +87,7 @@ func run() -> void:
 	print("RUN mode=%s seed=%d result=%s light_inputs=%d heavy=%d hits=%d other_impacts=%d kills=%d hurt=%d dodge=%d switches=%d charge=%.3f hp=%d elapsed=%.3f boss_hp=%d" % [
 		mode, seed_number, map.result.get("outcome","timeout"), light_inputs, heavies, hits, misses, map.killed, damage_events, dodges, switches, map.charged, actor.health, map.elapsed, map.boss.health if is_instance_valid(map.boss) else -1])
 	print("LOADOUT map=", route_id, " food_policy=", use_food, " food_consumed=", 3 - map.supplies.total(), " poise_breaks=", poise_breaks)
+	print("ENCOUNTER charge_spawns=%d enemy_windups=%d charge_windups=%d no_attack_policy=%s" % [charge_spawns, enemy_windups, charge_windups, no_attack])
 	print("DEFAULT COMBAT errors ", int(not won))
 	# Let the settlement's deferred physics changes drain before shutting down.
 	for frame in 4:
@@ -118,7 +141,7 @@ func drive(frame: int) -> void:
 			map.use_supply(0)
 		elif map.phase == map.Expedition.BOSS and not map.supplies.buffs.has("attack"):
 			map.use_supply(1)
-		elif map.phase == map.Expedition.CHARGING and map.charged > 48.0 and crowd == 0 and not map.supplies.buffs.has("speed"):
+		elif map.phase == map.Expedition.CHARGING and map.charged > map.charge_duration * 0.28 and crowd == 0 and not map.supplies.buffs.has("speed"):
 			map.use_supply(2)
 	if frame % 600 == 0:
 		actor.switch_weapon()
@@ -130,7 +153,7 @@ func drive(frame: int) -> void:
 	if charging and (warning or actor._charge_time >= actor.settings.charge_threshold):
 		if actor.finish_heavy_input(): heavies += 1
 		charging = false
-	if not charging and nearest and distance < 2.25 and not incoming:
+	if not no_attack and not charging and nearest and distance < 2.25 and not incoming:
 		if distance > 1.85 and crowd <= 2 and nearest.state != nearest.State.WINDUP:
 			charging = actor.begin_heavy_input()
 		if not charging and actor.request_attack(): light_inputs += 1

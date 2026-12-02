@@ -20,6 +20,8 @@ const NAMES := [&"idle", &"patrol", &"alert", &"chase", &"windup", &"attack", &"
 
 var player: Player
 var expedition_pursuit := false
+var first_attack_delay := 0.0
+var _first_attack_left := 0.0
 var pursuit_bounds := AABB()
 var navigation_target_interval := 0.0
 var coordinator: Node
@@ -67,6 +69,7 @@ func reset_monster() -> void:
 	_strike_heading = global_basis.z.normalized()
 	$CollisionShape3D.set_deferred("disabled", false)
 	velocity = Vector3.ZERO
+	_first_attack_left = first_attack_delay
 	_push = Vector3.ZERO
 	_safe_velocity = Vector3.ZERO
 	_last_avoidance_intent = Vector3.INF
@@ -106,6 +109,7 @@ func _physics_process(delta: float) -> void:
 	if not is_instance_valid(player) or state == State.DEFEATED:
 		return
 	_timer -= delta
+	_first_attack_left = maxf(0.0, _first_attack_left - delta)
 	_repath -= delta
 	if not model_scene:
 		_update_pose(delta)
@@ -131,7 +135,7 @@ func _physics_process(delta: float) -> void:
 		State.CHASE:
 			if not alive or (not expedition_pursuit and distance > settings.lose_distance):
 				_change(State.PATROL)
-			elif _can_strike(distance) and (not coordinator or coordinator.claim_attack(self)):
+			elif _first_attack_left <= 0.00001 and _can_strike(distance) and (not coordinator or coordinator.claim_attack(self)):
 				var aim := player.global_position - global_position
 				aim.y = 0.0
 				_strike_heading = aim.normalized() if not aim.is_zero_approx() else global_basis.z.normalized()
@@ -246,8 +250,6 @@ func _change(next: State, duration: float = 0.0) -> void:
 	var label: StringName = NAMES[state]
 	cue.text = "!" if state == State.WINDUP else ("?" if state == State.ALERT else "")
 	visual.play_animation(animation_for_state(label))
-	if expedition_pursuit and next == State.WINDUP:
-		_play_windup_audio()
 	state_changed.emit(label)
 
 
@@ -262,32 +264,13 @@ func _on_safe_velocity(safe_velocity: Vector3) -> void:
 func animation_for_state(label: StringName) -> StringName:
 	return animation_names.get(label, label)
 
+func attack_threatens() -> bool:
+	return state == State.WINDUP and is_instance_valid(player) and player.health > 0 and _can_strike(global_position.distance_to(player.global_position)) and _inside_strike_arc()
+
 func start_attack() -> void:
-	_change(State.WINDUP, settings.windup_time)
+	if _first_attack_left <= 0.00001:
+		_change(State.WINDUP, settings.windup_time)
 
 func perform_attack(distance: float) -> void:
 	if _can_strike(distance) and _inside_strike_arc():
 		player.take_damage(settings.monster_damage, global_position, settings.special_hit_control, settings.special_hit_knockback)
-
-static var windup_wave: AudioStreamWAV
-var _windup_audio: AudioStreamPlayer3D
-
-func _play_windup_audio() -> void:
-	if DisplayServer.get_name() == "headless":
-		return
-	if not windup_wave:
-		windup_wave = AudioStreamWAV.new()
-		windup_wave.format = AudioStreamWAV.FORMAT_8_BITS
-		windup_wave.mix_rate = 12000
-		var samples := PackedByteArray()
-		for sample in 1500:
-			var t := sample / 12000.0
-			samples.append(int(60.0 * sin(TAU * (200.0 * t + 1100.0 * t * t)) * sin(PI * sample / 1500.0)) & 255)
-		windup_wave.data = samples
-	if not is_instance_valid(_windup_audio):
-		_windup_audio = AudioStreamPlayer3D.new()
-		_windup_audio.stream = windup_wave
-		_windup_audio.volume_db = -17
-		_windup_audio.max_distance = 18
-		add_child(_windup_audio)
-	_windup_audio.play()

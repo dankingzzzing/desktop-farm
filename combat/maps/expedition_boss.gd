@@ -51,7 +51,17 @@ func animation_for_state(label: StringName) -> StringName:
 func _can_strike(distance: float) -> bool:
 	return super._can_strike(distance) if not expanded_attacks or patterns.is_empty() else distance <= patterns[attack_index].range and _visible_player()
 
+func attack_threatens() -> bool:
+	if not expanded_attacks or patterns.is_empty():
+		return super.attack_threatens()
+	if state != State.WINDUP or not is_instance_valid(player) or player.health <= 0:
+		return false
+	var pattern: Dictionary = patterns[attack_index]
+	return _can_strike(global_position.distance_to(player.global_position)) and (pattern.type in ["heavy", "area"] or _inside_strike_arc())
+
 func start_attack() -> void:
+	if _first_attack_left > 0.00001:
+		return
 	if not expanded_attacks or patterns.is_empty():
 		super.start_attack()
 		return

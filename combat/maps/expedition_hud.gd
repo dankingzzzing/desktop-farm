@@ -1,5 +1,6 @@
 extends Control
 
+const WarningOverlay = preload("res://combat/maps/expedition_warning_overlay.gd")
 const Food = preload("res://combat/maps/expedition_supplies.gd")
 
 var vitals: Label
@@ -11,6 +12,7 @@ var boss_poise: ProgressBar
 var portal_pointer: Label
 var truck_pointer: Label
 var _text_left := 0.0
+var _warning_overlay := WarningOverlay.new()
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -24,6 +26,9 @@ func _ready() -> void:
 	boss_poise = _bar(106, Color("#91bfce"))
 	portal_pointer = _label(Vector2.ZERO, Vector2.ZERO, Vector2(144, 26))
 	truck_pointer = _label(Vector2.ZERO, Vector2.ZERO, Vector2(144, 26))
+	add_child(_warning_overlay)
+	_warning_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_warning_overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 func _label(anchor: Vector2, offset: Vector2, extent: Vector2) -> Label:
 	var label := Label.new()
@@ -58,6 +63,7 @@ func _bar(top: float, color: Color) -> ProgressBar:
 	return bar
 
 func refresh(map: Node3D, delta: float) -> void:
+	_warning_overlay.set_directions(0 if get_tree().paused else map.warnings.mask)
 	var actor = map.player
 	_pointer(portal_pointer, actor.camera, map.portal + Vector3.UP * 1.1, "传送门", -13.0)
 	_pointer(truck_pointer, actor.camera, map.truck + Vector3.UP * 1.1, "皮卡", 13.0)
@@ -77,6 +83,8 @@ func refresh(map: Node3D, delta: float) -> void:
 	objective.text = ["寻找传送门 · E 激活", "传送门充能", "击败守卫", "传送门已开启 · E 进入", "远征结束 · R 重试"][map.phase]
 	if map.phase != map.Expedition.ENDED:
 		objective.text += "  %d%%" % mini(100, floori(100.0 * map.charged / maxf(0.01, map.charge_duration)))
+	if map.phase == map.Expedition.CHARGING:
+		objective.text += "  %.1f 秒" % maxf(0.0, map.charge_duration - map.charged)
 	if map.supplies.slot >= 0:
 		objective.text += "\n食用 %.1f 秒" % map.supplies.remaining
 	if not map.result.is_empty():

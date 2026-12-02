@@ -3,9 +3,15 @@ extends "res://combat/maps/battle_map.gd"
 const Supplies = preload("res://combat/maps/expedition_supplies.gd")
 const Display = preload("res://combat/maps/expedition_hud.gd")
 const Readout = preload("res://combat/maps/monster_readout.gd")
+const Spawns = preload("res://combat/maps/expedition_spawns.gd")
+const Warnings = preload("res://combat/maps/expedition_warnings.gd")
+const DEFAULT_CHARGE_DURATION := 15.0
+const FIRST_ATTACK_DELAY := 2.0
 const BossScript = preload("res://combat/maps/expedition_boss.gd")
 enum Expedition { EXPLORING, CHARGING, BOSS, OPEN, ENDED }
 signal settled(result: Dictionary)
+signal enemy_spawned(enemy: Node3D)
+signal reinforcement_spawned(details: Dictionary)
 
 @export var map_id := "checkpoint"
 @export var alternate_geometry: PackedScene
@@ -13,15 +19,15 @@ signal settled(result: Dictionary)
 @export var portal := Vector3(0, 1.8, -73)
 @export var truck := Vector3(-5, 0, 3)
 @export var charge_radius := 15.0
-@export var charge_duration := 90.0
+@export var charge_duration := DEFAULT_CHARGE_DURATION
 @export var interaction_radius := 3.0
 @export var boss_required := false
 @export var boss_spawn := Vector3(0, 1.8, -68)
 @export var boss_scene: PackedScene = preload("res://combat/maps/expedition_boss.tscn")
 @export var initial_enemies := 5
 @export var alert_interval := 60.0
-@export var spawn_distance := Vector2(15, 30)
-@export var spawn_attempts := 24
+@export var spawn_distance := Vector2(15, 35)
+@export var spawn_markers: PackedScene = preload("res://combat/maps/spawns_checkpoint.tscn")
 @export var enemy_pool: Array[PackedScene] = []
 @export var enemy_weights := PackedFloat32Array()
 @export var phase_intervals := PackedFloat32Array([20, 15, 10, 8, 5])
@@ -45,6 +51,9 @@ var _spawn_left := 0.0
 var _initial_pending := true
 var _panel: VBoxContainer
 var _input_router: Node
+var spawns := Spawns.new()
+var warnings := Warnings.new()
+var _random := RandomNumberGenerator.new()
 
 func _ready() -> void:
 	if alternate_geometry:
@@ -54,6 +63,10 @@ func _ready() -> void:
 	super._ready()
 	if not is_instance_valid(player):
 		return
+	var marker_layout := spawn_markers.instantiate() as Node3D
+	add_child(marker_layout)
+	spawns.setup(marker_layout)
+	add_child(warnings)
 	_input_router = get_children().filter(func(node): return node is BattleInput)[0]
 	_input_router.interact = interact
 	if not allow_debug_retry:
@@ -117,6 +130,8 @@ func reset_map() -> void:
 			remove_child(enemy)
 			enemy.queue_free()
 	enemies.clear()
+	spawns.reset()
+	warnings.reset()
 	for child in get_children():
 		if child is Label3D and child.has_meta(&"expedition_damage"):
 			child.queue_free()
@@ -159,7 +174,8 @@ func interact() -> void:
 	elif player.global_position.distance_to(portal) <= interaction_radius:
 		if phase == Expedition.EXPLORING:
 			phase = Expedition.CHARGING
-			_spawn_left = minf(_spawn_left, phase_intervals[4])
+			_initial_pending = false
+			_spawn_left = 0.0
 		elif phase == Expedition.OPEN:
 			finish(&"success")
 
@@ -170,6 +186,7 @@ func finish(outcome: StringName) -> void:
 	if phase == Expedition.ENDED:
 		return
 	phase = Expedition.ENDED
+	warnings.reset()
 	_clear_supply_effects()
 	supplies.slot = -1
 	supplies.buffs.clear()
@@ -194,10 +211,12 @@ func _physics_process(delta: float) -> void:
 		finish(&"defeated")
 		return
 	elapsed += delta
+	warnings.update(player, enemies, delta)
 	supplies.tick(delta, player)
 	if phase == Expedition.CHARGING and player.global_position.distance_to(portal) <= charge_radius:
 		charged = minf(charge_duration, charged + delta)
-		if charged >= charge_duration:
+		if charged >= charge_duration - 0.00001:
+			charged = charge_duration
 			if boss_required:
 				phase = Expedition.BOSS
 				boss = _spawn(boss_scene, boss_spawn) as BossScript
@@ -216,66 +235,38 @@ func _physics_process(delta: float) -> void:
 	_spawn_left -= delta
 	if _spawn_left <= 0.0:
 		_spawn_left = phase_intervals[tier]
-		_spawn_batch(mini(phase_batches[tier], phase_caps[tier] - enemies.size()))
+		_spawn_batch(clampi(phase_caps[tier] - enemies.size(), 0, phase_batches[tier]))
 
 func alert_level() -> int:
 	return clampi(int(elapsed / maxf(1.0, alert_interval)), 0, 3)
 
 func _spawn_batch(count: int) -> void:
+	var spawned := 0
 	for index in count:
-		var point := _spawn_position()
-		if point.is_finite():
-			var scene := config.default_enemy
-			if not enemy_pool.is_empty():
-				var weights := enemy_weights if enemy_weights.size() == enemy_pool.size() else PackedFloat32Array()
-				var choice := randi_range(0, enemy_pool.size() - 1)
-				if not weights.is_empty() and weights.count(0.0) != weights.size():
-					choice = RandomNumberGenerator.new().rand_weighted(weights)
-				scene = enemy_pool[choice]
-			_spawn(scene, point)
+		var choice := spawns.choose(self)
+		if choice.is_empty():
+			break
+		_spawn(_random_enemy(), choice.point)
+		spawned += 1
+		choice["during_charge"] = phase == Expedition.CHARGING
+		reinforcement_spawned.emit(choice)
+	if spawned > 0:
+		warnings.reinforcements()
 
-func _spawn_position() -> Vector3:
-	var origin := player.global_position
-	var nav := navigation.get_navigation_map()
-	var forward := -player.camera.global_basis.z
-	var fallback := Vector3.INF
-	var space := get_world_3d().direct_space_state
-	var capsule := CapsuleShape3D.new()
-	capsule.radius = 0.5
-	capsule.height = 1.85
-	var clearance := PhysicsShapeQueryParameters3D.new()
-	clearance.shape = capsule
-	clearance.collision_mask = 9
-	for attempt in spawn_attempts:
-		var angle := randf() * TAU
-		var sample := origin + Vector3(cos(angle), 0, sin(angle)) * randf_range(spawn_distance.x, spawn_distance.y)
-		var point := NavigationServer3D.map_get_closest_point(nav, sample)
-		var distance := Vector2(point.x - origin.x, point.z - origin.z).length()
-		if not config.bounds.has_point(point) or point.distance_to(sample) > 3.0 or distance < spawn_distance.x or distance > spawn_distance.y:
-			continue
-		var ray := PhysicsRayQueryParameters3D.create(point + Vector3.UP * 0.8, point - Vector3.UP * 1.5, 1)
-		var floor_hit := space.intersect_ray(ray)
-		if floor_hit.is_empty() or floor_hit.normal.y < 0.65:
-			continue
-		var path := NavigationServer3D.map_get_path(nav, origin, point, true)
-		if path.size() < 2 or path[-1].distance_to(point) > 0.6:
-			continue
-		point.y = floor_hit.position.y + 0.10
-		clearance.transform.origin = point + Vector3.UP
-		if not space.intersect_shape(clearance, 1).is_empty():
-			continue
-		if enemies.any(func(enemy): return enemy.global_position.distance_squared_to(point) < 1.1):
-			continue
-		if forward.dot((point - origin).normalized()) < 0.45:
-			return point
-		fallback = point
-	return fallback
+func _random_enemy() -> PackedScene:
+	if enemy_pool.is_empty():
+		return config.default_enemy
+	if enemy_weights.size() == enemy_pool.size() and enemy_weights.count(0.0) != enemy_weights.size():
+		_random.seed = randi()
+		return enemy_pool[_random.rand_weighted(enemy_weights)]
+	return enemy_pool[randi_range(0, enemy_pool.size() - 1)]
 
 func _spawn(scene: PackedScene, point: Vector3) -> Monster:
 	var enemy := scene.instantiate() as Monster
 	enemy.position = point
 	enemy.player = player
 	enemy.expedition_pursuit = true
+	enemy.first_attack_delay = FIRST_ATTACK_DELAY
 	if enemy is BossScript:
 		enemy.expanded_attacks = expanded_boss_attacks
 	enemy.collision_mask = 3
@@ -291,9 +282,11 @@ func _spawn(scene: PackedScene, point: Vector3) -> Monster:
 		enemy.add_child(readout)
 		readout.setup(enemy, enemy is BossScript)
 	enemy.state_changed.connect(func(next):
+		warnings.state_changed(enemy, next)
 		if next != &"defeated" or not enemies.has(enemy):
 			return
 		killed += 1
+		spawns.deny_near(enemy.global_position, elapsed)
 		if enemy == boss and phase == Expedition.BOSS:
 			phase = Expedition.OPEN
 			boss = null
@@ -303,6 +296,7 @@ func _spawn(scene: PackedScene, point: Vector3) -> Monster:
 		enemy.add_child(cleanup)
 		cleanup.timeout.connect(enemy.queue_free)
 		cleanup.start(3.0))
+	enemy_spawned.emit(enemy)
 	return enemy
 
 func use_supply(index: int) -> bool:
