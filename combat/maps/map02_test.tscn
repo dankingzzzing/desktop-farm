@@ -1,0 +1,11 @@
+[gd_scene format=3]
+[ext_resource type="PackedScene" path="res://combat/maps/checkpoint_expedition.tscn" id="base"]
+[ext_resource type="PackedScene" path="res://combat/maps/layout_02.tscn" id="layout"]
+[ext_resource type="PackedScene" path="res://combat/melee_monster.tscn" id="normal"]
+[ext_resource type="PackedScene" path="res://combat/maps/enemy_agile.tscn" id="agile"]
+[ext_resource type="PackedScene" path="res://combat/maps/enemy_heavy.tscn" id="heavy"]
+[ext_resource type="PackedScene" path="res://combat/maps/enemy_ranged.tscn" id="ranged"]
+[node name="Map02_Test" instance=ExtResource("base")]
+map_id = "Map02_Test"
+alternate_geometry = ExtResource("layout")
+enemy_pool = Array[PackedScene]([ExtResource("normal"), ExtResource("agile")])

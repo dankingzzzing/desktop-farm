@@ -6,6 +6,8 @@ const Recipes := [
 	{"name": "果饮", "heal": 0, "key": "speed", "strength": 0.20, "duration": 10.0},
 ]
 
+var authorize: Callable
+var recipe_ids := PackedInt32Array([0, 1, 2])
 var quantities := PackedInt32Array()
 var slot := -1
 var stars := Vector3i.ONE
@@ -42,7 +44,11 @@ func tick(delta: float, actor: Node) -> void:
 	remaining -= delta
 	if remaining > 0:
 		return
-	var dish: Dictionary = Recipes[slot]
+	if authorize.is_valid() and not authorize.call(slot):
+		slot = -1
+		actor.consuming_supply = false
+		return
+	var dish: Dictionary = Recipes[recipe_ids[slot]]
 	var quality_multiplier := 1.0 + 0.25 * (stars[slot] - 1)
 	quantities[slot] -= 1
 	slot = -1

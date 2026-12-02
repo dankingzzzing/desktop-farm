@@ -53,7 +53,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			interact.call()
 			get_viewport().set_input_as_handled()
 			return
-		if event.pressed and key == KEY_R:
+		if event.pressed and key == KEY_R and reset.is_valid():
 			set_paused(false)
 			reset.call()
 			get_viewport().set_input_as_handled()

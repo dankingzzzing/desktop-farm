@@ -1,0 +1,6 @@
+[gd_scene format=3]
+[ext_resource type="PackedScene" path="res://combat/maps/checkpoint_layout.tscn" id="base"]
+[ext_resource type="Script" path="res://combat/maps/variant_layout.gd" id="variant"]
+[node name="Layout03" instance=ExtResource("base")]
+script = ExtResource("variant")
+terrace = true

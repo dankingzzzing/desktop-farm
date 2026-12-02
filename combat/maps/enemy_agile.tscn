@@ -1,0 +1,15 @@
+[gd_scene format=3]
+[ext_resource type="PackedScene" path="res://combat/melee_monster.tscn" id="base"]
+[ext_resource type="Script" path="res://combat/maps/expedition_variant.gd" id="variant"]
+[ext_resource type="Script" path="res://combat/combat_settings.gd" id="config"]
+[sub_resource type="Resource" id="stats"]
+script = ExtResource("config")
+chase_speed = 3.6
+windup_time = 0.45
+strike_distance = 1.85
+special_hit_control = 0
+special_hit_knockback = 0
+[node name="Variant" instance=ExtResource("base")]
+script = ExtResource("variant")
+settings = SubResource("stats")
+kind = 0

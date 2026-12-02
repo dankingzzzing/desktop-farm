@@ -7,6 +7,9 @@ const BossScript = preload("res://combat/maps/expedition_boss.gd")
 enum Expedition { EXPLORING, CHARGING, BOSS, OPEN, ENDED }
 signal settled(result: Dictionary)
 
+@export var map_id := "checkpoint"
+@export var alternate_geometry: PackedScene
+@export var expanded_boss_attacks := false
 @export var portal := Vector3(0, 1.8, -73)
 @export var truck := Vector3(-5, 0, 3)
 @export var charge_radius := 15.0
@@ -28,6 +31,9 @@ signal settled(result: Dictionary)
 @export var supply_servings := 3
 @export var supply_quality := Vector3i.ONE
 
+var prepared_slots: Array = []
+var prepared_weapons: Array = []
+var allow_debug_retry := true
 var supplies := Supplies.new()
 var display: Display
 var phase := Expedition.EXPLORING
@@ -41,11 +47,17 @@ var _panel: VBoxContainer
 var _input_router: Node
 
 func _ready() -> void:
+	if alternate_geometry:
+		config = config.duplicate()
+		config.geometry = alternate_geometry
+		config.title = map_id
 	super._ready()
 	if not is_instance_valid(player):
 		return
 	_input_router = get_children().filter(func(node): return node is BattleInput)[0]
 	_input_router.interact = interact
+	if not allow_debug_retry:
+		_input_router.reset = Callable()
 	_input_router.use_supply = use_supply
 	display = Display.new()
 	$HUD.add_child(display)
@@ -100,7 +112,7 @@ func _marker(caption: String, point: Vector3, tint: Color) -> void:
 func reset_map() -> void:
 	if not is_instance_valid(player):
 		return
-	for enemy in enemies:
+	for enemy in get_children().filter(func(child): return child is Monster):
 		if is_instance_valid(enemy):
 			remove_child(enemy)
 			enemy.queue_free()
@@ -123,7 +135,20 @@ func reset_map() -> void:
 	var counts := PackedInt32Array([0, 0, 0])
 	for index in mini(servings, 9):
 		counts[index % 3] += 1
+	if prepared_slots.size() == 3:
+		for i in 3:
+			counts[i] = prepared_slots[i].count
+			supplies.recipe_ids[i] = prepared_slots[i].dish
+			supply_quality[i] = prepared_slots[i].stars
 	supplies.reset(counts, supply_quality)
+	if not prepared_weapons.is_empty():
+		player.equip(prepared_weapons[0])
+		if prepared_weapons.size() == 2:
+			player.switch_weapon()
+			player.equip(prepared_weapons[1])
+			player.switch_weapon()
+		else:
+			player.single_weapon_loadout = true
 	_clear_supply_effects()
 
 func interact() -> void:
@@ -150,10 +175,11 @@ func finish(outcome: StringName) -> void:
 	supplies.buffs.clear()
 	if is_instance_valid(_input_router):
 		_input_router.set_paused(false)
-	for enemy in enemies:
+	for enemy in get_children().filter(func(child): return child is Monster):
 		if is_instance_valid(enemy):
 			enemy.set_physics_process(false)
 			enemy.agent.avoidance_enabled = false
+			enemy.set_deferred("process_mode", Node.PROCESS_MODE_DISABLED)
 	player.set_physics_process(false)
 	_release_mouse()
 	result = {"outcome": outcome, "seconds": elapsed, "kills": killed, "delivery_lost": delivery_servings if outcome == &"defeated" else 0,
@@ -250,6 +276,8 @@ func _spawn(scene: PackedScene, point: Vector3) -> Monster:
 	enemy.position = point
 	enemy.player = player
 	enemy.expedition_pursuit = true
+	if enemy is BossScript:
+		enemy.expanded_attacks = expanded_boss_attacks
 	enemy.collision_mask = 3
 	enemy.navigation_target_interval = config.navigation_target_interval
 	add_child(enemy)
@@ -270,7 +298,11 @@ func _spawn(scene: PackedScene, point: Vector3) -> Monster:
 			phase = Expedition.OPEN
 			boss = null
 		enemies.erase(enemy)
-		enemy.queue_free())
+		var cleanup := Timer.new()
+		cleanup.one_shot = true
+		enemy.add_child(cleanup)
+		cleanup.timeout.connect(enemy.queue_free)
+		cleanup.start(3.0))
 	return enemy
 
 func use_supply(index: int) -> bool:
@@ -288,4 +320,4 @@ func _clear_supply_effects() -> void:
 
 func _process(_delta: float) -> void:
 	if is_instance_valid(display):
-		display.refresh(self)
+		display.refresh(self, _delta)

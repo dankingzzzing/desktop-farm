@@ -7,12 +7,17 @@ var axis := Vector2.ZERO
 var hits := 0
 var misses := 0
 var damage_events := 0
+var previous_hp := 0
+var poise_breaks := 0
+var was_stunned := false
 var dodges := 0
 var light_inputs := 0
 var heavies := 0
 var switches := 0
 var charging := false
 var sprinting := false
+var use_food := false
+var route_id := "checkpoint"
 var heading := Vector3.FORWARD
 
 func _initialize() -> void:
@@ -21,12 +26,19 @@ func _initialize() -> void:
 func run() -> void:
 	var args := OS.get_cmdline_user_args()
 	var mode := "boss" if "--boss" in args else "normal"
+	use_food = "--with-food" in args
 	var seed_number := 8701
 	for arg in args:
+		if arg.begins_with("--map="): route_id = arg.get_slice("=",1)
 		if arg.begins_with("--seed="):
 			seed_number = int(arg.get_slice("=", 1))
 	seed(seed_number)
-	map = (Guardian if mode == "boss" else Ordinary).instantiate()
+	var packed := Guardian if mode == "boss" else Ordinary
+	if route_id in ["02","03"]:
+		packed = load("res://combat/maps/map%s_test.tscn" % route_id) as PackedScene
+	map = packed.instantiate()
+	if map.boss_required:
+		mode = "boss"
 	root.add_child(map)
 	current_scene = map
 	var actor = map.player
@@ -34,20 +46,32 @@ func run() -> void:
 	actor.attack_resolved.connect(func(outcome):
 		if outcome == &"hit": hits += 1
 		else: misses += 1)
-	actor.health_changed.connect(func(hp, maximum):
-		if hp < maximum: damage_events += 1)
+	previous_hp = actor.health
+	actor.health_changed.connect(func(hp, _maximum):
+		if hp < previous_hp: damage_events += 1
+		previous_hp = hp)
 	actor.defense_feedback.connect(func(outcome):
 		if outcome == &"dodge": dodges += 1)
 	for frame in 10800:
 		await physics_frame
 		if map.phase == map.Expedition.ENDED:
 			break
+		var stunned: bool = is_instance_valid(map.boss) and map.boss.stunned
+		if stunned and not was_stunned: poise_breaks += 1
+		was_stunned = stunned
 		if frame % 5 == 0:
 			drive(frame)
 	var won: bool = map.result.get("outcome") == &"success"
 	print("RUN mode=%s seed=%d result=%s light_inputs=%d heavy=%d hits=%d other_impacts=%d kills=%d hurt=%d dodge=%d switches=%d charge=%.3f hp=%d elapsed=%.3f boss_hp=%d" % [
 		mode, seed_number, map.result.get("outcome","timeout"), light_inputs, heavies, hits, misses, map.killed, damage_events, dodges, switches, map.charged, actor.health, map.elapsed, map.boss.health if is_instance_valid(map.boss) else -1])
+	print("LOADOUT map=", route_id, " food_policy=", use_food, " food_consumed=", 3 - map.supplies.total(), " poise_breaks=", poise_breaks)
 	print("DEFAULT COMBAT errors ", int(not won))
+	# Let the settlement's deferred physics changes drain before shutting down.
+	for frame in 4:
+		await process_frame
+	map.queue_free()
+	for frame in 4:
+		await process_frame
 	quit(int(not won))
 
 func drive(frame: int) -> void:
@@ -63,6 +87,7 @@ func drive(frame: int) -> void:
 	var warning := false
 	var incoming := false
 	var crowd := 0
+	var bolt_threats: Array[Dictionary] = []
 	for enemy in map.enemies:
 		var range_to: float = enemy.global_position.distance_to(origin)
 		if range_to < 3.7:
@@ -70,6 +95,15 @@ func drive(frame: int) -> void:
 		if range_to < 2.4 and enemy.state == enemy.State.WINDUP:
 			warning = warning or enemy._timer < 0.16
 			incoming = incoming or enemy._timer < 0.43
+		for child in enemy.get_children():
+			if child.get_script() == preload("res://combat/maps/expedition_projectile.gd"):
+				var start: Vector3 = child.global_position
+				var end: Vector3 = start + child.velocity * 0.48
+				var center := origin + Vector3.UP * 1.05
+				if center.distance_to(Geometry3D.get_closest_point_to_segment(center, start, end)) < 1.2:
+					bolt_threats.append({"from":start,"end":end})
+					incoming = true
+					warning = warning or center.distance_to(start) < 2.0
 		if range_to < distance:
 			nearest = enemy
 			distance = range_to
@@ -79,6 +113,13 @@ func drive(frame: int) -> void:
 		if boss_distance < 2.3 and (distance > 1.7 or crowd <= 1):
 			nearest = map.boss
 			distance = boss_distance
+	if use_food and distance > 3.5 and not charging:
+		if actor.health <= 3:
+			map.use_supply(0)
+		elif map.phase == map.Expedition.BOSS and not map.supplies.buffs.has("attack"):
+			map.use_supply(1)
+		elif map.phase == map.Expedition.CHARGING and map.charged > 48.0 and crowd == 0 and not map.supplies.buffs.has("speed"):
+			map.use_supply(2)
 	if frame % 600 == 0:
 		actor.switch_weapon()
 		switches += 1
@@ -116,6 +157,10 @@ func drive(frame: int) -> void:
 			worst = minf(worst, gap.slide(Vector3.UP).length())
 		var score := direction.dot(desired) * (3.2 if map.phase in [map.Expedition.EXPLORING, map.Expedition.OPEN] else 0.65)
 		score += worst * (1.4 if crowd >= 2 else 0.6) + direction.dot(heading) * 0.65
+		for bolt in bolt_threats:
+			var estimate := origin + Vector3.UP * 1.05 + direction * 1.3
+			var closest := Geometry3D.get_closest_point_to_segment(estimate, bolt.from, bolt.end)
+			score += minf(3.0, estimate.distance_to(closest)) * 2.0
 		if map.phase == map.Expedition.BOSS and not incoming:
 			score -= absf(future.distance_to(goal) - 1.85) * (0.9 if crowd >= 3 else 2.6)
 		if map.phase == map.Expedition.CHARGING and future.distance_to(map.portal) > map.charge_radius - 0.5:

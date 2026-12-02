@@ -1,5 +1,7 @@
 extends Control
 
+const Food = preload("res://combat/maps/expedition_supplies.gd")
+
 var vitals: Label
 var tools: Label
 var clock: Label
@@ -8,6 +10,7 @@ var boss_health: ProgressBar
 var boss_poise: ProgressBar
 var portal_pointer: Label
 var truck_pointer: Label
+var _text_left := 0.0
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -54,16 +57,22 @@ func _bar(top: float, color: Color) -> ProgressBar:
 	bar.add_theme_stylebox_override("fill", fill)
 	return bar
 
-func refresh(map: Node3D) -> void:
+func refresh(map: Node3D, delta: float) -> void:
 	var actor = map.player
+	_pointer(portal_pointer, actor.camera, map.portal + Vector3.UP * 1.1, "传送门", -13.0)
+	_pointer(truck_pointer, actor.camera, map.truck + Vector3.UP * 1.1, "皮卡", 13.0)
+	_text_left -= delta
+	if _text_left > 0.0:
+		return
+	_text_left = 0.075
 	var buffs: PackedStringArray = []
 	for key in map.supplies.buffs:
 		buffs.append("%s %.0f秒" % ["攻击" if key == "attack" else "移速", map.supplies.buffs[key].left])
 	vitals.text = "生命 %d / %d\n%s" % [actor.health, actor.settings.player_health, " · ".join(buffs)]
 	var counts: PackedInt32Array = map.supplies.quantities
-	tools.text = "武器  %s  ·  滚轮切换\n闪避 %d / %d  ·  恢复 %.1f 秒\n1 暖汤 ×%d   2 炖菜 ×%d   3 果饮 ×%d" % [
+	tools.text = "武器  %s  ·  滚轮切换\n闪避 %d / %d  ·  恢复 %.1f 秒\n1 %s ×%d   2 %s ×%d   3 %s ×%d" % [
 		actor.current_weapon_name(), actor.dodge_charges, actor.settings.dodge_capacity, actor.dodge_recharge_left,
-		counts[0], counts[1], counts[2]]
+		Food.Recipes[map.supplies.recipe_ids[0]].name, counts[0], Food.Recipes[map.supplies.recipe_ids[1]].name, counts[1], Food.Recipes[map.supplies.recipe_ids[2]].name, counts[2]]
 	clock.text = "远征 %d 秒 · 警戒 %d\n在场敌人 %d" % [int(map.elapsed), map.alert_level(), map.enemies.size()]
 	objective.text = ["寻找传送门 · E 激活", "传送门充能", "击败守卫", "传送门已开启 · E 进入", "远征结束 · R 重试"][map.phase]
 	if map.phase != map.Expedition.ENDED:
@@ -81,8 +90,6 @@ func refresh(map: Node3D) -> void:
 		boss_poise.max_value = map.boss.max_poise
 		boss_poise.value = map.boss.poise
 		objective.text += "\n生命 %d/%d · 韧性 %.1f/%.1f" % [map.boss.health, map.boss.settings.monster_health, map.boss.poise, map.boss.max_poise]
-	_pointer(portal_pointer, actor.camera, map.portal + Vector3.UP * 1.1, "传送门", -13.0)
-	_pointer(truck_pointer, actor.camera, map.truck + Vector3.UP * 1.1, "皮卡", 13.0)
 
 func _pointer(label: Label, camera: Camera3D, target: Vector3, title: String, shift: float) -> void:
 	var screen := get_viewport_rect().size

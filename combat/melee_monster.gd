@@ -136,16 +136,15 @@ func _physics_process(delta: float) -> void:
 				aim.y = 0.0
 				_strike_heading = aim.normalized() if not aim.is_zero_approx() else global_basis.z.normalized()
 				rotation.y = atan2(_strike_heading.x, _strike_heading.z)
-				_change(State.WINDUP, settings.windup_time)
+				start_attack()
 			else:
 				var destination: Vector3 = coordinator.chase_destination(self, player.global_position) if coordinator else player.global_position
 				_follow(destination, settings.chase_speed)
 		State.WINDUP:
 			if _timer <= 0:
 				_change(State.ATTACK, settings.recovery_time)
-				if alive and _can_strike(distance) and _inside_strike_arc():
-					player.take_damage(settings.monster_damage, global_position,
-						settings.special_hit_control, settings.special_hit_knockback)
+				if alive:
+					perform_attack(distance)
 		State.ATTACK:
 			if _timer <= 0:
 				_change(State.CHASE)
@@ -247,6 +246,8 @@ func _change(next: State, duration: float = 0.0) -> void:
 	var label: StringName = NAMES[state]
 	cue.text = "!" if state == State.WINDUP else ("?" if state == State.ALERT else "")
 	visual.play_animation(animation_for_state(label))
+	if expedition_pursuit and next == State.WINDUP:
+		_play_windup_audio()
 	state_changed.emit(label)
 
 
@@ -260,3 +261,33 @@ func _on_safe_velocity(safe_velocity: Vector3) -> void:
 
 func animation_for_state(label: StringName) -> StringName:
 	return animation_names.get(label, label)
+
+func start_attack() -> void:
+	_change(State.WINDUP, settings.windup_time)
+
+func perform_attack(distance: float) -> void:
+	if _can_strike(distance) and _inside_strike_arc():
+		player.take_damage(settings.monster_damage, global_position, settings.special_hit_control, settings.special_hit_knockback)
+
+static var windup_wave: AudioStreamWAV
+var _windup_audio: AudioStreamPlayer3D
+
+func _play_windup_audio() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	if not windup_wave:
+		windup_wave = AudioStreamWAV.new()
+		windup_wave.format = AudioStreamWAV.FORMAT_8_BITS
+		windup_wave.mix_rate = 12000
+		var samples := PackedByteArray()
+		for sample in 1500:
+			var t := sample / 12000.0
+			samples.append(int(60.0 * sin(TAU * (200.0 * t + 1100.0 * t * t)) * sin(PI * sample / 1500.0)) & 255)
+		windup_wave.data = samples
+	if not is_instance_valid(_windup_audio):
+		_windup_audio = AudioStreamPlayer3D.new()
+		_windup_audio.stream = windup_wave
+		_windup_audio.volume_db = -17
+		_windup_audio.max_distance = 18
+		add_child(_windup_audio)
+	_windup_audio.play()

@@ -7,6 +7,7 @@ signal defeated
 signal defense_feedback(outcome: StringName)
 var dodge_charges: int
 var dodge_recharge_left := 0.0
+var single_weapon_loadout := false
 var weapon_slot := 0
 var combo_step := 0
 var _combo_left := 0.0
@@ -148,7 +149,7 @@ func equip(profile: WeaponProfile) -> bool:
 	return true
 
 func switch_weapon() -> void:
-	if health <= 0:
+	if health <= 0 or single_weapon_loadout:
 		return
 	weapon_slot = 1 - weapon_slot
 	_equipped = _weapons[weapon_slot]
