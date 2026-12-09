@@ -12,27 +12,48 @@ const PROFILES={
  "milk_tea_tree":{"water":90.,"bonus":.35,"care":.018,"range":Vector2i(5,10)},
  "bread_tree":{"water":105.,"bonus":.30,"care":.018,"range":Vector2i(6,11)},
  "starberry":{"water":80.,"bonus":.50,"care":.018,"range":Vector2i(4,8)},
- "moonpumpkin":{"water":120.,"bonus":.42,"care":.018,"range":Vector2i(4,7)}}
+ "moonpumpkin":{"water":120.,"bonus":.42,"care":.018,"range":Vector2i(4,7)},
+ "ember_pepper":{"water":44.,"bonus":.44,"care":.046,"range":Vector2i(2,5)},
+ "dew_mint":{"water":48.,"bonus":.46,"care":.050,"range":Vector2i(2,5)},
+ "wind_bell":{"water":46.,"bonus":.42,"care":.052,"range":Vector2i(2,5)}}
 const GIANT_CROPS=["pumpkin","strawberry","tomato","corn","moonpumpkin"]
+const RESERVE_EMPTY:=0
+const RESERVE_READY:=1
+const RESERVE_USED:=2
+const RESERVE_THRESHOLD:=25.0
+const QUALITY_BONUS:=.35
+const GIANT_BONUS:=.03
 var farm: Node
 func setup(owner_farm: Node) -> void:
  farm=owner_farm
  for i in farm.plots.size():upgrade(farm.plots[i],i)
 func profile(p: Dictionary) -> Dictionary:return PROFILES.get(p.get("crop",""),PROFILES["carrot"])
+func seed_mode(key: String,mode: int) -> int:
+ var chosen:=clampi(mode,0,MODES.size()-1)
+ return 0 if chosen==2 and key not in GIANT_CROPS else chosen
+
 func seed_cost(key: String,mode: int=-1) -> int:
- return int(farm.CROP_DATA[key].get("seed_cost",1))+int(MODES[clampi(farm.planting_mode if mode<0 else mode,0,2)]["cost"])
+ return int(farm.CROP_DATA[key].get("seed_cost",1))+int(MODES[seed_mode(key,farm.planting_mode if mode<0 else mode)]["cost"])
 func upgrade(p: Dictionary,index: int) -> void:
  var defaults={"moisture":100. if p.get("watered",false) else 0.,"hydrated":0.,"growing_time":0.,"waters":0,"care_bonus":0.,"style":0,"seed_roll":farm.market_seed+index*719+farm.day*1709,"weed_wave":1 if p.get("weed_done",false) or p.get("weeds",false) else 0,"pest_wave":1 if p.get("pest_done",false) or p.get("pests",false) else 0,"form_locked":false,"giant":false,"variant":"plain","stars":1}
  for key in defaults:
   if not p.has(key):p[key]=defaults[key]
-func plant(p: Dictionary,index: int) -> void:
+ if not p.has("last_crop"):p["last_crop"]=p["crop"]
+ if not p.has("last_style"):p["last_style"]=int(p["style"])
+ if not p.has("reserve"):p["reserve"]=RESERVE_EMPTY
+
+func plant(p: Dictionary,index: int,mode: int,specialty: String) -> void:
  farm.plant_serial+=1
  for key in ["moisture","hydrated","growing_time","waters","care_bonus","weed_wave","pest_wave"]:p[key]=0.
- p["style"]=farm.planting_mode;p["seed_roll"]=farm.market_seed+farm.plant_serial*7919+index*103
+ p["style"]=mode;p["seed_roll"]=farm.market_seed+farm.plant_serial*7919+index*103
+ p["last_crop"]=p["crop"];p["last_style"]=mode
+ p["field_specialty"]=specialty;p["reserve"]=RESERVE_EMPTY
  p["form_locked"]=false;p["giant"]=false;p["variant"]="plain";p["stars"]=1;p.erase("result")
-func water(p: Dictionary) -> bool:
+func water(p: Dictionary,has_reservoir: bool=false) -> bool:
  if p.get("crop","")=="" or float(p["progress"])>=1. or float(p.get("moisture",0.))>82.:return false
- p["moisture"]=100.;p["watered"]=true;p["waters"]=int(p.get("waters",0))+1;return true
+ p["moisture"]=100.;p["watered"]=true;p["waters"]=int(p.get("waters",0))+1
+ if has_reservoir and int(p.get("reserve",RESERVE_EMPTY))==RESERVE_EMPTY:p["reserve"]=RESERVE_READY
+ return true
 func care(p: Dictionary) -> void:
  var bonus:=minf(float(profile(p)["care"]),.15-float(p.get("care_bonus",0.)))
  if bonus<=0. or float(p["progress"])>=1.:return
@@ -40,15 +61,28 @@ func care(p: Dictionary) -> void:
 func tick(p: Dictionary,delta: float,weather: String="sun") -> void:
  if p.get("crop","")=="" or float(p["progress"])>=1.:return
  var cfg:=profile(p);var moisture:=float(p.get("moisture",0.));var drain: float=100./(float(cfg["water"])*farm.campaign.irrigation())*(1.08 if weather=="sun" else 1.)
- if weather=="rain":moisture=100.
- var wet_seconds:=delta if weather=="rain" else minf(delta,moisture/drain)
- p["moisture"]=100. if weather=="rain" else maxf(0.,moisture-drain*delta);p["watered"]=float(p["moisture"])>8.
+ var wet_seconds:=minf(delta,moisture/drain)
+ var remaining_moisture:=maxf(0.,moisture-drain*delta)
+ if weather=="rain":
+  wet_seconds=delta;remaining_moisture=100.
+ elif int(p.get("reserve",RESERVE_EMPTY))==RESERVE_READY:
+  # Split the interval at the refill so an offline tick and small play ticks
+  # both spend at most one reserve and grow with the refilled water.
+  var until_refill:=maxf(0.,(moisture-RESERVE_THRESHOLD)/drain)
+  if delta>=until_refill:
+   var after_refill:=delta-until_refill
+   wet_seconds=until_refill+minf(after_refill,100./drain)
+   remaining_moisture=maxf(0.,100.-after_refill*drain)
+   p["reserve"]=RESERVE_USED
+   p["waters"]=int(p.get("waters",0))+1
+ p["moisture"]=remaining_moisture;p["watered"]=remaining_moisture>8.
  p["hydrated"]=float(p.get("hydrated",0.))+wet_seconds;p["growing_time"]=float(p.get("growing_time",0.))+delta
  var rate_time:=wet_seconds*(1.+float(cfg["bonus"]))+(delta-wet_seconds)*.58
  if p.get("weeds",false):rate_time*=.72
  if p.get("pests",false):rate_time*=.68
  var seconds: float=farm.CROP_DATA[p["crop"]]["grow_seconds"]
- p["progress"]=minf(1.,float(p["progress"])+rate_time/seconds);p["care_clock"]=float(p.get("care_clock",0.))+delta
+ var growth: float=float(p.get("soil_growth",1.))
+ p["progress"]=minf(1.,float(p["progress"])+rate_time*growth/seconds);p["care_clock"]=float(p.get("care_clock",0.))+delta
  var waves:=3 if farm.CROP_DATA[p["crop"]].get("fantasy",false) else 1
  for kind in ["weed","pest"]:
   var wave:=int(p.get(kind+"_wave",0));var flag: String="weeds" if kind=="weed" else "pests"
@@ -66,6 +100,7 @@ func _form(p: Dictionary) -> void:
  var rng:=RandomNumberGenerator.new();rng.seed=int(p["seed_roll"])
  var care_ratio:=float(p.get("hydrated",0.))/maxf(1.,float(p.get("growing_time",0.)))
  var giant_chance: float=(.21 if int(p["style"])==2 else .035)*(.55+.45*care_ratio)
+ if int(p["style"])==2 and p.get("field_specialty","")=="giant":giant_chance+=GIANT_BONUS
  p["giant"]=p["crop"] in GIANT_CROPS and rng.randf()<giant_chance
  p["variant"]=["gold","ivory","violet"][rng.randi_range(0,2)] if rng.randf()<(.20 if int(p["style"])==1 else .055) else "plain"
  p["form_locked"]=true
@@ -77,6 +112,7 @@ func result(p: Dictionary) -> Dictionary:
  var ratio:=float(p.get("hydrated",0.))/maxf(1.,float(p.get("growing_time",0.)))
  if float(p.get("growing_time",0.))<1.:ratio=.65 if p.get("watered",false) else .25
  var score:=ratio*2.2+float(p.get("care_bonus",0.))*8.+(.65 if int(p.get("style",0))==1 else 0.)+rng.randf_range(.1,.8)
+ if p.get("field_specialty","")=="quality" and ratio>=.60 and not p.get("weeds",false) and not p.get("pests",false):score+=QUALITY_BONUS
  if p.get("weeds",false):score-=.55
  if p.get("pests",false):score-=.70
  var stars:=clampi(1+floori(score),1,5);p["stars"]=stars
@@ -84,11 +120,12 @@ func result(p: Dictionary) -> Dictionary:
  if int(p.get("style",0))==1:amount=maxi(span.x,amount-1)
  if p.get("pests",false):amount=maxi(1,amount-2)
  if p.get("giant",false):amount=roundi(amount*rng.randf_range(2.1,3.2))
+ amount+=int(p.get("element_yield",0))
  return {"amount":amount,"stars":stars,"variant":p.get("variant","plain"),"giant":p.get("giant",false)}
 func animal_result(a: Dictionary,meat: bool=false) -> Dictionary:
  var rng:=RandomNumberGenerator.new();rng.seed=int(a["id"])*7919+int(a.get("production_day",farm.day))*1237+int(a.get("last_produced",0.))*71+(37 if meat else 0)
  var condition:=minf(float(a["hunger"]),float(a["thirst"]))/100.
  var stars:=clampi(1+floori(condition*2.+float(a.get("bond",0))*.012+rng.randf()*.6),1,5)
- var spans: Dictionary={"pig":Vector2i(12,20),"rabbit":Vector2i(4,7),"chicken":Vector2i(3,6),"duck":Vector2i(4,7),"cow":Vector2i(24,38)} if meat else {"cow":Vector2i(2,4),"sheep":Vector2i(2,5),"alpaca":Vector2i(3,6)}
+ var spans: Dictionary={"pig":Vector2i(12,20),"rabbit":Vector2i(4,7),"chicken":Vector2i(3,6),"duck":Vector2i(4,7),"cow":Vector2i(24,38)} if meat else {"cow":Vector2i(2,4),"milk_goat":Vector2i(2,3),"sheep":Vector2i(2,5),"alpaca":Vector2i(3,6)}
  var span: Vector2i=spans.get(a["type"],Vector2i(1,1))
  return {"amount":rng.randi_range(span.x,span.y),"stars":stars,"variant":"plain","giant":false}

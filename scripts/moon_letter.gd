@@ -1,11 +1,9 @@
 extends RefCounted
 
 const Story := preload("res://scripts/moon_story.gd")
+const ElementPrep := preload("res://scripts/element_prep_ui.gd")
 const LANDSCAPE := preload("res://assets/story/valley_moonrise.png")
 
-const CHAPTER_TITLES := [
- "四百年没吃饭","旧桥拦车","古印下的封印","一份安全的晚饭","月心的封印","仍有晚饭"
-]
 const CHAPTER_NUMBERS := ["一","二","三","四","五","尾声"]
 const CHAPTER_PAGES := {
  Story.Stage.BRIDGE:["被截下的货箱","皮卡停在旧桥前。车斗被翻过，贴着月亮邮戳的几箱货全被扣下了。\n桥那头，一个木制守卫正对道路巡逻。", "旧桥遭遇"],
@@ -36,12 +34,15 @@ func snapshot() -> Array:
  return [story.stage(Farm),story.can_claim_supplies(Farm),Farm.paused,supplies,story.meal_ready(Farm),
   story.cooking_meal(Farm),Farm.kitchen_data.is_empty(),Farm.delivery.get("moon_order_id",""),Farm.delivery.is_empty(),
   Farm.day if story.stage(Farm)==Story.Stage.EPILOGUE else 0,story.sent_today(Farm),
-  Farm.inventory.get("pumpkin_soup",0),Farm.inventory.get("pan_fish",0)]
+  Farm.inventory.get("pumpkin_soup",0),Farm.inventory.get("pan_fish",0),Farm.elements.snapshot()]
 
 func build(parent: VBoxContainer) -> void:
  clock = null
  var phase: int = Farm.moon_story.stage(Farm)
  _banner(parent)
+ var journal: Button=hud.button(parent,"查看主线记录",hud.journal_ui.open_moon_story,"app",Vector2(165,36))
+ journal.name="OpenMoonJournal"
+ journal.size_flags_horizontal=Control.SIZE_SHRINK_END
  var spread := HBoxContainer.new()
  spread.add_theme_constant_override("separation",14)
  parent.add_child(spread)
@@ -109,6 +110,9 @@ func _campaign_page(letter: VBoxContainer,sidebar: VBoxContainer,phase: int) -> 
     _meal_preparation(sidebar)
 
 func _travel(parent: VBoxContainer,title: String,destination: String,pack_food: bool=false) -> void:
+ if destination in Farm.elements.COMBAT_ROUTES:
+  var preparation:=ElementPrep.new()
+  parent.add_child(preparation);preparation.build(hud)
  if pack_food:
   var meals := OptionButton.new()
   meals.name = "MoonProvision"
@@ -166,7 +170,7 @@ func _banner(parent: VBoxContainer) -> void:
  _write(copy,"月亮饿了",19,Color("cbd8ef"))
  var index: int = Farm.moon_story.chapter(Farm)-1
  var heading := "第%s章"%CHAPTER_NUMBERS[index] if index<5 else "终章之后"
- _write(copy,"%s · %s"%[heading,CHAPTER_TITLES[index]],34,Color("fff0d6"))
+ _write(copy,"%s · %s"%[heading,Story.CHAPTER_TITLES[index]],34,Color("fff0d6"))
 
 func _paper(parent: Control,width: float,fill: Color,border: Color) -> VBoxContainer:
  var panel: PanelContainer = hud.panel(parent,Vector2(width,0))

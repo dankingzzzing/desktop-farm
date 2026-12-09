@@ -11,6 +11,12 @@ var _selected := -1
 var _growth_values: Array[float]=[]
 var _moisture_values: Array[float]=[]
 var _plant_instances: Array=[]
+var _soil_beds: Array[Node3D]=[]
+var _locked_land: Dictionary={}
+var _reservoirs: Array[Node3D]=[]
+var field_signs: Dictionary={}
+var _sections: Dictionary={}
+var _shown_plots:=-1
 var detailed=false
 var _growing_form:=false
 var _color_form:=0.
@@ -18,21 +24,95 @@ var _color_form:=0.
 func setup(land: Node3D) -> void:
  world = land
  name = "KitchenGarden"
- for i in Farm.PLOT_COUNT:
+ for section in Layout.FIELD_SECTIONS.size():
+  var id:=Layout.field_building(section)
+  if _sections.has(id):continue
+  var group:=Node3D.new()
+  group.name=id
+  add_child(group)
+  _sections[id]=group
+  world.buildings.track(id,group)
+ for i in Layout.MAX_PLOTS:
   var centre := Layout.plot_center(i)
-  var bed: Node3D = world.model("field_bed",world.ground_position(centre),1.0,0,self)
+  var group: Node3D=_sections[Layout.field_building(Layout.field_for_plot(i))]
+  var bed: Node3D = world.model("field_bed",world.ground_position(centre),1.0,0,group)
   bed.name = "SoilBed%d"%i
+  _soil_beds.append(bed)
   var proportions:=Layout.plot_scale(i)
   bed.scale=Vector3(proportions.x,1,proportions.y);bed.rotation.y=Layout.plot_yaw(i)
   var soil := ShaderMaterial.new();soil.shader=load("res://shaders/cultivated_soil.gdshader")
   soil.set_shader_parameter("bed_seed",float(i)*2.399+.7)
   for mesh in bed.find_children("*","MeshInstance3D",true,false):mesh.material_override=soil;mesh.extra_cull_margin=.10
   soil_materials.append(soil)
-  var plants := Node3D.new();plants.name="Cultivation%d"%i;add_child(plants)
+  var plants := Node3D.new();plants.name="Cultivation%d"%i;group.add_child(plants)
   beds.append(plants);stages.append("");_growth_values.append(-1.);_moisture_values.append(-1.);_plant_instances.append([])
   world.plot_nodes.append(plants);world.plot_stage.append("")
   care_targets.append([])
+ _build_field_markers()
  refresh()
+
+func _build_field_markers() -> void:
+ var home_reservoirs:=[Vector2(15.57,-2.68),Vector2(15.57,6.64)]
+ for section in Layout.FIELD_SECTIONS.size():
+  var spec: Dictionary=Layout.FIELD_SECTIONS[section]
+  var group: Node3D=_sections[Layout.field_building(section)]
+  var corner: Vector2
+  if section<home_reservoirs.size():corner=home_reservoirs[section]
+  else:
+   var rect: Rect2=spec.rect
+   corner=Vector2(rect.end.x-.31,rect.position.y+.57 if section%2==0 else rect.end.y-.74)
+  var reservoir: Node3D=world.model("ranch_barrel",world.ground_position(corner),.45,.15,group)
+  reservoir.name="FieldReservoir%d"%section
+  _reservoirs.append(reservoir)
+  if section<Farm.fields.EXTENSION:continue
+  var point: Vector2=spec.sign
+  var post: Node3D=world.model("crop_sign",world.ground_position(point),.91,0,group)
+  post.name="FieldNotice%d"%section
+  var label:=Label3D.new()
+  label.font=preload("res://assets/ui/fonts/LXGWWenKaiScreen.ttf")
+  label.font_size=32;label.pixel_size=.006;label.outline_size=11
+  var element: String=spec.get("affinity","")
+  label.modulate=Color("fff5d7") if element=="" else Color(Farm.elements.TYPES[element].color).lightened(.62)
+  label.outline_modulate=Color("364532")
+  label.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+  label.position=post.position+Vector3.UP*.86
+  group.add_child(label);field_signs[section]=label
+  var brush:=Node3D.new()
+  brush.name="UnclearedField%d"%section
+  group.add_child(brush);_locked_land[section]=brush
+  for index in Layout.field_plots(section):
+   var centre:=Layout.plot_center(index)
+   world.model("field_weed",world.ground_position(centre+Vector2(-.20,.12)),1.6,index*.61,brush)
+   world.model("rock_%d"%(index%3),world.ground_position(centre+Vector2(.32,-.11))-Vector3.UP*.075,.35,index*.39,brush)
+
+func _refresh_fields() -> void:
+ if _shown_plots!=Farm.plots.size():
+  _shown_plots=Farm.plots.size()
+  world.set_cultivated_count(_shown_plots)
+  for i in _soil_beds.size():
+   _soil_beds[i].visible=i<_shown_plots
+   beds[i].visible=i<_shown_plots
+ for section in _reservoirs.size():
+  _reservoirs[section].visible=Farm.fields.level(section)>=2
+ for section in field_signs:
+  var unlocked: bool=Farm.fields.is_open(section)
+  _locked_land[section].visible=not unlocked
+  var hint: String="Lv.%d · 可耕种"%Farm.fields.level(section) if unlocked else Farm.fields.unlock_hint(section,true)
+  var label: Label3D=field_signs[section]
+  var label_text: String=Layout.FIELD_SECTIONS[section].name+"\n"+hint
+  if label.text!=label_text:label.text=label_text
+
+func field_sign_hit(origin: Vector3,direction: Vector3,from: Vector3=Vector3.INF) -> int:
+ var chosen:=-1
+ var nearest:=INF
+ for section in field_signs:
+  var point: Vector3=field_signs[section].global_position
+  if from.is_finite() and Vector2(from.x-point.x,from.z-point.z).length_squared()>2.15*2.15:continue
+  var hit: Variant=AABB(point-Vector3(.47,.70,.40),Vector3(.94,.86,.80)).intersects_ray(origin,direction)
+  if hit==null:continue
+  var distance:=origin.distance_squared_to(hit)
+  if distance<nearest:chosen=section;nearest=distance
+ return chosen
 
 func surface_height(x: float,z: float) -> float:
  var q:=Vector2(absf(x)-.80,absf(z)-.85)
@@ -52,7 +132,7 @@ func _instances(path: String,points: Array,progress: float,scale_factor: float,p
  var scene: Node3D
  var parts: Array
  var crop=path.trim_prefix("crop_")
- if crop in ["wheat","tomato","corn","pumpkin","strawberry","milk_tea_tree","bread_tree","starberry","moonpumpkin"]:
+ if crop in ["wheat","tomato","corn","pumpkin","strawberry","milk_tea_tree","bread_tree","starberry","moonpumpkin","ember_pepper","dew_mint","wind_bell"]:
   if detail_mode<0:
    var bounds: Array[AABB]=[]
    for mode in [0,1]:
@@ -95,9 +175,12 @@ func _instances(path: String,points: Array,progress: float,scale_factor: float,p
 func care_hit(origin: Vector3,direction: Vector3) -> Dictionary:
  var nearest := INF
  var chosen: Dictionary = {}
- for targets in care_targets:
+ for index in mini(care_targets.size(),Farm.plots.size()):
+  var targets: Array=care_targets[index]
+  var shift: Vector3=world.buildings.displacement(Layout.field_building(Layout.field_for_plot(index)))
   for item in targets:
    var box: AABB = item["box"]
+   box.position+=shift
    var hit: Variant = box.grow(.055).intersects_ray(origin,direction)
    if hit==null:continue
    var distance: float = origin.distance_to(hit)
@@ -106,6 +189,7 @@ func care_hit(origin: Vector3,direction: Vector3) -> Dictionary:
  return chosen
 
 func refresh() -> void:
+ _refresh_fields()
  for i in mini(beds.size(),Farm.plots.size()):
   var p: Dictionary = Farm.plots[i];var crop: String = p["crop"]
   var growth: float = p["progress"]

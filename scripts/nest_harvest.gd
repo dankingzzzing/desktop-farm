@@ -21,6 +21,7 @@ func setup(land: Node3D) -> void:
     egg.mesh=mesh;egg.material_override=shell
     egg.position=base+Vector3((i-1)*.087,.011 if i==1 else .0,(i%2)*.055)
     egg.rotation.z=(i-1)*.16;add_child(egg);groups[type].append(egg)
+    if type=="chicken":world.buildings.track("poultry",egg)
  Farm.changed.connect(refresh);refresh()
 
 func count(type: String) -> int:
@@ -39,7 +40,9 @@ func hit(origin: Vector3,direction: Vector3) -> Dictionary:
  var nearest:=INF;var found: Dictionary={}
  for slot in slots:
   if count(slot["type"])<=0:continue
-  var offset: Vector3=origin-slot["position"];var b:=offset.dot(direction)
+  var point: Vector3=slot.position
+  if slot.type=="chicken":point+=world.buildings.displacement("poultry")
+  var offset:=origin-point;var b:=offset.dot(direction)
   var disc:=b*b-offset.length_squared()+.26*.26
   if disc<0:continue
   var distance: float=-b-sqrt(disc)

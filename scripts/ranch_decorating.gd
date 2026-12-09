@@ -20,9 +20,9 @@ func setup(owner_game: Node3D) -> void:
 
 func _clear(kind: String,p: Vector2) -> bool:
  var radius: float=Farm.journey.DECOR[kind]["radius"]
- if Layout.ZONES["rabbits"]["rect"].grow(radius+.35).has_point(p):return false
+ if game.world.buildings.footprint("rabbits").grow(radius+.35).has_point(p):return false
  if not Land.contains(p) or Stream.sample(p).x<radius+.4:return false
- for area in game.world.dressing_clearance:
+ for area in game.world.buildings.clearance_rects():
   if Rect2(area).grow(radius+.10).has_point(p):return false
  for obstacle in game.world.details.polish.blockers+game.world.details.woodland.blockers:
   if obstacle is Vector3 and p.distance_to(Vector2(obstacle.x,obstacle.y))<obstacle.z+radius+.15:return false
@@ -39,9 +39,12 @@ func refresh() -> void:
  var alive: Dictionary={}
  for row in Farm.progress_data.get("decor",[]):
   var id =int(row["id"]);alive[id]=true
-  if nodes.has(id):continue
+  var point:=Vector2(row["x"],row["z"])
+  if nodes.has(id):
+   nodes[id].position=game.world.walk_position(point)
+   continue
   var spec: Dictionary=Farm.journey.DECOR[row["key"]]
-  var model: Node3D=game.world.model(spec["asset"],game.world.ground_position(Vector2(row["x"],row["z"])),spec["scale"],row["yaw"])
+  var model: Node3D=game.world.model(spec["asset"],game.world.walk_position(point),spec["scale"],row["yaw"])
   model.name="PlayerDecor_%d"%id;model.set_meta("batchable",false);nodes[id]=model
  for id in nodes.keys():
   if not alive.has(id):nodes[id].queue_free();nodes.erase(id)
@@ -50,6 +53,9 @@ func refresh() -> void:
  exclusions.resize(24)
  for mat in [game.world.grass_material,game.world.forest_grass_material]:
   if mat:mat.set_shader_parameter("player_decor_clearance",exclusions)
+ refresh_navigation()
+
+func refresh_navigation() -> void:
  var motion: RefCounted=game.world.details.wildlife.motion
  motion._profiles.clear();motion._connected.clear()
  for y in range(motion.grid.region.position.y,motion.grid.region.end.y):

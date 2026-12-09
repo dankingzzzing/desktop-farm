@@ -44,15 +44,16 @@ func _rect_clearance(p: Vector2,rect: Rect2) -> float:
 
 func _static_clearance(p: Vector2) -> float:
  if not Land.contains(p) or (p.y> -11.9 and p.x> -14.6) or Stream.sample(p).x<.50:return -1.
- var room:=minf(_rect_clearance(p,preload("res://scripts/ranch_layout.gd").ZONES["rabbits"]["rect"])-.2,
-  _rect_clearance(p,Rect2(5.40,-10.45,3.90,3.30))-.08)
- room=minf(room,minf(_rect_clearance(p,Rect2(-11.4,-10.4,9.0,5.6))-.12,
-  _rect_clearance(p,Rect2(.35,-11.9,4.90,5.6))-.16))
+ var room:=minf(_rect_clearance(p,Rect2(5.40,-10.45,3.90,3.30))-.08,
+  _rect_clearance(p,Rect2(-11.4,-10.4,9.0,5.6))-.12)
  for obstacle in cells.get(Vector2i(floori(p.x/2),floori(p.y/2)),[]):
   room=minf(room,p.distance_to(Vector2(obstacle.x,obstacle.y))-obstacle.z-.035)
  return room
 
 func _placed_clear(p: Vector2,radius: float) -> bool:
+ if not world.buildings.keep_clear(p,radius):return false
+ if world.buildings.footprint("rabbits").grow(radius+.20).has_point(p):return false
+ if world.buildings.footprint("farmhouse").grow(radius+.16).has_point(p):return false
  for placed in Farm.progress_data.get("decor",[]):
   if p.distance_to(Vector2(placed["x"],placed["z"]))<radius+float(Farm.journey.DECOR[placed["key"]]["radius"])+.08:return false
  return true
@@ -60,9 +61,7 @@ func _placed_clear(p: Vector2,radius: float) -> bool:
 func cell(p: Vector2) -> Vector2i:return Vector2i(roundi(p.x*4),roundi(p.y*4))
 
 func point_clear(p: Vector2,radius: float=.43) -> bool:
- for placed in Farm.progress_data.get("decor",[]):
-  if p.distance_to(Vector2(placed["x"],placed["z"]))<radius+float(Farm.journey.DECOR[placed["key"]]["radius"])+.08:return false
- if preload("res://scripts/ranch_layout.gd").ZONES["rabbits"]["rect"].grow(radius+.2).has_point(p):return false
+ if not _placed_clear(p,radius):return false
  if not Land.contains(p) or (p.y> -11.9 and p.x> -14.6):return false
  if Stream.sample(p).x<.50:return false
  if Rect2(5.40,-10.45,3.90,3.30).grow(radius+.08).has_point(p):return false
@@ -70,7 +69,6 @@ func point_clear(p: Vector2,radius: float=.43) -> bool:
  for obstacle in cells.get(Vector2i(floori(p.x/2),floori(p.y/2)),[]):
   if p.distance_squared_to(Vector2(obstacle.x,obstacle.y))<pow(obstacle.z+clearance+.035,2):return false
  if Rect2(-11.4,-10.4,9.0,5.6).grow(radius+.12).has_point(p):return false
- if Rect2(.35,-11.9,4.90,5.6).grow(radius+.16).has_point(p):return false
  return true
 
 func free_point(p: Vector2,a: Dictionary={},goal_facing: float=INF,search_limit: int=30) -> Vector2:

@@ -15,6 +15,7 @@ func on_land(p: Vector2) -> bool:
 func surface_height(p: Vector2) -> float:return Layout.POND_WATER_Y if Layout.pond_distance(p)<.01 else Stream.sample(p).y
 func allowed(p: Vector2,radius: float) -> bool:
  if not BOUNDS.has_point(p) or not Land.contains(p):return false
+ if not world.buildings.keep_clear(p,radius):return false
  for rect in world.aquatic_obstacles:
   if rect.grow(radius+.10).has_point(p):return false
  for stone in world.basking_stones:
@@ -24,7 +25,7 @@ func allowed(p: Vector2,radius: float) -> bool:
   return absf(p.x-a.x)<home["width"]*.5-radius-.06 and p.y>a.y+radius+.06
  if Rect2(a+Vector2(-1.43,home["depth"]-.02),Vector2(2.86,home["ramp_end"]-a.y-home["depth"]+.06)).has_point(p):return true
  for zone in ["cattle","sheep","pigs","poultry","companions","meadow","rabbits"]:
-  if Layout.ZONES[zone]["rect"].grow(radius+.06).has_point(p):return false
+  if world.buildings.translated_rect(zone,Layout.ZONES[zone].rect).grow(radius+.06).has_point(p):return false
  var d=minf(Layout.pond_distance(p),minf(Stream.sample(p).x,Stream.inlet_distance(p)))
  return d<.90
 func _grid(radius: float) -> AStarGrid2D:

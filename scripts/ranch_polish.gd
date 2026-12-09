@@ -16,6 +16,8 @@ func _place(asset: String,p: Vector2,s: float=1.0,yaw: float=0.0,flatten: float=
  node.scale.y*=flatten;node.set_meta("batchable",true)
  counts[asset]=int(counts.get(asset,0))+1
  if p.x< -16.5 or p.y< -13.2 or p.x>16.5:background_props.append(node)
+ if asset in ["ranch_barrel","firewood_stack","farm_crate","farm_tools","courtyard_paver","hay_bundle","forage_rack","scattered_straw","farm_scarecrow","crop_sign"]:
+  world.buildings.track(world.buildings.authored_site_at(p),node)
  return node
 
 func _furniture(asset: String,p: Vector2,s: float,yaw: float,half: Vector2) -> void:
@@ -116,7 +118,7 @@ func _stream() -> void:
 func _boundary() -> void:
  # Low rocky banks and shrub groups conceal the cut without extending the land.
  var outline: Array=Land.data()["outline"]
- for anchor in [Vector2(-9.9,12.6),Vector2(-4.7,12.3),Vector2(5.9,11.1),Vector2(13.9,9.2),Vector2(17.5,4.4),Vector2(17.6,-2.7),Vector2(17.6,-9.5)]:
+ for anchor in [Vector2(-9.9,12.6),Vector2(-4.7,12.3),Vector2(5.9,11.1),Vector2(13.9,9.2),Vector2(17.6,-9.5)]:
   var nearest:=Vector2.ZERO;var distance:=INF
   for raw in outline:
    var p:=Vector2(raw[0],raw[1]);var d:=p.distance_squared_to(anchor)

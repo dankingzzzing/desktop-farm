@@ -22,7 +22,7 @@ var _last_closure:=-1.
 
 static func profile(type: String) -> AABB:
  if _profiles.is_empty():_profiles=JSON.parse_string(FileAccess.get_file_as_string("res://assets/animals/rest_profiles.json"))
- var data: Dictionary=_profiles[type]
+ var data: Dictionary=_profiles[Farm.animal_model(type)]
  var low:=Vector3(data["low"][0],data["low"][1],data["low"][2])
  var high:=Vector3(data["high"][0],data["high"][1],data["high"][2])
  var height: float=Farm.CATALOG[type]["height"]*1.18*preload("res://scripts/ranch_layout.gd").animal_scale(type)

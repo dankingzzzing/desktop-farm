@@ -6,7 +6,7 @@ const NAMES := ["原生毛色","蜂蜜奶油","雾蓝灰","花斑锦色","月光
 const RARITIES := ["常见","少见","稀有","珍稀","典藏"]
 const CHANCES := [60,25,10,4,1]
 const COLORS := [Color("91a47f"),Color("c8aa6d"),Color("789eb4"),Color("bc8bad"),Color("b8a8d5")]
-const ALTERNATES := {"alpaca":"dark","rabbit":"brown","cat":"grey","dog":"husky"}
+const ALTERNATES := {"alpaca":"dark","milk_goat":"dark","rabbit":"brown","cat":"grey","dog":"husky"}
 const PALETTES := {
  "honey":[["f2d3a2","b9849e","fff0d3","82b8b2","bf9cd0","548a9d"],["e7bb98","95b8af","fff0cf","b3a0d0","e1a5af","5b9d91"],["f3deac","b69bd0","fff3d6","86b9cd","d79992","6c8ea9"]],
  "slate":[["a9c8d8","d9a4b6","fff0d6","9c91c7","dfba82","67a99c"],["a7c8bf","9f9bc8","f4e7cd","d995a5","9ab9d9","a17a9d"],["b2b4d4","83b3b6","fff0d3","d898ac","b7ce91","668fbc"]],

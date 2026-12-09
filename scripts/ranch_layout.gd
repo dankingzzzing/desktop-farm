@@ -24,6 +24,25 @@ const LARGE_ANIMAL_SCALE := .59
 const PIG_SCALE := .50
 const MAX_RESIDENTS := 32
 const HABITAT_CAPACITY := {"cattle":6,"sheep":6,"pigs":6,"poultry":8,"rabbits":6,"pond":8,"companions":4,"meadow":2}
+const OUTPOSTS := {
+ "warehouse_pasture":{"name":"仓后牧场","animal":"milk_goat","rect":Rect2(18.40,-11.65,7.28,6.10),"gate_z":-8.20,
+  "shelter":Vector2(22.40,-11.38),"feed":Vector2(24.66,-7.07),"water":Vector2(19.54,-6.62),"spawn":[Vector2(21.64,-6.74),Vector2(23.03,-6.80)],
+  "color":"a0ad72","location":"仓库东侧，沿菜园外的小路往北。"},
+ "south_pasture":{"name":"南原牧场","animal":"cow","rect":Rect2(19.70,10.10,8.04,6.45),"gate_z":13.28,
+  "shelter":Vector2(24.11,10.47),"feed":Vector2(26.47,14.30),"water":Vector2(21.01,15.34),"spawn":[Vector2(22.54,14.65),Vector2(24.42,15.12)],
+  "color":"c7a36c","location":"铸剑工坊东侧，沿育种试验田外的路向南。"},
+ "east_pasture":{"name":"东坡牧场","animal":"sheep","rect":Rect2(27.12,-11.34,7.38,6.00),"gate_z":-7.92,
+  "shelter":Vector2(31.36,-11.06),"feed":Vector2(33.43,-6.62),"water":Vector2(28.17,-6.64),"spawn":[Vector2(30.21,-6.63),Vector2(31.72,-6.62)],
+  "color":"92aead","location":"露水田北侧，过仓后牧场外的草坡。"}
+}
+const OUTPOST_CAPACITY := 2
+const OUTPOST_GATE_WIDTH := 1.85
+const OUTPOST_FENCE_HEIGHT := .72
+const OUTPOST_PATHS := [
+ [Vector2(17.04,1.97),Vector2(17.04,-8.20),Vector2(18.40,-8.20)],
+ [Vector2(17.04,-4.55),Vector2(26.39,-4.55),Vector2(26.39,-7.92),Vector2(27.12,-7.92)],
+ [Vector2(17.04,4.98),Vector2(17.04,9.35),Vector2(18.47,10.70),Vector2(18.85,13.28),Vector2(19.70,13.28)]
+]
 const ROAD_WIDTH := 1.60
 const CROSS_ROAD_WIDTH := 1.08
 const REAR_LANE_WIDTH := 1.05
@@ -90,6 +109,30 @@ const GARDEN_ROAD := [Vector2(7.95,7.9),Vector2(7.95,-6.35)]
 const FARM_RECT := Rect2(8.75,-3.45,7.45,11.0)
 const FARM_GATE_Z := -.70
 const FARM_FENCE_HEIGHT := .57
+const PLOTS_PER_FIELD := 6
+const STARTING_PLOTS := 12
+const FIELD_GATE_WIDTH := 1.35
+const FIELD_LINK_Z := 1.97
+const FIELD_LAND := Rect2(16.5,-3.610582,17.80,11.233319)
+const FIELD_SECTIONS := [
+ {"name":"菜园北区"},
+ {"name":"菜园南区"},
+ {"name":"扩建田","gate":"field_extension","rect":Rect2(17.78,-3.36,7.45,4.75),"gate_z":-.94,"sign":Vector2(17.52,-1.91)},
+ {"name":"育种试验田","gate":"field_breeding","rect":Rect2(17.78,2.57,7.45,4.90),"gate_z":4.98,"sign":Vector2(17.52,4.00)},
+ {"name":"露水田","gate":"field_dew","rect":Rect2(26.50,-3.36,7.45,4.75),"gate_z":-.94,"sign":Vector2(26.24,-1.91),"affinity":"water"},
+ {"name":"向阳田","gate":"field_sun","rect":Rect2(26.50,2.57,7.45,4.90),"gate_z":4.98,"sign":Vector2(26.24,4.00),"affinity":"fire"}
+]
+const MAX_PLOTS := 36
+const FIELD_PATHS := [
+ Rect2(15.76,1.62,1.60,.70),
+ Rect2(16.62,-1.22,.74,6.49),
+ Rect2(16.99,-1.24,8.04,.60),
+ Rect2(16.99,4.68,8.04,.60),
+ Rect2(17.20,1.64,8.79,.66),
+ Rect2(25.41,-1.22,.68,6.49),
+ Rect2(25.87,-1.24,7.87,.60),
+ Rect2(25.87,4.68,7.87,.60)
+]
 const FARM_LANES := [
  [Vector2(7.95,-.70),Vector2(10.0,-.70),Vector2(12.4,-.70),Vector2(15.85,-.70)],
  [Vector2(8.95,1.97),Vector2(11.2,1.97),Vector2(13.6,1.97),Vector2(15.85,1.97)],
@@ -99,8 +142,24 @@ const FARM_LANES := [
 ]
 
 static func plot_center(index: int) -> Vector2:
- const OFFSET:=[Vector2(-.03,.02),Vector2(.04,-.025),Vector2(-.04,.03),Vector2(.025,-.03),Vector2(-.04,.025),Vector2(.035,-.02),Vector2(-.025,.03),Vector2(.04,-.035),Vector2(-.03,.015),Vector2(.025,.03),Vector2(-.035,-.02),Vector2(.02,.02)]
+ if index>=STARTING_PLOTS:
+  var section:=field_for_plot(index)
+  var rect: Rect2=FIELD_SECTIONS[section].rect
+  var first_row:= -2.15 if section%2==0 else 3.77
+  return Vector2(rect.position.x+1.22+(index%3)*2.4,first_row+floorf((index%PLOTS_PER_FIELD)/3.0)*2.42)
  return Vector2(10.0+(index%3)*2.4,-2.0+floorf(index/3.0)*2.65)
+
+static func field_for_plot(index: int) -> int:
+ return floori(float(index)/PLOTS_PER_FIELD)
+
+static func field_building(section: int) -> String:
+ return "farm" if section<field_for_plot(STARTING_PLOTS) else FIELD_SECTIONS[section].gate
+
+static func field_plots(section: int) -> Array[int]:
+ var plots: Array[int]=[]
+ if section<0 or section>=FIELD_SECTIONS.size():return plots
+ for i in range(section*PLOTS_PER_FIELD,(section+1)*PLOTS_PER_FIELD):plots.append(i)
+ return plots
 
 static func plot_scale(index: int) -> Vector2:
  return Vector2(.94,.90)
@@ -125,31 +184,53 @@ const ZONES := {
  "pond":{"name":"鸭子池塘","rect":Rect2(-15.45,-2.0,6.5,10.0),"fence_height":0.0,"gate_width":0.0,"facility_scale":1.0,"feed":Vector2(-8.95,4.3),"water":Vector2(-11.0,4.6),"spawn":[Vector2(-10.8,3.65),Vector2(-11.2,4.65),Vector2(-10.0,5.45)]},
  "meadow":{"name":"外围草地","rect":Rect2(-11.2,-9.0,4.6,3.3),"fence_height":0.0,"gate_width":0.0,"facility_scale":.50,"feed":Vector2(-10.6,-6.05),"water":Vector2(-7.3,-6.05),"spawn":[Vector2(-9.5,-7.8),Vector2(-7.6,-7.0),Vector2(-8.7,-6.7)]}
 }
-const TYPE_ZONE := {"cow":"cattle","sheep":"sheep","alpaca":"meadow","goata":"wildlife","pig":"pigs","chicken":"poultry","chick":"poultry","duck":"pond","rabbit":"rabbits","cat":"companions","dog":"companions"}
-const CLEARANCE := {"cow":1.34,"sheep":.91,"pig":.86,"alpaca":.90,"goata":.84,"chicken":.45,"chick":.28,"duck":.50,"rabbit":.46,"cat":.52,"dog":.76}
+const TYPE_ZONE := {"cow":"cattle","sheep":"sheep","milk_goat":"sheep","alpaca":"meadow","goata":"wildlife","pig":"pigs","chicken":"poultry","chick":"poultry","duck":"pond","rabbit":"rabbits","cat":"companions","dog":"companions"}
+const CLEARANCE := {"cow":1.34,"sheep":.91,"milk_goat":.84,"pig":.86,"alpaca":.90,"goata":.84,"chicken":.45,"chick":.28,"duck":.50,"rabbit":.46,"cat":.52,"dog":.76}
 
-static func zone_for(type: String) -> String:return TYPE_ZONE.get(type,"companions")
+static func zone_for(type: String) -> String:return type if OUTPOSTS.has(type) else TYPE_ZONE.get(type,"companions")
+static func zone_data(zone: String) -> Dictionary:return OUTPOSTS.get(zone,ZONES.get(zone,{}))
+
+static func outpost_sign(id: String) -> Vector2:
+ var spec: Dictionary=OUTPOSTS[id]
+ var rect: Rect2=spec.rect
+ return Vector2(rect.position.x-.28,float(spec.gate_z)-1.20)
+
+static func outpost_shelter(id: String) -> Rect2:
+ var anchor: Vector2=OUTPOSTS[id].shelter
+ return Rect2(anchor-Vector2(1.80,0.),Vector2(3.60,2.60))
+
+static func outpost_reserved(point: Vector2) -> bool:
+ if point.x<16.4 or point.x>36. or point.y>17.1 or point.y< -12.3:return false
+ for site in OUTPOSTS.values():
+  if Rect2(site.rect).grow(.55).has_point(point):return true
+ for path in OUTPOST_PATHS:
+  for i in path.size()-1:
+   if point.distance_squared_to(Geometry2D.get_closest_point_to_segment(point,path[i],path[i+1]))<.86:return true
+ return false
+
 static func animal_scale(type: String) -> float:
  return PIG_SCALE if type=="pig" else (LARGE_ANIMAL_SCALE if type in ["cow","sheep"] else ANIMAL_SCALE)
 
 static func movement_rect(type: String,radius: float) -> Rect2:
- var rectangle: Rect2 = ZONES[zone_for(type)]["rect"]
- return rectangle.grow(-maxf(radius+.08,float(CLEARANCE.get(type,radius))*animal_scale(type)))
+ var rectangle: Rect2 = zone_data(zone_for(type))["rect"]
+ var species: String=OUTPOSTS[type].animal if OUTPOSTS.has(type) else type
+ return rectangle.grow(-maxf(radius+.08,float(CLEARANCE.get(species,radius))*animal_scale(species)))
 
 static func clamp_point(point: Vector2,rectangle: Rect2) -> Vector2:
  return Vector2(clampf(point.x,rectangle.position.x,rectangle.end.x),clampf(point.y,rectangle.position.y,rectangle.end.y))
 
 static func facilities() -> Array[Dictionary]:
  var result: Array[Dictionary] = []
- for zone in ZONES:
+ for zone in ZONES.keys()+OUTPOSTS.keys():
+  var habitat:=zone_data(zone)
   for role in ["feed","water"]:
    if zone=="pond" and role=="water":continue # Ducks drink directly from their pond.
-   var scale_value: float = ZONES[zone]["facility_scale"]
+   var scale_value: float = habitat.get("facility_scale",.51)
    var model: String = "trough_"+role
    var yaw := PI*.5
    var model_scale := scale_value
    var half := (Vector2(.76,1.16) if role=="feed" else Vector2(.47,1.12))*scale_value
-   if zone in ["cattle","meadow","mountain"]:
+   if zone in ["cattle","meadow","mountain"] or OUTPOSTS.has(zone):
     yaw=0.0
     half=(Vector2(1.16,.76) if role=="feed" else Vector2(1.12,.47))*scale_value
    if zone=="poultry" or zone=="pond":
@@ -170,5 +251,5 @@ static func facilities() -> Array[Dictionary]:
     model_scale = 1.0
     yaw = 0.0
     half = Vector2(.245,.245)
-   result.append({"zone":zone,"role":role,"position":ZONES[zone][role],"scale":scale_value,"model":model,"model_scale":model_scale,"yaw":yaw,"half":half})
+   result.append({"zone":zone,"role":role,"position":habitat[role],"scale":scale_value,"model":model,"model_scale":model_scale,"yaw":yaw,"half":half})
  return result

@@ -24,6 +24,10 @@ var fishing: Node3D
 var _stalled=0.
 var _bad_stations: Array[Vector2]=[]
 
+static func invalidate_layout(land: Node3D) -> void:
+ for key in grids.keys():
+  if String(key).begins_with("%d/"%land.get_instance_id()):grids.erase(key)
+
 func setup(a: Node3D) -> void:
  actor=a;world=a.world;home=Vector2(actor.position.x,actor.position.z)
  retry=8.+actor.animal_id*.4
@@ -36,8 +40,9 @@ func clear(p: Vector2) -> bool:
  if not world.vegetation_clear(p,actor.spacing.extent+.04):return false
  if not Land.contains(p) or Layout.pond_distance(p)<.24 or Stream.sample(p).x<.31:return false
  if world.meadow_normal(p.x,p.y).y<.70:return false
- if Rect2(Layout.HOUSE-Vector2(2.30,2.05),Vector2(4.60,4.65)).grow(.24).has_point(p):return false
- if Rect2(Layout.WAREHOUSE-Vector2(2.55,.18),Vector2(5.10,3.90)).grow(.2).has_point(p):return false
+ if world.buildings.footprint("farmhouse").grow(.24).has_point(p):return false
+ if world.buildings.footprint("warehouse").grow(.20).has_point(p):return false
+ if not world.buildings.keep_clear(p,actor.radius+.08):return false
  if Rect2(5.40,-10.45,3.90,3.30).grow(.3).has_point(p):return false
  if p.distance_to(Layout.MILL)<1.1:return false
  for rectangle in world.structure_obstacles(actor.data["type"],actor.radius):
@@ -45,7 +50,7 @@ func clear(p: Vector2) -> bool:
  for row in Farm.progress_data.get("decor",[]):
   if p.distance_to(Vector2(row["x"],row["z"]))<float(Farm.journey.DECOR[row["key"]]["radius"])+actor.radius+.10:return false
  for key in ["cattle","sheep","pigs","poultry","meadow","rabbits"]:
-  if Layout.ZONES[key]["rect"].grow(.22).has_point(p):return false
+  if world.buildings.translated_rect(key,Layout.ZONES[key].rect).grow(.22).has_point(p):return false
  for obstacle in world.details.woodland.blockers:
   if p.distance_to(Vector2(obstacle.x,obstacle.y))<obstacle.z+.25:return false
  return true

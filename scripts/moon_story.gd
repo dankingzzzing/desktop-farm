@@ -2,6 +2,7 @@ extends RefCounted
 
 enum Stage { LETTER, PREPARE, SHIPPING, REPLY, BRIDGE, RUINS, STUDY, PIE, FORGE, CORE, EPILOGUE }
 
+const CHAPTER_TITLES := ["四百年没吃饭","旧桥拦车","古印下的封印","一份安全的晚饭","月心的封印","仍有晚饭"]
 const SAVE_KEY := "moon_story"
 const DELIVERY_ID := "moon_first_dinner"
 const DAILY_ID := "moon_daily_dinner"
@@ -94,6 +95,9 @@ func is_shipment(payload: Dictionary) -> bool:
 
 func sent_today(farm: Node) -> bool:
  return int(_state(farm).get("daily_dispatched",-1)) >= farm.day
+
+func paid_today(farm: Node) -> bool:
+ return int(_state(farm).get("daily_paid",-1)) == farm.day
 
 func can_dispatch(farm: Node) -> bool:
  var phase := stage(farm)
@@ -201,8 +205,9 @@ func destination(farm: Node) -> String:
 func can_travel(farm: Node,route: String) -> bool:
  return route not in ["","forge"] and route == destination(farm) and not farm.paused and farm.delivery.is_empty() and (route != "escort" or meal_ready(farm))
 
-func finish_route(farm: Node,route: String,provision: String="") -> bool:
+func finish_route(farm: Node,route: String,provision: String="",element: String="",casts: int=0) -> bool:
  if route.is_empty() or route != destination(farm):return false
+ if casts<0 or (casts>0 and (route not in farm.elements.COMBAT_ROUTES or casts>farm.elements.charges(element))):return false
  var spec: Dictionary = ROUTES[route]
  var previous_inventory: Dictionary = farm.inventory.duplicate(true)
  var previous_lots: Dictionary = farm.inventory_lots.duplicate(true)
@@ -210,6 +215,7 @@ func finish_route(farm: Node,route: String,provision: String="") -> bool:
  if provision!="" and (provision not in ["pumpkin_soup","pan_fish"] or int(farm.inventory.get(provision,0))<=0):return false
  if route == "escort" and farm.lots.take(SAFE_MEAL,1,1,"",false,true).is_empty():return false
  if provision!="":farm.lots.take(provision,1,1,"",false,true)
+ if casts>0:farm.lots.take(farm.elements.TYPES[element].crop,casts,1,"",false,true)
  if route == "ruins":_fill_goods(farm,SAMPLE_COST)
  farm.coins+=int(spec["reward"])
  if not _set_stage(farm,spec["next"]):
@@ -262,3 +268,75 @@ func shortcut_text(farm: Node) -> String:
   Stage.CORE:return "月亮饿了 · 月心"
   Stage.EPILOGUE:return "月亮的晚餐"
  return ""
+
+func journal_entry(farm: Node,index: int) -> Dictionary:
+ var phase:=stage(farm)
+ match index:
+  0:
+   var prepared: bool=phase>=Stage.SHIPPING or (phase==Stage.PREPARE and meal_ready(farm))
+   return {
+    "steps":[
+     ["到农场入口的信箱读月亮来信，接下第一单。",phase>=Stage.PREPARE],
+     [_cooking_goal(farm,RECIPE),prepared],
+     ["把番茄炒蛋交给皮卡，等送餐抵达。",phase>=Stage.REPLY],
+     ["阅读月亮的回信，抬头看月亮。",phase>=Stage.BRIDGE]
+    ],
+    "reward":"送达后获得 %d 金币。读完回信后开放旧桥。"%REWARD,
+    "note":"接单后缺少食材时，可在信箱领取一次备料。"
+   }
+  1:
+   return {
+    "steps":[["乘皮卡前往旧桥，击退守卫后靠近收起古印。",phase>=Stage.RUINS]],
+    "reward":"%d 金币、古印，开放封印遗迹。"%int(ROUTES.bridge.reward)
+   }
+  2:
+   var sample_done:=phase>=Stage.PIE
+   var supplies: bool=sample_done or (phase==Stage.STUDY and _has_goods(farm,SAMPLE_COST))
+   var step:=sample_step(farm)
+   return {
+    "steps":[
+     ["在封印遗迹读完三块石碑，与守护者交谈。",phase>=Stage.STUDY],
+     ["带%s到实验台，选择「月亮样本」。"%_ingredient_text(farm,SAMPLE_COST),supplies],
+     ["依次研磨、过滤样本。",sample_done or (phase==Stage.STUDY and step>=2)],
+     ["根据检测结果，将能量接入通往月亮的银亮支路。",sample_done]
+    ],
+    "reward":"调查遗迹后取得守护者样本并补齐检测食材。分流试验后补齐首趟月牙蜜派原料，开放安全送餐。",
+    "note":"样本检测 %d / %d 步"%[SAMPLE_ACTIONS.size() if sample_done else step,SAMPLE_ACTIONS.size()] if phase>=Stage.STUDY else ""
+   }
+  3:
+   var prepared: bool=phase>=Stage.FORGE or (phase==Stage.PIE and meal_ready(farm))
+   return {
+    "steps":[
+     [_cooking_goal(farm,SAFE_MEAL),prepared],
+     ["击退运输路上的影子，陪皮卡走到传送门并交付蜜派。",phase>=Stage.FORGE]
+    ],
+    "reward":"%d 金币，开放铸剑工坊的封印委托。"%int(ROUTES.escort.reward)
+   }
+  4:
+   var done:=phase>=Stage.EPILOGUE
+   return {
+    "steps":[
+     ["在农田南侧的工坊用守护者的封印坯落锤至少 %d 次，达到 B 级或更高后交付。"%farm.smithy.MIN_HITS,phase>=Stage.CORE],
+     ["进入月心，稳定供餐回路并切断三处紫色连接。",done],
+     ["击退饕影，靠近它完成封印。",done]
+    ],
+    "reward":"封印剑收入工坊图鉴。封印饕影后获得 %d 金币，开放每日晚饭委托。"%int(ROUTES.core.reward)
+   }
+  5:
+   var meals:=PackedStringArray()
+   for key in DAILY_MEALS:meals.append(farm.PRODUCTS[key].name)
+   var steps: Array=[["到信箱查看当天的菜单，备好一份晚饭。轮换菜品为%s。"%"、".join(meals),false]]
+   if phase==Stage.EPILOGUE:
+    var order: String=farm.PRODUCTS[current_recipe(farm)].name
+    steps=[["备一份今日晚饭 · "+order,meal_ready(farm) or sent_today(farm)]]
+   steps.append(["交给皮卡并等待送达。每个游戏日可完成一单。",phase==Stage.EPILOGUE and paid_today(farm)])
+   return {"steps":steps,"reward":"每份晚饭送达后获得 %d 金币。"%DAILY_REWARD}
+ return {}
+
+func _cooking_goal(farm: Node,key: String) -> String:
+ return "做一份%s，所需食材为%s。"%[farm.PRODUCTS[key].name,_ingredient_text(farm,farm.kitchen.RECIPES[key].ingredients)]
+
+func _ingredient_text(farm: Node,cargo: Dictionary) -> String:
+ var names:=PackedStringArray()
+ for key in cargo:names.append("%s ×%d"%[farm.PRODUCTS[key].name,cargo[key]])
+ return "、".join(names)

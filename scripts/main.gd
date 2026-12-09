@@ -31,6 +31,7 @@ var qa_mode: bool = false
 var weather_fx: Node3D
 var roof_visibility: Node3D
 var decorating: Node
+var building_editor: CanvasLayer
 var action_feedback: Node3D
 var harvest_fx: Control
 var recipe_discovery: Control
@@ -49,6 +50,9 @@ var _residents_dirty:=true
 
 func _ready() -> void:
  if not _check_animal_models():return
+ var creator_reload:=get_tree().has_meta("creator_reload")
+ var resume_desktop:=bool(get_tree().get_meta("creator_reload",false))
+ if creator_reload:get_tree().remove_meta("creator_reload")
  qa_mode = Farm.test_mode
  _apply_frame_limit()
  # Activate the render features before the bulk of the meshes/materials are loaded.
@@ -97,6 +101,7 @@ func _ready() -> void:
  hud = HudScript.new()
  add_child(hud)
  hud.build()
+ world.gates.field_requested.connect(hud.field_ui.open_fields)
  fishing=preload("res://scripts/fishing.gd").new()
  add_child(fishing);fishing.setup(self)
  field_control.setup_prompt()
@@ -123,6 +128,7 @@ func _ready() -> void:
  Farm.harvested.connect(recipe_discovery.on_harvest)
  Farm.delivery_completed.connect(harvest_fx.payment)
  decorating=preload("res://scripts/ranch_decorating.gd").new();add_child(decorating);decorating.setup(self)
+ building_editor=preload("res://scripts/building_editor.gd").new();add_child(building_editor);building_editor.setup(self)
  hud.journal_ui.placement_requested.connect(decorating.start)
  action_feedback=preload("res://scripts/farm_action_feedback.gd").new();add_child(action_feedback);action_feedback.setup(self)
  Farm.farm_action.connect(action_feedback.launch)
@@ -139,10 +145,13 @@ func _ready() -> void:
  field_control.set_active(true)
  hud.set_field_mode(true)
  if _loading:_loading.queue_free()
- if not Farm.test_mode or "--intro-test" in OS.get_cmdline_user_args():
+ if creator_reload:
+  if resume_desktop:toggle_desktop()
+ elif not Farm.test_mode or "--intro-test" in OS.get_cmdline_user_args():
   play_prologue()
  await get_tree().process_frame
- if Farm.offline_report != "":hud.show_toast(Farm.offline_report)
+ if creator_reload:hud.show_toast("创建者数据已保存并加载。")
+ elif Farm.offline_report != "":hud.show_toast(Farm.offline_report)
  elif Farm.moon_story.stage(Farm)==Farm.moon_story.Stage.LETTER:hud.show_toast("信箱里有一封月亮寄来的信。")
  elif not Farm.tasks["reward"]:hud.show_toast("欢迎回家。先添点牧草，再收下今天的小礼物吧")
 
@@ -151,7 +160,7 @@ func _check_animal_models() -> bool:
  var source_project := FileAccess.file_exists("res://project.godot")
  var animal_types: Array = Farm.CATALOG.keys() + ["deer_forest", "horse"]
  for animal_type in animal_types:
-  var path := "res://assets/animals/%s.glb" % animal_type
+  var path := "res://assets/animals/%s.glb" % Farm.animal_model(animal_type)
   var source_missing := source_project and not FileAccess.file_exists(path)
   if source_missing or not ResourceLoader.load(path, "PackedScene") is PackedScene:
    missing.append(path.trim_prefix("res://"))
@@ -215,12 +224,13 @@ func fit_window_to_screen() -> void:
 
 func _sync_animals() -> void:
  var live_ids: Dictionary = {}
+ var roster_changed:=false
  for record in Farm.animals:
   live_ids[int(record["id"])] = true
  var ordinals: Dictionary={}
  for old in residents.get_children():
   if not live_ids.has(old.animal_id):
-   _residents_dirty = true
+   roster_changed=true
    if selected==old:_select(null)
    residents.remove_child(old);old.queue_free()
  for i in Farm.animals.size():
@@ -230,20 +240,25 @@ func _sync_animals() -> void:
   var old: Node3D=residents.get_node_or_null(label)
   var previous:=Vector3(INF,0,INF)
   var previous_yaw:=0.0
-  var zone: String=world.animal_zone(record["type"])
+  var habitat: String=Farm.outposts.habitat(record)
+  var zone: String=world.animal_zone(habitat)
   var ordinal: int=ordinals.get(zone,0);ordinals[zone]=ordinal+1
-  if old and old.visual_key==key:
+  if old and old.visual_key==key and old.habitat_key==habitat:
    old.zone_ordinal=ordinal;continue
   if old:
    previous=old.position;previous_yaw=old.visual.rotation.y
+   if is_instance_valid(field_control) and field_control.held==old:field_control.release(true)
    if selected==old:_select(null)
    residents.remove_child(old);old.queue_free()
-  _residents_dirty = true
+  roster_changed=true
   var animal:=AnimalScript.new();animal.name=label
   residents.add_child(animal);animal.setup(record,world,i)
-  if previous.is_finite() and animal.pasture.has_point(Vector2(previous.x,previous.z)) and world.animal_point_clear(record["type"],Vector2(previous.x,previous.z),animal.radius) and animal.spacing.clear(previous,previous_yaw,.035):
-   animal.position=previous;animal.position.y=world.animal_floor_height(record["type"],previous.x,previous.z)+.025
+  if previous.is_finite() and animal.pasture.has_point(Vector2(previous.x,previous.z)) and world.animal_point_clear(habitat,Vector2(previous.x,previous.z),animal.radius) and animal.spacing.clear(previous,previous_yaw,.035):
+   animal.position=previous;animal.position.y=world.animal_floor_height(habitat,previous.x,previous.z)+.025
    animal.target=animal.position;animal._facing=previous_yaw;animal.visual.rotation.y=previous_yaw
+ if roster_changed:
+  _residents_dirty=true
+  for animal in residents.get_children():animal.spacing.reset_neighbours()
 
 func locate_forge() -> void:
  hud.close_modals()
@@ -255,6 +270,19 @@ func locate_forge() -> void:
  _pan=Vector3.ZERO
  _update_camera()
  hud.show_toast("点击带铜锤标志的工坊即可进入。实地模式可到铁砧前按 E。")
+
+func locate_outpost(id: String) -> void:
+ if not WorldScript.Layout.OUTPOSTS.has(id):return
+ hud.close_modals()
+ if desktop_mode:toggle_desktop()
+ if field_control.active:toggle_field_mode()
+ var spec: Dictionary=WorldScript.Layout.OUTPOSTS[id]
+ var rect: Rect2=world.buildings.translated_rect(id,spec.rect)
+ _camera_target=world.walk_position(rect.get_center())+Vector3.UP*.35
+ _camera_size=11.8;_camera_pitch=51.;_camera_yaw=0.
+ _pan=Vector3.ZERO;_view_mode=0
+ _update_camera()
+ hud.show_toast("点击「%s」的告示牌打开管理。"%spec.name)
 
 func toggle_field_mode() -> void:
  if not _world_ready or not is_instance_valid(field_control):return
@@ -310,7 +338,7 @@ func _process(delta: float) -> void:
   if can_move:axis=_wasd()
   else:field_control.velocity=Vector2.ZERO
   field_control.step(axis,delta if not Farm.paused else 0.,Input.is_physical_key_pressed(KEY_SHIFT))
- else:_move_view(delta)
+ elif not building_editor.active:_move_view(delta)
  fishing.ui.update_goal(delta)
  if _camera_dirty:_ease_camera(delta)
  fishing.update_framing()
@@ -348,8 +376,28 @@ func _notification(what: int) -> void:
   Farm.save_game()
   get_tree().quit()
 
+func reload_after_creator() -> void:
+ if not hud.creator_ui or not hud.creator_ui.is_open():return
+ var was_desktop:=desktop_mode
+ hud.close_modals()
+ if was_desktop:toggle_desktop()
+ var tree:=get_tree()
+ tree.set_meta("creator_reload",was_desktop)
+ if tree.reload_current_scene()!=OK:
+  tree.remove_meta("creator_reload")
+  hud.show_toast("数据已保存。重新启动游戏即可加载。")
+
 func _input(event: InputEvent) -> void:
  if not _world_ready:return
+ if building_editor.active:
+  if (event is InputEventKey and building_editor.handle_key(event)) or building_editor.captured_mouse(event):
+   get_viewport().set_input_as_handled()
+  return
+ if hud.creator_ui and hud.creator_ui.is_open():
+  if event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:
+   hud.close_modals()
+   get_viewport().set_input_as_handled()
+  return
  if forge_station.active:
   forge_station.handle_input(event)
   return
@@ -393,8 +441,13 @@ func _input(event: InputEvent) -> void:
   return
  if event is InputEventKey and event.pressed and not event.echo:
   match event.keycode:
+   KEY_F10:
+    if hud.creator_ui:
+     hud.creator_ui.open()
+     get_viewport().set_input_as_handled()
    KEY_F7:toggle_field_mode();get_viewport().set_input_as_handled()
    KEY_F8:toggle_desktop();get_viewport().set_input_as_handled()
+   KEY_F9:building_editor.open();get_viewport().set_input_as_handled()
    KEY_ESCAPE:
     if not hud.root.visible:hud.root.show()
     elif hud.modal_open() or hud.management_scroll.visible:hud.close_modals()
@@ -453,7 +506,8 @@ func _unhandled_input(event: InputEvent) -> void:
    MOUSE_BUTTON_WHEEL_UP:zoom(-1.2)
    MOUSE_BUTTON_WHEEL_DOWN:zoom(1.2)
    MOUSE_BUTTON_LEFT:
-    if field_control.active:field_control.click(event.position,event.shift_pressed,event.ctrl_pressed)
+    if building_editor.active:building_editor.press(event.position)
+    elif field_control.active:field_control.click(event.position,event.shift_pressed,event.ctrl_pressed)
     else:_pick_observation(event.position)
    MOUSE_BUTTON_RIGHT:
     if field_control.active and field_control.release():get_viewport().set_input_as_handled()
@@ -484,7 +538,7 @@ func _pick_observation(screen: Vector2) -> void:
  var nearest: float = 999.0
  # Ray/sphere intersections sort by depth, so foreground animals can be picked cleanly.
  for a in residents.get_children():
-  if a.field_handled:continue
+  if a.field_handled or not a.is_visible_in_tree():continue
   var center: Vector3 = a.position+Vector3(0,a.height*(.70 if a.data["type"]=="duck" else .48),0)
   if a.data["type"]=="duck":center += Vector3(sin(a.visual.rotation.y),0,cos(a.visual.rotation.y))*.10
   var oc := origin-center
@@ -529,11 +583,15 @@ func _pick_observation(screen: Vector2) -> void:
   _select(chosen)
   return
  var point := _ground_pick(screen)
- if Rect2(WorldScript.Layout.WAREHOUSE+Vector2(-2.55,-.15),Vector2(5.10,3.95)).has_point(Vector2(point.x,point.z)):
+ if world.buildings.footprint("warehouse").has_point(Vector2(point.x,point.z)):
   _select(null);hud._shop_tab=2;hud.toggle_shop();return
  if Farm.delivery.is_empty() and point.is_finite() and Rect2(WorldScript.Layout.PICKUP-Vector2(.95,1.65),Vector2(1.9,3.3)).has_point(Vector2(point.x,point.z)):
   _select(null);hud._shop_tab=2;hud.toggle_shop();return
  if world.gates and world.gates.pick(origin,direction):return
+ var section: int=world.garden.field_sign_hit(origin,direction)
+ if section>=0:_select(null);hud.field_ui.open_fields(section);return
+ var outpost: String=world.outpost_view.pick(origin,direction)
+ if not outpost.is_empty():_select(null);hud.outpost_ui.open(outpost);return
  for i in Farm.plots.size():
   var plot: Vector3 = world.plot_position(i)
   var local: Vector2=Vector2(point.x-plot.x,point.z-plot.z).rotated(WorldScript.Layout.plot_yaw(i))/WorldScript.Layout.plot_scale(i)
@@ -555,12 +613,12 @@ func _ground_pick(screen: Vector2) -> Vector3:
  var near_distance := 0.0
  var far_distance: float = world.camera.far
  var end := origin+direction*far_distance
- if end.y > world.height_at(end.x,end.z):return Vector3(INF,0,INF)
+ if end.y > world.walk_height_at(end.x,end.z):return Vector3(INF,0,INF)
  # Bracket the real rolling surface; fixed plane iteration is unstable at low angles.
  for i in 24:
   var middle := (near_distance+far_distance)*.5
   var point := origin+direction*middle
-  if point.y > world.height_at(point.x,point.z):near_distance = middle
+  if point.y > world.walk_height_at(point.x,point.z):near_distance = middle
   else:far_distance = middle
  return origin+direction*((near_distance+far_distance)*.5)
 
@@ -618,8 +676,8 @@ func set_view(index: int) -> void:
   _camera_size = 8.8
   _camera_pitch = 34.0
  elif index == 2:
-  _camera_target = Vector3(12.35,.8,2.4)
-  _camera_size = 12.9
+  _camera_target = Vector3(21.5,.8,2.1)
+  _camera_size = 20.0
   _camera_yaw = 0.0
   _camera_pitch = 48.0
  elif index == 3:
@@ -698,8 +756,8 @@ func toggle_desktop() -> void:
   window.transparent = true
   get_viewport().transparent_bg = true
   window.content_scale_size = Vector2i(1440,900)
-  _camera_target = Vector3(0,.8,-.7)
-  _camera_size = 24.5
+  _camera_target = Vector3(8.0,.8,-.7)
+  _camera_size = 33.5
   _camera_yaw = 22.0
   _camera_pitch = 34.0
   _pan = Vector3.ZERO

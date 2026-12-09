@@ -21,6 +21,7 @@ var _pet_time: float = 0.0
 var _rng := RandomNumberGenerator.new()
 var _facing: float = 0.0
 var pasture: Rect2
+var habitat_key: String
 var zone_ordinal: int = 0
 var _route: Array[Vector3] = []
 var _goal := Vector3.ZERO
@@ -54,6 +55,7 @@ func setup(record: Dictionary,land: Node3D,_index: int) -> void:
  data = record
  visual_key=Farm.Coats.visual_key(data)
  animal_id = int(record["id"])
+ habitat_key=Farm.outposts.habitat(record)
  world = land
  _rng.seed = animal_id*7107+13
  radius = Farm.CATALOG[data["type"]]["radius"]
@@ -62,9 +64,10 @@ func setup(record: Dictionary,land: Node3D,_index: int) -> void:
  height *= 1.18*RanchLayout.animal_scale(data["type"])
  if data["type"] in ["duck","rabbit"] and Farm.is_baby(data):life_scale=.50 if data["type"]=="duck" else .55;height*=life_scale;radius*=life_scale
  speed = .45 if data["type"] in ["cow","sheep","pig"] else .63
- visual = load("res://assets/animals/%s.glb" % data["type"]).instantiate()
+ var model_key: String=Farm.animal_model(data["type"])
+ visual = load("res://assets/animals/%s.glb" % model_key).instantiate()
  add_child(visual)
- world.adapt_animal_materials(visual,data["type"],data.get("variant",""))
+ world.adapt_animal_materials(visual,model_key,data.get("variant",""))
  Farm.Coats.apply_visual(visual,data)
  var bounds := _bounds(visual)
  if data["type"] in ["sheep","alpaca"]:
@@ -83,13 +86,13 @@ func setup(record: Dictionary,land: Node3D,_index: int) -> void:
   _play("Idle");animation.play(animation.current_animation,0.);animation.seek(0.,true);animation.advance(0.)
  spacing=preload("res://scripts/animal_spacing.gd").new()
  spacing.setup(self)
- pasture = world.animal_bounds(data["type"],radius)
+ pasture = world.animal_bounds(habitat_key,radius)
  for other in Farm.animals:
   if int(other["id"])==animal_id:break
-  if world.animal_zone(other["type"])==world.animal_zone(data["type"]):zone_ordinal+=1
- position = world.animal_spawn(data["type"],zone_ordinal,radius,_rng)
- position = world.ground_position(world.animal_free_point(data["type"],Vector2(position.x,position.z),radius))
- position.y = world.animal_floor_height(data["type"],position.x,position.z,life_scale)+.025
+  if world.animal_zone(Farm.outposts.habitat(other))==world.animal_zone(habitat_key):zone_ordinal+=1
+ position = world.animal_spawn(habitat_key,zone_ordinal,radius,_rng)
+ position = world.ground_position(world.animal_free_point(habitat_key,Vector2(position.x,position.z),radius))
+ position.y = world.animal_floor_height(habitat_key,position.x,position.z,life_scale)+.025
  target = position
  state_time = _rng.randf_range(1.0,4.0)
  _facing = _rng.randf_range(-PI,PI)
@@ -98,12 +101,12 @@ func setup(record: Dictionary,land: Node3D,_index: int) -> void:
  # a purchased neighbour. The small route circle alone cannot space two cows.
  if not spacing.clear(position,_facing,.055):
   for attempt in 160:
-   var sample: Vector3=world.animal_roam_target(data["type"],radius,_rng)
+   var sample: Vector3=world.animal_roam_target(habitat_key,radius,_rng)
    var point:=Vector2(sample.x,sample.z)
-   if not world.animal_point_clear(data["type"],point,radius):continue
+   if not world.animal_point_clear(habitat_key,point,radius):continue
    var candidate:Vector3=world.ground_position(point)
    if spacing.clear(candidate,_facing,.055):
-    position=candidate;position.y=world.animal_floor_height(data["type"],point.x,point.y,life_scale)+.025
+    position=candidate;position.y=world.animal_floor_height(habitat_key,point.x,point.y,life_scale)+.025
     target=position;break
  if data["type"]=="duck":
   var duck_pose=preload("res://scripts/duck_locomotion.gd").new();duck_pose.actor=self;visual.find_child("*Skeleton*",true,false).add_child(duck_pose)
@@ -112,7 +115,7 @@ func setup(record: Dictionary,land: Node3D,_index: int) -> void:
  if data["type"] in ["cat","dog"]:
   adventure=preload("res://scripts/companion_adventures.gd").new();adventure.setup(self)
  mood=preload("res://scripts/animal_mood.gd").new();mood.setup(self,height+.23,animal_id)
- if data["type"]=="goata":
+ if model_key=="goata":
   var skeleton: Skeleton3D=visual.find_child("*Skeleton*",true,false)
   var neutral:=SkeletonModifier3D.new();neutral.influence=0.0
   var grounding=preload("res://scripts/forest_grounding.gd").new()
@@ -192,7 +195,7 @@ func _play(clip: String) -> void:
   _clip = clip
 
 func _set_target(goal: Vector3) -> void:
- _route = world.animal_route(data["type"],position,goal,radius)
+ _route = world.animal_route(habitat_key,position,goal,radius)
  _goal = _route.back()
  target = _route.pop_front()
  _blocked_time = 0.0
@@ -225,12 +228,12 @@ func _recover_navigation() -> void:
   var care_detour: Vector3=spacing.recovery_point(_goal)
   _route_retries+=1
   if care_detour.is_finite():
-   _route=world.animal_route(data["type"],care_detour,_goal,radius,spacing.route_obstacles(_goal,care_detour))
+   _route=world.animal_route(habitat_key,care_detour,_goal,radius,spacing.route_obstacles(_goal,care_detour))
    _route.push_front(care_detour);target=_route.pop_front();_wait_time=.25
    return
  if state in ["feed_walk","water_walk"] and _route_retries<2:
   _route_retries+=1
-  _route=world.animal_route(data["type"],position,_goal,radius,spacing.route_obstacles(_goal))
+  _route=world.animal_route(habitat_key,position,_goal,radius,spacing.route_obstacles(_goal))
   target=_route.pop_front();_wait_time=_rng.randf_range(.35,.65)
  elif state in ["walk","feed_walk","water_walk"]:
   if state in ["feed_walk","water_walk"]:_care_defer=_rng.randf_range(4.0,7.0)
@@ -240,9 +243,9 @@ func _recover_navigation() -> void:
  else:
   var detour: Vector3=spacing.recovery_point(_goal)
   if detour.is_finite():
-   _route=world.animal_route(data["type"],detour,_goal,radius,spacing.route_obstacles(_goal,detour))
+   _route=world.animal_route(habitat_key,detour,_goal,radius,spacing.route_obstacles(_goal,detour))
    _route.push_front(detour)
-  else:_route=world.animal_route(data["type"],position,_goal,radius,spacing.route_obstacles(_goal))
+  else:_route=world.animal_route(habitat_key,position,_goal,radius,spacing.route_obstacles(_goal))
   target = _route.pop_front()
   _wait_time = _rng.randf_range(.30,.55)
 
@@ -251,8 +254,8 @@ func _move_to_target(delta: float,offset: Vector3) -> void:
   var left:=_turn_escape_point-position;left.y=0.
   if left.length()<.025:_turn_escape_point=Vector3.INF;_progress_time=0.;_best_distance=INF
   else:
-   var next=world.animal_step(data["type"],position,position+left.normalized()*minf(left.length(),delta*maxf(.16,speed*.65)),radius)
-   next.y=world.animal_floor_height(data["type"],next.x,next.z,life_scale)+.025
+   var next=world.animal_step(habitat_key,position,position+left.normalized()*minf(left.length(),delta*maxf(.16,speed*.65)),radius)
+   next.y=world.animal_floor_height(habitat_key,next.x,next.z,life_scale)+.025
    if not spacing.allows(next,_facing) or Vector2(next.x-position.x,next.z-position.z).length()<.00001:_turn_escape_point=Vector3.INF
    else:
     var step=next-position;position=next;_play("Walk");_progress_time=0.;_blocked_time=0.
@@ -264,15 +267,15 @@ func _move_to_target(delta: float,offset: Vector3) -> void:
   _progress_time = 0.0
  else:_progress_time += delta
  var desired := offset.normalized()
- var escaping: bool=not world.animal_point_clear(data["type"],Vector2(position.x,position.z),radius)
+ var escaping: bool=not world.animal_point_clear(habitat_key,Vector2(position.x,position.z),radius)
  if escaping:
-  var exit: Vector2=world.animal_free_point(data["type"],Vector2(position.x,position.z),radius)
+  var exit: Vector2=world.animal_free_point(habitat_key,Vector2(position.x,position.z),radius)
   desired=Vector3(exit.x-position.x,0,exit.y-position.z).normalized()
  var returning_home:=state in ["rain_walk","sleep_walk"]
  var approaching_care: bool=state in ["feed_walk","water_walk"] and _route.is_empty() and distance<.72
  var settling: bool=(returning_home or approaching_care) and _route.is_empty() and distance<.72
  if settling:
-  var rest_yaw: float=world.animal_care_facing(data["type"],"feed" if state=="feed_walk" else "water",_goal) if approaching_care else rest_visual.yaw(data["type"])
+  var rest_yaw: float=world.animal_care_facing(habitat_key,"feed" if state=="feed_walk" else "water",_goal) if approaching_care else rest_visual.yaw(data["type"])
   var before_turn:=_facing;_face_towards(rest_yaw,delta)
   if absf(angle_difference(before_turn,_facing))>.0001:_progress_time=0.
   if absf(angle_difference(_facing,rest_yaw))>.12:
@@ -285,11 +288,11 @@ func _move_to_target(delta: float,offset: Vector3) -> void:
   for other in get_parent().get_children():
    if escaping:break
    if other==self or not other is Node3D:continue
-   if world.animal_zone(other.data["type"])!=world.animal_zone(data["type"]):continue
+   if world.animal_zone(other.habitat_key)!=world.animal_zone(habitat_key):continue
    var separation:Vector3=position-other.position;separation.y=0
    var safe:float=(radius+other.radius+.10+(.42 if data["type"]=="duck" and other.data["type"]=="duck" else 0.0))*.76
    if separation.length()<safe and separation.length()>.001:desired+=separation.normalized()*(1.0-separation.length()/safe)*1.1
- for facility in world.facility_footprints(data["type"]):
+ for facility in world.facility_footprints(habitat_key):
   if escaping:break
   var dp := Vector2(position.x,position.z)-Vector2(facility["position"])
   var half: Vector2 = facility["half"]
@@ -315,15 +318,15 @@ func _move_to_target(delta: float,offset: Vector3) -> void:
  var next := position+_velocity*delta
  next.x = clampf(next.x,pasture.position.x,pasture.end.x)
  next.z = clampf(next.z,pasture.position.y,pasture.end.y)
- next = world.animal_step(data["type"],position,next,radius)
- next.y = world.animal_floor_height(data["type"],next.x,next.z,life_scale)+.025
+ next = world.animal_step(habitat_key,position,next,radius)
+ next.y = world.animal_floor_height(habitat_key,next.x,next.z,life_scale)+.025
  if not spacing.allows(next,visual.rotation.y):
   # Test a short, committed sidestep before stopping. Only displacement that
   # clears both the real structures and the calibrated neighbour body is used.
   var passage:Vector3=spacing.passage_velocity(_velocity,target,delta)
   if passage.is_finite():
-   _velocity=passage;next=world.animal_step(data["type"],position,position+passage*delta,radius)
-   next.y=world.animal_floor_height(data["type"],next.x,next.z,life_scale)+.025
+   _velocity=passage;next=world.animal_step(habitat_key,position,position+passage*delta,radius)
+   next.y=world.animal_floor_height(habitat_key,next.x,next.z,life_scale)+.025
   else:
    _velocity=Vector3.ZERO;_play("Idle");_yield_timer=.65+float(animal_id%3)*.22
    _blocked_time+=.85
@@ -352,7 +355,7 @@ func _try_turn_escape(yaw: float) -> bool:
  var forward:=Vector3(sin(_facing),0,cos(_facing));var start:=Vector2(position.x,position.z)
  for distance in [-.28,-.48,.30,-.72,.58]:
   var next=position+forward*float(distance);var to=Vector2(next.x,next.z)
-  if not world.animal_segment_clear(data["type"],start,to,radius):continue
+  if not world.animal_segment_clear(habitat_key,start,to,radius):continue
   var safe:=true
   for i in range(1,9):
    var point=position.lerp(next,i/8.)
@@ -370,6 +373,15 @@ func _face_towards(yaw: float,delta: float) -> void:
  var face:=_facing+step
  if spacing.allows(position,face):_facing=face;visual.rotation.y=face
  else:_turn_velocity=move_toward(_turn_velocity,0.,delta*6.4)
+
+func relocate_habitat(delta: Vector3) -> void:
+ position+=delta
+ target+=delta
+ _goal+=delta
+ for i in _route.size():_route[i]+=delta
+ if _turn_escape_point.is_finite():_turn_escape_point+=delta
+ pasture=world.animal_bounds(habitat_key,radius)
+ reset_physics_interpolation()
 
 func begin_field_action() -> void:
  field_handled=true
@@ -443,7 +455,7 @@ func _process(delta: float) -> void:
   offset.y = 0
   # The six coop beds have assigned spaces; stopping at any covered point
   # can leave a chicken across the doorway and block the following rabbit.
-  var sheltered_arrival: bool=state=="rain_walk" and world.animal_zone(data["type"]) not in ["poultry","cattle","sheep","pigs","companions","pond"] and _progress_time>.70 and world.rain_shelters.safely_covered(data["type"],position,radius)
+  var sheltered_arrival: bool=state=="rain_walk" and world.animal_zone(habitat_key) not in ["poultry","cattle","sheep","pigs","companions","pond"] and _progress_time>.70 and world.rain_shelters.safely_covered(habitat_key,position,radius)
   if sheltered_arrival:_route.clear()
   # The path's obstacle clearance is 5.5 cm. Skipping a corner from 16 cm
   # away cuts across the jamb and repeatedly recreates the same blocked route.
@@ -457,7 +469,7 @@ func _process(delta: float) -> void:
     return
    if state in ["feed_walk","water_walk"]:
     var role := "feed" if state=="feed_walk" else "water"
-    var yaw: float = world.animal_care_facing(data["type"],role,position)
+    var yaw: float = world.animal_care_facing(habitat_key,role,position)
     if not spacing.clear(position,yaw,.015):
      _recover_navigation()
      return
@@ -472,11 +484,11 @@ func _process(delta: float) -> void:
     visual.rotation.y = _facing
    elif state == "feed_walk":
     state = "eat";state_time = 4.2;_play("Eat")
-    visual.rotation.y = world.animal_care_facing(data["type"],"feed",position)
+    visual.rotation.y = world.animal_care_facing(habitat_key,"feed",position)
     _facing = visual.rotation.y
    elif state == "water_walk":
     state = "drink";state_time = 3.8;_play("Eat")
-    visual.rotation.y = world.animal_care_facing(data["type"],"water",position)
+    visual.rotation.y = world.animal_care_facing(habitat_key,"water",position)
     _facing = visual.rotation.y
    elif state == "sleep_walk":
     state = "sleep";state_time = 9999.0;_play("Rest")
@@ -495,7 +507,7 @@ func _process(delta: float) -> void:
   elif _care_defer<=0.0 and float(data["thirst"]) < 65.0 and Farm.supply_level(data["type"],"water") > 0.5:
    if not _request_care("water"):return
   else:
-   _set_target(world.animal_roam_target(data["type"],radius,_rng))
+   _set_target(world.animal_roam_target(habitat_key,radius,_rng))
    state = "walk"
   state_time = 15.0
 
@@ -503,21 +515,21 @@ func _request_home(next_state: String) -> void:
  if not world.rain_shelters.entry_available(self):
   _home_defer=_rng.randf_range(1.2,2.2);_care_defer=3.
   if state not in ["walk","idle"] or state=="idle" and state_time<=0 or data["type"]=="duck" and _goal.z< -2.5:
-   var waiting: Vector3=world.animal_roam_target(data["type"],radius,_rng)
+   var waiting: Vector3=world.animal_roam_target(habitat_key,radius,_rng)
    if data["type"]=="duck":
     var p:=RanchLayout.POND_CENTRE+Vector2.from_angle(animal_id*2.399)*1.50
     waiting=world.ground_position(world.animal_free_point("duck",p,radius))
    _set_target(waiting);state="walk";state_time=15.
   return
  state=next_state
- _set_target(world.animal_sleep_target(data["type"],zone_ordinal,radius))
+ _set_target(world.animal_sleep_target(habitat_key,zone_ordinal,radius))
 
 func _request_care(role: String) -> bool:
- var point: Vector3 = position if data["type"]=="duck" and role=="water" else world.animal_care_target(data["type"],radius,role,_rng,self)
+ var point: Vector3 = position if data["type"]=="duck" and role=="water" else world.animal_care_target(habitat_key,radius,role,_rng,self)
  if not point.is_finite():
   # Waiting in place can seal the only approach to a trough. Take an ordinary
   # short stroll, release the port, and check the need again after it ends.
-  _set_target(world.animal_roam_target(data["type"],radius,_rng))
+  _set_target(world.animal_roam_target(habitat_key,radius,_rng))
   state="walk";state_time=15.;_wait_time=_rng.randf_range(.5,1.1);_play("Idle")
   return false
  _set_target(point);state="feed_walk" if role=="feed" else "water_walk"
@@ -532,7 +544,7 @@ func react() -> void:
  state_time = 3.0
  _play("Jump")
 
-const READY_NOTES := {"cow":"可以挤奶","sheep":"可以剪毛","alpaca":"可以剪毛","chicken":"窝里有鸡蛋","duck":"窝里有鸭蛋","pig":"已经长成","rabbit":"已经长成"}
+const READY_NOTES := {"cow":"可以挤奶","milk_goat":"可以收取山羊奶","sheep":"可以剪毛","alpaca":"可以剪毛","chicken":"窝里有鸡蛋","duck":"窝里有鸭蛋","pig":"已经长成","rabbit":"已经长成"}
 
 func _ready_note() -> String:
  return READY_NOTES.get(data["type"],"礼物已送到仓库")

@@ -12,6 +12,7 @@ func setup(land: Node3D,blockers: Array[Vector3],paced: bool=false) -> void:
  mailbox=world.model("entrance_mailbox",world.ground_position(Vector2(.9,10.35)),.85,-.12);mailbox.name="EntranceMailbox";mailbox.set_meta("batchable",false)
  world.dressing_clearance.append(Rect2(.52,9.98,.76,.76))
  world.rabbit_enclosure=preload("res://scripts/rabbit_enclosure.gd").new();world.add_child(world.rabbit_enclosure);world.rabbit_enclosure.setup(world)
+ world.buildings.track("rabbits",world.rabbit_enclosure)
  world.kitchen=preload("res://scripts/garden_kitchen.gd").new();world.add_child(world.kitchen);world.kitchen.setup(world)
  world.apiary=preload("res://scripts/apiary_scene.gd").new();world.add_child(world.apiary);world.apiary.setup(world)
  await preload("res://scripts/living_scene.gd").new().setup(world,paced)
@@ -108,20 +109,21 @@ func _outdoor_mud():
   for p in [points[0],points[1+i],points[1+(i+1)%32]]:
    builder.set_uv((p-centre)/2.+Vector2(.5,.5));builder.add_vertex(world.ground_position(p)+Vector3(0,.009,0))
  builder.generate_normals();var node=MeshInstance3D.new();node.name="OutdoorPigWallow";node.mesh=builder.commit();node.material_override=world.material("warm_outdoor_pig_mud",Color("a08a67"));world.add_child(node)
+ world.buildings.track("pigs",node)
  world.dressing_clearance.append(Rect2(centre-Vector2(.78,.87),Vector2(1.56,1.74)))
 
 func _rabbit_life():
  # The complete rear fence sits behind the hutch; the hutch is not a fence.
  for pos in [Vector2(14.05,-13.7),Vector2(11.25,-13.65)]:
   var p=world.ground_position(pos)
-  world.model("forest_log",p,.25,.25)
+  world.buildings.track("rabbits",world.model("forest_log",p,.25,.25))
   world.dressing_obstacles.append({"zone":"rabbits","rect":Rect2(pos-Vector2(.34,.21),Vector2(.68,.42))})
   world.dressing_clearance.append(Rect2(pos-Vector2(.36,.25),Vector2(.72,.5)))
  var point=Vector2(15.55,-14.35)
- world.model("hay_bundle",world.ground_position(point),.40,.12)
+ world.buildings.track("rabbits",world.model("hay_bundle",world.ground_position(point),.40,.12))
  world.dressing_obstacles.append({"zone":"rabbits","rect":Rect2(point-Vector2(.39,.30),Vector2(.78,.60))})
  for offset in [Vector2(-.43,.28),Vector2(-.25,.43),Vector2(.37,.36)]:
-  world.model("kitchen_herbs",world.ground_position(point+offset),.50)
+  world.buildings.track("rabbits",world.model("kitchen_herbs",world.ground_position(point+offset),.50))
 
 func _clear_kitchen(blockers: Array[Vector3]):
  # The user's requested gap is a working kitchen, not another prop display.

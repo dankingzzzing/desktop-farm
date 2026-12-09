@@ -182,7 +182,7 @@ func _landscape() -> void:
 
 func _rngless(i: int,j: int) -> float:return sin(i*1.7+j*2.3)
 
-func _lamp(p: Vector3,role: String,energy: float,reach: float,scale_value: float=1.0) -> void:
+func _lamp(p: Vector3,role: String,energy: float,reach: float,scale_value: float=1.0,building: String="") -> void:
  var model: Node3D=world.model("night_lantern",p,scale_value)
  model.name="NightLantern_"+role
  var light:=OmniLight3D.new();light.name="WarmPool_"+role
@@ -191,6 +191,8 @@ func _lamp(p: Vector3,role: String,energy: float,reach: float,scale_value: float
  light.omni_attenuation=1.25;light.light_energy=0
  light.shadow_enabled=false;light.distance_fade_enabled=true;light.distance_fade_begin=54;light.distance_fade_length=20
  add_child(light);lanterns.append({"node":model,"light":light,"energy":energy,"role":role})
+ world.buildings.track(building,model)
+ world.buildings.track(building,light)
 
 func _night_lanterns() -> void:
  for zone in Layout.ZONES:
@@ -198,10 +200,10 @@ func _night_lanterns() -> void:
   if d["fence_height"]<=0:continue
   var r: Rect2=d["rect"]
   for corner in [r.position,Vector2(r.end.x,r.position.y),r.end,Vector2(r.position.x,r.end.y)]:
-   _lamp(world.ground_position(corner)+Vector3(0,d["fence_height"]-.008,0),zone+"_corner",.62,2.10,.75)
+   _lamp(world.ground_position(corner)+Vector3(0,d["fence_height"]-.008,0),zone+"_corner",.62,2.10,.75,zone)
  var field: Rect2=Layout.FARM_RECT
  for corner in [field.position,Vector2(field.end.x,field.position.y),field.end,Vector2(field.position.x,field.end.y)]:
-  _lamp(world.ground_position(corner)+Vector3(0,.58,0),"field_corner",.52,1.95,.72)
+  _lamp(world.ground_position(corner)+Vector3(0,.58,0),"field_corner",.52,1.95,.72,"farm")
  var stake_transforms: Array[Transform3D]=[]
  for p in [Vector2(-15.65,3.8),Vector2(-14.7,6.7),Vector2(-10.4,6.9),Vector2(-10.25,1.75),Vector2(-16.0,-.10)]:
   var bank:=_dry_bank(p)
@@ -214,7 +216,7 @@ func _night_lanterns() -> void:
   var d: Dictionary=Layout.SHELTERS[zone];var p: Vector2=d["position"]+Vector2(d["width"]*.5-.13,d["depth"]+.10)
   var base: Vector3=world.shelter_nodes[zone].position
   var eave: float={"cattle":2.13,"sheep":2.18,"pigs":1.40,"poultry":1.62,"meadow":2.45,"rabbits":1.57}[zone]
-  _lamp(Vector3(p.x,base.y+eave-.43,p.y),zone+"_house",.95,2.75,.80)
+  _lamp(Vector3(p.x,base.y+eave-.43,p.y),zone+"_house",.95,2.75,.80,zone)
  for type in ["cat","dog","duck"]:
   var d: Dictionary=Layout.DUCK_HOME if type=="duck" else Layout.PET_HOMES[type]
   var eave: float={"cat":1.18,"dog":1.37,"duck":1.35}[type]
@@ -237,7 +239,7 @@ func tick(daylight: float,time: float,delta: float=0.0) -> void:
  var residents: Node=world.get_parent().get("residents")
  if residents:
   for actor in residents.get_children():
-   if actor.data["type"]=="goata":actor.visible=world.background_land.visible
+   if actor.data["type"]=="goata" or Layout.OUTPOSTS.has(actor.habitat_key):actor.visible=world.background_land.visible
  var night:=smoothstep(.05,.83,1.0-daylight)
  glass.set_shader_parameter("night_amount",night)
  for lamp in lanterns:lamp["light"].light_energy=lamp["energy"]*night

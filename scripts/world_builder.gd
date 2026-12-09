@@ -58,6 +58,7 @@ var trough_levels: RefCounted
 var _facility_pad_cells: Dictionary = {}
 var ground_wear_texture: ImageTexture
 var shelter_nodes: Dictionary = {}
+var outpost_view: Node3D
 var pet_home_nodes: Dictionary = {}
 var path_curves: Array = []
 var garden: Node3D
@@ -105,6 +106,7 @@ var nests: Node3D
 var shrub_obstacles: Array[Rect2]=[]
 var shrub_cells: Dictionary={}
 var fishing_exclusions: Array[Rect2]=[]
+var buildings=preload("res://scripts/ranch_buildings.gd").new()
 
 func height_at(x: float,z: float) -> float:
  var value := _unleveled_height(x,z)
@@ -179,10 +181,13 @@ func _prepare_facility_pads() -> void:
   var data: Dictionary = Layout.SHELTERS[zone]
   var anchor: Vector2 = data["position"]
   _register_ground_pad(anchor+Vector2(0,data["depth"]*.5),Vector2(data.get("pad_width",data["width"])*.5+.20,data["depth"]*.5+.25))
+ for id in Layout.OUTPOSTS:
+  var pad:=Layout.outpost_shelter(id)
+  _register_ground_pad(pad.get_center(),pad.size*.5+Vector2(.14,.20))
  for data in Layout.PET_HOMES.values():
   _register_ground_pad(Vector2(data["position"])+Vector2(0,data["depth"]*.5),Vector2(data["width"]*.5+.45,data["depth"]*.5+.40),homestead_level)
  _register_ground_pad(Layout.DUCK_HOME["position"]+Vector2(0,Layout.DUCK_HOME["depth"]*.5),Vector2(Layout.DUCK_HOME["width"]*.5+.18,Layout.DUCK_HOME["depth"]*.5+.20))
- for i in 12:_register_ground_pad(Layout.plot_center(i),Vector2(.98,1.03))
+ for i in Layout.MAX_PLOTS:_register_ground_pad(Layout.plot_center(i),Vector2(.98,1.03))
  # The bank platform takes precedence over the neighbouring barn's terrain falloff.
  for facility in Layout.facilities():
   if facility["zone"]=="pond":_register_ground_pad(facility["position"],facility["half"])
@@ -216,6 +221,7 @@ func _prepare_ground_wear() -> void:
  _vegetation_rects.append(Rect2(Layout.WAREHOUSE-Vector2(2.55,.18),Vector2(5.10,3.98)))
  _vegetation_rects.append(Rect2(POND.x-.95,7.60,1.90,1.65))
  _vegetation_rects.append(Layout.FARM_RECT.grow(.08))
+ _vegetation_rects.append(Layout.FIELD_LAND)
  _vegetation_rects.append(Rect2(Layout.PICKUP-Vector2(.95,1.70),Vector2(1.90,3.40)))
  for node in get_children():
   if node is Node3D and (String(node.get_meta("source_asset","")).begins_with("rock_") or String(node.get_meta("source_asset","")) in ["ranch_barrel","farm_crate","garden_cart","bench","forest_log","forest_stump"]):
@@ -322,6 +328,7 @@ func meadow_normal(x: float,z: float) -> Vector3:
  return Vector3(height_at(x-e,z)-height_at(x+e,z),2.0*e,height_at(x,z-e)-height_at(x,z+e)).normalized()
 
 func build(paced: bool = false) -> void:
+ buildings.setup(self)
  duck_waterways=preload("res://scripts/duck_waterways.gd").new();duck_waterways.setup(self)
  var stamp:=Time.get_ticks_msec()
  var profile: bool="--profile-startup" in OS.get_cmdline_user_args()
@@ -409,6 +416,8 @@ func build(paced: bool = false) -> void:
  _rain()
  _decorations()
  update_state()
+ buildings.prepare_obstacles()
+ buildings.restore()
  batch_static()
  if profile:print("STARTUP batch_static() ",Time.get_ticks_msec()-stamp," ms")
  stamp=Time.get_ticks_msec()
@@ -535,7 +544,7 @@ func adapt_animal_materials(node: Node,type: String,variant: String="") -> void:
 
 func _index_field_obstacles() -> void:
  for prop in get_children():
-  if not (prop is Node3D and prop.visible):continue
+  if not (prop is Node3D and prop.visible) or prop.has_meta("ranch_building"):continue
   var asset:=String(prop.get_meta("source_asset",""))
   var tree:=asset.begins_with("oak_")
   if not tree and not asset.begins_with("rock_") and asset not in ["forest_log","forest_stump","ranch_barrel","farm_crate","garden_cart","bench"]:continue
@@ -727,6 +736,7 @@ func _paths() -> void:
 func _road_verges() -> void:
  var image: Image = load("res://assets/terrain/road_distance.png").get_image()
  var groups: Array = [[],[],[]]
+ var garden_groups: Array = [[],[],[]]
  var seen := {}
  var rng := RandomNumberGenerator.new()
  rng.seed = 48116
@@ -769,13 +779,15 @@ func _road_verges() -> void:
      if float(section[1])<.7 and rng.randf()<.38:continue
      var scale_value := rng.randf_range(.48,1.02) if float(section[1])>.7 else rng.randf_range(.43,.72)
      var basis := Basis(Vector3.UP,rng.randf_range(-PI,PI))*Basis.from_scale(Vector3(scale_value,rng.randf_range(.55,.82),scale_value*rng.randf_range(.78,1.05)))
-     groups[rng.randi_range(0,2)].append(Transform3D(basis,ground_position(p)-Vector3(0,.014,0)))
+     var group: Array=garden_groups if Layout.FARM_RECT.has_point(p) else groups
+     group[rng.randi_range(0,2)].append(Transform3D(basis,ground_position(p)-Vector3(0,.014,0)))
  for i in 3:
   var template: Node3D = load("res://assets/environment/verge_pebble_%d.glb"%i).instantiate()
   _verge_meshes(template,Transform3D.IDENTITY,groups[i],i)
+  _verge_meshes(template,Transform3D.IDENTITY,garden_groups[i],i,"farm")
   template.free()
 
-func _verge_meshes(node: Node3D,t: Transform3D,transforms: Array,index: int) -> void:
+func _verge_meshes(node: Node3D,t: Transform3D,transforms: Array,index: int,building: String="") -> void:
  var current := t*node.transform
  if node is MeshInstance3D:
   var data: Array[Transform3D] = []
@@ -784,8 +796,9 @@ func _verge_meshes(node: Node3D,t: Transform3D,transforms: Array,index: int) -> 
   var stones := _instances(data,node.mesh,material)
   stones.name = "RoadEdgePebbles_%d"%index
   stones.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+  buildings.track(building,stones)
  for child in node.get_children():
-  if child is Node3D:_verge_meshes(child,current,transforms,index)
+  if child is Node3D:_verge_meshes(child,current,transforms,index,building)
 
 func _configure_meadow(mat: ShaderMaterial) -> void:
  mat.set_shader_parameter("inlet_field",load("res://assets/terrain/inlet_field.png"))
@@ -808,15 +821,44 @@ func _configure_meadow(mat: ShaderMaterial) -> void:
   [Vector2(-22.5,-15.),Vector2(-26.0,-13.9),Vector2(-27.9,-15.0),Vector2(-26.5,-16.1),Layout.MILL]]:
   for i in route.size()-1:trails.append(Vector4(route[i].x,route[i].y,route[i+1].x,route[i+1].y))
  mat.set_shader_parameter("wilds_trails",trails)
- var beds:=PackedVector4Array();var yaws:=PackedFloat32Array()
- for i in 12:
-  var p:=Layout.plot_center(i);var scale_value:=Layout.plot_scale(i)
+ _cultivated_positions(mat)
+ mat.set_shader_parameter("cultivated_count",Farm.plots.size())
+ var lanes:=PackedVector4Array()
+ for rect in Layout.FIELD_PATHS:
+  var centre: Vector2=rect.get_center()
+  lanes.append(Vector4(centre.x,centre.y,rect.size.x*.5,rect.size.y*.5))
+ mat.set_shader_parameter("field_paths",lanes)
+ var outpost_paths:=PackedVector4Array()
+ for route in Layout.OUTPOST_PATHS:
+  for i in route.size()-1:outpost_paths.append(Vector4(route[i].x,route[i].y,route[i+1].x,route[i+1].y))
+ mat.set_shader_parameter("outpost_paths",outpost_paths)
+
+func _cultivated_positions(mat: ShaderMaterial) -> void:
+ var beds:=PackedVector4Array();var yaws:=PackedFloat32Array();var regions:=PackedVector4Array()
+ for i in Layout.MAX_PLOTS:
+  var p:=Layout.plot_center(i)+buildings.horizontal(Layout.field_building(Layout.field_for_plot(i)))
+  var scale_value:=Layout.plot_scale(i)
   beds.append(Vector4(p.x,p.y,scale_value.x,scale_value.y));yaws.append(Layout.plot_yaw(i))
+ for section in Layout.FIELD_SECTIONS.size():
+  var first:=section*Layout.PLOTS_PER_FIELD
+  var start:=Vector2(beds[first].x,beds[first].y)-Vector2(1.12,1.16)
+  var finish:=Vector2(beds[first+5].x,beds[first+5].y)+Vector2(1.12,1.16)
+  regions.append(Vector4(start.x,start.y,finish.x,finish.y))
  mat.set_shader_parameter("cultivated_beds",beds);mat.set_shader_parameter("cultivated_yaws",yaws)
+ mat.set_shader_parameter("cultivated_regions",regions)
+
+func update_cultivated_positions() -> void:
+ for mat in [ground_material,grass_material,forest_grass_material]:
+  if mat is ShaderMaterial:_cultivated_positions(mat)
+
+func set_cultivated_count(count: int) -> void:
+ for mat in [ground_material,grass_material,forest_grass_material]:
+  if mat:mat.set_shader_parameter("cultivated_count",count)
 
 func _structures() -> void:
  var house := model("cottage",ground_position(Layout.HOUSE),Layout.HOUSE_SCALE)
  house.name = "Farmhouse"
+ buildings.track("farmhouse",house)
  var mill_floor:=ground_position(Layout.MILL)
  var footing:=CylinderMesh.new()
  footing.top_radius=1.04
@@ -840,6 +882,7 @@ func _structures() -> void:
  rotor=windmill.find_child("Rotor",true,false)
  var store:=model("farm_warehouse",ground_position(Layout.WAREHOUSE))
  store.name="FarmWarehouse"
+ buildings.track("warehouse",store)
  _warehouse_lab_hatch(store.position)
  forge_workshop=preload("res://scripts/forge_workshop.gd").new()
  add_child(forge_workshop)
@@ -858,6 +901,10 @@ func _structures() -> void:
   var shelter := model("shelter_"+zone,ground_position(Layout.SHELTERS[zone]["position"]))
   shelter.name = "Shelter_"+zone
   shelter_nodes[zone] = shelter
+  buildings.track(zone,shelter)
+ outpost_view=preload("res://scripts/outpost_view.gd").new()
+ add_child(outpost_view);outpost_view.setup(self)
+ expansion_nodes.append(outpost_view)
  for type in Layout.PET_HOMES:
   var home := model("home_"+type,ground_position(Layout.PET_HOMES[type]["position"]))
   home.name = "Home_"+type
@@ -875,8 +922,10 @@ func _structures() -> void:
    var zone_facilities: Array[Dictionary] = []
    _facilities_by_zone[zone] = zone_facilities
   _facilities_by_zone[zone].append(facility)
-  var prop := model(facility["model"],ground_position(facility["position"]),facility["model_scale"],facility["yaw"])
+  var parent: Node3D=outpost_view.developed_root(zone) if Layout.OUTPOSTS.has(zone) else self
+  var prop := model(facility["model"],ground_position(facility["position"]),facility["model_scale"],facility["yaw"],parent)
   prop.name = "%s_%s" % [facility["zone"],facility["role"]]
+  if not Layout.OUTPOSTS.has(zone):buildings.track(zone,prop)
   facility["node"] = prop
   # Save the height while the mesh is still attached to this node.
   facility["top_y"] = _geometry_bounds(prop).end.y
@@ -889,10 +938,11 @@ func _structures() -> void:
   light.light_energy = 0.0
   light.shadow_enabled = false
   add_child(light)
+  if windows.is_empty():buildings.track("farmhouse",light)
   windows.append(light)
 
 func walk_height_at(x: float,z: float) -> float:
- return height_at(x,z)
+ return buildings.walk_height(Vector2(x,z),height_at(x,z))
 
 func walk_position(point: Vector2) -> Vector3:
  return Vector3(point.x,walk_height_at(point.x,point.y),point.y)
@@ -924,9 +974,13 @@ func animal_zone(type: String) -> String:return Layout.zone_for(type)
 
 func animal_bounds(type: String,radius: float) -> Rect2:
  if type=="duck":return duck_waterways.BOUNDS
- return Layout.movement_rect(type,radius)
+ return buildings.translated_rect(animal_zone(type),Layout.movement_rect(type,radius))
 
 func animal_floor_height(type: String,x: float,z: float,life_scale: float=1.0) -> float:
+ var shift: Vector3=buildings.displacement(animal_zone(type))
+ return _animal_floor_at_home(type,x-shift.x,z-shift.z,life_scale)+shift.y
+
+func _animal_floor_at_home(type: String,x: float,z: float,life_scale: float) -> float:
  if type=="duck":
   var home: Dictionary=Layout.DUCK_HOME
   var a: Vector2=home["position"]
@@ -941,6 +995,13 @@ func animal_floor_height(type: String,x: float,z: float,life_scale: float=1.0) -
   var floating: float=duck_waterways.surface_height(p)-.17*Layout.ANIMAL_SCALE*life_scale
   return lerpf(floating,height_at(x,z),weight)+sin(_clock*1.8+x)*.008*(1.-weight)
  var zone:=animal_zone(type)
+ if Layout.OUTPOSTS.has(zone):
+  var rect:=Layout.outpost_shelter(zone)
+  var anchor: Vector2=Layout.OUTPOSTS[zone].shelter
+  var floor:=height_at(anchor.x,anchor.y)+.12
+  if rect.has_point(Vector2(x,z)):return floor
+  if x>rect.position.x+.18 and x<rect.end.x-.18 and z>=rect.end.y and z<rect.end.y+.55:
+   return lerpf(floor,height_at(x,z),smoothstep(0.,.55,z-rect.end.y))
  if Layout.SHELTERS.has(zone):
   var data: Dictionary=Layout.SHELTERS[zone]
   var a: Vector2=data["position"]
@@ -949,7 +1010,7 @@ func animal_floor_height(type: String,x: float,z: float,life_scale: float=1.0) -
    return height_at(a.x,a.y)+lerpf(.34,.025,inverse_lerp(front,front+data["ramp"],z))+.02
   if zone!="poultry" and absf(x-a.x)<data["width"]*.5-.17 and z>=front and z<=front+.55:
    var lift: float=.078 if zone=="rabbits" else .12 if zone=="meadow" else .06 if zone in ["cattle","sheep"] else .055
-   return lerpf(height_at(a.x,a.y)+lift,walk_height_at(x,z),smoothstep(0.,.55,z-front))
+   return lerpf(height_at(a.x,a.y)+lift,height_at(x,z),smoothstep(0.,.55,z-front))
   if Rect2(a-Vector2(data["width"]*.5,0),Vector2(data["width"],data["depth"])).has_point(Vector2(x,z)):
    if zone=="poultry":
     # Feet follow the same short branches that are allocated to adult hens.
@@ -969,39 +1030,39 @@ func animal_floor_height(type: String,x: float,z: float,life_scale: float=1.0) -
    if absf(x-anchor.x)<data["width"]*.41 and z>anchor.y+.05 and z<anchor.y+data["depth"]+.25:
     var rise: float = .23 if key=="cat" else .19
     return height_at(x,z)+rise*(1.0-smoothstep(anchor.y+data["depth"]-.10,anchor.y+data["depth"]+.25,z))
- return walk_height_at(x,z)
+ return height_at(x,z)
 
 func animal_spawn(type: String,ordinal: int,radius: float,rng: RandomNumberGenerator) -> Vector3:
- var data: Dictionary = Layout.ZONES[animal_zone(type)]
+ var data: Dictionary = Layout.zone_data(animal_zone(type))
  var p: Vector2
- if ordinal < data["spawn"].size():p = data["spawn"][ordinal]
+ if ordinal < data["spawn"].size():p = data["spawn"][ordinal]+buildings.horizontal(animal_zone(type))
  else:
   var sample:=animal_roam_target(type,radius,rng)
   p=Vector2(sample.x,sample.z)
- return ground_position(animal_free_point(type,p,radius))
+ return walk_position(animal_free_point(type,p,radius))
 
 func animal_care_slots(type: String,radius: float,role: String) -> Array[Vector3]:
  var zone := animal_zone(type)
- var data: Dictionary = Layout.ZONES[zone]
- var center: Vector2 = data[role]
+ var data: Dictionary = Layout.zone_data(zone)
+ var center: Vector2 = data[role]+buildings.horizontal(zone)
  var half := Vector2(.35,.35)
  for facility in facilities:
   if facility["zone"]==zone and facility["role"]==role:half=facility["half"]
  var result: Array[Vector3] = []
- var count := 2 if zone in ["cattle","sheep","pigs","meadow"] else 1
+ var count := 2 if zone in ["cattle","sheep","pigs","meadow"] or Layout.OUTPOSTS.has(zone) else 1
  for i in count:
   var along := (i-.5)*(.96 if zone=="cattle" else 1.12) if count==2 else .0
   var p := center
-  if zone in ["cattle","meadow","pigs","mountain"]:
+  if zone in ["cattle","meadow","pigs","mountain"] or Layout.OUTPOSTS.has(zone):
    p+=Vector2(along,-half.y-radius-.13)
   else:
    p+=Vector2((1.0 if role=="feed" else -1.0)*(half.x+radius+.13),along)
   p=animal_free_point(type,p,radius)
-  result.append(ground_position(p))
+  result.append(walk_position(p))
  return result
 
 func animal_care_target(type: String,radius: float,role: String,rng: RandomNumberGenerator,requester: Node3D=null) -> Vector3:
- var data: Dictionary = Layout.ZONES[animal_zone(type)]
+ var data: Dictionary = Layout.zone_data(animal_zone(type))
  if type=="duck":
   var point := POND+Vector2(Layout.POND_SWIM_RADII.x-.06,rng.randf_range(-.12,.12)) if role=="feed" else Vector2(data["water"])+Vector2(0,rng.randf_range(-.20,.20))
   return ground_position(animal_free_point(type,point,radius))
@@ -1018,7 +1079,7 @@ func animal_care_target(type: String,radius: float,role: String,rng: RandomNumbe
   var reserved := false
   if requester:
    for other in requester.get_parent().get_children():
-    if other==requester or animal_zone(other.data["type"])!=animal_zone(type):continue
+    if other==requester or animal_zone(other.habitat_key)!=animal_zone(type):continue
     if other.state not in (["feed_walk","eat"] if role=="feed" else ["water_walk","drink"]):continue
     var goal: Vector3 = other._goal if other.state.ends_with("walk") else other.position
     if Vector2(goal.x,goal.z).distance_to(Vector2(point.x,point.z))<.82:
@@ -1028,7 +1089,7 @@ func animal_care_target(type: String,radius: float,role: String,rng: RandomNumbe
 
 func animal_care_facing(type: String,role: String,point: Vector3) -> float:
  if type=="duck":return PI*.5
- var center: Vector2 = Layout.ZONES[animal_zone(type)][role]
+ var center: Vector2 = Layout.zone_data(animal_zone(type))[role]+buildings.horizontal(animal_zone(type))
  return atan2(center.x-point.x,center.y-point.z)
 
 func animal_sleep_target(type: String,ordinal: int,radius: float) -> Vector3:
@@ -1061,7 +1122,7 @@ func _build_structure_obstacles(type: String,radius: float) -> Array[Rect2]:
   result.append(Rect2(Vector2(facility["position"])-half,half*2))
  var zone := animal_zone(type)
  for obstacle in dressing_obstacles:
-  if obstacle["zone"]==zone:result.append(Rect2(obstacle["rect"]).grow(radius+.035))
+  if obstacle["zone"]==zone:result.append(buildings.translated_rect(zone,obstacle.rect).grow(radius+.035))
  if zone=="companions":
   for home in Layout.PET_HOMES.values():
    var anchor: Vector2 = home["position"]
@@ -1072,12 +1133,18 @@ func _build_structure_obstacles(type: String,radius: float) -> Array[Rect2]:
    for footprint in pieces:result.append(footprint.grow(radius+.015))
  elif Layout.SHELTERS.has(zone):
   var data: Dictionary = Layout.SHELTERS[zone]
-  var anchor: Vector2 = data["position"]
+  var anchor: Vector2 = data["position"]+buildings.horizontal(zone)
   var clearance := radius+.035
   for local in data["blocked"]:
    var footprint: Rect2 = local
    footprint.position += anchor
    result.append(footprint.grow(clearance))
+ elif Layout.OUTPOSTS.has(zone):
+  var anchor: Vector2=Layout.OUTPOSTS[zone].shelter+buildings.horizontal(zone)
+  for local in Layout.SHELTERS["meadow"].blocked:
+   var wall:=Rect2(local)
+   wall.position+=anchor
+   result.append(wall.grow(radius+.035))
  return result
 
 func animal_point_clear(type: String,point: Vector2,radius: float) -> bool:
@@ -1133,9 +1200,9 @@ func animal_roam_target(type: String,radius: float,rng: RandomNumberGenerator) -
   if zone in ["cattle","sheep","pigs","poultry","rabbits"]:
    var home: Dictionary=Layout.SHELTERS[zone]
    var area:=Rect2(Vector2(home["position"])-Vector2(home["width"]*.5,0),Vector2(home["width"],home["depth"]))
-   if area.grow(.16).has_point(point):continue
-  if animal_point_clear(type,point,radius):return ground_position(point)
- return ground_position(animal_free_point(type,point,radius))
+   if buildings.translated_rect(zone,area.grow(.16)).has_point(point):continue
+  if animal_point_clear(type,point,radius):return walk_position(point)
+ return walk_position(animal_free_point(type,point,radius))
 
 func animal_segment_clear(type: String,a: Vector2,b: Vector2,radius: float) -> bool:
  return animal_point_clear(type,a,radius) and _segment_from_clear_point(type,a,b,radius)
@@ -1211,6 +1278,7 @@ func _warehouse_lab_hatch(warehouse: Vector3) -> void:
  hatch.set_meta("batchable",false)
  add_child(hatch)
  hatch.position=warehouse+Vector3(-1.88,1.18,3.49)
+ buildings.track("warehouse",hatch)
  var craft=preload("res://scripts/mesh_craft.gd").new()
  craft.box(Vector3.ZERO,Vector3(.78,1.08,.11),"LabHatchFrame",Color("594f3d"))
  for i in 5:
@@ -1261,6 +1329,7 @@ func facility_footprints(type: String) -> Array[Dictionary]:
 
 func care_at(point: Vector3) -> String:
  for facility in facilities:
+  if not facility["node"].is_visible_in_tree():continue
   var half: Vector2 = facility["half"]+Vector2(.10,.10)
   var delta := Vector2(point.x,point.z)-Vector2(facility["position"])
   if absf(delta.x)<half.x and absf(delta.y)<half.y:return facility["role"]
@@ -1280,13 +1349,15 @@ func _replace_window_materials(node: Node) -> void:
  for child in node.get_children():_replace_window_materials(child)
 
 func _fences() -> void:
- var posts: Array[Transform3D] = []
- var rails: Array[Transform3D] = []
- var seen: Dictionary = {}
+ var post_mesh:=_timber_mesh(true)
+ var rail_mesh:=_timber_mesh(false)
  for zone in Layout.ZONES:
   if zone=="rabbits":continue
   var data: Dictionary = Layout.ZONES[zone]
   if data["fence_height"] <= 0:continue
+  var posts: Array[Transform3D] = []
+  var rails: Array[Transform3D] = []
+  var seen: Dictionary = {}
   var r: Rect2 = data["rect"]
   var inner_x: float = r.end.x if r.position.x < 0 else r.position.x
   var outer_x: float = r.position.x if r.position.x < 0 else r.end.x
@@ -1328,8 +1399,13 @@ func _fences() -> void:
       var finish := ground_position(end-forward*.027)+Vector3(0,height*fraction,0)
       var direction := finish-start
       rails.append(Transform3D(Basis(Quaternion(Vector3.UP,direction.normalized()))*Basis.from_scale(Vector3(.035,direction.length(),.038)),start))
- _instances(posts,_timber_mesh(true),_fence_material()).name = "RoundedTimberPosts"
- _instances(rails,_timber_mesh(false),_fence_material()).name = "RoundedTimberRails"
+  var post_node:=_instances(posts,post_mesh,_fence_material())
+  post_node.name=zone+"_TimberPosts"
+  buildings.track(zone,post_node)
+  if not rails.is_empty():
+   var rail_node:=_instances(rails,rail_mesh,_fence_material())
+   rail_node.name=zone+"_TimberRails"
+   buildings.track(zone,rail_node)
 
 func _place_pen_panel(zone: String,a: Vector2,b: Vector2) -> void:
  var path: String = {"rabbits":"pen_mesh_poultry","sheep":"pen_hurdle_sheep","pigs":"pen_wall_pigs","poultry":"pen_mesh_poultry"}[zone]
@@ -1338,6 +1414,7 @@ func _place_pen_panel(zone: String,a: Vector2,b: Vector2) -> void:
  var delta := finish-start
  var panel := model(path,(start+finish)*.5)
  panel.basis = Basis(Quaternion(Vector3.RIGHT,delta.normalized()))*Basis.from_scale(Vector3(delta.length()/1.485,1,1))
+ buildings.track(zone,panel)
 
 func _fence_material() -> ShaderMaterial:
  if not _detail_materials.has("ranch_fence"):
@@ -1508,10 +1585,9 @@ func _plots() -> void:
  add_child(garden);garden.setup(self)
 
 func plot_position(i: int) -> Vector3:
- # The terrain pads and the crop layout are fixed after world construction.
  while _plot_positions.size() <= i:
   _plot_positions.append(ground_position(Layout.plot_center(_plot_positions.size())))
- return _plot_positions[i]
+ return _plot_positions[i]+buildings.displacement(Layout.field_building(Layout.field_for_plot(i)))
 
 func _bake_mesh(node: Node3D,transform: Transform3D = Transform3D.IDENTITY) -> Mesh:
  var acc := transform*node.transform
@@ -1724,6 +1800,7 @@ func update_state() -> void:
  var cargo:=get_node_or_null("DeliveryPickup/Cargo")
  if cargo:cargo.visible=not Farm.delivery.is_empty()
  if garden:garden.refresh()
+ if outpost_view:outpost_view.refresh()
  for key in decoration_nodes:decoration_nodes[key].visible = Farm.decorations.get(key,false)
  if _grass_setting!=str(Farm.quality):
   _grass_setting=str(Farm.quality)

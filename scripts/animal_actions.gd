@@ -161,9 +161,10 @@ func _refresh_preview() -> void:
 
 func _show_preview(sample: Dictionary) -> void:
  if preview_animal:preview_root.remove_child(preview_animal);preview_animal.queue_free()
- preview_animal=load("res://assets/animals/%s.glb"%selected_type).instantiate();preview_root.add_child(preview_animal)
+ var model_key: String=Farm.animal_model(selected_type)
+ preview_animal=load("res://assets/animals/%s.glb"%model_key).instantiate();preview_root.add_child(preview_animal)
  var variant: String=sample.get("variant","") if selected_coat=="native" else selected_coat
- hud.get_parent().world.adapt_animal_materials(preview_animal,selected_type,variant)
+ hud.get_parent().world.adapt_animal_materials(preview_animal,model_key,variant)
  var appearance:=sample.duplicate(true)
  appearance["coat_id"]=selected_coat;appearance["variant"]=variant
  if not appearance.has("coat_seed"):appearance["coat_seed"]=int(entry_seed())

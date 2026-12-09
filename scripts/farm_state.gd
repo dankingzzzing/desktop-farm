@@ -8,6 +8,9 @@ signal farm_action(kind: String,index: int)
 var inventory_lots: Dictionary={}
 var lots=preload("res://scripts/inventory_lots.gd").new()
 var cultivation=preload("res://scripts/farm_cultivation.gd").new()
+var fields=preload("res://scripts/farm_fields.gd").new()
+var outposts=preload("res://scripts/farm_outposts.gd").new()
+var elements=preload("res://scripts/farm_elements.gd").new()
 var planting_mode:=0
 var plant_serial:=0
 var cooking_best:=false
@@ -40,10 +43,15 @@ const CATALOG := {
  "cat": {"name":"小猫", "nick":"奶盖", "price":95, "product":"fish", "period":150.0, "height":0.60, "radius":0.30},
  "dog": {"name":"小狗", "nick":"小麦", "price":95, "product":"treasure", "period":145.0, "height":0.73, "radius":0.35},
  "alpaca": {"name":"羊驼", "nick":"棉花", "price":150, "product":"wool", "period":1080.0, "height":1.55, "radius":0.48},
+ "milk_goat": {"name":"牧场山羊", "nick":"奶霜", "price":125, "product":"goat_milk", "period":360.0, "height":1.03, "radius":0.44, "model":"goata"},
  "goata": {"name":"山羊", "nick":"栗子", "price":115, "product":"milk", "period":105.0, "height":1.15, "radius":0.44}
 }
 const PROCESSING:={"cow":{"product":"beef","amount":30,"seconds":1500.},"pig":{"product":"pork","amount":5,"seconds":900.},"rabbit":{"product":"rabbit_meat","amount":3,"seconds":720.},"chicken":{"product":"chicken_meat","amount":2,"seconds":600.},"duck":{"product":"duck_meat","amount":3,"seconds":720.}}
 const PRODUCTS := {
+ "ember_pepper":{"name":"炽焰椒","price":23},
+ "dew_mint":{"name":"露滴薄荷","price":18},
+ "wind_bell":{"name":"风铃花","price":25},
+ "goat_milk":{"name":"山羊奶","price":22},
  "beef":{"name":"牛肉","price":26},
  "milk_tea_tree":{"name":"树生奶茶","price":45},
  "bread_tree":{"name":"树生面包","price":52},
@@ -243,7 +251,8 @@ const CROPS := ["carrot","pumpkin","wheat","carrot","pumpkin","wheat"]
 const CropCatalog = preload("res://scripts/crop_catalog.gd")
 const Layout = preload("res://scripts/ranch_layout.gd")
 const CROP_DATA = CropCatalog.DATA
-const PLOT_COUNT := 12
+const PLOT_COUNT := Layout.STARTING_PLOTS
+const SAVE_SCHEMA := 14
 var coins: int = 260
 var feed: int = 120
 var seeds: int = 24
@@ -289,8 +298,8 @@ var gates: Dictionary = {}
 var rain_direction: float = -22.0
 const EGG_HATCH_SECONDS := 480.0
 const BABY_GROW_SECONDS := 7200.0
-const DAILY_QUOTA := {"cow":2,"sheep":1,"alpaca":1,"chicken":1,"duck":1,"pig":1,"rabbit":1,"cat":0,"dog":0,"chick":0}
-const BODY_MASS := {"cow":1.8,"sheep":1.05,"pig":1.1,"rabbit":.25,"chicken":.28,"chick":.12,"duck":.35,"cat":.4,"dog":.55,"alpaca":1.25}
+const DAILY_QUOTA := {"cow":2,"sheep":1,"alpaca":1,"milk_goat":2,"chicken":1,"duck":1,"pig":1,"rabbit":1,"cat":0,"dog":0,"chick":0}
+const BODY_MASS := {"cow":1.8,"sheep":1.05,"pig":1.1,"rabbit":.25,"chicken":.28,"chick":.12,"duck":.35,"cat":.4,"dog":.55,"alpaca":1.25,"milk_goat":.9}
 var active_seconds:=0.0
 var market_seed: int=826413
 var coat_samples: Dictionary={}
@@ -334,6 +343,9 @@ func new_farm() -> void:
  var first_tomato: int = CropCatalog.DEMO.find("tomato")
  if first_tomato >= 0:plots[first_tomato]["progress"] = 1.0
  _upgrade_garden()
+ fields.setup(self)
+ elements.setup(self)
+ outposts.setup(self)
  _upgrade_ranch(6)
  journey.setup(self)
  campaign.setup(self)
@@ -461,7 +473,7 @@ func care(kind: String) -> void:
  elif kind == "water":
   water = 100.0
   for i in plots.size():
-   if cultivation.water(plots[i]):farm_action.emit("water",i)
+   if _water_plot(i):farm_action.emit("water",i)
   tasks["water"] = true
   message.emit("水槽添满，也顺手浇好了菜园")
  _task_reward()
@@ -487,6 +499,7 @@ func replenish(id: int, kind: String) -> void:
  changed.emit()
 
 func zone_supply(zone: String,role: String) -> float:
+ if Layout.OUTPOSTS.has(zone):zone=Layout.zone_for(Layout.OUTPOSTS[zone].animal)
  if zone=="pond" and role=="water":return 100.
  var key:=zone+"/"+role
  if not pen_supplies.has(key):pen_supplies[key]=food if role=="feed" else water
@@ -563,10 +576,7 @@ func collect(id: int = -1) -> int:
    var item: Dictionary={"product":key,"amount":n,"source":"animal","id":a["id"],"stars":quality_result["stars"]}
    journey.harvest(item);harvested.emit(item)
  if id == -1:
-  for i in plots.size():
-   var crop: String = plots[i]["crop"]
-   var before: int = inventory.get(crop,0)
-   if harvest_plot(i):count += int(inventory.get(crop,0))-before
+  count += _harvest_plots(range(plots.size()))
  if count > 0:
   tasks["harvest"] = true
   _task_reward()
@@ -574,6 +584,39 @@ func collect(id: int = -1) -> int:
  else:message.emit("还在慢慢长大，陪它们待一会儿吧")
  changed.emit()
  if count>0:save_game()
+ return count
+
+func _harvest_plots(indices: Array) -> int:
+ var count:=0
+ for i in indices:
+  var crop: String=plots[i]["crop"]
+  var before: int=inventory.get(crop,0)
+  if harvest_plot(i):count+=int(inventory.get(crop,0))-before
+ return count
+
+func harvest_field(section: int) -> int:
+ if paused or not fields.is_open(section):return 0
+ var count:=_harvest_plots(Layout.field_plots(section))
+ if count>0:
+  tasks["harvest"]=true
+  _task_reward()
+  save_game()
+  changed.emit()
+  message.emit("%s收获了 %d 份作物"%[Layout.FIELD_SECTIONS[section].name,count])
+ return count
+
+func water_field(section: int) -> int:
+ if paused or not fields.is_open(section):return 0
+ var count:=0
+ for index in Layout.field_plots(section):
+  if _water_plot(index):
+   count+=1
+   farm_action.emit("water",index)
+ if count>0:
+  tasks["water"]=true
+  _task_reward()
+  changed.emit()
+  message.emit("%s浇好了 %d 畦"%[Layout.FIELD_SECTIONS[section].name,count])
  return count
 
 func harvest_plot(i: int) -> bool:
@@ -592,8 +635,10 @@ func harvest_plot(i: int) -> bool:
  p["crop"] = ""
  p["progress"] = 0.0
  p["watered"] = false;p["moisture"]=0.
+ p["reserve"]=cultivation.RESERVE_EMPTY
  p["weeds"] = false;p["pests"] = false;p["weed_mask"] = 0;p["pest_mask"] = 0;p["care_clock"] = 0.0
  var item: Dictionary={"product":crop,"amount":amount,"source":"plot","id":i,"stars":harvest_meta["stars"],"variant":harvest_meta["variant"],"giant":harvest_meta["giant"]}
+ fields.record_harvest(crop,int(harvest_meta["stars"]))
  journey.harvest(item,cared);_harvesting.erase(i);harvested.emit(item)
  return true
 
@@ -607,7 +652,7 @@ func plant_plot(i: int,kind: String = "") -> bool:
    message.emit("收好了！空田可以再种一轮")
    changed.emit()
    return true
-  cultivation.water(p);farm_action.emit("water",i)
+   _water_plot(i);farm_action.emit("water",i)
   message.emit("土壤水分 %d%% · %s正在生长" % [int(p.get("moisture",0.)),PRODUCTS[p["crop"]]["name"]])
   changed.emit()
   return true
@@ -616,33 +661,76 @@ func plant_plot(i: int,kind: String = "") -> bool:
   return false
  var crop := selected_crop if kind=="" else kind
  if not CROP_DATA.has(crop):return false
- var cost:=cultivation.seed_cost(crop)
- if journey.level()<int(CROP_DATA[crop].get("level",1)):message.emit("牧场达到 Lv.%d 后解锁这种幻想种子"%int(CROP_DATA[crop]["level"]));return false
+ var lock:=crop_lock_reason(crop)
+ if not lock.is_empty():message.emit(lock);return false
+ var mode:=cultivation.seed_mode(crop,planting_mode)
+ var cost:=cultivation.seed_cost(crop,mode)
  if seeds<cost:message.emit("这一畦需要 %d 颗种子"%cost);return false
- seeds -= cost
- p["crop"] = crop
- cultivation.plant(p,i)
- p["progress"] = 0.02
- p["watered"] = false
- p["weeds"] = false;p["pests"] = false;p["weed_mask"] = 0;p["pest_mask"] = 0;p["weed_done"] = false;p["pest_done"] = false;p["care_clock"] = 0.0
- discovered_crops[crop] = true
+ _seed_plot(i,crop,mode)
  farm_action.emit("seed",i)
  journey.award(2)
  message.emit("种下一畦%s" % CROP_DATA[crop]["name"])
  changed.emit()
  return true
 
-func plant_empty() -> void:
+func crop_lock_reason(crop: String) -> String:
+ var spec: Dictionary=CROP_DATA[crop]
+ if spec.has("element") and not fields.is_open(fields.EXTENSION):return "开垦扩建田后解锁元素种子。"
+ var required:=int(spec.get("level",1))
+ return "牧场达到 Lv.%d 后解锁这种种子。"%required if journey.level()<required else ""
+
+func _seed_plot(i: int,crop: String,mode: int) -> void:
+ var p: Dictionary=plots[i]
+ seeds -= cultivation.seed_cost(crop,mode)
+ p["crop"] = crop
+ var section:=Layout.field_for_plot(i)
+ var level: int=fields.level(section)
+ cultivation.plant(p,i,mode,fields.specialty(section))
+ p["soil_growth"]=fields.SOIL_GROWTH if level>=4 else 1.
+ var element: String=CROP_DATA[crop].get("element","")
+ p["element_yield"]=0 if element=="" else int(fields.affinity(section)==element)+int(level>=5)
+ p["progress"] = 0.02
+ p["watered"] = false
+ p["weeds"] = false;p["pests"] = false;p["weed_mask"] = 0;p["pest_mask"] = 0;p["weed_done"] = false;p["pest_done"] = false;p["care_clock"] = 0.0
+ discovered_crops[crop] = true
+
+func replant_field(section: int) -> int:
+ if paused:return 0
+ var plan:=fields.replant_plan(section)
+ var rows: Array=plan.rows
+ if rows.is_empty():return 0
+ if seeds<int(plan.cost):
+  message.emit("按上一轮补种需要 %d 颗种子"%plan.cost)
+  return 0
+ for row in rows:_seed_plot(row.index,row.crop,row.mode)
+ journey.award(rows.size()*2)
+ save_game()
+ for row in rows:farm_action.emit("seed",row.index)
+ changed.emit()
+ message.emit("%s沿用上轮布局补种 %d 畦"%[Layout.FIELD_SECTIONS[section].name,rows.size()])
+ return rows.size()
+
+func plant_empty(section: int=-1) -> void:
+ if section>=0 and not fields.is_open(section):return
+ var lock:=crop_lock_reason(selected_crop)
+ if not lock.is_empty():message.emit(lock);return
  var planted := 0
- for i in plots.size():
+ var indices: Array=range(plots.size()) if section<0 else Layout.field_plots(section)
+ for i in indices:
   if plots[i]["crop"] == "" and seeds > 0:
    if plant_plot(i):planted += 1
  message.emit("种下 %d 畦，接下来交给阳光吧" % planted if planted > 0 else "菜园已经种满了，点击田地可以浇水或收获")
 
+func animal_model(type: String) -> String:
+ return CATALOG.get(type,{}).get("model",type)
+
 func buy(type: String) -> bool:
  if not CATALOG.has(type) or type=="goata":return false
- if animals.size() >= Layout.MAX_RESIDENTS:
-  message.emit("小牧场住满了，最多陪伴 %d 位朋友"%Layout.MAX_RESIDENTS)
+ if type=="milk_goat" and not fields.is_open(fields.EXTENSION):
+  message.emit("开垦扩建田后可领养牧场山羊。")
+  return false
+ if animals.size() >= resident_capacity():
+  message.emit("牧场已住满，当前可陪伴 %d 位朋友"%resident_capacity())
   return false
  if habitat_count(type)>=habitat_capacity(type):
   message.emit("%s已住满 %d 位朋友，先留出活动和休息空间"%[Layout.ZONES[Layout.zone_for(type)]["name"],habitat_capacity(type)])
@@ -664,8 +752,12 @@ func buy(type: String) -> bool:
 func habitat_count(type:String) -> int:
  var count:=0;var zone:=Layout.zone_for(type)
  for animal in animals:
+  if outposts.habitat(animal)!=animal["type"]:continue
   if (animal["type"]==type if type in ["cat","dog"] else Layout.zone_for(animal["type"])==zone):count+=1
  return count
+
+func resident_capacity() -> int:
+ return Layout.MAX_RESIDENTS+outposts.developed_count()*Layout.OUTPOST_CAPACITY
 
 func habitat_capacity(type:String) -> int:
  return 2 if type in ["cat","dog"] else int(Layout.HABITAT_CAPACITY[Layout.zone_for(type)])
@@ -724,21 +816,33 @@ func ready_count() -> int:
  for hive in apiary_data.values():n+=int(hive.get("ready",0))
  return n
 
+func _save_data() -> Dictionary:
+ return {"schema":SAVE_SCHEMA,"dish_mail":dish_mail.data,"recipe_mastery":recipe_mastery,"inventory_lots":inventory_lots,"planting_mode":planting_mode,"plant_serial":plant_serial,"cooking_best":cooking_best,"apiary_data":apiary_data,"recipe_book":recipe_book,"cooking_trials":cooking_trials,"kitchen_data":kitchen_data,"market_data":market_data,"rabbit_breed_day":rabbit_breed_day,"progress_data":progress_data,"active_seconds":active_seconds,"market_seed":market_seed,"pen_supplies":pen_supplies,"coat_samples":coat_samples,"coins":coins,"feed":feed,"seeds":seeds,"food":food,"water":water,"minute":minute,"day":day,"weather":weather,"weather_mode":weather_mode,"quality":quality,"muted":muted,"animals":animals,"plots":plots,"inventory":inventory,"tasks":tasks,"decorations":decorations,"next_id":next_id,"selected_crop":selected_crop,"discovered_animals":discovered_animals,"discovered_crops":discovered_crops,"harvest_records":harvest_records,"discovered_coats":discovered_coats,"wild_residents":wild_residents,"delivery":delivery,"gates":gates,"rain_direction":rain_direction,"frame_limit":frame_limit,"saved_at":Time.get_unix_time_from_system()}
+
+func save_snapshot() -> Dictionary:
+ return _save_data().duplicate(true)
+
 func save_game() -> bool:
  lots.reconcile()
- var data := {"schema":13,"dish_mail":dish_mail.data,"recipe_mastery":recipe_mastery,"inventory_lots":inventory_lots,"planting_mode":planting_mode,"plant_serial":plant_serial,"cooking_best":cooking_best,"apiary_data":apiary_data,"recipe_book":recipe_book,"cooking_trials":cooking_trials,"kitchen_data":kitchen_data,"market_data":market_data,"rabbit_breed_day":rabbit_breed_day,"progress_data":progress_data,"active_seconds":active_seconds,"market_seed":market_seed,"pen_supplies":pen_supplies,"coat_samples":coat_samples,"coins":coins,"feed":feed,"seeds":seeds,"food":food,"water":water,"minute":minute,"day":day,"weather":weather,"weather_mode":weather_mode,"quality":quality,"muted":muted,"animals":animals,"plots":plots,"inventory":inventory,"tasks":tasks,"decorations":decorations,"next_id":next_id,"selected_crop":selected_crop,"discovered_animals":discovered_animals,"discovered_crops":discovered_crops,"harvest_records":harvest_records,"discovered_coats":discovered_coats,"wild_residents":wild_residents,"delivery":delivery,"gates":gates,"rain_direction":rain_direction,"saved_at":Time.get_unix_time_from_system()}
- data["frame_limit"]=frame_limit
- var pending := save_dir.path_join("farm.pending")
+ return _write_save(_save_data(),"farm.json",not _protect_backup)
+
+func _write_save(data: Dictionary,filename: String,rotate_backup: bool=false) -> bool:
+ var pending := save_dir.path_join("%s.%d.pending"%[filename.get_basename(),OS.get_process_id()])
  var file := FileAccess.open(pending,FileAccess.WRITE)
  if file == null:return false
  file.store_string(JSON.stringify(data))
  file.flush()
+ var written:=file.get_error()==OK
  file.close()
- var target := save_dir.path_join("farm.json")
- if not _protect_backup and FileAccess.file_exists(target):
+ if not written:
+  DirAccess.remove_absolute(pending)
+  return false
+ var target := save_dir.path_join(filename)
+ if rotate_backup and FileAccess.file_exists(target):
   DirAccess.copy_absolute(target,save_dir.path_join("farm.backup.json"))
  var saved:=DirAccess.rename_absolute(pending,target)==OK
- if saved:_protect_backup=false
+ if not saved:DirAccess.remove_absolute(pending)
+ if saved and filename=="farm.json":_protect_backup=false
  return saved
 
 func _save_containers_valid(data: Dictionary) -> bool:
@@ -762,27 +866,38 @@ func _save_containers_valid(data: Dictionary) -> bool:
   if progress.has(key) and not progress[key] is Dictionary:return false
  return true
 
-func load_game() -> bool:
+func _saved_data_valid(data: Variant) -> bool:
+ if not data is Dictionary or not data.get("animals") is Array or not data.get("plots") is Array:return false
+ var version: Variant=data.get("schema")
+ if not (version is int or version is float) or not is_finite(float(version)):return false
+ var schema:=int(version)
+ if schema<1 or schema>SAVE_SCHEMA or not _save_containers_valid(data):return false
+ var plot_count: int=data["plots"].size()
+ if schema<14:
+  if plot_count<6 or plot_count>PLOT_COUNT:return false
+ elif plot_count<PLOT_COUNT or plot_count>Layout.MAX_PLOTS or plot_count%Layout.PLOTS_PER_FIELD!=0:return false
+ var animal_ids: Dictionary={}
+ for a in data["animals"]:
+  if not a is Dictionary or not CATALOG.has(a.get("type","")) or not a.has_all(["id","hunger","thirst","bond","progress","ready"]):return false
+  var number: Variant=a["id"]
+  if not (number is int or number is float) or not is_finite(float(number)):return false
+  var id:=int(number)
+  if id<1 or animal_ids.has(id):return false
+  animal_ids[id]=true
+ for p in data["plots"]:
+  if not p is Dictionary or not p.has_all(["crop","progress","watered"]) or (p["crop"] != "" and not CROP_DATA.has(p["crop"])):return false
+ return true
+
+func load_game(simulate_offline: bool=true,allow_backup: bool=true) -> bool:
  _protect_backup=true
- for path in [save_dir.path_join("farm.json"),save_dir.path_join("farm.backup.json")]:
+ var paths: Array[String]=[save_dir.path_join("farm.json")]
+ if allow_backup:paths.append(save_dir.path_join("farm.backup.json"))
+ for path in paths:
   if not FileAccess.file_exists(path):continue
   var parser := JSON.new()
   if parser.parse(FileAccess.get_file_as_string(path)) != OK:continue
   var data = parser.data
-  if not data is Dictionary or int(data.get("schema",0)) not in [1,2,3,4,5,6,7,8,9,10,11,12,13] or not data.get("animals") is Array or not data.get("plots") is Array:continue
-  if data["plots"].size()<6 or data["plots"].size()>PLOT_COUNT or not _save_containers_valid(data):continue
-  var valid:=true
-  var animal_ids: Dictionary={}
-  for a in data["animals"]:
-   if not a is Dictionary or not CATALOG.has(a.get("type","")) or not a.has_all(["id","hunger","thirst","bond","progress","ready"]):
-    valid=false;break
-   var id:=int(a["id"])
-   if id<1 or animal_ids.has(id):
-    valid=false;break
-   animal_ids[id]=true
-  for p in data["plots"]:
-   if not p is Dictionary or not p.has_all(["crop","progress","watered"]) or (p["crop"] != "" and not CROP_DATA.has(p["crop"])):valid = false
-  if not valid:continue
+  if not _saved_data_valid(data):continue
   _protect_backup=path.ends_with("farm.backup.json")
   inventory_lots=data.get("inventory_lots",{}).duplicate(true) if data.get("inventory_lots",{}) is Dictionary else {}
   planting_mode=clampi(int(data.get("planting_mode",0)),0,2);plant_serial=int(data.get("plant_serial",0));cooking_best=bool(data.get("cooking_best",false))
@@ -798,7 +913,7 @@ func load_game() -> bool:
   for key in ["market_data","rabbit_breed_day","progress_data","active_seconds","market_seed","coat_samples","coins","feed","seeds","food","water","minute","day","weather","weather_mode","quality","muted","animals","plots","inventory","tasks","decorations","next_id","selected_crop","discovered_animals","discovered_crops","harvest_records","discovered_coats","wild_residents","delivery","gates","rain_direction"]:
    if data.has(key):set(key,data[key])
   if data.has("pen_supplies"):pen_supplies=data["pen_supplies"]
-  for id in animal_ids:next_id=maxi(next_id,int(id)+1)
+  for animal in animals:next_id=maxi(next_id,int(animal["id"])+1)
   campaign.setup(self)
   moon_story.setup(self)
   var old_smithy: Variant=progress_data.get("smithy")
@@ -809,10 +924,11 @@ func load_game() -> bool:
   for a in animals:a["pet_at"] = -999.0
   lots.setup(self);cultivation.setup(self)
   var elapsed := clampf(Time.get_unix_time_from_system() - float(data.get("saved_at",Time.get_unix_time_from_system())),0.0,28800.0)
-  if elapsed>120. and not test_mode:
+  offline_report=""
+  if simulate_offline and elapsed>120. and not test_mode:
    for a in animals:
     if a["type"] in ["sheep","alpaca"]:a["fleece_age"]=minf(1200.,float(a.get("fleece_age",1200.))+elapsed)
-    if is_baby(a) or a["type"] not in ["cow","sheep","alpaca","chicken","duck"]:continue
+    if is_baby(a) or a["type"] not in ["cow","sheep","alpaca","milk_goat","chicken","duck"]:continue
     var period: float=CATALOG[a["type"]]["period"]
     var quota: int=DAILY_QUOTA[a["type"]]
     if elapsed>=period and int(a["ready"])==0 and int(a.get("produced_today",0))<quota and minf(float(a["hunger"]),float(a["thirst"]))>=45.:
@@ -824,7 +940,10 @@ func load_game() -> bool:
   if int(data.get("schema",0))<3:enrich_ranch()
   _upgrade_families(int(data.get("schema",0))<4)
   _upgrade_garden()
+  fields.setup(self)
+  elements.setup(self)
   _upgrade_ranch(int(data.get("schema",0)))
+  outposts.setup(self)
   _sync_supplies()
   journey.setup(self)
   lots.setup(self);cultivation.setup(self)
@@ -893,7 +1012,7 @@ func tend_plot(i: int,action: String) -> bool:
  elif action=="pest" and p.get("pests",false):
   p["pests"] = false;p["pest_done"] = true;p["pest_mask"] = 0
   cultivation.care(p);message.emit("把小虫请走了 · 生长加速")
- elif action=="water" and cultivation.water(p):message.emit("浇好了 · 土壤水分会逐渐消耗，再次缺水时可以补浇")
+ elif action=="water" and _water_plot(i):message.emit("浇好了 · 土壤水分会逐渐消耗，再次缺水时可以补浇")
  else:return false
  journey.award(2);farm_action.emit(action,i)
  changed.emit();return true
@@ -953,7 +1072,7 @@ func _advance_eggs(delta: float) -> void:
   var pending:=0
   for child in newborns:
    if Layout.zone_for(child["type"])==Layout.zone_for(child_type):pending+=1
-  if animals.size()+newborns.size()>=Layout.MAX_RESIDENTS or habitat_count(child_type)+pending>=habitat_capacity(child_type):continue
+  if animals.size()+newborns.size()>=resident_capacity() or habitat_count(child_type)+pending>=habitat_capacity(child_type):continue
   newborns.append(_make_baby(child_type,int(a["id"])))
   a["ready"]=int(a["ready"])-1;a["egg_clock"]=0.0
  for child in newborns:
@@ -1056,13 +1175,16 @@ func rename_animal(id: int,new_name: String) -> bool:
  message.emit("以后就叫你%s啦"%clean)
  return true
 
+func _water_plot(index: int) -> bool:
+ return cultivation.water(plots[index],fields.level(Layout.field_for_plot(index))>=2)
+
 func can_process_animal(a: Dictionary) -> bool:
  if a.is_empty() or not PROCESSING.has(a["type"]) or is_baby(a):return false
  return float(a.get("meat_age",0.))>=float(PROCESSING[a["type"]]["seconds"]) or a["type"] in ["pig","rabbit"] and int(a["ready"])>0
 
 func breed_rabbits(minimum_care: float=65.) -> bool:
  if rabbit_breed_day==day:message.emit("兔子小院今天已经迎接过宝宝，明天再来");return false
- if habitat_count("rabbit")>=habitat_capacity("rabbit") or animals.size()>=Layout.MAX_RESIDENTS:message.emit("先给小兔留一个空位置，小院最多 6 位朋友");return false
+ if habitat_count("rabbit")>=habitat_capacity("rabbit") or animals.size()>=resident_capacity():message.emit("先给小兔留一个空位置，小院最多 6 位朋友");return false
  var adults=animals.filter(func(a):return a["type"]=="rabbit" and not is_baby(a) and minf(float(a["hunger"]),float(a["thirst"]))>=minimum_care)
  if adults.size()<2:message.emit("需要两只吃饱喝足的成年兔子");return false
  rabbit_breed_day=day
