@@ -21,7 +21,7 @@ func _draw() -> void:
  targets.clear()
  if _game==null:
   _game=hud.get_parent()
-  for control in [hud.view_strip,hud.view_toggle,hud.management_toggle,hud.management_scroll,hud.care_dock,hud.side_tools]:
+  for control in [hud.view_strip,hud.view_toggle,hud.management_toggle,hud.management_scroll,hud.tutorial,hud.care_dock,hud.side_tools]:
    if control:_obstacle_controls.append(control)
  if not camera or camera.size>19.:return
  var farmer: Node3D=hud.get_parent().field_control
@@ -52,6 +52,7 @@ func _draw() -> void:
   # Keep field controls clear of the fixed HUD, including the expanded view strip.
   for blocked in obstacles:
    if box.intersects(blocked.grow(4.)):box.position.y=blocked.end.y+7.
+  if obstacles.any(func(blocked):return box.intersects(blocked)) or markers.any(func(marker):return box.intersects(marker.grow(2.))):continue
   draw_style_box(_bubble,box)
   markers.append(box)
   var bar=Rect2(box.position+Vector2(8,36),Vector2(width-16,5));draw_style_box(_track,bar)

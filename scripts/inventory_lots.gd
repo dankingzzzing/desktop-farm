@@ -4,10 +4,13 @@ extends RefCounted
 var farm: Node
 func setup(owner_farm: Node) -> void:farm=owner_farm;reconcile()
 func reconcile() -> void:
- for key in farm.inventory_lots.keys():
-  if int(farm.inventory.get(key,0))<=0:farm.inventory_lots.erase(key)
- for key in farm.inventory:
-  var count:=maxi(0,int(farm.inventory[key]));var rows: Array=farm.inventory_lots.get(key,[]);var total:=0
+ reconcile_data(farm.inventory,farm.inventory_lots)
+
+static func reconcile_data(inventory: Dictionary,lots: Dictionary) -> void:
+ for key in lots.keys():
+  if int(inventory.get(key,0))<=0:lots.erase(key)
+ for key in inventory:
+  var count:=maxi(0,int(inventory[key]));var rows: Array=lots.get(key,[]);var total:=0
   for row in rows:
    row["qty"]=maxi(0,int(row.get("qty",0)));row["stars"]=clampi(int(row.get("stars",1)),1,5);row["variant"]=String(row.get("variant","plain"));row["giant"]=bool(row.get("giant",false));total+=row["qty"]
   if total<count:rows.append({"qty":count-total,"stars":1,"variant":"plain","giant":false})
@@ -16,7 +19,7 @@ func reconcile() -> void:
    for i in range(rows.size()-1,-1,-1):
     var n:=mini(extra,rows[i]["qty"]);rows[i]["qty"]-=n;extra-=n
     if extra==0:break
-  farm.inventory_lots[key]=rows.filter(func(row):return int(row["qty"])>0)
+  lots[key]=rows.filter(func(row):return int(row["qty"])>0)
 func add(key: String,amount: int,meta: Dictionary={}) -> void:
  if amount<=0:return
  reconcile()

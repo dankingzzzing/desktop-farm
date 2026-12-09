@@ -56,6 +56,12 @@ func setup(owner: Node3D) -> void:
  mailbox=world.get_node_or_null("EntranceMailbox")
  story_pickup=world.get_node_or_null("DeliveryPickup")
  lab_hatch=world.get_node_or_null("WarehouseLabHatch")
+ refresh_solids()
+ hide()
+
+func refresh_solids() -> void:
+ solids.clear()
+ pens.clear()
  for label in ["Farmhouse","FarmWarehouse","Windmill","EntranceMailbox","WorkingBeehive_0","WorkingBeehive_1","Home_cat","Home_dog","Home_duck"]:
   var prop:=world.get_node_or_null(label) as Node3D
   if not prop:continue
@@ -69,16 +75,29 @@ func setup(owner: Node3D) -> void:
  for zone in Layout.SHELTERS:
   var shelter: Dictionary=Layout.SHELTERS[zone]
   for block in shelter["blocked"]:
-   _add_solid(Rect2(Vector2(shelter["position"])+block.position,block.size))
+   var wall:=Rect2(Vector2(shelter["position"])+block.position,block.size)
+   _add_solid(world.buildings.translated_rect(zone,wall))
  for item in world.facilities:
   var half: Vector2=item["half"]
-  _add_solid(Rect2(Vector2(item["position"])-half,half*2.),item["top_y"])
- for zone in ["cattle","sheep","pigs","poultry","rabbits"]:pens[zone]=Layout.ZONES[zone]["rect"]
- pens["farm"]=Layout.FARM_RECT
- hide()
+  var id: String=item["zone"] if Layout.OUTPOSTS.has(item["zone"]) else ""
+  _add_solid(Rect2(Vector2(item["position"])-half,half*2.),item["top_y"],id)
+ for zone in world.buildings.PENS:pens[zone]=world.buildings.translated_rect(zone,Layout.ZONES[zone].rect)
+ pens["farm"]=world.buildings.translated_rect("farm",Layout.FARM_RECT)
+ for section in range(Farm.fields.EXTENSION,Layout.FIELD_SECTIONS.size()):
+  var data: Dictionary=Layout.FIELD_SECTIONS[section]
+  pens[data.gate]=world.buildings.translated_rect(data.gate,data.rect)
+ for id in Layout.OUTPOSTS:
+  var site: Dictionary=Layout.OUTPOSTS[id]
+  pens[id]=world.buildings.translated_rect(id,site.rect)
+  for wall in Layout.SHELTERS["meadow"].blocked:
+   _add_solid(world.buildings.translated_rect(id,Rect2(Vector2(site.shelter)+wall.position,wall.size)),INF,id)
+ for row in world.dressing_obstacles:
+  var rect: Rect2=world.buildings.translated_rect(row.zone,row.rect)
+  var point:=rect.get_center()
+  _add_solid(rect,world.walk_height_at(point.x,point.y)+.35)
 
-func _add_solid(rect: Rect2,top_y: float=INF) -> void:
- solids.append({"rect":rect.grow(RADIUS),"top_y":top_y})
+func _add_solid(rect: Rect2,top_y: float=INF,outpost: String="") -> void:
+ solids.append({"rect":rect.grow(RADIUS),"top_y":top_y,"outpost":outpost})
 
 func setup_prompt() -> void:
  prompt=game.hud.panel(game.hud.root)
@@ -136,6 +155,7 @@ func _clear(point: Vector2,previous: Vector2,feet_y: float=-INF) -> bool:
   if rect.has_point(point) and not rect.has_point(previous):
    if obstacle["tree"] or feet_y+SURFACE_SKIN<float(obstacle["top_y"]):return false
  for solid in solids:
+  if solid.outpost!="" and not Farm.outposts.is_developed(solid.outpost):continue
   var rect: Rect2=solid["rect"]
   if feet_y+SURFACE_SKIN<float(solid["top_y"]) and rect.has_point(point) and not rect.has_point(previous):return false
  if not _animals_clear(point,previous):return false
@@ -145,6 +165,7 @@ func _clear(point: Vector2,previous: Vector2,feet_y: float=-INF) -> bool:
   var clearance: float=Farm.journey.DECOR[row["key"]]["radius"]+RADIUS
   if point.distance_to(origin)<clearance and point.distance_to(origin)<previous.distance_to(origin):return false
  for zone in pens:
+  if Layout.OUTPOSTS.has(zone) and not Farm.outposts.is_developed(zone):continue
   var r: Rect2=pens[zone]
   if not _on_fence_edge(r,point) or _gate_clear(zone,point):continue
   if _on_fence_edge(r,previous) and r.has_point(previous)==r.has_point(point):continue
@@ -176,8 +197,13 @@ func _animals_clear(point: Vector2,previous: Vector2) -> bool:
  return true
 
 func _gate_clear(zone: String,point: Vector2) -> bool:
+ if Layout.OUTPOSTS.has(zone):
+  var rect: Rect2=pens[zone]
+  var gate_z: float=Layout.OUTPOSTS[zone].gate_z+world.buildings.horizontal(zone).y
+  return absf(point.x-rect.position.x)<.42 and absf(point.y-gate_z)<Layout.OUTPOST_GATE_WIDTH*.5-RADIUS
  for gate in world.gates.entries:
-  if gate["zone"]!=zone or float(gate["open"])<.72:continue
+  var relevant: bool=gate["zone"]==zone or (zone=="farm" and gate["zone"]=="field_link")
+  if not relevant or float(gate["open"])<.72:continue
   var at: Vector3=gate["centre"]
   if absf(point.x-at.x)<.36 and absf(point.y-at.z)<float(gate["width"])*.5-RADIUS:return true
  return false
@@ -186,8 +212,8 @@ func _on_fence_edge(rect: Rect2,point: Vector2) -> bool:
  return rect.grow(FENCE_MARGIN).has_point(point) and not rect.grow(-FENCE_MARGIN).has_point(point)
 
 func _fence_top(zone: String,point: Vector2) -> float:
- var height: float=Layout.FARM_FENCE_HEIGHT if zone=="farm" else Layout.ZONES[zone]["fence_height"]
- return world.height_at(point.x,point.y)+height
+ var height: float=Layout.OUTPOST_FENCE_HEIGHT if Layout.OUTPOSTS.has(zone) else Layout.FARM_FENCE_HEIGHT if zone=="farm" or zone.begins_with("field_") else Layout.ZONES[zone]["fence_height"]
+ return world.walk_height_at(point.x,point.y)+height
 
 func _ground_obstacles(point: Vector2) -> Array:
  return world.field_obstacles.get(Vector2i(floori(point.x/2.),floori(point.y/2.)),[])
@@ -195,7 +221,7 @@ func _ground_obstacles(point: Vector2) -> Array:
 func floor_height(point: Vector2) -> float:
  var deck: float=world.lake_harbor.deck_height(point)
  if deck>-INF:return deck
- var terrain: float=world.height_at(point.x,point.y)
+ var terrain: float=world.walk_height_at(point.x,point.y)
  terrain=world.kitchen.walk_height(point,terrain)
  if point.distance_squared_to(Layout.FORGE_CENTER)<12.:
   terrain=world.forge_workshop.floor_at(point,terrain)
@@ -217,10 +243,12 @@ func _support_height(point: Vector2,terrain_y: float,feet_y: float) -> float:
   if top>support and top<=ceiling and Rect2(obstacle["rect"]).grow(RADIUS).has_point(point):
    support=top
  for solid in solids:
+  if solid.outpost!="" and not Farm.outposts.is_developed(solid.outpost):continue
   var top: float=solid["top_y"]
   if top>support and top<=ceiling and Rect2(solid["rect"]).has_point(point):
    support=top
  for zone in pens:
+  if Layout.OUTPOSTS.has(zone) and not Farm.outposts.is_developed(zone):continue
   if not _on_fence_edge(pens[zone],point) or _gate_clear(zone,point):continue
   var top:=_fence_top(zone,point)
   if top>support and top<=ceiling:support=top
@@ -395,7 +423,21 @@ func _nearest_interaction() -> Dictionary:
   if not can_reach(point,1.50):continue
   var rank:=_rank(point)-.30
   if rank<score:
-   best={"kind":"gate","id":gate["zone"],"point":point,"label":"关栅栏" if Farm.gates.get(gate["zone"],false) else "开栅栏"}
+   best={"kind":"gate","gate":gate,"point":point,"label":world.gates.action_text(gate)}
+   score=rank
+ for section in world.garden.field_signs:
+  var point: Vector3=world.garden.field_signs[section].global_position
+  if not can_reach(point,1.55):continue
+  var rank:=_rank(point)-.25
+  if rank<score:
+   best={"kind":"field_sign","id":section,"point":point,"label":"查看"+str(Layout.FIELD_SECTIONS[section].name)}
+   score=rank
+ for id in Layout.OUTPOSTS:
+  var point: Vector3=world.outpost_view.sign_position(id)
+  if not can_reach(point,1.74):continue
+  var rank:=_rank(point)-.25
+  if rank<score:
+   best={"kind":"outpost_sign","id":id,"point":point,"label":"查看"+str(Layout.OUTPOSTS[id].name)}
    score=rank
  for index in Farm.plots.size():
   var point: Vector3=world.plot_position(index)
@@ -409,7 +451,7 @@ func _nearest_interaction() -> Dictionary:
   var point: Vector3=animal.position
   if not can_reach(point,1.64) or animal.field_handled or int(animal.data.get("ready",0))<=0 or Farm.is_baby(animal.data):continue
   var product: String=Farm.CATALOG[animal.data["type"]].get("product","")
-  if product not in ["milk","egg","duck_egg","wool"]:continue
+  if product not in ["milk","goat_milk","egg","duck_egg","wool"]:continue
   var rank:=_rank(point)
   if rank>=score:continue
   best={"kind":"animal","id":animal.animal_id,"point":point+Vector3.UP*(animal.height+.22),"label":"收取 "+Farm.PRODUCTS[product]["name"]};score=rank
@@ -469,7 +511,9 @@ func interact() -> void:
  if item.is_empty():return
  _face(item["point"])
  match item["kind"]:
-  "gate":Farm.toggle_gate(item["id"]);_play("work")
+  "gate":world.gates.use(item["gate"]);_play("work")
+  "field_sign":game.hud.field_ui.open_fields(item["id"])
+  "outpost_sign":game.hud.outpost_ui.open(item["id"])
   "plot":tend(item["id"],"auto")
   "animal":gather_animal(item["id"])
   "nest":_queue_gather("gather",func():Farm.collect_nest(item["id"]))
@@ -548,6 +592,10 @@ func click(screen: Vector2,alternate: bool=false,inspect: bool=false) -> void:
   else:_far()
   return
  if world.gates.pick(origin,direction,position):_play("work");return
+ var section: int=world.garden.field_sign_hit(origin,direction,position)
+ if section>=0:game.hud.field_ui.open_fields(section);return
+ var outpost: String=world.outpost_view.pick(origin,direction,position)
+ if not outpost.is_empty():game.hud.outpost_ui.open(outpost);return
  var point: Vector3=game._ground_pick(screen)
  if not can_reach(point):_far();return
  var care: Dictionary=world.garden.care_hit(origin,direction)
@@ -600,8 +648,8 @@ func _safe_landing(actor: Node3D,desired: Vector3,origin: Vector3) -> Vector3:
  for radius in [0.,.26,.52,.80,1.08]:
   for i in (1 if radius==0. else 10):
    var candidate: Vector2=base+Vector2.from_angle(i*TAU/10.)*radius
-   if not world.animal_point_clear(actor.data["type"],candidate,actor.radius):continue
-   var y: float=world.animal_floor_height(actor.data["type"],candidate.x,candidate.y,actor.life_scale)+.025
+   if not world.animal_point_clear(actor.habitat_key,candidate,actor.radius):continue
+   var y: float=world.animal_floor_height(actor.habitat_key,candidate.x,candidate.y,actor.life_scale)+.025
    var at:=Vector3(candidate.x,y,candidate.y)
    if actor.spacing.clear(at,actor.visual.rotation.y,.04):return at
  return origin

@@ -94,7 +94,7 @@ func sync() -> void:
  var days: Array=farm.market_data["days"]
  var opening=days.is_empty()
  var first: int=int(days.back()["day"])+1 if not days.is_empty() else -13
- for d in range(first,farm.day+1):_day(d)
+ for d in range(maxi(first,farm.day-61),farm.day+1):_day(d)
  if int(farm.market_data["last_day"])!=farm.day:
   farm.market_data["last_day"]=farm.day
   _issue("daily",farm.day)

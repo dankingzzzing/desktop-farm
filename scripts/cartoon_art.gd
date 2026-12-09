@@ -29,7 +29,7 @@ static func news_index(story: Dictionary) -> int:
  if "美羊羊" in title or "懒羊羊" in title:return 19
  return int(story.get("drawing",0))
 static func texture(key: String) -> Texture2D:
- var aliases={"app":"naiwa_story_icon","shop":"warehouse","basket":"warehouse","hay":"wheat"}
+ var aliases={"app":"naiwa_story_icon","shop":"warehouse","basket":"warehouse","hay":"wheat","animal_milk_goat":"animal_goata","goat_milk":"milk","ember_pepper":"tomato","dew_mint":"leaf","wind_bell":"fantasy_seed"}
  key=aliases.get(key,key)
  if _cache.has(key):return _cache[key]
  if key in ["milk_tea_tree","bread_tree","starberry","moonpumpkin","beef","fantasy_seed"]:

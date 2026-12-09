@@ -12,6 +12,7 @@ signal companion_requested(id: int)
 signal collect_requested(id: int)
 
 const Cartoon=preload("res://scripts/cartoon_art.gd")
+const Creator=preload("res://scripts/creator_mode.gd")
 const INK := Color("3e574d")
 const MUTED := Color("81917e")
 const PAPER := Color("fcf9ed")
@@ -63,8 +64,10 @@ var tutorial: PanelContainer
 var _refresh_elapsed: float = 0.0
 var _modal_backdrop: ColorRect
 var journal_ui: Node
+var outpost_ui: Node
 var journal_button: Button
 var field_ui: Node
+var creator_ui: Node
 var view_strip: HBoxContainer
 var view_toggle: Button
 var care_dock: PanelContainer
@@ -112,6 +115,7 @@ func build() -> void:
  field_ui=preload("res://scripts/field_ui.gd").new();add_child(field_ui);field_ui.build(self)
  actions=preload("res://scripts/animal_actions.gd").new();add_child(actions);actions.setup(self)
  journal_ui=preload("res://scripts/journey_ui.gd").new();add_child(journal_ui);journal_ui.build(self)
+ outpost_ui=preload("res://scripts/outpost_ui.gd").new();add_child(outpost_ui);outpost_ui.build(self)
  management_scroll=ScrollContainer.new()
  management_scroll.name="ManagementFlyout"
  management_scroll.mouse_filter=Control.MOUSE_FILTER_STOP
@@ -127,6 +131,12 @@ func build() -> void:
  set_management(false)
  journal_button=button(management,"牧场小日记",func():journal_ui.open(),"basket",Vector2(190,44))
  journal_button.name="OpenRanchJournal"
+ var story_records:=button(management,"主线记录",journal_ui.open_story,"app",Vector2(190,44))
+ story_records.name="OpenStoryJournal"
+ var ranches:=button(management,"牧场开发",outpost_ui.open,"paw",Vector2(190,44))
+ ranches.name="OpenOutpostManagement"
+ var move_buildings:=button(management,"移动建筑",func():get_parent().building_editor.open(),"app",Vector2(190,44))
+ move_buildings.name="OpenBuildingEditor"
  town_ui=preload("res://scripts/town_ui.gd").new();add_child(town_ui);town_ui.build(self)
  moonrise=preload("res://scripts/moonrise.gd").new()
  add_child(moonrise)
@@ -143,6 +153,10 @@ func build() -> void:
  forge_button.add_theme_constant_override("icon_max_width",24)
  plot_bubbles=preload("res://scripts/plot_status_ui.gd").new();root.add_child(plot_bubbles);plot_bubbles.setup(self)
  _toast()
+ if Creator.enabled():
+  creator_ui=load("res://scripts/creator_ui.gd").new()
+  add_child(creator_ui)
+  creator_ui.build(self)
  Farm.changed.connect(refresh)
  Farm.message.connect(show_toast)
  refresh()
@@ -150,6 +164,7 @@ func build() -> void:
  call_deferred("_fit_layout")
 
 func _fit_layout() -> void:
+ if not is_inside_tree():return
  if town_ui:town_ui.fit_paper()
  _modal_backdrop.z_index=90
  if toast:toast.z_index=120
@@ -162,7 +177,8 @@ func _fit_layout() -> void:
  var fishing: Node3D=get_parent().fishing
  var fish_book: Control=fishing.ui.book if fishing and fishing.ui else null
  var fish_merchant: Control=fishing.ui.merchant if fishing and fishing.ui else null
- for modal in [lab_ui.panel,fish_merchant,fish_book,shop,settings,help_panel,field_ui.plot_panel,field_ui.book_panel,actions.dialog,actions.guide,journal_ui.panel,town_ui.panel,town_ui.market_panel,kitchen_ui.panel]:
+ var creator_panel: Control=creator_ui.panel if creator_ui else null
+ for modal in [lab_ui.panel,fish_merchant,fish_book,shop,settings,help_panel,field_ui.field_panel,field_ui.plot_panel,field_ui.book_panel,actions.dialog,actions.guide,journal_ui.panel,outpost_ui.panel,town_ui.panel,town_ui.market_panel,kitchen_ui.panel,creator_panel]:
   if not is_instance_valid(modal):continue
   modal.z_index=100
   if modal.visible:required=required.max(modal.get_combined_minimum_size()+Vector2(50,50))
@@ -321,7 +337,7 @@ func _toolbar() -> void:
  var row := HBoxContainer.new()
  row.add_theme_constant_override("separation",8)
  dock.add_child(row)
- var specs := [["摸摸","paw","点击小动物，看看它的心情"],["添粮","hay","按各圈食槽的缺口补充牧草；饲养越多，消耗越快"],["加水","water","补满各圈清水，也浇好菜园"],["播种","seed","打开田畦选择作物与培育方式，种子用量各不相同"],["收获","basket","成熟产出先入仓库，再到小商店的仓库与出售页换金币"],["小商店","shop","领养朋友、补给与装饰；仓库与出售页可卖出收获"]]
+ var specs := [["摸摸","paw","点击小动物，看看它的心情"],["添粮","hay","按各圈食槽的缺口补充牧草；饲养越多，消耗越快"],["加水","water","补满各圈清水，也浇好菜园"],["播种","seed","打开田区管理 · 选种、补种、扩建与升级"],["收获","basket","成熟产出先入仓库，再到小商店的仓库与出售页换金币"],["小商店","shop","领养朋友、补给与装饰；仓库与出售页可卖出收获"]]
  for i in specs.size():
   var s: Array = specs[i]
   var action: Callable
@@ -329,7 +345,7 @@ func _toolbar() -> void:
    0:action = func():show_toast("点击一位小伙伴，再按右侧的摸摸它")
    1:action = func():Farm.care("feed")
    2:action = func():Farm.care("water")
-   3:action = func():field_ui.open_plot(0)
+   3:action = func():field_ui.open_fields()
    4:action = func():Farm.collect()
    _:action = toggle_shop
   var b := button(row,s[0],action,s[1],Vector2(91,46))
@@ -496,7 +512,7 @@ func _modals() -> void:
  help_panel.hide()
 
 func _refresh_shop() -> void:
- var stamp=JSON.stringify([_shop_tab,Farm.inventory,Farm.inventory_lots,Farm.coins,Farm.feed,Farm.seeds,Farm.day,Farm.decorations,Farm.animals.map(func(a):return [a["type"],a.get("variant","")]),Farm.delivery.is_empty()])
+ var stamp=JSON.stringify([_shop_tab,Farm.inventory,Farm.inventory_lots,Farm.coins,Farm.feed,Farm.seeds,Farm.day,Farm.decorations,Farm.animals.map(func(a):return [a["type"],a.get("variant",""),a.get("outpost","")]),Farm.delivery.is_empty(),Farm.plots.size(),Farm.resident_capacity()])
  if stamp==_shop_stamp:return
  _shop_stamp=stamp
  for c in shop_footer.get_children():
@@ -505,7 +521,7 @@ func _refresh_shop() -> void:
   shop_body.remove_child(c)
   c.queue_free()
  if _shop_tab == 0:
-  text(shop_body,"牧场里有 %d / %d 位朋友 · 牛、羊、猪圈各住 6 位" % [Farm.animals.size(),Farm.Layout.MAX_RESIDENTS],14,MUTED)
+  text(shop_body,"牧场里有 %d / %d 位朋友 · 牛、羊、猪圈各住 6 位" % [Farm.animals.size(),Farm.resident_capacity()],14,MUTED)
   var grid := GridContainer.new()
   grid.columns = 3
   grid.add_theme_constant_override("h_separation",11)
@@ -536,10 +552,13 @@ func _refresh_shop() -> void:
    for a in Farm.animals:
     if a["type"] == key:owned += 1
    text(names,"已陪伴 %d 位\n住处 %d / %d" % [owned,Farm.habitat_count(key),Farm.habitat_capacity(key)],12,MUTED)
-   var ranch_full:bool=Farm.animals.size()>=Farm.Layout.MAX_RESIDENTS
+   var ranch_full:bool=Farm.animals.size()>=Farm.resident_capacity()
    var full:bool=ranch_full or Farm.habitat_count(key)>=Farm.habitat_capacity(key)
    var adopt:=button(vv,"牧场已满" if ranch_full else ("住处已满" if full else "%d 金币 · 领养" % d["price"]),func():_adopt(key),"coin",Vector2(190,35))
-   adopt.disabled=full
+   adopt.disabled=full or (key=="milk_goat" and not Farm.fields.is_open(Farm.fields.EXTENSION))
+   if key=="milk_goat":
+    adopt.name="AdoptMilkGoat"
+    if not Farm.fields.is_open(Farm.fields.EXTENSION):adopt.text="扩建田解锁后领养"
  elif _shop_tab == 1:
   _supply_row("牧草补给","香香的干草，60 份",18,func():Farm.buy_supply("feed"),"hay")
   _supply_row("蔬菜种子","菜园与幻想作物共用，12 颗",12,func():Farm.buy_supply("seed"),"seed")
@@ -640,6 +659,8 @@ func _refresh_settings() -> void:
  wind.drag_ended.connect(func(_changed):Farm.save_game())
  text(settings_body,"每 30 秒自动存档 · 退出时再保存一次",12,MUTED)
  button(settings_body,"保存当前进度",func():show_toast("这一刻的小牧场，已经记好了" if Farm.save_game() else "暂时没能写入存档，请检查磁盘空间"),"basket",Vector2(450,42))
+ if creator_ui:
+  button(settings_body,"创建者模式 · F10",creator_ui.open,"",Vector2(450,42)).name="OpenCreatorMode"
 
 func _set_frame_limit(cap: int) -> void:
  var previous:=Farm.frame_limit
@@ -664,9 +685,19 @@ func _toast() -> void:
  toast.hide()
 
 func show_toast(value: String) -> void:
+ if creator_ui and creator_ui.is_open():return
+ if outpost_ui and outpost_ui.panel.is_visible_in_tree():
+  outpost_ui.notice(value)
+  return
+ if journal_ui and journal_ui.story_journal.is_visible_in_tree():
+  journal_ui.story_journal.notice(value)
+  return
  if kitchen_ui and kitchen_ui.steps and kitchen_ui.steps.visible:return
  if kitchen_ui and kitchen_ui.panel and kitchen_ui.panel.visible:
   kitchen_ui.notice(value)
+  return
+ if field_ui and field_ui.field_panel.visible:
+  field_ui.notice(value)
   return
  if is_instance_valid(lab_ui) and is_instance_valid(lab_ui.panel) and lab_ui.panel.visible:return
  toast_label.text = value
@@ -724,6 +755,7 @@ func refresh() -> void:
    collect_button.tooltip_text=Farm.production_note(a)
    var quantity=int(a.get("yield_ready",Farm.cultivation.animal_result(a)).get("amount",1))
    if a["type"]=="cow":collect_button.text="挤牛奶 × %d"%quantity if int(a["ready"])>0 else "牛奶还在准备中"
+   elif a["type"]=="milk_goat":collect_button.text="收取山羊奶 × %d"%quantity if int(a["ready"])>0 else "山羊奶还在准备中"
    elif a["type"] in ["sheep","alpaca"]:collect_button.text="剪羊毛 × %d"%quantity if int(a["ready"])>0 else "绒毛正在长回来"
    elif a["type"] in ["pig","rabbit"]:
     collect_button.text="送去加工 · 得到"+("猪肉" if a["type"]=="pig" else "兔肉") if int(a["ready"])>0 else "育肥中 · %d%%"%int(float(a["progress"])*100)
@@ -769,6 +801,7 @@ func toggle_help() -> void:
   _modal_backdrop.show()
 
 func close_modals() -> void:
+ if creator_ui:creator_ui.close()
  if moonrise and moonrise.visible:moonrise.finish()
  if management_scroll and management_scroll.visible:set_management(false)
  shop.hide()
@@ -778,6 +811,7 @@ func close_modals() -> void:
  _modal_backdrop.hide()
  if field_ui:field_ui.close()
  if journal_ui:journal_ui.panel.hide()
+ if outpost_ui:outpost_ui.panel.hide()
  if town_ui:town_ui.panel.hide();town_ui.market_panel.hide()
  if kitchen_ui:
   if kitchen_ui.steps and kitchen_ui.steps.visible:kitchen_ui.steps.cancel()
@@ -789,7 +823,9 @@ func close_modals() -> void:
 
 func modal_open() -> bool:
  var fishing: Node3D=get_parent().fishing
- return (moonrise and moonrise.visible) or (lab_ui and lab_ui.panel.visible) or (fishing and fishing.ui and (fishing.ui.book.visible or fishing.ui.merchant.visible)) or (kitchen_ui!=null and kitchen_ui.panel.visible) or (town_ui!=null and (town_ui.panel.visible or town_ui.market_panel.visible)) or (journal_ui!=null and journal_ui.panel.visible) or (actions!=null and actions.is_open()) or shop.visible or settings.visible or help_panel.visible or (field_ui!=null and (field_ui.plot_panel.visible or field_ui.book_panel.visible))
+ if creator_ui and creator_ui.is_open():return true
+ if outpost_ui and outpost_ui.panel.visible:return true
+ return (moonrise and moonrise.visible) or (lab_ui and lab_ui.panel.visible) or (fishing and fishing.ui and (fishing.ui.book.visible or fishing.ui.merchant.visible)) or (kitchen_ui!=null and kitchen_ui.panel.visible) or (town_ui!=null and (town_ui.panel.visible or town_ui.market_panel.visible)) or (journal_ui!=null and journal_ui.panel.visible) or (actions!=null and actions.is_open()) or shop.visible or settings.visible or help_panel.visible or (field_ui!=null and (field_ui.field_panel.visible or field_ui.plot_panel.visible or field_ui.book_panel.visible))
 
 func toggle_pause() -> void:
  Farm.paused = not Farm.paused

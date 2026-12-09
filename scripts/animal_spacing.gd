@@ -25,15 +25,19 @@ func neighbours() -> Array[Node3D]:
  var count: int=actor.get_parent().get_child_count()
  if count!=_peer_count or not _peers.all(func(n):return is_instance_valid(n)):
   _peers.clear();_peer_count=count
-  var zone: String=actor.world.animal_zone(actor.data["type"])
+  var zone: String=actor.world.animal_zone(actor.habitat_key)
   for n in actor.get_parent().get_children():
-   if n!=actor and n.get("spacing") and actor.world.animal_zone(n.data["type"])==zone:_peers.append(n)
+   if n!=actor and n.get("spacing") and actor.world.animal_zone(n.habitat_key)==zone:_peers.append(n)
  return _peers
+
+func reset_neighbours() -> void:
+ _peer_count=-1
+ _peers.clear()
 
 func setup(animal:Node3D) -> void:
  actor=animal
  if _source.is_empty():_source=JSON.parse_string(FileAccess.get_file_as_string("res://assets/animals/spacing_profiles.json"))
- var profile:Dictionary=_source[actor.data["type"]]
+ var profile:Dictionary=_source[Farm.animal_model(actor.data["type"])]
  for row in profile["standing"]:standing.append(Vector2(row[0],row[1])*actor.height)
  for row in profile["resting"]:resting.append(Vector2(row[0],row[1])*actor.height)
  if standing[0].is_equal_approx(standing[-1]):standing.resize(standing.size()-1)
@@ -160,7 +164,7 @@ func recovery_point(goal: Vector3) -> Vector3:
    var offset: Vector2=Vector2.from_angle(i*TAU/12.)*float(distance)
    var point: Vector3=actor.position+Vector3(offset.x,0,offset.y)
    if not actor.pasture.grow(-.025).has_point(Vector2(point.x,point.z)):continue
-   if not actor.world.animal_segment_clear(actor.data["type"],Vector2(actor.position.x,actor.position.z),Vector2(point.x,point.z),actor.radius):continue
+   if not actor.world.animal_segment_clear(actor.habitat_key,Vector2(actor.position.x,actor.position.z),Vector2(point.x,point.z),actor.radius):continue
    if not clear(point,actor.visual.rotation.y,.025):continue
    var possible:=true
    for j in range(1,7):
@@ -191,7 +195,7 @@ func ask_passage(goal: Vector3) -> void:
    for turn in [0.,.8,-.8,1.55,-1.55,2.4,-2.4,PI]:
     var point: Vector2=p+away.rotated(turn)*step
     if not other.pasture.grow(-.06).has_point(point):continue
-    if not actor.world.animal_point_clear(other.data["type"],point,other.radius):continue
+    if not actor.world.animal_point_clear(other.habitat_key,point,other.radius):continue
     var candidate: Vector3=actor.world.ground_position(point)
     if not other.spacing.clear(candidate,other.visual.rotation.y,.045):continue
     var distance: float=point.distance_to(Geometry2D.get_closest_point_to_segment(point,from,end))
@@ -233,7 +237,7 @@ func steer(desired:Vector3,step_seconds:float=.016) -> Vector3:
 func passage_velocity(velocity:Vector3,goal:Vector3,delta:float) -> Vector3:
  if _bypass_time>.05:
   var committed: Vector3=actor.position+_bypass*maxf(.2,velocity.length())*maxf(.25,delta)
-  if allows(committed,actor.visual.rotation.y) and actor.world.animal_segment_clear(actor.data["type"],Vector2(actor.position.x,actor.position.z),Vector2(committed.x,committed.z),actor.radius):return _bypass*maxf(.2,velocity.length())
+  if allows(committed,actor.visual.rotation.y) and actor.world.animal_segment_clear(actor.habitat_key,Vector2(actor.position.x,actor.position.z),Vector2(committed.x,committed.z),actor.radius):return _bypass*maxf(.2,velocity.length())
   return Vector3(INF,0,INF)
  var direction:=velocity.normalized()
  if direction.length_squared()<.1:direction=(goal-actor.position).normalized()
@@ -245,7 +249,7 @@ func passage_velocity(velocity:Vector3,goal:Vector3,delta:float) -> Vector3:
   var next:Vector3=actor.position+step*delta
   var ahead:Vector3=actor.position+step*maxf(delta,.38)
   if not actor.pasture.grow(-.015).has_point(Vector2(ahead.x,ahead.z)):continue
-  if not actor.world.animal_segment_clear(actor.data["type"],Vector2(actor.position.x,actor.position.z),Vector2(ahead.x,ahead.z),actor.radius):continue
+  if not actor.world.animal_segment_clear(actor.habitat_key,Vector2(actor.position.x,actor.position.z),Vector2(ahead.x,ahead.z),actor.radius):continue
   if not allows(next,actor.visual.rotation.y) or not allows(ahead,actor.visual.rotation.y):continue
   var value:float=step.normalized().dot(towards)+.08*(1.0 if turn>0. else .0)
   if _bypass_time>0.:value+=.24*step.normalized().dot(_bypass)

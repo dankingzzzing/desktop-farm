@@ -50,12 +50,20 @@ var _pulse:=false
 var _tell: MeshInstance3D
 var _circle: MeshInstance3D
 var _dash_left:=0.
+var _dash_speed:=8.4
 var _dash_cooldown:=0.
 var _invulnerable:=0.
 var _swing_left:=0.
 var _attack_buffer:=0.
 var _impact_pending:=false
 var _soup_ready:=false
+var _element:=""
+var _element_left:=0
+var _element_used:=0
+var _shield_ready:=false
+var _element_ring: MeshInstance3D
+var _element_flash:=0.
+var _element_meter: Label
 var _last_flash:=0.
 var _read: Dictionary={}
 var _severed: Dictionary={}
@@ -90,6 +98,7 @@ func enter(destination: String,meal: String="") -> bool:
   return false
  route=destination
  provision=meal if meal in ["pumpkin_soup","pan_fish"] and int(Farm.inventory.get(meal,0))>0 else ""
+ _element=Farm.elements.selected() if route in Farm.elements.COMBAT_ROUTES else ""
  owner_game.hud.close_modals()
  owner_game.hud.toast.hide()
  _saved_pause=Farm.paused
@@ -116,6 +125,9 @@ func enter(destination: String,meal: String="") -> bool:
 func _create_attempt() -> void:
  hearts=3
  _soup_ready=provision=="pumpkin_soup"
+ _element_left=Farm.elements.charges(_element)
+ _element_used=0;_shield_ready=false;_element_flash=0.
+ _element_ring=null;_element_meter=null
  facing=Vector2(0,-1)
  _dash_left=0.;_dash_cooldown=0.;_invulnerable=0.;_swing_left=0.;_attack_buffer=0.
  _impact_pending=false
@@ -148,6 +160,9 @@ func _create_attempt() -> void:
   _tell.hide()
   _circle=site.ring(Vector3.ZERO,PULSE_RADIUS,Color("f6a97b"))
   _circle.hide()
+ if _element_left>0:
+  _element_ring=site.ring(Vector3.ZERO,.82,Color(Farm.elements.TYPES[_element].color))
+  _element_ring.hide()
  _build_overlay()
  _update_hud()
 
@@ -169,6 +184,9 @@ func _build_overlay() -> void:
  hud.text(column,TITLES[route],26)
  _objective=hud.text(column,"",17)
  _health=hud.text(column,"",17,Color("865a44"))
+ if _element_left>0:
+  _element_meter=hud.text(column,"",17,Color(Farm.elements.TYPES[_element].color).darkened(.29))
+  _element_meter.name="MoonElementMeter"
  var actions:=HBoxContainer.new()
  actions.add_theme_constant_override("separation",10)
  screen.add_child(actions)
@@ -206,16 +224,9 @@ func handle_input(event: InputEvent) -> void:
   match event.physical_keycode if event.physical_keycode!=0 else event.keycode:
    KEY_E:_interact()
    KEY_SHIFT:
-    if _dash_cooldown<=0.:
-     var direction:=_axis()
-     if direction.length_squared()>.001:facing=direction
-     _dash_left=DASH_TIME
-     _dash_cooldown=.60 if provision=="pan_fish" else 1.0
-     _invulnerable=maxf(_invulnerable,DASH_TIME+.06)
-     _attack_buffer=0.
-     _swing_left=0.
-     _impact_pending=false
+    if _dash_cooldown<=0. and _dash_left<=0.:_dash(DASH_TIME,8.4)
    KEY_SPACE:_attack_buffer=.17
+   KEY_Q:_cast_element()
   get_viewport().set_input_as_handled()
  elif event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT and not _result:
   _attack_buffer=.17
@@ -227,6 +238,10 @@ func _physics_process(delta: float) -> void:
  _dash_cooldown=maxf(0.,_dash_cooldown-delta)
  _notice_time=maxf(0.,_notice_time-delta)
  _last_flash=maxf(0.,_last_flash-delta)
+ if _element_flash>0.:
+  _element_flash=maxf(0.,_element_flash-delta)
+  _element_ring.visible=_element_flash>0.
+  _element_ring.scale=Vector3.ONE*lerpf(.54,1.6,1.-_element_flash/.44)
  _step_player(delta)
  if _combat_live():_step_enemy(delta)
  if _result:return
@@ -241,6 +256,45 @@ func _axis() -> Vector2:
  return Vector2(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),
   float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W))).limit_length()
 
+func _dash(duration: float,speed: float) -> void:
+ var direction:=_axis()
+ if direction.length_squared()>.001:facing=direction.normalized()
+ _dash_left=duration;_dash_speed=speed
+ _dash_cooldown=.60 if provision=="pan_fish" else 1.0
+ _invulnerable=maxf(_invulnerable,duration+.06)
+ _attack_buffer=0.;_swing_left=0.;_impact_pending=false
+
+func _cast_element() -> bool:
+ if not active or _result or _element=="" or not _combat_live():return false
+ if _element_left<=0:
+  _say("这次带来的元素力已用完。",1.6)
+  return false
+ var origin:=position_xz
+ match _element:
+  "fire":
+   if foe_state!=Enemy.RECOVER or position_xz.distance_to(_foe_position())>Farm.elements.FIRE_REACH:
+    _say("对手停顿时，靠近一些再用炽火斩。",1.8)
+    return false
+   origin=_foe_position()
+   _say("炽火斩 · %d 点伤害"%Farm.elements.FIRE_DAMAGE,1.7)
+   _damage_enemy(Farm.elements.FIRE_DAMAGE)
+  "water":
+   if _shield_ready:
+    _say("露水护盾仍在。",1.5)
+    return false
+   _shield_ready=true
+   _say("露水护盾已展开。",1.7)
+  "wind":
+   if _dash_left>0.:return false
+   _dash(.36,10.5)
+   _say("清风步",1.3)
+ _element_left-=1;_element_used+=1
+ _element_ring.position=site.at(origin,.052)
+ _element_ring.scale=Vector3.ONE*.54
+ _element_ring.show();_element_flash=.44
+ _update_hud()
+ return true
+
 func _step_player(delta: float) -> void:
  var motion:=_axis()
  var prior:=position_xz
@@ -248,7 +302,7 @@ func _step_player(delta: float) -> void:
  var speed:=WALK_SPEED*(.48 if _swing_left>0. else 1.)
  if _dash_left>0.:
   motion=facing
-  speed=8.4
+  speed=_dash_speed
  _dash_left=maxf(0.,_dash_left-delta)
  var next: Vector2=site.move_actor(position_xz,motion*speed*delta)
  if foe_hp>0 and _combat_live():
@@ -347,9 +401,13 @@ func _hit_enemy() -> void:
  if foe_state!=Enemy.RECOVER or position_xz.distance_to(_foe_position())>reach:
   if position_xz.distance_to(_foe_position())<reach:_say("等它冲过头，再趁停顿出手。",1.6)
   return
- foe_hp-=1
+ _damage_enemy(1)
+
+func _damage_enemy(amount: int) -> void:
+ var previous:=foe_hp
+ foe_hp=maxi(0,foe_hp-amount)
  _last_flash=.23
- if route=="core" and foe_hp==3:
+ if route=="core" and previous>3 and foe_hp in [1,2,3]:
   _say("饕影开始狂暴。地面预警会更短。",2.3)
  _enemy_clock=maxf(_enemy_clock,.48)
  if foe_hp==0:
@@ -363,6 +421,10 @@ func _hit_enemy() -> void:
 func _hurt() -> void:
  if _invulnerable>0. or _result:return
  _invulnerable=1.0
+ if _shield_ready:
+  _shield_ready=false
+  _say("露水护盾挡下了这一击。",2.0)
+  return
  if _soup_ready:
   _soup_ready=false
   _say("南瓜浓汤抵住了这一下。",2.1)
@@ -462,6 +524,10 @@ func _update_hud() -> void:
  if foe_max>0:health+="     守卫  %d / %d"%[foe_hp,foe_max] if route=="bridge" else "     对手  %d / %d"%[foe_hp,foe_max]
  if _soup_ready:health+="  ·  浓汤"
  if _health.text!=health:_health.text=health
+ if _element_meter:
+  var gauge:="Q · %s · %d 次"%[Farm.elements.TYPES[_element].skill,_element_left]
+  if _shield_ready:gauge+=" · 护盾生效"
+  if _element_meter.text!=gauge:_element_meter.text=gauge
 
 func _fight_hint() -> String:
  if foe_state==Enemy.WARN:return "Shift 向侧面闪避" if not _pulse else "圆形震波 · 离开预警圈"
@@ -488,6 +554,8 @@ func _show_result(success: bool) -> void:
  hud.text(info,RESULTS[route][0] if success else "先回皮卡歇一会儿",27)
  var note: Label=hud.text(info,RESULTS[route][1] if success else "可以从入口再试一次。带来的菜品与补给还在仓库里。",19)
  note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ if success and _element_used>0:
+  hud.text(info,"本次元素消耗 · %s ×%d"%[Farm.PRODUCTS[Farm.elements.TYPES[_element].crop].name,_element_used],16,hud.MUTED)
  var row:=HBoxContainer.new()
  row.add_theme_constant_override("separation",9)
  info.add_child(row)
@@ -498,7 +566,7 @@ func _show_result(success: bool) -> void:
 
 func _complete() -> void:
  if not active or not _victory:return
- if not Farm.moon_story.finish_route(Farm,route,provision):
+ if not Farm.moon_story.finish_route(Farm,route,provision,_element,_element_used):
   var info: VBoxContainer=_result.find_child("VBoxContainer",true,false)
   if is_instance_valid(info):
    var error: Label=info.get_node_or_null("SaveError")

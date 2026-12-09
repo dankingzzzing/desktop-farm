@@ -1,10 +1,17 @@
 extends Node
 signal placement_requested(key: String)
+const StoryJournal=preload("res://scripts/story_journal.gd")
+const STORY_TAB:=3
+
 var hud: CanvasLayer
 var panel: PanelContainer
 var content: VBoxContainer
 var title: Label
 var progress: ProgressBar
+var notes: Label
+var scroll: ScrollContainer
+var story_journal: VBoxContainer
+var _tabs: Array[Button]=[]
 var tab =0
 var _revision =""
 
@@ -18,24 +25,53 @@ func build(owner_hud: CanvasLayer) -> void:
  hud.button(top,"",hud.close_modals,"close",Vector2(38,38))
  progress=ProgressBar.new();progress.show_percentage=false;progress.custom_minimum_size.y=10;progress.add_theme_stylebox_override("background",hud.style(Color("eae5d2"),5));progress.add_theme_stylebox_override("fill",hud.style(Color("a7bf80"),5));body.add_child(progress)
  var tabs =HBoxContainer.new();tabs.add_theme_constant_override("separation",12);body.add_child(tabs)
- for spec in [["邻里订单","basket"],["成长与陪伴","heart"],["布置","leaf"],["溪谷复兴","app"]]:
-  var index =tabs.get_child_count();hud.button(tabs,spec[0],func():tab=index;refresh(true),spec[1],Vector2(204,44))
- var scroll =ScrollContainer.new();scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL;scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;body.add_child(scroll)
+ for spec in [["邻里订单","basket"],["成长与陪伴","heart"],["布置","leaf"],["主线记录","app"]]:
+  var index:=_tabs.size()
+  var button: Button=hud.button(tabs,spec[0],_switch_tab.bind(index),spec[1],Vector2(204,44))
+  button.toggle_mode=true
+  _tabs.append(button)
+ _tabs[STORY_TAB].name="StoryJournalTab"
+ scroll=ScrollContainer.new();scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL;scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;body.add_child(scroll)
  content=VBoxContainer.new();content.custom_minimum_size.x=862;content.size_flags_horizontal=Control.SIZE_EXPAND_FILL;content.add_theme_constant_override("separation",13);scroll.add_child(content)
- hud.text(body,"不赶时间。种下一点期待，收回一份陪伴。",13,hud.MUTED)
+ story_journal=StoryJournal.new()
+ body.add_child(story_journal);story_journal.build(hud);story_journal.hide()
+ notes=hud.text(body,"不赶时间。种下一点期待，收回一份陪伴。",13,hud.MUTED)
  panel.hide();Farm.changed.connect(refresh)
 
 func open() -> void:
  hud.close_modals();panel.show();hud.present_panel(panel);hud._modal_backdrop.show();refresh(true)
 
-func open_campaign() -> void:
- tab=3
+func open_story() -> void:
+ tab=STORY_TAB
+ hud.toast.hide()
  open()
+
+func open_moon_story() -> void:
+ story_journal.show_line(StoryJournal.Line.MOON)
+ open_story()
+
+func open_campaign(chapter: int=-1) -> void:
+ story_journal.show_line(StoryJournal.Line.VALLEY,chapter)
+ open_story()
+
+func _switch_tab(index: int) -> void:
+ tab=index
+ refresh(true)
 
 func refresh(force: bool=false) -> void:
  if not panel or not panel.visible:return
+ var is_story: bool=tab==STORY_TAB
+ for index in _tabs.size():_tabs[index].set_pressed_no_signal(index==tab)
+ story_journal.visible=is_story
+ progress.visible=not is_story
+ scroll.visible=not is_story
+ notes.visible=not is_story
+ if is_story:
+  title.text="主线记录"
+  story_journal.refresh(force)
+  return
  var d: Dictionary=Farm.progress_data
- var revision =JSON.stringify([d,Farm.inventory,Farm.coins,Farm.day,not Farm.delivery.is_empty(),Farm.paused,Farm.inventory_lots if tab==3 else {}])
+ var revision =JSON.stringify([d,Farm.inventory,Farm.coins,Farm.day,not Farm.delivery.is_empty(),Farm.paused])
  if not force and revision==_revision:return
  _revision=revision
  title.text="牧场小日记 · Lv.%d · %d 经验"%[Farm.journey.level(),int(d["xp"])]
@@ -45,7 +81,6 @@ func refresh(force: bool=false) -> void:
   0:_orders()
   1:_growth()
   2:_decor()
-  3:_campaign()
 
 func _orders() -> void:
  hud.text(content,"直接卖出周转更快；精品与收藏委托有更高溢价，稀有收获也能留给主厨。",15)
@@ -89,65 +124,3 @@ func _decor() -> void:
   hud.text(content,"已经摆好的小角落",18)
   for placed in Farm.progress_data["decor"]:
    hud.button(content,"收起 %s #%d · 全额退回金币"%[Farm.journey.DECOR[placed["key"]]["name"],placed["id"]],func():Farm.journey.remove_decor(int(placed["id"])),"basket",Vector2(820,38))
-
-func _campaign() -> void:
- var story=Farm.campaign
- var stage: int=story.chapter()
- var heading:=HBoxContainer.new()
- content.add_child(heading)
- var headline: Label=hud.text(heading,"溪谷复兴 · %d / %d 章"%[stage,story.CHAPTERS.size()],23)
- headline.size_flags_horizontal=Control.SIZE_EXPAND_FILL
- if stage>=1:hud.text(content,"已通水渠 · 湿润时间 +25%"+("  /  风车工坊 · 烹饪时间 −20%" if stage>=2 else ""),14,hud.GREEN)
- if stage==story.CHAPTERS.size():
-  _festival()
-  return
- var chapter: Dictionary=story.CHAPTERS[stage]
- hud.text(content,"第 %d 章 · %s"%[stage+1,chapter["title"]],21)
- var description: Label=hud.text(content,chapter["story"],16)
- description.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
- hud.text(content,"完成任意一篮 · 奖励 %d 金币与 %d 经验"%[chapter["coins"],chapter["xp"]],15,hud.GREEN)
- for index in chapter["choices"].size():
-  var cargo: Dictionary=chapter["choices"][index]
-  var card=hud.panel(content,Vector2(850,72))
-  var row:=HBoxContainer.new();card.add_child(row)
-  row.add_theme_constant_override("separation",14)
-  var first: String=cargo.keys()[0]
-  hud.icon(row,first,38)
-  var details:=VBoxContainer.new();row.add_child(details);details.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-  for key in cargo:
-   var stars: int=story.minimum(key,stage)
-   hud.text(details,"%s%s  %d / %d"%[Farm.PRODUCTS[key]["name"]," · "+str(stars)+" 星起" if stars>1 else "",Farm.lots.eligible(key,stars),cargo[key]],15)
-  var button=hud.button(row,"交付这一篮",func():story.finish(stage,index),"basket",Vector2(150,42))
-  button.name="CampaignDeliver_%d"%index
-  button.disabled=not story.can_finish(stage,index)
- hud.text(content,chapter["perk"],15,hud.GREEN)
- if Farm.paused:hud.text(content,"继续游戏后即可交付。",14,hud.MUTED)
-
-func _festival() -> void:
- var story=Farm.campaign
- var scores: Array=story.rival_scores()
- var favorite: String=story.favorite()
- hud.text(content,"溪谷丰收祭",22)
- hud.text(content,"今日主题 · "+Farm.PRODUCTS[favorite]["name"]+"  +12 分",17,hud.GREEN)
- var rivals: Array[String]=[]
- for i in scores.size():rivals.append("%s %d 分"%[story.RIVALS[i],scores[i]])
- hud.text(content,"对手 · "+"  /  ".join(rivals),15)
- hud.text(content,"每星 18 分 · 特制料理 +9 分 · 同分由对手领先。每日可提交一份。",14,hud.MUTED)
- var last: Dictionary=story.state().get("last",{})
- if not last.is_empty():
-  hud.text(content,"上次 · 第 %d 天 · 第 %d 名 · %d 分 · +%d 金币"%[last["day"],last["rank"],last["score"],last["coins"]],15,hud.GREEN)
- if int(story.state()["best_rank"])==1:hud.text(content,"金奖已收入纪念册 · 首冠奖 230 金币已到账",16,hud.GREEN)
- else:hud.text(content,"目标 · 赢得一次冠军，记录金奖并获得额外 230 金币",16,hud.GREEN)
- var available:=false
- for key in Farm.kitchen.RECIPES:
-  var result: Dictionary=story.preview(key)
-  if result.is_empty():continue
-  available=true
-  var row:=HBoxContainer.new();content.add_child(row)
-  hud.icon(row,key,40)
-  var label: Label=hud.text(row,"%s · %d 星 · %d 分 · 预计第 %d 名"%[Farm.PRODUCTS[key]["name"],result["stars"],result["score"],result["rank"]],16)
-  label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-  var button=hud.button(row,"提交 1 份",func():story.enter(key),"basket",Vector2(147,40))
-  button.name="FestivalSubmit_"+key
-  button.disabled=not story.can_enter()
- if not available:hud.text(content,"厨房里的正式料理都能参赛。用高星原料，或挑选符合今日主题的菜。",15,hud.MUTED)

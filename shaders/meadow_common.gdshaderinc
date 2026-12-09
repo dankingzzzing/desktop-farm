@@ -6,8 +6,17 @@ uniform sampler2D ground_wear : filter_linear, repeat_disable;
 uniform vec4 wear_bounds = vec4(-22.0,-17.0,44.0,34.0);
 uniform sampler2D road_distance : filter_linear, repeat_disable;
 uniform float wetness = 0.0;
-uniform vec4 cultivated_beds[12];
-uniform float cultivated_yaws[12];
+uniform vec4 cultivated_beds[36];
+uniform float cultivated_yaws[36];
+uniform vec4 cultivated_regions[6];
+uniform int cultivated_count = 12;
+uniform vec4 relocated_ground[15];
+uniform int relocated_ground_count=0;
+uniform vec2 pig_wallow_shift;
+uniform vec2 hen_yard_shift;
+uniform vec2 garden_shift;
+uniform vec4 field_paths[8];
+uniform vec4 outpost_paths[9];
 // World-space habitat data follows paths, buildings, pens and tree roots.
 uniform sampler2D ground_habitat : filter_linear_mipmap,repeat_disable;
 uniform sampler2D ground_craft : filter_linear_mipmap,repeat_disable;
@@ -64,14 +73,60 @@ float stream_bed_presence(vec2 p){
  return influence;
 }
 float pond_shore(vec2 p){vec2 uv=(p-vec2(-17.2,-.70))/vec2(9.60);if(any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.))))return 2.5;return (texture(pond_distance,uv).r-.5)*5.0;}
-float vegetation_amount(vec2 p){vec2 uv=(p-wear_bounds.xy)/wear_bounds.zw;float field=smoothstep(.045,.34,stream_shore(p));if(any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.))))return field;return texture(ground_wear,uv).a*field;}
-float road_edge(vec2 p){vec2 uv=(p-vec2(-16.5,-13.2))/vec2(33.0,26.4);if(any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.))))return .4;return (texture(road_distance,uv).r-.5)*.8;}
+float vegetation_amount(vec2 p){
+ vec2 uv=(p-wear_bounds.xy)/wear_bounds.zw;
+ float field=smoothstep(.045,.34,stream_shore(p));
+ for(int i=0;i<relocated_ground_count;i++){
+  vec4 rect=relocated_ground[i];
+  vec2 edge=abs(p-rect.xy)-rect.zw;
+  field*=smoothstep(-.10,.18,max(edge.x,edge.y));
+ }
+ if(any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.))))return field;
+ return texture(ground_wear,uv).a*field;
+}
+float road_edge(vec2 p){
+ vec2 uv=(p-vec2(-16.5,-13.2))/vec2(33.0,26.4);
+ float edge=.4;
+ if(all(greaterThanEqual(uv,vec2(0.)))&&all(lessThanEqual(uv,vec2(1.))))edge=(texture(road_distance,uv).r-.5)*.8;
+ if(dot(garden_shift,garden_shift)>.001){
+  vec4 garden=vec4(8.75,-3.45,16.20,7.55);
+  if(all(greaterThanEqual(p,garden.xy))&&all(lessThanEqual(p,garden.zw)))edge=.4;
+  vec2 local=p-garden_shift;
+  if(all(greaterThanEqual(local,garden.xy))&&all(lessThanEqual(local,garden.zw))){
+   edge=(texture(road_distance,(local-vec2(-16.5,-13.2))/vec2(33.0,26.4)).r-.5)*.8;
+  }
+ }
+ if(p.x>15.65&&p.x<33.92&&p.y>-1.35&&p.y<5.4){
+  for(int i=0;i<8;i++){
+   vec4 path=field_paths[i];
+   vec2 q=abs(p-path.xy)-path.zw;
+   edge=min(edge,max(q.x,q.y));
+  }
+ }
+ if(p.x>16.45&&p.x<27.70&&p.y>-8.70&&p.y<13.78){
+  for(int i=0;i<9;i++){
+   vec4 segment=outpost_paths[i];
+   vec2 span=segment.zw-segment.xy;
+   float t=clamp(dot(p-segment.xy,span)/max(dot(span,span),.001),0.,1.);
+   edge=min(edge,length(p-segment.xy-span*t)-.39);
+  }
+ }
+ return edge;
+}
 vec4 meadow_field(vec3 p){return texture(painter_field,p.xz*.043+vec2(.17,.29));}
 vec3 meadow_normal(vec3 p){return normalize(meadow_field(p).rgb*2.0-1.0);}
 float meadow_hash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float meadow_noise(vec2 p){
  vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);
  return mix(mix(meadow_hash(i),meadow_hash(i+vec2(1,0)),f.x),mix(meadow_hash(i+vec2(0,1)),meadow_hash(i+vec2(1,1)),f.x),f.y);
+}
+float turned_soil(vec2 p,int index,float grit){
+ vec4 bed=cultivated_beds[index];float angle=cultivated_yaws[index];
+ vec2 d=p-bed.xy;
+ vec2 q=vec2(cos(angle)*d.x-sin(angle)*d.y,sin(angle)*d.x+cos(angle)*d.y)/max(bed.zw,vec2(.2));
+ vec2 edge=abs(q)-vec2(.86,.91);
+ float distance=length(max(edge,vec2(0.)))+min(max(edge.x,edge.y),0.)-.09;
+ return 1.-smoothstep(-.02,.17,distance+(grit-.5)*.045);
 }
 vec3 meadow_color(vec3 p){
  // Large-scale pigment changes are deliberately quiet; real geometry and shadows
@@ -88,6 +143,16 @@ vec3 meadow_color(vec3 p){
   wear=marks.r;
   mud=marks.g;
   sand=marks.b;
+ }
+ if(dot(pig_wallow_shift,pig_wallow_shift)>.001){
+  vec2 q=p.xz-pig_wallow_shift;
+  float d=length((q-vec2(1.65,-3.55))/vec2(.79,.89));
+  mud=1.0-smoothstep(.80,1.12,d*(1.0+.035*sin(q.x*4.1-q.y*3.0)));
+ }
+ if(dot(hen_yard_shift,hen_yard_shift)>.001){
+  vec2 q=p.xz-hen_yard_shift;
+  float d=length((q-vec2(2.75,3.75))/vec2(1.18,.85));
+  sand=1.0-smoothstep(.80,1.01,d*(1.0+.11*sin(q.x*4.3+q.y*3.7)+.06*sin(q.x*8.7-q.y*6.2)));
  }
  vec4 habitat=habitat_at(p.xz);
  vec4 craft=craft_at(p.xz);
@@ -138,17 +203,13 @@ vec3 meadow_color(vec3 p){
  soil*=mix(1.0,.66,wetness);
  ground=mix(ground,soil,travelled*.97);
  ground*=1.0-craft.g*.18-craft.a*.09;
- if(p.x>8.65&&p.x<16.3&&p.z> -3.5&&p.z<7.8){
-  ivec2 cell=ivec2(clamp(round((p.xz-vec2(10.,-2.))/vec2(2.4,2.65)),vec2(0.),vec2(2.,3.)));
-  int index=cell.y*3+cell.x;
-  vec4 bed=cultivated_beds[index];float angle=cultivated_yaws[index];
-  vec2 d=p.xz-bed.xy;
-  vec2 q=vec2(cos(angle)*d.x-sin(angle)*d.y,sin(angle)*d.x+cos(angle)*d.y)/max(bed.zw,vec2(.2));
-  vec2 edge=abs(q)-vec2(.86,.91);
-  float distance=length(max(edge,vec2(0.)))+min(max(edge.x,edge.y),0.)-.09;
-  float grit=meadow_noise(p.xz*34.);
-  float spill=1.-smoothstep(-.02,.17,distance+(grit-.5)*.045);
-  ground=mix(ground,vec3(.234,.156,.088)*(.93+grit*.10),spill*.78);
+ for(int section=0;section*6<cultivated_count;section++){
+  vec4 bounds=cultivated_regions[section];
+  if(any(lessThan(p.xz,bounds.xy))||any(greaterThan(p.xz,bounds.zw)))continue;
+  float soil_grit=meadow_noise(p.xz*34.);
+  float spill=0.0;
+  for(int i=0;i<6;i++)spill=max(spill,turned_soil(p.xz,section*6+i,soil_grit));
+  ground=mix(ground,vec3(.234,.156,.088)*(.93+soil_grit*.10),spill*.78);
  }
  // Exposed alpine stone is painted into the actual raised terrain. This
  // shares the walking surface and cannot intersect a second thin rock plane.

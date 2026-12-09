@@ -36,12 +36,23 @@ func _register(building: Node3D,zone: String) -> void:
  if Layout.SHELTERS.has(zone):
   var d: Dictionary=Layout.SHELTERS[zone]
   bounce=OmniLight3D.new();bounce.name="SoftDayBounce_"+zone
-  var p: Vector2=d["position"]+Vector2(0,d["depth"]*.72)
+  var p: Vector2=d["position"]+Vector2(0,d["depth"]*.72)+world.buildings.horizontal(zone)
   bounce.position=Vector3(p.x,building.position.y+d["clearance"]*.85+.40,p.y)
   bounce.light_color=Color("e1dcc5");bounce.light_energy=0;bounce.light_specular=0
   bounce.omni_range=minf(4.0,d["width"]*.86);bounce.omni_attenuation=1.8;bounce.shadow_enabled=false
   add_child(bounce)
  groups.append({"zone":zone,"meshes":meshes,"boxes":boxes,"bounce":bounce,"occluded":false,"hold":0.0,"coverage":0.0,"fade":0.})
+
+func relocate(id: String,delta: Vector3) -> void:
+ for group in groups:
+  if group.zone!=id and not (id=="warehouse" and group.zone=="farm_warehouse"):continue
+  for i in group.boxes.size():
+   var box: AABB=group.boxes[i]
+   box.position+=delta
+   group.boxes[i]=box
+  if group.bounce:group.bounce.position+=delta
+  group.hold=0.
+ _query_clock=0.
 
 func _screen_box(box: AABB,camera: Camera3D) -> Rect2:
  var rectangle:=Rect2();var first:=true

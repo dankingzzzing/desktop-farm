@@ -12,7 +12,43 @@ static func parts(key: String,detailed: bool=true,giant: bool=false) -> Array:
   "pumpkin","moonpumpkin":preload("res://scripts/fruit_forms.gd").pumpkin(craft,detailed,giant,key=="moonpumpkin")
   "strawberry":preload("res://scripts/fruit_forms.gd").strawberry(craft,detailed,giant)
   "milk_tea_tree","bread_tree","starberry":preload("res://scripts/fruit_forms.gd").fantasy(craft,key,detailed)
+  "ember_pepper","dew_mint","wind_bell":_elemental(craft,key,detailed)
  _cache[cache_key]=craft.surfaces();return _cache[cache_key]
+
+static func _elemental(c,key: String,detailed: bool) -> void:
+ var stem:=Color("638c56")
+ var foliage:=Color("73a468") if key!="dew_mint" else Color("63ac90")
+ var material:="MAT_Element_"+key
+ var fruit:="MAT_Produce_"+key
+ var segments:=12 if detailed else 7
+ var stems:=3 if key=="dew_mint" else 2
+ for index in stems:
+  var direction:=Vector3(cos(index*2.399),0.,sin(index*2.399))
+  var height: float={"ember_pepper":.58,"dew_mint":.41,"wind_bell":.66}[key]-.048*index
+  var top:=direction*.16+Vector3.UP*height
+  c.rod(direction*.028,top,.012,material,stem,.006,segments)
+  for ring in (4 if key=="dew_mint" else 3):
+   for side in [-1.0,1.0]:
+    var edge:=direction.rotated(Vector3.UP,side*(1.1+.24*ring))
+    var centre:=top*(.28+ring*.18)
+    c.leaf(centre,centre+edge*.105+Vector3.UP*.06,centre+edge*.20+Vector3.UP*.025,.055 if key=="dew_mint" else .039,material+"_leaf",foliage)
+  match key:
+   "ember_pepper":
+    for side in [-1.0,1.0]:
+     var b:=top+direction.rotated(Vector3.UP,side*1.35)*.12-Vector3.UP*.075
+     c.rod(top,b,.006,material,stem,.004)
+     c.egg(b-Vector3.UP*.059,Vector3(.083,.183,.088),fruit,Color("ee793c"),Basis(Vector3.FORWARD,side*.31),segments)
+     c.egg(b-Vector3.UP*.13+Vector3(side*.031,0,0),Vector3(.054,.085,.054),fruit+"_tip",Color("e35b35"),Basis(Vector3.FORWARD,side*.52),segments)
+   "dew_mint":
+    c.egg(top,Vector3(.065,.112,.061),fruit,Color("a4d8c5"),Basis.IDENTITY,segments)
+    c.egg(top+direction*.053-Vector3.UP*.082,Vector3(.049,.103,.051),fruit+"_dew",Color("74c9cf"),Basis.IDENTITY,segments)
+   "wind_bell":
+    var bloom:=top+direction*.081-Vector3.UP*.049
+    c.rod(top,bloom,.008,material,stem,.005)
+    c.egg(bloom-Vector3.UP*.028,Vector3(.102,.136,.101),fruit,Color("a996d6"),Basis.IDENTITY,segments)
+    for petal in (5 if detailed else 3):
+     var rim:=Vector3(cos(petal*TAU/5.),0.,sin(petal*TAU/5.))*.043
+     c.egg(bloom+rim-Vector3.UP*.075,Vector3(.057,.053,.057),fruit+"_rim",Color("c7b4e3"),Basis.IDENTITY,segments)
 
 static func _wheat(c,detailed: bool):
  var stem=Color("a4a45d");var leaf=Color("91a064");var gold=Color("d7b861");var light=Color("ead08a")

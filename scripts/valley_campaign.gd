@@ -7,6 +7,12 @@ const CHAPTERS=[
 ]
 const FAVORITES=["egg_custard","pumpkin_soup","tomato_eggs","corn_pancake","honey_milk","pan_fish","wheat_bread"]
 const RIVALS=["榛果面包房","石桥小馆","溪湾花厨"]
+const FESTIVAL_COINS=[190,110,65,22]
+const FESTIVAL_XP=[34,26,18,10]
+const FIRST_GOLD_BONUS:=230
+const STAR_SCORE:=18
+const THEME_BONUS:=12
+const SPECIAL_BONUS:=9
 var farm: Node
 
 func setup(owner: Node) -> void:
@@ -76,7 +82,7 @@ func preview(key: String) -> Dictionary:
  if rows.is_empty():return {}
  var row: Dictionary=rows[0]
  var themed:=key==favorite()
- var score:=18*int(row["stars"])+(12 if themed else 0)+(9 if row["variant"]!="plain" else 0)
+ var score:=STAR_SCORE*int(row["stars"])+(THEME_BONUS if themed else 0)+(SPECIAL_BONUS if row["variant"]!="plain" else 0)
  return {"key":key,"score":score,"rank":rank_for(score),"stars":row["stars"],"themed":themed}
 
 func can_enter() -> bool:
@@ -89,13 +95,13 @@ func enter(key: String) -> bool:
  if farm.lots.take(key,1,1,"",true).is_empty():return false
  var rank:=int(result["rank"])
  var first_gold:=rank==1 and int(state()["best_rank"])>1
- var coins: int=[190,110,65,22][rank-1]+(230 if first_gold else 0)
+ var coins: int=FESTIVAL_COINS[rank-1]+(FIRST_GOLD_BONUS if first_gold else 0)
  state()["festival_day"]=farm.day
  state()["best_rank"]=mini(int(state()["best_rank"]),rank)
  result["coins"]=coins;result["day"]=farm.day
  state()["last"]=result
  farm.coins+=coins
- farm.journey.award(10+(4-rank)*8)
+ farm.journey.award(FESTIVAL_XP[rank-1])
  farm.save_game()
  farm.changed.emit()
  farm.message.emit("丰收祭 · 第 %d 名 · 奖金 %d 金币"%[rank,coins])

@@ -302,6 +302,7 @@ static func _lake_shore(world: Node3D) -> void:
 
 static func dress(world: Node3D, rng: RandomNumberGenerator) -> void:
  var island := coast()
+ var fields: Rect2=world.Layout.FIELD_LAND.grow(.45)
  var trees := 0
  var rocks := 0
  var limit := 144
@@ -311,7 +312,7 @@ static func dress(world: Node3D, rng: RandomNumberGenerator) -> void:
   var p := Vector2(rng.randf_range(GRID_MIN.x, GRID_MAX.x),
    rng.randf_range(GRID_MIN.y, GRID_MAX.y))
   if not contains(p):continue
-  if Geometry2D.is_point_in_polygon(p, island):continue
+  if fields.has_point(p) or world.Layout.outpost_reserved(p) or Geometry2D.is_point_in_polygon(p, island):continue
   if in_lake(p):continue
   var h: float = world.height_at(p.x, p.y)
   if h < 1.4 or h > 13.0:continue
@@ -326,7 +327,7 @@ static func dress(world: Node3D, rng: RandomNumberGenerator) -> void:
    if trees >= limit:break
    var p: Vector2 = centre + Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * 7.5
    if not contains(p):continue
-   if Geometry2D.is_point_in_polygon(p, island):continue
+   if fields.has_point(p) or world.Layout.outpost_reserved(p) or Geometry2D.is_point_in_polygon(p, island):continue
    if in_lake(p):continue
    var h: float = world.height_at(p.x, p.y)
    if h < 1.0 or h > 17.0:continue
@@ -345,7 +346,7 @@ static func dress(world: Node3D, rng: RandomNumberGenerator) -> void:
   var p := Vector2(rng.randf_range(GRID_MIN.x, GRID_MAX.x),
    rng.randf_range(GRID_MIN.y, GRID_MAX.y))
   if not contains(p):continue
-  if Geometry2D.is_point_in_polygon(p, island):continue
+  if fields.has_point(p) or world.Layout.outpost_reserved(p) or Geometry2D.is_point_in_polygon(p, island):continue
   if in_lake(p):continue
   var h: float = world.height_at(p.x, p.y)
   if h < 5.0:continue
@@ -369,7 +370,7 @@ static func dress(world: Node3D, rng: RandomNumberGenerator) -> void:
     var p := Vector2(GRID_MIN.x + cx * chunk_size + rng.randf() * chunk_size,
      GRID_MIN.y + cz * chunk_size + rng.randf() * chunk_size)
     if not contains(p):continue
-    if Geometry2D.is_point_in_polygon(p, island):continue
+    if fields.has_point(p) or world.Layout.outpost_reserved(p) or Geometry2D.is_point_in_polygon(p, island):continue
     if in_lake(p) or (p.x>-15. and p.x<1. and p.y>-30. and p.y<-6. and harbor_route_distance(p,harbor_path)<1.03):continue
     var h: float = world.height_at(p.x, p.y)
     if h < .6 or h > 16.0:continue

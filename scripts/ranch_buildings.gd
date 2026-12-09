@@ -1,0 +1,308 @@
+extends RefCounted
+
+const Layout=preload("res://scripts/ranch_layout.gd")
+const Wilds=preload("res://scripts/wilds_terrain.gd")
+const Stream=preload("res://scripts/valley_stream.gd")
+const SAVE_KEY:="building_offsets"
+const PENS:=["cattle","sheep","pigs","poultry","rabbits"]
+const FOUNDATION_EDGE:=.68
+const CLEARANCE:=.11
+
+var world: Node3D
+var sites: Dictionary={}
+var _offsets: Dictionary={}
+var _obstacles: Array[Rect2]=[]
+var _fixed_clearance: Array[Rect2]=[]
+var _owned_clearance: Array[Dictionary]=[]
+
+func setup(land: Node3D) -> void:
+ world=land
+ _add("farm","菜园（南北区）",Layout.FARM_RECT)
+ for section in range(Layout.field_for_plot(Layout.STARTING_PLOTS),Layout.FIELD_SECTIONS.size()):
+  var field: Dictionary=Layout.FIELD_SECTIONS[section]
+  _add(field.gate,field.name,field.rect,field.rect.grow_individual(.48,.08,.08,.08))
+ for id in PENS:
+  var pen: Dictionary=Layout.ZONES[id]
+  _add(id,pen.name,pen.rect)
+ for id in Layout.OUTPOSTS:
+  var site: Dictionary=Layout.OUTPOSTS[id]
+  _add(id,site.name,site.rect,site.rect.grow_individual(.48,.08,.08,.08))
+ _add("farmhouse","农舍",Rect2(Layout.HOUSE-Vector2(2.18,1.93)*Layout.HOUSE_SCALE,Vector2(4.36,4.55)*Layout.HOUSE_SCALE))
+ _add("warehouse","仓库",Rect2(Layout.WAREHOUSE-Vector2(2.55,.18),Vector2(5.10,3.98)))
+
+func _add(id: String,title: String,rect: Rect2,footprint := Rect2()) -> void:
+ sites[id]={"title":title,"rect":rect,"footprint":footprint if footprint.has_area() else rect,"members":[],"foundation":null}
+
+func track(id: String,node: Node3D) -> void:
+ if not sites.has(id):return
+ node.set_meta("ranch_building",id)
+ node.set_meta("batchable",false)
+ sites[id].members.append({"node":node,"position":node.position})
+
+func displacement(id: String) -> Vector3:
+ return _offsets.get(id,Vector3.ZERO)
+
+func horizontal(id: String) -> Vector2:
+ var shift:=displacement(id)
+ return Vector2(shift.x,shift.z)
+
+func translated_rect(id: String,rect: Rect2) -> Rect2:
+ return Rect2(rect.position+horizontal(id),rect.size)
+
+func footprint(id: String) -> Rect2:
+ return translated_rect(id,sites[id].footprint)
+
+func authored_site_at(point: Vector2) -> String:
+ for id in sites:
+  if Rect2(sites[id].footprint).has_point(point):return id
+ return ""
+
+func _flat_box(bounds: AABB) -> Rect2:
+ return Rect2(Vector2(bounds.position.x,bounds.position.z),Vector2(bounds.size.x,bounds.size.z))
+
+func _circle_box(point: Vector2,radius: float) -> Rect2:
+ return Rect2(point-Vector2.ONE*radius,Vector2.ONE*radius*2.)
+
+func prepare_obstacles() -> void:
+ # Preserve authored furniture footprints alongside the building they serve.
+ for site in sites.values():
+  for member in site.members:
+   if is_instance_valid(member.node):member.position=member.node.position
+ for area in world.dressing_clearance:
+  var id:=authored_site_at(area.get_center())
+  if id.is_empty():_fixed_clearance.append(area)
+  else:_owned_clearance.append({"id":id,"rect":area})
+ _obstacles.assign(_fixed_clearance)
+ for id in ["companions","meadow"]:
+  _obstacles.append(Layout.ZONES[id].rect)
+ var meadow: Dictionary=Layout.SHELTERS.meadow
+ _obstacles.append(Rect2(meadow.position-Vector2(meadow.width*.5,0),Vector2(meadow.width,meadow.depth)))
+ for key in Layout.PET_HOMES:
+  _obstacles.append(_flat_box(world._geometry_bounds(world.pet_home_nodes[key])))
+ _obstacles.append(_circle_box(Layout.MILL,1.8))
+ _obstacles.append(world.kitchen.worktop_footprint())
+ _obstacles.append_array(world.shrub_obstacles)
+ for child in world.get_children():
+  if not child is Node3D or child.has_meta("ranch_building"):continue
+  var asset: String=child.get_meta("source_asset","")
+  if asset.begins_with("oak_"):
+   _obstacles.append(_circle_box(Vector2(child.position.x,child.position.z),.32*maxf(child.scale.x,child.scale.z)))
+  elif asset.begins_with("rock_") or asset in ["forest_log","forest_stump","ranch_barrel","farm_crate","garden_cart","bench","ranch_well"]:
+   var rect:=_flat_box(world._geometry_bounds(child))
+   if rect.has_area():_obstacles.append(rect)
+ for animal in world.details.wildlife.animals:
+  _obstacles.append(_circle_box(animal.home,.80))
+
+func clearance_rects() -> Array[Rect2]:
+ var result:=_fixed_clearance.duplicate()
+ for entry in _owned_clearance:result.append(translated_rect(entry.id,entry.rect))
+ return result
+
+func _valid_saved_offset(value: Variant) -> Vector3:
+ if not value is Array or value.size()!=3:return Vector3.ZERO
+ for coordinate in value:
+  if not (coordinate is int or coordinate is float) or not is_finite(float(coordinate)):return Vector3.ZERO
+ var delta:=Vector3(value[0],value[1],value[2])
+ if absf(delta.x)>120. or absf(delta.z)>120. or absf(delta.y)>16.:return Vector3.ZERO
+ if delta.x==0. and delta.z==0.:return Vector3.ZERO
+ return delta
+
+func restore() -> void:
+ var saved: Variant=Farm.progress_data.get(SAVE_KEY,{})
+ if saved is Dictionary:
+  for id in sites:
+   var delta:=_valid_saved_offset(saved.get(id))
+   if delta==Vector3.ZERO:continue
+   var center: Vector2=sites[id].rect.get_center()+Vector2(delta.x,delta.z)
+   if Wilds.contains(center):_apply(id,delta)
+ _update_ground_materials()
+
+func _decor_changes(id: String,target: Vector2) -> Dictionary:
+ var source:=footprint(id)
+ var delta:=target-horizontal(id)
+ var rows: Array=Farm.progress_data.get("decor",[])
+ var carried: Dictionary={}
+ var updated:=rows.duplicate(true)
+ for i in rows.size():
+  var row: Dictionary=rows[i]
+  if not source.has_point(Vector2(row.x,row.z)):continue
+  carried[i]=true
+  updated[i].x=float(row.x)+delta.x
+  updated[i].z=float(row.z)+delta.y
+ return {"carried":carried,"rows":updated}
+
+func check(id: String,target: Vector2,residents: Node3D=null) -> Dictionary:
+ if not sites.has(id) or not target.is_finite():return {"error":"无法定位建筑"}
+ var source: Rect2=sites[id].footprint
+ var area:=Rect2(source.position+target,source.size)
+ if target.abs().x>120. or target.abs().y>120.:return {"error":"超出可建设的陆地"}
+ if target.is_equal_approx(horizontal(id)):return {"shift":displacement(id)}
+ var decor:=_decor_changes(id,target)
+ for index in decor.carried:
+  var row: Dictionary=decor.rows[index]
+  var radius: float=Farm.journey.DECOR[row.key].radius
+  area=area.merge(_circle_box(Vector2(row.x,row.z),radius))
+ for other in sites:
+  if other!=id and area.grow(CLEARANCE).intersects(footprint(other)):
+   return {"error":"与%s重叠"%sites[other].title}
+ for rect in _obstacles:
+  if area.grow(CLEARANCE).intersects(rect):return {"error":"目标有树木、岩石或固定设施"}
+ for row in _owned_clearance:
+  if row.id!=id and area.grow(CLEARANCE).intersects(translated_rect(row.id,row.rect)):
+   return {"error":"目标有其他建筑的设施"}
+ var decorations: Array=Farm.progress_data.get("decor",[])
+ for i in decorations.size():
+  if decor.carried.has(i):continue
+  var row: Dictionary=decorations[i]
+  var radius: float=Farm.journey.DECOR[row.key].radius
+  if area.grow(CLEARANCE).intersects(_circle_box(Vector2(row.x,row.z),radius)):
+   return {"error":"目标有已摆放的装饰"}
+ if residents:
+  for actor in residents.get_children():
+   if world.animal_zone(actor.habitat_key)==id:continue
+   if area.grow(actor.radius).has_point(Vector2(actor.position.x,actor.position.z)):
+    return {"error":"目标有其他动物"}
+  var player: Node3D=residents.get_parent().field_control
+  if player:
+   var point:=Vector2(player.position.x,player.position.z)
+   if area.grow(.25).has_point(point) and not footprint(id).has_point(point):
+    return {"error":"目标有玩家角色"}
+ for wild in world.details.wildlife.animals:
+  var node: Node3D=wild.node
+  if node.is_visible_in_tree() and area.grow(float(wild.radius)).has_point(Vector2(node.global_position.x,node.global_position.z)):
+   return {"error":"目标有野生动物"}
+ if target==Vector2.ZERO:return {"shift":Vector3.ZERO}
+ return _check_ground(Rect2(area.position-target,area.size),target)
+
+func _check_ground(source: Rect2,target: Vector2) -> Dictionary:
+ var area:=source.grow(.18)
+ var columns:=ceili(area.size.x/.68)
+ var rows:=ceili(area.size.y/.68)
+ var low:=INF
+ var high:=-INF
+ for j in rows+1:
+  for i in columns+1:
+   var base:=area.position+area.size*Vector2(float(i)/columns,float(j)/rows)
+   var point:=base+target
+   if not Wilds.contains(point):return {"error":"超出可建设的陆地"}
+   if Wilds.in_lake_margin(point,.60) or Layout.pond_distance(point)<.36 or Stream.sample(point).x<.34 or Stream.inlet_distance(point)<.34:
+    return {"error":"目标与水域重叠"}
+   var height_difference: float=world.height_at(point.x,point.y)-world.height_at(base.x,base.y)
+   low=minf(low,height_difference)
+   high=maxf(high,height_difference)
+ if high-low>.83:return {"error":"地面落差太大"}
+ return {"shift":Vector3(target.x,high+.014,target.y)}
+
+func commit(id: String,target: Vector2,game: Node3D) -> Dictionary:
+ var result:=check(id,target,game.residents)
+ if result.has("error"):return result
+ var shift: Vector3=result.shift
+ var delta:=shift-displacement(id)
+ if delta.is_zero_approx():return {"unchanged":true}
+ var source:=footprint(id)
+ var previous: Variant=Farm.progress_data.get(SAVE_KEY)
+ var offsets: Dictionary=previous.duplicate(true) if previous is Dictionary else {}
+ if shift==Vector3.ZERO:offsets.erase(id)
+ else:offsets[id]=[shift.x,shift.y,shift.z]
+ var decor:=_decor_changes(id,target)
+ var old_decor: Variant=Farm.progress_data.get("decor")
+ Farm.progress_data[SAVE_KEY]=offsets
+ if not decor.carried.is_empty():Farm.progress_data["decor"]=decor.rows
+ if not Farm.save_game():
+  if previous==null:Farm.progress_data.erase(SAVE_KEY)
+  else:Farm.progress_data[SAVE_KEY]=previous
+  if not decor.carried.is_empty():Farm.progress_data["decor"]=old_decor
+  return {"error":"存档写入失败，建筑仍在原位"}
+ _apply(id,shift)
+ _update_ground_materials()
+ for actor in game.residents.get_children():
+  if world.animal_zone(actor.habitat_key)==id:actor.relocate_habitat(delta)
+ var player: Node3D=game.field_control
+ if source.has_point(Vector2(player.position.x,player.position.z)):player.position+=delta
+ player.refresh_solids()
+ game.roof_visibility.relocate(id,delta)
+ if Rect2(preload("res://scripts/duck_waterways.gd").BOUNDS).intersects(source.merge(footprint(id))):world.duck_waterways.grids.clear()
+ preload("res://scripts/companion_adventures.gd").invalidate_layout(world)
+ if decor.carried.is_empty():game.decorating.refresh_navigation()
+ Farm.changed.emit()
+ return result
+
+func _apply(id: String,shift: Vector3) -> void:
+ var delta:=shift-displacement(id)
+ if shift==Vector3.ZERO:_offsets.erase(id)
+ else:_offsets[id]=shift
+ for member in sites[id].members:
+  var node: Node3D=member.node
+  if is_instance_valid(node) and not node.is_queued_for_deletion():node.position=member.position+shift
+ for entry in world.gates.entries:
+  if entry.get("building")==id:entry.centre+=delta
+ for facility in world._facilities_by_zone.get(id,[]):
+  facility.position=Layout.zone_data(id)[facility.role]+horizontal(id)
+  facility.top_y+=delta.y
+ world._obstacle_cache.clear()
+ _build_foundation(id)
+
+func _foundation_height(id: String,point: Vector2,terrain: float) -> float:
+ var delta:=horizontal(id)
+ var base:=point-delta
+ var rect: Rect2=sites[id].footprint
+ var distance:=base.distance_to(base.clamp(rect.position,rect.end))
+ var height: float=world.height_at(base.x,base.y)+displacement(id).y
+ return lerpf(maxf(terrain,height),terrain,smoothstep(0.,FOUNDATION_EDGE,distance))
+
+func walk_height(point: Vector2,terrain: float) -> float:
+ for id in _offsets:
+  if footprint(id).grow(FOUNDATION_EDGE).has_point(point):
+   terrain=_foundation_height(id,point,terrain)
+ return terrain
+
+func _build_foundation(id: String) -> void:
+ var old: MeshInstance3D=sites[id].foundation
+ if is_instance_valid(old):old.hide();old.queue_free()
+ sites[id].foundation=null
+ if not _offsets.has(id):return
+ var area:=footprint(id).grow(FOUNDATION_EDGE)
+ var across:=ceili(area.size.x/.32)
+ var down:=ceili(area.size.y/.32)
+ var vertices:=PackedVector3Array()
+ for z in down+1:
+  for x in across+1:
+   var p:=area.position+area.size*Vector2(float(x)/across,float(z)/down)
+   var y:=_foundation_height(id,p,world.height_at(p.x,p.y))
+   vertices.append(Vector3(p.x,y+.006,p.y))
+ var surface:=SurfaceTool.new()
+ surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+ for z in down:
+  for x in across:
+   var a:=z*(across+1)+x
+   var b:=a+across+1
+   for index in [a,a+1,b+1,a,b+1,b]:surface.add_vertex(vertices[index])
+ surface.generate_normals()
+ var foundation:=MeshInstance3D.new()
+ foundation.name="GroundFor_"+id
+ foundation.mesh=surface.commit()
+ foundation.material_override=world.ground_material
+ foundation.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+ world.add_child(foundation)
+ sites[id].foundation=foundation
+
+func _update_ground_materials() -> void:
+ world.update_cultivated_positions()
+ var rectangles:=PackedVector4Array()
+ for id in _offsets:
+  var rect:=footprint(id)
+  rectangles.append(Vector4(rect.get_center().x,rect.get_center().y,rect.size.x*.5,rect.size.y*.5))
+ rectangles.resize(15)
+ for material in [world.ground_material,world.grass_material,world.forest_grass_material]:
+  if not material is ShaderMaterial:continue
+  material.set_shader_parameter("relocated_ground",rectangles)
+  material.set_shader_parameter("relocated_ground_count",_offsets.size())
+  material.set_shader_parameter("pig_wallow_shift",horizontal("pigs"))
+  material.set_shader_parameter("hen_yard_shift",horizontal("poultry"))
+  material.set_shader_parameter("garden_shift",horizontal("farm"))
+
+func keep_clear(point: Vector2,radius: float) -> bool:
+ # Wildlife navigation only reaches the northern edge of the home island.
+ for id in _offsets:
+  if footprint(id).grow(radius).has_point(point):return false
+ return true
