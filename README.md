@@ -14,13 +14,15 @@
 
 [漫画溪谷：看风、读晨报、对照建筑升级](docs/experiments/comic-valley-pass-2026-12-16.md)
 
+[仓边堆场、各级实景与漫画来访](docs/experiments/warehouse-kitchen-events-2026-12-16.md)
+
 ## 从开荒到扩建
 
 新农场从帆布营地、三畦菜田和少量物资起步。收下成熟胡萝卜，按 **B** 打开 **开荒手账**，把一份胡萝卜交给邻居换建材。首次盖农舍时，先在手账备料，再到小屋前的蓝图台按 **E**。观景模式也可以直接点击蓝图台。
 
 首只母鸡会分两次备蛋。用两份自种番茄和两枚鸡蛋做番茄炒蛋，在信箱的月亮信里用单车送出，按运单结算。随后可以扩菜田、建仓库或添运货车。溪谷复兴的农产单给水渠图纸，料理和蜂蜜单给风车图纸。
 
-靠近落枝堆或石脉按 **E**，再把握绿色落点按 **E** 或左键。附近的材料需要三次动作，林缘粗木和溪岸石脉需要四次，产量也更高。精准一次多收一份，采完后各采集点独立恢复。木料可用于建房或给火炉添燃料，施工越到后期工钱越高。开荒手账可以定位当前有材料的地点。 [采料实机](docs/screenshots/material_gathering.jpg) · [Stardew Valley](https://store.steampowered.com/app/413150/Stardew_Valley/) · [My Time at Sandrock](https://store.steampowered.com/app/1084600/My_Time_at_Sandrock/)
+开局就能到仓库工地前、分箱台靠菜园一侧找「仓边落枝堆」和「仓边石料堆」；搬迁仓库时这两处一起移动。靠近后按 **E**，游标进入绿色落点再按 **E** 或左键。附近的材料需要三次动作，林缘粗木和溪岸石脉需要四次，产量也更高。精准一次多收一份，采完后各采集点独立恢复。木料可用于建房或给火炉添燃料，施工越到后期工钱越高。开荒手账可以定位当前有材料的地点。 [采料实机](docs/screenshots/material_gathering.jpg) · [Stardew Valley](https://store.steampowered.com/app/413150/Stardew_Valley/) · [My Time at Sandrock](https://store.steampowered.com/app/1084600/My_Time_at_Sandrock/)
 
 | 工地 | 一级建成 | 二级扩建 | 三级设施 |
 | --- | --- | --- | --- |

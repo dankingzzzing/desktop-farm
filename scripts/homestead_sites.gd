@@ -7,6 +7,7 @@ const Trim := preload("res://scripts/homestead_trim.gd")
 const Rooflines := preload("res://scripts/homestead_rooflines.gd")
 const YardTrim := preload("res://scripts/yard_trim.gd")
 const Kitchen := preload("res://scripts/garden_kitchen.gd")
+const Supplies := preload("res://scripts/warehouse_supplies.gd")
 const Workstations := preload("res://scripts/homestead_workstations.gd")
 const Contact := preload("res://scripts/model_contact.gd")
 const Picker := preload("res://scripts/prop_picker.gd")
@@ -47,6 +48,7 @@ var world: Node3D
 var sites: Dictionary={}
 var gather_sites: Dictionary={}
 var workstations: Node3D
+var trades:=preload("res://scripts/homestead_trades.gd").new()
 var interaction_ids: Array=[]
 var obstacles: Array[Dictionary]=[]
 var revision := 0
@@ -71,6 +73,7 @@ func reserve(land: Node3D) -> void:
   var rect:=Rect2(Vector2(spec["point"])-size*.5,size)
   _exclude.append(rect)
   world.dressing_clearance.append(rect)
+  if spec.has("site"):clearance_owner[rect]=spec.site
  for spec in Workstations.STATIONS.values():
   var half: Vector2=spec["half"]+Vector2.ONE*.10
   var rect:=Rect2(Vector2(spec["point"])-half,half*2.)
@@ -117,30 +120,16 @@ func setup() -> void:
   add_child(sites[id]["variants"])
  for id in Rules.GATHER_NODES:
   var spec: Dictionary=Rules.GATHER_NODES[id]
-  var bigger:=int(spec["hits"])>3
   var node:=_at(spec["point"],id.capitalize()+"Supply")
-  var craft:=Craft.new()
-  craft.box(Vector3(0,.029,0),Vector3(.87,.058,.71),"GatheringSlate",STONE.darkened(.07))
-  craft.mount(node)
-  var stock:=Node3D.new()
-  node.add_child(stock)
-  craft=Craft.new()
-  if spec["material"]=="wood":
-   for i in 7:
-    var column:=float(i%3)
-    var row:=float(floori(i/3.))
-    var start:=Vector3((column-1.)*.20,.115+row*.15,-.33+i*.011)
-    craft.rod(start,start+Vector3(.027,0,.62),.092,"CutTimber",WOOD,.077,9)
-    craft.rod(start+Vector3(.027,0,.617),start+Vector3(.028,0,.625),.069,"PaleEndGrain",PALE,.066,9)
-    craft.rod(start+Vector3(.028,0,.625),start+Vector3(.028,0,.627),.036,"TreeRings",PALE.darkened(.11),.034,8)
-  else:
-   for i in 6:
-    var offset:=Vector3((i%3-1)*.22,.12+float(i>=3)*.07,(float(i)/3.-.70)*.25)
-    craft.egg(offset,Vector3(.30,.25,.26),["Slate","Limestone","MossStone"][i%3],
-     [Color("879292"),Color("aaa19a"),Color("a2a28a")][i%3],Basis(Vector3.UP,i*1.79),6)
-  craft.mount(stock)
-  if bigger:stock.scale=Vector3(1.38,1.30,1.48)
-  gather_sites[id]={"node":node,"stock":stock}
+  if spec.has("site"):world.buildings.track(spec.site,node)
+  else:node.scale=Vector3(1.38,1.30,1.48)
+  var stock:=Supplies.build(node,spec.material=="wood",spec.has("site"))
+  var full: AABB=world._geometry_bounds(node)
+  var empty: AABB=world._geometry_bounds(node.get_child(0))
+  var lower:=node.position-full.position
+  var upper:=full.end-node.position
+  var half:=Vector2(maxf(lower.x,upper.x),maxf(lower.z,upper.z))
+  gather_sites[id]={"node":node,"stock":stock,"half":half,"loaded":upper.y,"empty":empty.end.y-node.position.y}
  workstations=Workstations.new()
  add_child(workstations)
  workstations.setup(world)
@@ -164,7 +153,11 @@ func refresh() -> void:
  var rules=Farm.construction
  var job: Dictionary=rules.active_job()
  for id in gather_sites:
-  gather_sites[id]["stock"].visible=rules.ready_in(id)<=0.
+  var stock: Node3D=gather_sites[id].stock
+  var ready: bool=rules.ready_in(id)<=0.
+  if stock.visible!=ready:
+   stock.visible=ready
+   _signature="" # The vacant cradle supports a lower landing than a full load.
  var active: String=job.get("id","")
  var waiting: bool=rules.awaiting_materials()
  var phase:=_phase(rules.progress()) if active!="" and not waiting else 0
@@ -174,10 +167,12 @@ func refresh() -> void:
   _apply_structure_visibility()
   obstacles.clear()
   for id in sites:_update_site(id,active,phase)
-  for id in gather_sites:
-   var spec: Dictionary=Rules.GATHER_NODES[id]
-   var scale_hint:=1.34 if int(spec["hits"])>3 else 1.
-   _surface_block(obstacles,spec["point"],Vector2(.41,.33)*scale_hint,.27*scale_hint)
+  for row in gather_sites.values():
+   # This anchor already includes the F9 elevation; never sample the old terrain.
+   var at: Vector3=row.node.position
+   var half: Vector2=row.half
+   var top: float=row.loaded if row.stock.visible else row.empty
+   obstacles.append({"rect":Rect2(Vector2(at.x,at.z)-half,half*2.),"top_y":at.y+top})
   workstations.refresh(obstacles)
   revision+=1
  workstations.update_indicators()
@@ -186,6 +181,7 @@ func refresh() -> void:
 
 func _apply_structure_visibility() -> void:
  var rules=Farm.construction
+ if world.kitchen:world.kitchen.fit_interior(visual_level("kitchen"))
  for name_key in SITE_MODELS:
   var node:=world.get_node_or_null(name_key) as Node3D
   var site: String=SITE_MODELS[name_key]
@@ -230,6 +226,7 @@ func _update_site(id: String,active: String,phase: int) -> void:
   blocks.clear()
   parent.position=Vector3.ZERO if id=="barns" else world.buildings.displacement(building_id(id))
   _compose(parent,blocks,id,tier,step)
+  trades.fit(world,parent,id,tier+int(step==3))
   YardTrim.new().apply(world,parent,id,finish)
   if not preview:_shift_blocks(blocks,0,parent.position)
  if parent.visible:obstacles.append_array(spec["blockers"])
@@ -850,7 +847,10 @@ func interaction(id: String) -> Dictionary:
   var spec: Dictionary=Rules.GATHER_NODES[id]
   var remaining: float=Farm.construction.ready_in(id)
   var label: String=("%s · %s"%[spec["name"],"劈木" if spec["material"]=="wood" else "凿石"]) if remaining<=0. else "%s待更新 · %d 秒"%[spec["name"],ceili(remaining)]
-  return {"kind":"material","id":id,"point":point(id)+Vector3.UP*.48,"label":label}
+  var row: Dictionary=gather_sites[id]
+  var radius: Vector2=row.half+Vector2.ONE*.018
+  var height: float=maxf(.12,(row.loaded if row.stock.visible else row.empty)*.5)
+  return {"kind":"material","id":id,"point":point(id)+Vector3.UP*(height+.15),"label":label,"half":Vector3(radius.x,height+.015,radius.y)}
  if not MARKS.has(id):return {}
  if not sites[id]["marker"].visible:return {}
  if id=="house" and Farm.construction.awaiting_materials():

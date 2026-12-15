@@ -440,6 +440,7 @@ func _nearest_interaction() -> Dictionary:
   if not can_reach(world.homestead.point(id),1.47):continue
   var option: Dictionary=world.homestead.interaction(id)
   if option.is_empty():continue
+  if option.kind=="material" and not first_person.target.reachable(option):continue
   var bias:=.54 if option["kind"]=="farm_work" else .22
   var rank:=_rank(option["point"])-bias
   if rank<score:

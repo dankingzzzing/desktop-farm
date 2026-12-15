@@ -139,13 +139,19 @@ func cylinder(parent: Node3D,at: Vector3,top: float,base: float,height: float,ti
  return _mesh(parent,shape,at,tint,rough)
 
 func _counter() -> void:
- for i in 10:
-  var line: float=-5.35+float(i)*1.20
-  var tone:=Color("87624e").lerp(Color("b08664"),.55+.39*sin(i*1.8))
-  box(world,Vector3(line,.04,0),Vector3(1.193,.24,7.6),tone)
-  for j in 2:
-   var at:=Vector3(line-.31+float(j)*.52,.161,-2.8+sin(i*.9+j*2.)*1.17)
-   box(world,at,Vector3(.017,.002,1.38+cos(i*.9)*.92),tone.darkened(.10))
+ # The game maps pointer coordinates to TABLE_Y. Only replace the substrate;
+ # the cloth, board, pot, seasoning and food all keep their original anchors.
+ var tier: int=Farm.construction.level("kitchen")
+ if tier>=2:
+  _masonry_counter(tier)
+ else:
+  for i in 10:
+   var line: float=-5.35+float(i)*1.20
+   var tone:=Color("87624e").lerp(Color("b08664"),.55+.39*sin(i*1.8))
+   box(world,Vector3(line,.04,0),Vector3(1.193,.24,11.44),tone)
+   for j in 2:
+    var at:=Vector3(line-.31+float(j)*.52,.161,-2.8+sin(i*.9+j*2.)*1.17)
+    box(world,at,Vector3(.017,.002,1.38+cos(i*.9)*.92),tone.darkened(.10))
  for side in [-1,1]:
   var cloth:=Vector3(side*3.80,.164,-1.72)
   box(world,cloth,Vector3(1.91,.015,1.21),Color("98a685"))
@@ -157,6 +163,29 @@ func _counter() -> void:
   var little:=vessel(Vector3(-3.60,.175,-1.65),.47,JADE)
   for i in 4:
    herb(little,Vector3(cos(i*1.75)*.10,.07,sin(i*1.75)*.12),i*.9,.65)
+
+# A staggered fired-clay field gives way to a broad, quieter slate slab. The
+# narrow brass joints echo the pass; no additional controls in the play area.
+func _masonry_counter(tier: int) -> void:
+ var c:=preload("res://scripts/mesh_craft.gd").new()
+ var banquet:=tier>=3
+ var joint:=Color("b99c66") if banquet else Color("dfbc97")
+ c.box(Vector3(0,.024,0),Vector3(12.,.256,11.44),"Joint",joint)
+ if banquet:
+  c.box(Vector3(0,.142,0),Vector3(5.44,.036,11.44),"Inset",Color("587970"))
+  for sign_x in [-1.,1.]:
+   c.box(Vector3(2.794*sign_x,.142,0),Vector3(.092,.036,11.44),"Band",Color("365a55"))
+   for i in 6:
+    var at:=Vector3(4.431*sign_x,.142,(i-2.5)*1.904)
+    var tint:=Color("456761").lightened(.035*float(i%2))
+    c.box(at,Vector3(3.146,.036,1.89),tint.to_html(),tint)
+ else:
+  for row in 12:
+   for col in 8:
+    var x: float=(col-3.5)*1.58+(.395 if row%2 else -.395)
+    var tint:=Color("ab6246").lerp(Color("ce9169"),.48+.39*sin(row*3.8+col*2.2))
+    c.box(Vector3(x,.142,(row-5.5)*.954),Vector3(1.56,.036,.934),tint.to_html(),tint)
+ preload("res://scripts/homestead_trim.gd")._mount(world,c,"BanquetSlate" if banquet else "TerracottaTiles")
 
 # A single coloured mesh per board or wheel-thrown dish. Rings run clockwise
 # from the underside to the lip and then back towards the centre.

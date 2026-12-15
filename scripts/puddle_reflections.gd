@@ -133,7 +133,8 @@ func _sync_static() -> void:
 			var entry: Dictionary=group["entries"][i]
 			var node: Variant=entry["source"]
 			var hidden_transform=Transform3D(Basis.from_scale(Vector3.ZERO),Vector3.ZERO)
-			if is_instance_valid(node) and node.is_visible_in_tree():
+			# A rebuilt site can be detached before queue_free() invalidates it.
+			if is_instance_valid(node) and node.is_inside_tree() and node.is_visible_in_tree():
 				var local: Transform3D=entry["local"]
 				if node is MultiMeshInstance3D:
 					if node.multimesh==null or int(entry["index"])>=node.multimesh.instance_count:

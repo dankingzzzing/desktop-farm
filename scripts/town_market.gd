@@ -132,7 +132,7 @@ func cooking_preview(key: String,amount: int) -> Dictionary:
   original_value+=price(ingredient)*int(recipe["ingredients"][ingredient])*amount
  var sale_value := price(key)*amount
  return {"ingredients":original_value,"sale":sale_value,"profit":sale_value-original_value,
-  "seconds":float(recipe["seconds"])*sqrt(float(amount))*farm.campaign.cook_time()}
+  "seconds":farm.kitchen.estimate_duration(farm,key,amount)}
 
 func ask(key: String) -> int:
  var bid=price(key)

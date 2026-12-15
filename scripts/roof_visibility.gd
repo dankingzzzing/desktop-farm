@@ -101,6 +101,7 @@ func _process(delta: float) -> void:
   var fade := 1.0 if group["occluded"] else 0.0
   if fade != group["fade"]:
    group["fade"]=fade
+   if world.homestead:world.homestead.trades.set_cutaway(group["zone"],fade>0.)
    for mesh in group["meshes"]:mesh.set_instance_shader_parameter("roof_cutaway",fade)
   if group["bounce"] and energy != _bounce_energy:group["bounce"].light_energy=energy
  _bounce_energy=energy

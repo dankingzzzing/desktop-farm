@@ -22,9 +22,25 @@ var _job_stamp=""
 var _cook_clock=0.
 var chimney_smoke: GPUParticles3D
 var prep: Node3D
+var _interior: MeshInstance3D
+var _fitted_tier:=-1
+
+# The local counter is the only part rebuilt on an upgrade or paint-shop preview.
+# Keep the real simmer, hinged lid, smoke and walk surface alive through both.
+func fit_interior(tier: int) -> void:
+ tier=clampi(tier,0,3)
+ if _fitted_tier==tier:return
+ if _interior:
+  remove_child(_interior)
+  _interior.queue_free()
+  _interior=null
+ _fitted_tier=tier
+ chimney_smoke.position.y=3.21 if tier>=2 else 2.96
+ if tier>0:_interior=preload("res://scripts/kitchen_joinery.gd").new().build(self,tier)
+
 func setup(land: Node3D):
  world=land;name="GardenKitchenModel";position=world.ground_position(POSITION)
- var wood=world.material("kitchen_oak",Color("bc9862"));var sage=world.material("kitchen_sage",Color("879c77"));var cream=world.material("kitchen_plaster",Color("ece0be"));var stone=world.material("kitchen_stone",Color("b4b29b"));var iron=world.material("kitchen_iron",Color("555d55"));var terracotta=world.material("kitchen_clay",Color("bf8664"));var milk=world.material("kitchen_ceramic",Color("f2e7cb"));var _green=world.material("kitchen_herb",Color("7b9a59"))
+ var wood=world.material("kitchen_oak",Color("bc9862"));var sage=world.material("kitchen_sage",Color("879c77"));var cream=world.material("kitchen_plaster",Color("ece0be"));var stone=world.material("kitchen_stone",Color("b4b29b"));var iron=world.material("kitchen_iron",Color("555d55"));var terracotta=world.material("kitchen_clay",Color("bf8664"))
  _box(Vector3(0,.045,0),Vector3(3.45,.09,2.75),stone)
  for i in 12:_box(Vector3(-1.52+i*.277,.103,0),Vector3(.268,.035,2.60),wood)
  _box(Vector3(0,.77,-1.13),Vector3(3.18,1.32,.11),cream)
@@ -40,15 +56,6 @@ func setup(land: Node3D):
   var x=-1.65+i*.275
   if absf(x+1.)<.17:continue
   _box(Vector3(x,2.257,-.74),Vector3(.013,.012,1.16),wood)
- _box(Vector3(0,.57,-.61),Vector3(2.94,.91,.83),sage)
- # Four counter pieces make room for the inset basin.
- _box(Vector3(-.445,1.05,-.60),Vector3(2.19,.10,.97),milk)
- _box(Vector3(1.385,1.05,-.60),Vector3(.31,.10,.97),milk)
- _box(Vector3(.94,1.05,-.990),Vector3(.58,.10,.19),milk)
- _box(Vector3(.94,1.05,-.240),Vector3(.58,.10,.25),milk)
- for x in [-.96,0.,.96]:
-  _box(Vector3(x,.57,-.179),Vector3(.88,.72,.035),wood)
-  _box(Vector3(x,.68,-.145),Vector3(.19,.035,.045),iron)
  for x in [-.94,-.47]:_cylinder(Vector3(x,1.116,-.60),.201,.025,iron)
  _vessel(Vector3(-.94,1.13,-.60),.27,.33,terracotta)
  _cylinder(Vector3(-.94,1.153,-.60),.198,.018,iron)
@@ -60,11 +67,8 @@ func setup(land: Node3D):
   _box(Vector3(.94+side*.263,1.107,-.63),Vector3(.037,.10,.50),stone)
   _box(Vector3(.94,1.107,-.63+side*.232),Vector3(.55,.10,.037),stone)
  _cylinder(Vector3(1.18,1.26,-.95),.024,.28,iron)
- _box(Vector3(1.10,1.40,-.95),Vector3(.19,.045,.045),iron)
- _box(Vector3(0,1.65,-1.01),Vector3(2.46,.075,.32),wood)
- for i in 4:
-  _cylinder(Vector3(-.82+i*.34,1.80,-1.01),.105,.23,milk)
-  _cylinder(Vector3(-.82+i*.34,1.927,-1.01),.112,.025,wood)
+ _box(Vector3(1.18,1.40,-.824),Vector3(.045,.045,.29),iron)
+ _cylinder(Vector3(1.18,1.362,-.69),.027,.092,iron)
  _box(Vector3(.08,1.12,-.48),Vector3(.60,.035,.40),wood)
  _details()
  _front_ramp(wood)
@@ -127,17 +131,6 @@ func simmer(busy: bool):
 
 func _details():
  var c=preload("res://scripts/mesh_craft.gd").new()
- for x in [-1.40,1.40]:
-  c.box(Vector3(x,.21,-.61),Vector3(.07,.36,.74),"KitchenOakDetails",Color("a88a5e"))
- for x in [-.96,0.,.96]:
-  c.box(Vector3(x,.88,-.14),Vector3(.84,.012,.035),"KitchenIronDetails",Color("4f574f"))
- # Hanging utensils have recognisable handles, bowls and fork tines.
- for i in 4:
-  var x=-.62+i*.38;var a=Vector3(x,1.65,-.92);var b=a-Vector3.UP*.29
-  c.rod(a,b,.012,"KitchenIronDetails",Color("4f574f"),.012)
-  if i%2==0:c.egg(b,Vector3(.09,.115,.034),"KitchenIronDetails",Color("4f574f"))
-  else:
-   for k in 3:c.rod(b+Vector3((k-1)*.025,0,0),b+Vector3((k-1)*.025,-.075,0),.006,"KitchenIronDetails",Color("4f574f"))
  # Folded linen, a parked knife and empty preparation board remain when idle.
  c.box(Vector3(.46,1.112,-.26),Vector3(.28,.018,.28),"KitchenLinen",Color("ddd3b4"))
  c.box(Vector3(.46,1.01,-.112),Vector3(.28,.22,.022),"KitchenLinen",Color("ddd3b4"))
@@ -197,9 +190,6 @@ func _chimney():
   c.box(Vector3(-1.,1.92,-.65+side*.23),Vector3(.41,.15,.05),"CookerHood",Color("b2ac95"))
  c.box(Vector3(-1.,2.02,-.65),Vector3(.48,.055,.48),"CookerHood",Color("b2ac95"))
  c.box(Vector3(-1.,2.19,-.65),Vector3(.16,.025,.16),"FlueInterior",Color("303b35"))
- # Front edge and brass kickplate give the counter a deliberate finished profile.
- c.box(Vector3(0,1.064,-.10),Vector3(3.10,.034,.033),"CounterEdge",Color("d3c9ae"))
- c.box(Vector3(0,.16,-.17),Vector3(2.89,.085,.038),"CabinetToe",Color("6f7f69"))
  c.mount(self)
  chimney_smoke=GPUParticles3D.new();chimney_smoke.name="OpenChimneySmoke";chimney_smoke.position=Vector3(-1.,2.96,-.65);chimney_smoke.amount=14;chimney_smoke.lifetime=2.8;chimney_smoke.emitting=false
  var process=ParticleProcessMaterial.new();process.direction=Vector3(.2,1.,.07);process.spread=12.;process.initial_velocity_min=.18;process.initial_velocity_max=.32;process.gravity=Vector3(.018,.025,0);process.scale_min=.08;process.scale_max=.17

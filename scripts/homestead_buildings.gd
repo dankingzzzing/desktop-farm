@@ -7,9 +7,11 @@ const MATERIALS := {
  "wood":{"name":"木料"},
  "stone":{"name":"石料"}
 }
+const WAREHOUSE := preload("res://scripts/ranch_layout.gd").WAREHOUSE
+# Keep the loading aisle free between the sorting bench and the materials.
 const GATHER_NODES := {
- "wood":{"material":"wood","name":"落枝堆","point":Vector2(.27,8.62),"hits":3,"units":3,"seconds":42.,"speed":.80},
- "stone":{"material":"stone","name":"碎石露头","point":Vector2(-1.14,4.87),"hits":3,"units":3,"seconds":46.,"speed":.83},
+ "wood":{"material":"wood","name":"仓边落枝堆","site":"warehouse","point":WAREHOUSE+Vector2(-.76,5.99),"hits":3,"units":3,"seconds":42.,"speed":.80},
+ "stone":{"material":"stone","name":"仓边石料堆","site":"warehouse","point":WAREHOUSE+Vector2(.47,6.07),"hits":3,"units":3,"seconds":46.,"speed":.83},
  "grove_wood":{"material":"wood","name":"林缘粗木","point":Vector2(-6.20,-12.45),"hits":4,"units":5,"seconds":72.,"speed":1.04},
  "bank_stone":{"material":"stone","name":"溪岸石脉","point":Vector2(-8.35,9.55),"hits":4,"units":5,"seconds":78.,"speed":1.08}
 }
@@ -314,7 +316,7 @@ func advice() -> String:
  if not built("kitchen"):return "备好两枚鸡蛋和两份番茄，建好厨房就能掌勺。"
  if not operations.first_dinner_delivered():return "去信箱接下月亮的第一份晚饭。"
  if not built("fields"):return "菜田能拓到六畦，第一篮复兴订单能换来水渠图纸。"
- if not built("warehouse"):return "先盖仓库，后续的扩建就有了料场。"
+ if not built("warehouse"):return "建好仓库，每次采料都能多收一份。"
  if not farm.pickup.owned():return "仓库已开放购车。常送货时能在车库提高载货量。"
  if not built("barns") or not built("mill"):return "按经营方向选畜棚或风车。"
  return "设施都已建成，可以从手账安排扩建。"

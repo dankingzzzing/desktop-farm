@@ -22,7 +22,7 @@ func press(id: String) -> bool:
 
 func run() -> void:
  farm=root.get_node("Farm")
- if not farm.test_mode or FileAccess.file_exists(farm.save_dir.path_join("farm.json")):
+ if not farm.test_mode or not Array(OS.get_cmdline_user_args()).any(func(s):return s.begins_with("--save-dir=")) or not DirAccess.get_files_at(farm.save_dir).is_empty():
   push_error("Requires --test and an empty --save-dir.")
   quit(2)
   return
@@ -60,12 +60,23 @@ func run() -> void:
  check(change_scene_to_file("res://scenes/main.tscn")==OK,"load the real farm")
  await scene_changed
  while not current_scene._world_ready:await process_frame
+ if "--route-images" in OS.get_cmdline_user_args() and DisplayServer.get_name()!="headless":
+  root.mode=Window.MODE_WINDOWED
+  root.size=Vector2i(900,600)
+  await process_frame
  var hud=current_scene.hud
  var journal=hud.buildings
  var page=journal.route
  hud.set_management(true)
  check(press("OpenHomesteadJournal") and press("ToggleUpgradeRoute"),"enter the route through the real journal")
  check(page.visible and not press("StartConstruction"),"preview does not expose construction")
+ var sight:=hud.root.find_child("UpgradeScenery",true,false) as Label
+ check(sight and sight.visible and sight.text.begins_with("建成后"),"route displays the actual visual changes")
+ var all_scenery:=true
+ for site in rules.ORDER:
+  var copy: Array=route.SCENERY[site]
+  all_scenery=all_scenery and copy.size()==rules.max_level(site) and copy.all(func(detail):return not String(detail).strip_edges().is_empty())
+ check(all_scenery,"every real stage has a distinctive scenery caption")
  check(press("BuildSite_mill") and page._rows.get_child_count()==8 and page._campaign.visible,"all eight steps and the blueprint action are available")
  await create_timer(.5).timeout
  check(page._rows.get_child(-1).get_global_rect().end.y<=page._total[0].get_global_rect().position.y and journal.panel.get_global_rect().end.y<=hud.root.get_global_rect().end.y,"all eight rows fit without clipping")
@@ -76,7 +87,9 @@ func run() -> void:
  var full: Dictionary=page._budget.duplicate()
  check(page._rows.get_child_count()==5 and page._balance.text.contains("还差"),"house roof includes two warehouse prerequisites and inventory gaps")
  if "--route-images" in OS.get_cmdline_user_args():await capture("route-house")
+ var third_tier_text:=sight.text
  check(press("RouteGoal_1") and page._budget.coins==35 and not page._balance.text.contains("还差"),"first tier is affordable")
+ check(sight.text!=third_tier_text and sight.text.contains("杉木小屋"),"the same site changes description with its chosen tier")
  check(press("RouteFirstStep") and not page.visible and rules.active_job().is_empty() and farm.coins==100,"navigation never starts a job")
  check(press("StartConstruction") and rules.awaiting_materials() and farm.coins==65,"only the original button debits")
  check(press("ToggleUpgradeRoute") and not page._balance.visible and page._budget.coins==0,"prepaid target excludes paid items")

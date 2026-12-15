@@ -107,8 +107,16 @@ func setup(player: Node3D) -> void:
 func active() -> bool:
  return not _source.is_empty()
 
+# The yard shares its south edge with the garden. Apply the same sightline
+# check to buttons and pointer hits that the first-person reticle uses.
+func _reachable(source: String) -> bool:
+ return field.first_person.target.reachable(field.world.homestead.interaction(source))
+
 func start(source: String) -> void:
  if not Rules.GATHER_NODES.has(source) or Farm.paused or field._pending.is_valid() or is_instance_valid(field.held):return
+ if not _reachable(source):
+  field.game.hud.show_toast("绕到材料旁边再采集。")
+  return
  var spec: Dictionary=Rules.GATHER_NODES[source]
  var wait: float=Farm.construction.ready_in(source)
  if wait>0.:
@@ -135,7 +143,7 @@ func step(delta: float) -> void:
  for tool in _tools.values():
   tool.visible=field.action_left>0. and field.gesture=="resource_"+String(tool.name)
  if not active():return
- if field.airborne or field.game.hud.modal_open() or field.game.decorating.active or not field.can_reach(_target()):
+ if field.airborne or field.game.hud.modal_open() or field.game.decorating.active or not _reachable(_source):
   cancel()
   return
  _idle+=delta
@@ -165,7 +173,7 @@ func _update_meter() -> void:
 
 func hit() -> void:
  if not active() or Farm.paused or _swing_cooldown>0.:return
- if not field.can_reach(_target()):
+ if not _reachable(_source):
   cancel()
   return
  _idle=0.

@@ -6,6 +6,16 @@ const INK:=Color("384f44")
 const SOFT:=Color("586e5d")
 const RUST:=Color("925033")
 const UNITS:={"coins":"金币","wood":"木料","stone":"石料"}
+# Point out changes that can actually be found in the world, separately from perks.
+const SCENERY:={
+ "house":["帆布营地换成杉木小屋。","门廊加深，有布檐与暖灯。","侧面增加带窗工作厢，后侧能看见拱形采光顶。"],
+ "fields":["试种田扩为六畦，田边添木围与水槽。","两道水渠接入十二畦，水闸旁各有一只水轮。","蓄水塔把两道水渠接起来，开一道闸能看见两侧水轮联动。"],
+ "coop":["鸡院里有了屋顶、木墙和鸡窝。","外侧能看到集蛋柜，屋脊加通风结构。","鸡舍加盖保温育雏间，入口两侧束起保温帘。"],
+ "warehouse":["露天收货点换成木板仓库，旁边就是木石堆场。","装货区加深，房前雨棚下有滑轮轨道。","侧面新增分拣厢，折线天窗可以远远认出。"],
+ "barns":["牧圈添各自的避雨棚。","畜舍增加干草与饲料设施，圈边有集中添料的粮台。","各牧圈新添高位水罐和供水管，往下接到饮水槽。"],
+ "kitchen":["木棚内是看得见支架和灶具的开放备菜台。","砖拱柴炉成了热厨的中心，旁边有出餐台。","走上前台，能看到双层铜炉、青瓷架和四格餐盘柜。"],
+ "mill":["木磨坊里有磨盘与投粮处。","磨坊新增连轴轮，真正投料时才能看到它转动。","磨坊旁加高粮塔，出粉区和储粮区分开。"]
+}
 
 static func plan(rules: Rules,site: String,target: int) -> Dictionary:
  var levels: Dictionary=rules.data()["levels"].duplicate()
@@ -34,6 +44,7 @@ var _site:=""
 var _target:=0
 var _targets: Array[Button]=[]
 var _perk: Label
+var _look: Label
 var _order: Label
 var _rows: VBoxContainer
 var _total: Array[Label]
@@ -60,6 +71,9 @@ func build(hud: CanvasLayer,go_site: Callable) -> void:
  _perk=_hud.text(self,"",18,INK)
  _perk.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
  _perk.custom_minimum_size.y=25
+ _look=_hud.text(self,"",15,SOFT)
+ _look.name="UpgradeScenery"
+ _look.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
  var header:=_line(self,SOFT,Color("ebe7d3"))
  _order=header[0]
  for i in UNITS.size():header[i+1].text=UNITS.values()[i]
@@ -135,6 +149,7 @@ func _draw_steps(rules: Rules,preview: Dictionary,job: Dictionary) -> void:
   _targets[i].text="Lv.%d  %s"%[i+1,rules.stage_name(_site,i+1)]
  var built:=rules.level(_site)>=_target
  _perk.text=("已建 · " if built else "目标 · ")+String(Rules.SITES[_site].stages[_target-1].perk)
+ _look.text=("实景 · " if built else "建成后 · ")+String(SCENERY[_site][_target-1])
  for row in _rows.get_children():
   _rows.remove_child(row)
   row.queue_free()

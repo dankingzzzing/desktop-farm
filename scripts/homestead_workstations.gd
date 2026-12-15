@@ -71,8 +71,10 @@ func update_indicators() -> void:
  flour_sack.visible=int(Farm.inventory.get("flour",0))>0 or not Farm.construction.operations.mill_batch().is_empty()
 
 func animate(delta: float) -> void:
+ if Farm.paused:return
  _clock+=delta
  var ops=Farm.construction.operations
+ world.homestead.trades.animate(delta,ops)
  for side in sluices:
   var visual: Dictionary=sluices[side]
   if not visual["gate"].get_parent().visible:continue

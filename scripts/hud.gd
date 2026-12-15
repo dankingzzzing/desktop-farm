@@ -31,6 +31,7 @@ var day_label: Label
 var ready_label: Label
 var task_label: Label
 var task_detail: Label
+var meadow_dispatch: Control
 var toast: PanelContainer
 var toast_label: Label
 var toast_timer: float = 0.0
@@ -179,6 +180,9 @@ func build() -> void:
  forge_button.add_theme_constant_override("icon_max_width",24)
  plot_bubbles=preload("res://scripts/plot_status_ui.gd").new();dashboard.add_child(plot_bubbles);plot_bubbles.setup(self)
  _toast()
+ meadow_dispatch=preload("res://scripts/meadow_dispatch.gd").new()
+ dashboard.add_child(meadow_dispatch)
+ meadow_dispatch.setup(self)
  if Creator.enabled():
   creator_ui=load("res://scripts/creator_ui.gd").new()
   add_child(creator_ui)
@@ -740,7 +744,13 @@ func _refresh_settings() -> void:
   rate_button.name="FrameLimit%d"%cap
   rate_button.toggle_mode=true
   rate_button.set_pressed_no_signal(Farm.frame_limit==cap)
- button(settings_body,"声音：已关闭" if Farm.muted else "声音：轻轻响着",func():Farm.muted=not Farm.muted;audio_changed.emit();_refresh_settings(),"mute" if Farm.muted else "sound",Vector2(450,44))
+ var notices:=HBoxContainer.new()
+ notices.add_theme_constant_override("separation",10)
+ settings_body.add_child(notices)
+ button(notices,"声音：已关闭" if Farm.muted else "声音：轻轻响着",func():Farm.muted=not Farm.muted;audio_changed.emit();_refresh_settings(),"mute" if Farm.muted else "sound",Vector2(220,44))
+ var comics:=button(notices,"漫画提醒：开" if meadow_dispatch.enabled() else "漫画提醒：关",meadow_dispatch.toggle,"leaf",Vector2(220,44))
+ comics.name="ToggleMeadowComics"
+ comics.tooltip_text="报社小雀偶尔捎来一格漫画。照着收获，还有机会收到回信。"
  button(settings_body,"桌面陪伴小窗  ·  F8",func():close_modals();desktop_requested.emit(),"pin",Vector2(450,44))
  button(settings_body,"原生分辨率全屏  ·  F11",func():close_modals();fullscreen_requested.emit(),"zoom_in",Vector2(450,44))
  text(settings_body,"换一种光线，看看小动物",13,MUTED)

@@ -308,7 +308,7 @@ func refresh(force: bool=false):
     Art.picture(item_row,ingredient,Vector2(22,22))
     hud.text(item_row,"%s × %d"%[Farm.PRODUCTS[ingredient]["name"],want],15)
    var estimate: Dictionary=Farm.market.cooking_preview(key,batch)
-   var value_label=hud.text(box,"普通品质估算 · %d 份\n原料可卖 %d · 菜品预计 %d\n加工收益 +%d 金币 · 约 %.1f 秒"%[
+   var value_label=hud.text(box,"普通品质估算 · %d 份\n原料可卖 %d · 菜品预计 %d\n加工收益 +%d 金币 · 自动烹饪约 %.1f 秒"%[
     batch,estimate["ingredients"],estimate["sale"],estimate["profit"],estimate["seconds"]],15,hud.GREEN)
    value_label.name="CookingEstimate_"+key
    value_label.tooltip_text="按今日普通品质卖价估算。行情随日期变化，装车时锁价。星级、异色与巨型批次按现有规则另计。"

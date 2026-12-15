@@ -105,7 +105,7 @@ func minutes_left(farm: Node,row: Dictionary) -> int:
  return maxi(0,ceili((int(row.deadline)-farm.day)*1440.-farm.minute))
 
 func time_left_text(farm: Node,row: Dictionary) -> String:
- if row.get("id")==BULK_ID:return "等你备好两份"
+ if is_serving_order(row.get("id","")):return "备齐即可装车"
  var left:=minutes_left(farm,row)
  return "%d 天 %d 小时 %d 分钟"%[int(left/1440.0),int(left%1440/60.0),left%60]
 
@@ -176,5 +176,7 @@ func settle(_farm: Node,payload: Dictionary) -> bool:
 func progress(farm: Node) -> String:
  for row in data.get("orders",{}).values():
   if row.state!="accepted":continue
-  return "料理委托 · %s ×%d · %d 星以上 %d/%d · 剩余 %s"%[farm.PRODUCTS[row.recipe].name,row.quantity,row.stars,farm.lots.eligible(row.recipe,row.stars),row.quantity,time_left_text(farm,row)]
+  var timing:=time_left_text(farm,row)
+  if not is_serving_order(row.id):timing="剩余 "+timing
+  return "料理委托 · %s ×%d · %d 星以上 %d/%d · %s"%[farm.PRODUCTS[row.recipe].name,row.quantity,row.stars,farm.lots.eligible(row.recipe,row.stars),row.quantity,timing]
  return ""

@@ -210,6 +210,11 @@ func start(farm: Node,key: String,amount: int) -> bool:
   return false
  return _reserve(farm,key,RECIPES[key]["ingredients"],amount,false)
 
+func estimate_duration(farm: Node,key: String,amount: int,manual_finish: bool=false) -> float:
+ var base:=float(RECIPES.get(key,{"seconds":15.})["seconds"])
+ if manual_finish:base=clampf(base*.28,3.5,8.)
+ return base*sqrt(float(amount))*farm.campaign.cook_time()*[1.,1.,.85,.70][farm.construction.level("kitchen")]
+
 func _reserve(farm: Node,key: String,selection: Dictionary,amount: int,trial: bool,mastery_reward: int=0,manual_score: int=-1,details: Dictionary={}) -> bool:
  if not farm.construction.built("kitchen"):return false
  if amount<1 or amount>10:return false
@@ -228,15 +233,12 @@ func _reserve(farm: Node,key: String,selection: Dictionary,amount: int,trial: bo
   for row in batch:
    used.append(row);star_sum+=int(row["stars"])*int(row["qty"]);units+=int(row["qty"]);rare=rare or row["variant"]!="plain"
  var stars:=clampi(roundi(star_sum/maxi(1,units)),1,5) if key!="hodgepodge" else 1
- var base_seconds:=float(RECIPES.get(key,{"seconds":15.})["seconds"])
  if not details.is_empty():
-  base_seconds=clampf(base_seconds*.28,3.5,8.)
   if key!="hodgepodge":
    var quality:=star_sum/maxi(1,units)*.60+float(manual_score)*.020
    var cap:=3 if manual_score<72 else (4 if manual_score<88 else 5)
    stars=clampi(roundi(quality),1,cap)
- var duration=base_seconds*sqrt(float(amount))*farm.campaign.cook_time()
- duration*=[1.,1.,.85,.70][farm.construction.level("kitchen")]
+ var duration:=estimate_duration(farm,key,amount,not details.is_empty())
  farm.kitchen_data={"recipe":key,"amount":amount,"remaining":duration,"duration":duration,"ingredients":selection.duplicate(true),"trial":trial,"stars":stars,"rare":rare,"ingredient_lots":used,"mastery_reward":mastery_reward,"manual_score":manual_score}
  farm.kitchen_data.merge(details)
  if not farm.save_game():
