@@ -132,11 +132,15 @@ func stage_name(id: String,tier: int) -> String:
  return SITES[id]["before"] if tier==0 else SITES[id]["stages"][tier-1]["name"]
 
 func next_stage(id: String) -> Dictionary:
- var tier:=level(id)
- if tier>=max_level(id):return {}
+ return quote_for(id,data()["levels"])
+
+# Both the build button and the journal's projected route use the same tier tariff.
+static func quote_for(id: String,levels: Dictionary) -> Dictionary:
+ var tier: int=levels[id]
+ if tier>=SITES[id]["stages"].size():return {}
  var quote: Dictionary=SITES[id]["stages"][tier].duplicate()
  var built_sites:=0
- for site in ORDER:built_sites+=int(built(site))
+ for site in ORDER:built_sites+=int(int(levels[site])>0)
  var multiplier: float=[1.18,1.48,1.72][tier]+mini(6,built_sites)*.025
  quote["coins"]=roundi(float(quote["coins"])*multiplier)
  return quote
@@ -152,15 +156,21 @@ func progress() -> float:
 func awaiting_materials() -> bool:
  return bool(active_job().get("awaiting_materials",false))
 
+func missing_blueprint(id: String,target: int) -> String:
+ if not bool(data()["established"]):
+  if id=="fields" and target==2 and farm.campaign.chapter()<1:return "水渠图纸"
+  if id=="mill" and target==1 and farm.campaign.chapter()<2:return "风车图纸"
+ return ""
+
 func get_block_reason(id: String) -> String:
  if not SITES.has(id):return "这里没有可用的施工地块。"
  var next:=next_stage(id)
  if next.is_empty():return "已建成最高阶段。"
  if not active_job().is_empty():return "%s正在施工，等它完工后再开工。"%site_name(active_job()["id"])
  if farm.paused:return "恢复农场时间后可以开工。"
- if not bool(data()["established"]):
-  if id=="fields" and level(id)==1 and farm.campaign.chapter()<1:return "交完溪谷复兴的第一篮，取得水渠图纸。"
-  if id=="mill" and level(id)==0 and farm.campaign.chapter()<2:return "给邻居送一份料理和蜂蜜，取得风车图纸。"
+ match missing_blueprint(id,level(id)+1):
+  "水渠图纸":return "交完溪谷复兴的第一篮，取得水渠图纸。"
+  "风车图纸":return "给邻居送一份料理和蜂蜜，取得风车图纸。"
  for prerequisite in next["needs"]:
   if level(prerequisite)<int(next["needs"][prerequisite]):
    return "先建成%s。"%stage_name(prerequisite,next["needs"][prerequisite])

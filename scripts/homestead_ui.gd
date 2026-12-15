@@ -28,6 +28,9 @@ var locate_button: Button
 var slot_button: Button
 var supply_buttons: Dictionary={}
 var build_view: VBoxContainer
+var spec: VBoxContainer
+var route:=preload("res://scripts/homestead_route.gd").new()
+var route_toggle: Button
 var guide_title: Label
 var guide_copy: Label
 var guide_button: Button
@@ -51,6 +54,7 @@ func build(owner_ui: CanvasLayer) -> void:
  panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
  panel.offset_left=-486
  panel.offset_right=486
+ panel.grow_vertical=Control.GROW_DIRECTION_BOTH
  panel.offset_top=-305
  panel.offset_bottom=305
  var flow:=VBoxContainer.new()
@@ -62,6 +66,10 @@ func build(owner_ui: CanvasLayer) -> void:
  flow.add_child(head)
  var heading: Label=hud.text(head,"开荒手账",32,INK)
  heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ route_toggle=hud.button(head,"升级路线",_toggle_route,"",Vector2(136,42))
+ route_toggle.name="ToggleUpgradeRoute"
+ route_toggle.tooltip_text="按目标等级查看前置工程与材料预算，不会自动开工。"
+ route_toggle.toggle_mode=true
  hud.button(head,"皮卡车库",func():hud.garage.open(),"coin",Vector2(134,42)).name="BuildJournalGarage"
  hud.button(head,"",hud.close_modals,"close",Vector2(43,43)).name="CloseHomestead"
  var resources:=HBoxContainer.new()
@@ -94,7 +102,9 @@ func build(owner_ui: CanvasLayer) -> void:
  var frame: StyleBoxFlat=hud.style(PAPER,15,Color("dcdeca"))
  frame.shadow_size=0
  details.add_theme_stylebox_override("panel",frame)
- var spec:=VBoxContainer.new()
+ details.add_child(route)
+ route.build(hud,_return_to_site)
+ spec=VBoxContainer.new()
  spec.add_theme_constant_override("separation",11)
  details.add_child(spec)
  title=hud.text(spec,"",30,INK)
@@ -195,6 +205,7 @@ func open(site: String="") -> void:
  hud.close_modals()
  hud.toast.hide()
  packing_view.hide()
+ _set_route(false)
  build_view.show()
  panel.show()
  hud._modal_backdrop.show()
@@ -205,6 +216,22 @@ func open(site: String="") -> void:
 func _select(id: String) -> void:
  selected=id
  refresh()
+
+func _set_route(show_route: bool) -> void:
+ spec.visible=not show_route
+ route.visible=show_route
+ route_toggle.set_pressed_no_signal(show_route)
+ route_toggle.text="返回工地" if show_route else "升级路线"
+
+func _toggle_route() -> void:
+ _set_route(not route.visible)
+ refresh()
+ hud.call_deferred("_fit_layout")
+
+func _return_to_site(id: String) -> void:
+ _set_route(false)
+ _select(id)
+ hud.call_deferred("_fit_layout")
 
 func _start() -> void:
  if selected=="house" and Farm.construction.awaiting_materials():
@@ -243,6 +270,11 @@ func refresh() -> void:
   var job_label: String="等建材" if rules.awaiting_materials() else "施工中"
   row.text="%s    %s"%[rules.site_name(id),job_label if job.get("id","")==id else ("待建" if tier==0 else "Lv.%d"%tier)]
   row.set_pressed_no_signal(id==selected)
+ if route.visible:
+  route.refresh(selected)
+  advice.text="按图示顺序估算未付工程，图纸须另取。查看路线不会扣款或开工。"
+  slot_button.text="返回原农场" if Farm.homestead_slot() else "切换到开荒档"
+  return
  title.text=rules.site_name(selected)+"  /  "+rules.stage_name(selected,installed)
  var descriptions: Array=Rules.SITES[selected]["stages"]
  var preview_tier:=mini(rules.max_level(selected),installed+1)
