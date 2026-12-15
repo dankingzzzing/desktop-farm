@@ -1314,6 +1314,7 @@ func _warehouse_lab_hatch(warehouse: Vector3) -> void:
  craft.box(Vector3(.19,-.045,.125),Vector3(.15,.21,.055),"LabHatchLock",Color("616450"))
  craft.box(Vector3(.19,-.005,.164),Vector3(.083,.050,.019),"LabHatchLock",Color("c3a770"))
  craft.box(Vector3(-.12,.15,.11),Vector3(.13,.04,.022),"LabHatchInlay",Color("8ba778"))
+ preload("res://scripts/lab_hatch_trim.gd").build(craft)
  craft.mount(hatch)
 
 func _route_box(rectangle: Rect2) -> AABB:
