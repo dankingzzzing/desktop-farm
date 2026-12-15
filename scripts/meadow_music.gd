@@ -12,6 +12,7 @@ const SILENCE:=.0001
 var game: Node3D
 var brook:=AudioStreamPlayer.new()
 var call_voice:=AudioStreamPlayer.new()
+var footfalls=preload("res://scripts/meadow_footfalls.gd").new()
 var birds: Array[AudioStreamWAV]=[]
 var crickets: AudioStreamWAV
 var _rng:=RandomNumberGenerator.new()
@@ -32,6 +33,7 @@ func _ready() -> void:
  add_child(call_voice)
  birds=[_phrase(false),_phrase(true)]
  crickets=_trill()
+ footfalls.setup(self)
  play()
  sync_audio()
 
@@ -43,6 +45,7 @@ func sync_audio() -> bool:
  var quiet: bool=Farm.muted or prologue
  var hold: bool=quiet or (Farm.paused and not away)
  if stream_paused!=hold:stream_paused=hold
+ if hold or away:footfalls.stop()
  if quiet or away:
   if quiet:volume_db=-80.
   brook.volume_db=-80.
@@ -59,7 +62,9 @@ func sync_audio() -> bool:
 
 func _process(delta: float) -> void:
  var away:=sync_audio()
- if stream_paused or not game._world_ready:return
+ if not game._world_ready:return
+ footfalls.tick(game,delta,away or (game.intro and game.intro.active))
+ if stream_paused:return
  var weight:=1.-exp(-delta*1.65)
  if away:
   volume_linear=lerpf(volume_linear,db_to_linear(-15.),weight)
@@ -99,6 +104,7 @@ func _process(delta: float) -> void:
  _next_call=_rng.randf_range(12.,23.) if day_call and not dawn else _rng.randf_range(6.,12.)
 
 func _exit_tree() -> void:
+ footfalls.stop()
  brook.stop()
  call_voice.stop()
 

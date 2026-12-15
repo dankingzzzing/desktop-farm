@@ -165,12 +165,15 @@ func is_puddle(point: Vector3) -> bool:
 		return a*.72+b*.28>lerpf(.96,.39,wetness)
 	return false
 
-func emit_footstep(point: Vector3) -> void:
+func emit_splash(point: Vector3) -> void:
 	var uv: Vector2=(Vector2(point.x,point.z)-Vector2(-16.5,-13.2))/Vector2(33,26.4)*1024
 	foot_ripples.emit_particle(Transform2D(0,uv),Vector2.ZERO,Color.WHITE,Color(0,0,0,1),GPUParticles2D.EMIT_FLAG_POSITION|GPUParticles2D.EMIT_FLAG_ROTATION_SCALE)
 	for i in 5:
 		splashes.emit_particle(Transform3D(Basis.IDENTITY,point+Vector3(0,.04,0)),Vector3(_rng.randf_range(-.3,.3),.7,_rng.randf_range(-.3,.3)),Color.WHITE,Color(0,0,0,1),GPUParticles3D.EMIT_FLAG_POSITION|GPUParticles3D.EMIT_FLAG_VELOCITY)
 	foot_emissions+=1
+
+func emit_footstep(point: Vector3) -> void:
+	emit_splash(point)
 	if not Farm.muted:
 		var player:=steps[_sound_index%steps.size()];_sound_index+=1;player.global_position=point
 		player.pitch_scale=_rng.randf_range(.85,1.15);player.play()

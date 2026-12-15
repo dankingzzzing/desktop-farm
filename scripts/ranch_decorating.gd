@@ -17,10 +17,12 @@ var _mask: ImageTexture
 var _background:=true
 var _lamps: Array[OmniLight3D]=[]
 var greenhouse: Node3D
+var wings:=preload("res://scripts/meadow_wings.gd").new()
 
 func setup(owner_game: Node3D) -> void:
  game=owner_game
  name="ArrangeMyRanch"
+ wings.setup(game.world)
  Farm.yard.check_space=_space
  Farm.changed.connect(refresh)
  refresh()
@@ -148,6 +150,7 @@ func refresh() -> void:
   if not first and not changed_points.is_empty():
    refresh_navigation(changed_points)
    Companion.invalidate_layout(game.world)
+  wings.sync(nodes)
  if paths or _decor_hash!=stamp:
   _decor_hash=stamp
   _update_mask()
@@ -190,8 +193,9 @@ func _update_visibility() -> void:
  var outer:=roads.get_node_or_null("Outskirts")
  if outer:outer.visible=_background
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
  if _background!=game.world.background_land.visible:_update_visibility()
+ wings.tick(delta,game.field_control,game.world.camera,_background and not game.building_editor.active)
  if _lamps.is_empty():return
  var night:=1.-smoothstep(5.5,8.,Farm.minute/60.)*(1.-smoothstep(17.,21.,Farm.minute/60.))
  for i in range(_lamps.size()-1,-1,-1):

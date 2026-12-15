@@ -34,6 +34,9 @@ var forecast: Label
 var seed_cards: Dictionary={}
 var book_tab := "animals"
 var book_key := "cow"
+var _sketches:=preload("res://scripts/field_sketchbook.gd").new()
+var _sketch_tab: Button
+var _book_hint: Label
 
 func build(owner_hud: CanvasLayer) -> void:
  hud=owner_hud;crop_keys=Farm.CROP_DATA.keys()
@@ -91,10 +94,15 @@ func build(owner_hud: CanvasLayer) -> void:
  hud.button(tabs,"动物 · %d 种"%Farm.CATALOG.size(),func():book_tab="animals";book_key="cow";_book_refresh(),"paw",Vector2(230,43))
  hud.button(tabs,"异色手帐",func():hud.actions.open_guide(),"heart",Vector2(230,43))
  hud.button(tabs,"作物 · %d种"%Farm.CROP_DATA.size(),func():book_tab="crops";book_key=Farm.selected_crop;_book_refresh(),"seed",Vector2(230,43))
+ _sketch_tab=hud.button(tabs,"溪谷写生",func():book_tab="sketches";_book_refresh(),"leaf",Vector2(230,43))
+ _sketch_tab.name="ValleySketchTab"
+ _sketch_tab.toggle_mode=true
  var content:=HBoxContainer.new();content.add_theme_constant_override("separation",20);content.size_flags_vertical=Control.SIZE_EXPAND_FILL;book.add_child(content)
  book_grid=GridContainer.new();book_grid.columns=4;book_grid.custom_minimum_size=Vector2(640,450);book_grid.add_theme_constant_override("h_separation",9);book_grid.add_theme_constant_override("v_separation",9);content.add_child(book_grid)
  book_detail=VBoxContainer.new();book_detail.custom_minimum_size=Vector2(300,450);book_detail.add_theme_constant_override("separation",13);content.add_child(book_detail)
- hud.text(book,"观察已经陪伴的动物、种过的作物与累计收获。",13,hud.MUTED)
+ book.add_child(_sketches)
+ _sketches.build(hud)
+ _book_hint=hud.text(book,"",15,hud.MUTED)
  book_panel.hide();Farm.changed.connect(refresh)
 
 func _build_field_panel() -> void:
@@ -279,6 +287,8 @@ func open_plot(i: int) -> void:
  hud.close_modals();plot_index=i;plot_panel.show();hud._modal_backdrop.show();hud.present_panel(plot_panel);refresh()
 
 func open_book(tab: String = "animals") -> void:
+ hud.root.show()
+ hud.toast.hide()
  hud.close_modals();book_tab=tab;book_key="cow" if tab=="animals" else Farm.selected_crop
  book_panel.show();hud._modal_backdrop.show();_book_refresh()
 
@@ -346,7 +356,23 @@ func _picture(parent: Node,key: String,size: int) -> void:
  image.expand_mode=TextureRect.EXPAND_IGNORE_SIZE;image.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
  image.custom_minimum_size=Vector2(size,size);parent.add_child(image)
 
+func _unhandled_key_input(event: InputEvent) -> void:
+ if not event is InputEventKey or event.keycode!=KEY_N or event.echo or not event.pressed:return
+ if event.get_modifiers_mask()!=0:return
+ var focus:=get_viewport().gui_get_focus_owner()
+ if focus is LineEdit or focus is TextEdit:return
+ if _sketches.try_sketch(hud.get_parent()):get_viewport().set_input_as_handled()
+
 func _book_refresh() -> void:
+ var drawing:=book_tab=="sketches"
+ _sketch_tab.set_pressed_no_signal(drawing)
+ book_grid.get_parent().visible=not drawing
+ _sketches.visible=drawing
+ if drawing:
+  _book_hint.text="步行时靠近野生动物按 N 写生 · 相同习性只留第一幅 · 按 Esc 返回"
+  _sketches.open_pages()
+  return
+ _book_hint.text="观察陪伴的动物、种过的作物与累计收获。步行时靠近野生动物按 N，可以留下溪谷写生。"
  _clear(book_grid);_clear(book_detail)
  var data: Dictionary=Farm.CATALOG if book_tab=="animals" else Farm.CROP_DATA
  for key in data:
