@@ -161,10 +161,10 @@ static func field_plots(section: int) -> Array[int]:
  for i in range(section*PLOTS_PER_FIELD,(section+1)*PLOTS_PER_FIELD):plots.append(i)
  return plots
 
-static func plot_scale(index: int) -> Vector2:
+static func plot_scale(_index: int) -> Vector2:
  return Vector2(.94,.90)
 
-static func plot_yaw(index: int) -> float:return 0.0
+static func plot_yaw(_index: int) -> float:return 0.0
 
 static func plot_offset(index: int,point: Vector2) -> Vector2:
  # Matches a 3D Y rotation: the 2D x/z frame has the opposite angular sign.

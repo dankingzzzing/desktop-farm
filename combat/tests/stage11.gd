@@ -44,6 +44,7 @@ func run() -> void:
 	await process_frame
 	check(app.last.map_reward == 30 and app.last.order_reward == 20 and app.ledger.data.unlocked == 2, "test order and first unlock")
 	check(app.ledger.data.stock[0] == 4 and app.ledger.data.coins == 50 and not app.farm_held, "only unused portions refunded")
+	check(app.last.consumed_counts == [1, 0, 0] and app.last.returned_counts == [4, 0, 1], "settlement reports per-recipe consumption and refunds")
 	check(app.ledger.settle(id,"defeated").outcome == "success" and app.ledger.data.coins == 50, "idempotent durable settlement")
 	app._show_result()
 	if DisplayServer.get_name() != "headless":

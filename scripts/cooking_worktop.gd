@@ -224,8 +224,8 @@ func cut_segment(ingredient: String,index: int,count: int) -> Node3D:
   cut.rotation.z=PI*.5
   cut.scale.x=flat
   if radius>.20 and ingredient in ["tomato","pumpkin","moonpumpkin","strawberry","truffle"]:
-   for seed in 6:
-    var angle:=float(seed)*TAU/6.
+   for seed_index in 6:
+    var angle:=float(seed_index)*TAU/6.
     var center:=Vector3(side*.171,cos(angle)*radius*.50*flat,sin(angle)*radius*.50)
     orb(piece,center,Vector3(.006,.022,.034),tint[2],.60).rotation.x=angle
  if index==0 and ingredient in ["tomato","pumpkin","moonpumpkin","cabbage","carrot","strawberry"]:

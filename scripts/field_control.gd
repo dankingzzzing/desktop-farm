@@ -46,8 +46,8 @@ var action_duration:=.43
 var _pending: Callable
 var _follow_y := 0.
 
-func setup(owner: Node3D) -> void:
- game=owner;world=game.world
+func setup(host: Node3D) -> void:
+ game=host;world=game.world
  name="FieldFarmer"
  riding.field=self
  avatar=Avatar.new()

@@ -157,6 +157,12 @@ func switch_weapon() -> void:
 func current_weapon_name() -> String:
 	return _equipped.weapon_name if _equipped else "训练剑"
 
+func weapon_name_at(index: int) -> String:
+	if single_weapon_loadout and index != weapon_slot:
+		return "未装备"
+	var profile_data: WeaponProfile = _weapons[index]
+	return profile_data.weapon_name if profile_data else ("训练剑" if index == weapon_slot else "未装备")
+
 func poise_for_attack() -> float:
 	var base := _swing_weapon.poise_damage if _swing_weapon else 1.0
 	var multiplier := settings.heavy_poise_multiplier if _heavy else settings.light_poise_multipliers[clampi(combo_step - 1, 0, 2)]
@@ -337,8 +343,8 @@ func _resolve_hit() -> void:
 			samples = collider.contact_points(origin)
 		var point := Vector3.INF
 		for sample in samples:
-			var offset := sample - origin
-			if offset.length_squared() > reach * reach or forward.dot(offset.normalized()) < cone:
+			var sample_offset := sample - origin
+			if sample_offset.length_squared() > reach * reach or forward.dot(sample_offset.normalized()) < cone:
 				continue
 			if space.intersect_ray(PhysicsRayQueryParameters3D.create(origin, sample, WORLD_MASK)).is_empty():
 				point = sample

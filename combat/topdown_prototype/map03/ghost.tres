@@ -1,0 +1,32 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://combat/topdown_prototype/monster_profile.gd" id="1"]
+[ext_resource type="PackedScene" path="res://combat/topdown_prototype/map03/assets/ghost.tscn" id="2"]
+[ext_resource type="Script" path="res://combat/combat_settings.gd" id="3"]
+
+[sub_resource type="Resource" id="settings"]
+script = ExtResource("3")
+chase_speed = 4.12
+patrol_speed = 1.4
+notice_distance = 9.5
+lose_distance = 15.0
+strike_distance = 1.5
+windup_time = 0.51
+recovery_time = 0.59
+monster_health = 6
+
+strike_arc_degrees = 75.0
+
+[resource]
+script = ExtResource("1")
+title = &"Ghost"
+model = ExtResource("2")
+clips = Dictionary[StringName, StringName]({&"idle": &"Idle", &"patrol": &"Walk", &"alert": &"Idle", &"chase": &"Walk", &"windup": &"Bite_Front", &"attack": &"Bite_Front", &"hit": &"HitRecieve", &"defeated": &"Death"})
+settings = SubResource("settings")
+body_height = 1.5
+body_radius = 0.40
+hurt_radius = 0.51
+hurt_height = 1.55
+hurt_center = 0.775
+contact = 0.25
+

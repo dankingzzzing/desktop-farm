@@ -22,8 +22,8 @@ func sync(farm: Node) -> bool:
  var cycle:=int(farm.day/PERIOD)*PERIOD
  if cycle<PERIOD or cycle<=int(data.get("cycle",0)):return false
  var orders: Dictionary=data.get("orders",{})
- for order in orders.values():
-  if order.state in ["unread","pending","accepted"]:order.state="expired"
+ for mail_order in orders.values():
+  if mail_order.state in ["unread","pending","accepted"]:mail_order.state="expired"
  var rng:=RandomNumberGenerator.new()
  rng.seed=hash([farm.market_seed,cycle])
  var tier:=mini(2,int(farm.recipe_book.size()/8))
@@ -83,7 +83,7 @@ func minutes_left(farm: Node,row: Dictionary) -> int:
 
 func time_left_text(farm: Node,row: Dictionary) -> String:
  var left:=minutes_left(farm,row)
- return "%d 天 %d 小时 %d 分钟"%[left/1440,left%1440/60,left%60]
+ return "%d 天 %d 小时 %d 分钟"%[int(left/1440.0),int(left%1440/60.0),left%60]
 
 func read_mail(farm: Node,id: String) -> bool:
  var row:=order(id)
@@ -135,7 +135,7 @@ func submit(farm: Node,id: String) -> bool:
  farm.message.emit("料理委托已装车 · 锁定 %d 金币"%value)
  return true
 
-func settle(farm: Node,payload: Dictionary) -> bool:
+func settle(_farm: Node,payload: Dictionary) -> bool:
  var row:=order(payload.get("dish_order_id",""))
  if row.get("state")!="shipping" or row.get("settled",false):return false
  row.state="done"

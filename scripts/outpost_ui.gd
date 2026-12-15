@@ -11,8 +11,8 @@ var _scroll: ScrollContainer
 var _notice: Label
 var _stamp:=""
 
-func build(owner: CanvasLayer) -> void:
- hud=owner
+func build(host: CanvasLayer) -> void:
+ hud=host
  panel=hud.panel(hud.root,Vector2(870,535))
  panel.name="OutpostManagement"
  panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
@@ -73,11 +73,11 @@ func refresh(force: bool=false) -> void:
  if not panel.visible:return
  var spec: Dictionary=Layout.OUTPOSTS[_site]
  var rule: Dictionary=Farm.outposts.REQUIREMENTS[_site]
- var open: bool=Farm.outposts.is_developed(_site)
+ var is_open: bool=Farm.outposts.is_developed(_site)
  var matching: Array=Farm.animals.filter(func(animal):return animal.type==spec.animal)
  var herd: Array=matching.map(func(animal):return [animal.id,animal.name,animal.get("outpost","")])
  var resources: Array=rule.cargo.keys().map(func(item):return Farm.inventory.get(item,0))
- var revision:=JSON.stringify([_site,open,Farm.outposts.developed_count(),herd,resources,Farm.coins,Farm.paused,Farm.outposts.meets_story(_site),Farm.habitat_count(spec.animal)])
+ var revision:=JSON.stringify([_site,is_open,Farm.outposts.developed_count(),herd,resources,Farm.coins,Farm.paused,Farm.outposts.meets_story(_site),Farm.habitat_count(spec.animal)])
  if not force and revision==_stamp:return
  _stamp=revision
  for id in _tabs:
@@ -96,7 +96,7 @@ func refresh(force: bool=false) -> void:
  if hud.get_parent().world.buildings.displacement(_site)==Vector3.ZERO:_text(_details,spec.location,16,Color("5d7160"))
  var species: String=Farm.CATALOG[spec.animal].name
  _text(_details,"可安置 %d 只%s，使用牧场共用的牧草和清水。"%[Layout.OUTPOST_CAPACITY,species],16)
- if not open:
+ if not is_open:
   _show_requirements(rule)
   return
  _show_residents(matching)

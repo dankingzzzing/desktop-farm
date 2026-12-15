@@ -16,11 +16,11 @@ func _ready() -> void:
 
 func _turn(skeleton: Skeleton3D,index: int,current: Vector3,direction: Vector3,limit: float) -> void:
  if current.length_squared()<.00001 or direction.length_squared()<.00001:return
- var rotation:=Quaternion(current.normalized(),direction.normalized())
- var angle:=rotation.get_angle()
- if angle>limit:rotation=Quaternion.IDENTITY.slerp(rotation,limit/angle)
+ var turn_quat:=Quaternion(current.normalized(),direction.normalized())
+ var angle:=turn_quat.get_angle()
+ if angle>limit:turn_quat=Quaternion.IDENTITY.slerp(turn_quat,limit/angle)
  var pose:=skeleton.get_bone_global_pose(index)
- pose.basis=Basis(rotation)*pose.basis
+ pose.basis=Basis(turn_quat)*pose.basis
  skeleton.set_bone_global_pose(index,pose)
 
 func _process_modification_with_delta(_delta: float) -> void:

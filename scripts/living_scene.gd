@@ -69,7 +69,7 @@ func _build_bedding(zone: String) -> void:
  if zone!="pigs":
   for bundle in (6 if zone=="poultry" else 10):
    var side=-1. if bundle%2 else 1.
-   var centre=Vector3(side*(width*.5-.18),0.,.30+float(bundle/2)/5.*depth*.73)
+   var centre=Vector3(side*(width*.5-.18),0.,.30+float(int(bundle/2.0))/5.*depth*.73)
    if zone=="poultry":centre.z=maxf(.9,centre.z)
    var angle=side*1.2+rng.randf_range(-.4,.4)
    for strand in 18:

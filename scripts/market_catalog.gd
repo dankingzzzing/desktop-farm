@@ -10,8 +10,8 @@ const GROUPS=[
  {"id":"goods","name":"牧场物产","caption":"柔软与惊喜","icon":"wool","keys":["wool","treasure","heart"]}
 ]
 static func group_for(key: String) -> String:
- for group in GROUPS:
-  if key in group["keys"]:return group["id"]
+ for catalog_group in GROUPS:
+  if key in catalog_group["keys"]:return catalog_group["id"]
  return "goods"
 static func group(id: String) -> Dictionary:
  for item in GROUPS:

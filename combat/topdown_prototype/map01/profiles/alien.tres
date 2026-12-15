@@ -1,0 +1,23 @@
+[gd_resource type="Resource" format=3]
+[ext_resource type="Script" path="res://combat/topdown_prototype/monster_profile.gd" id="1"]
+[ext_resource type="PackedScene" path="res://combat/topdown_prototype/map01/assets/alien.tscn" id="2"]
+[ext_resource type="Script" path="res://combat/combat_settings.gd" id="3"]
+[sub_resource type="Resource" id="settings"]
+script = ExtResource("3")
+chase_speed = 3.25
+strike_distance = 1.5
+windup_time = 0.55
+recovery_time = 0.80
+monster_health = 4
+[resource]
+script = ExtResource("1")
+title = &"Alien"
+model = ExtResource("2")
+clips = Dictionary[StringName, StringName]({&"idle": &"Idle", &"patrol": &"Walk", &"alert": &"Idle", &"chase": &"Walk", &"windup": &"Bite_Front", &"attack": &"Bite_Front", &"hit": &"HitRecieve", &"defeated": &"Death"})
+settings = SubResource("settings")
+body_height = 1.45
+body_radius = 0.43
+hurt_radius = 0.43
+hurt_height = 1.45
+hurt_center = 0.725
+contact = 0.2916666667

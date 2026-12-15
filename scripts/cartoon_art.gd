@@ -47,8 +47,8 @@ static func texture(key: String) -> Texture2D:
   if CRAYON.has(animal_key):
    if _cache.has(key):return _cache[key]
    var sheet: Texture2D=load("res://assets/ui/crayon/animal_atlas.png")
-   var texture:=AtlasTexture.new();texture.atlas=sheet;var tile:=Vector2(sheet.get_size())/4.;var index:=CRAYON.find(animal_key)
-   texture.region=Rect2(Vector2(index%4,index/4)*tile,tile);texture.filter_clip=true;_cache[key]=texture;return texture
+   var tile_texture:=AtlasTexture.new();tile_texture.atlas=sheet;var tile:=Vector2(sheet.get_size())/4.;var index:=CRAYON.find(animal_key)
+   tile_texture.region=Rect2(Vector2(index%4,int(index/4.0))*tile,tile);tile_texture.filter_clip=true;_cache[key]=tile_texture;return tile_texture
  if _cache.has(key):return _cache[key]
  var path: String="res://assets/ui/cartoon/%s.png"%key
  if not ResourceLoader.exists(path):

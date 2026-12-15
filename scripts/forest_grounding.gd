@@ -40,7 +40,7 @@ func _ready() -> void:
    var arrays: Array=node.mesh.surface_get_arrays(surface)
    var vertices: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
    var ids: PackedInt32Array=arrays[Mesh.ARRAY_BONES];var weights: PackedFloat32Array=arrays[Mesh.ARRAY_WEIGHTS]
-   var count:=ids.size()/vertices.size()
+   var count:=int(float(ids.size())/vertices.size())
    for i in vertices.size():
     var p:=vertices[i]
     if p.y>box.position.y+box.size.y*.13 or seen.has(p):continue

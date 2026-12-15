@@ -372,20 +372,20 @@ func update(current: Methods) -> void:
   steaks.get_node("FaceA").visible=current.cooked.x>.37
   steaks.get_node("FaceB").visible=current.cooked.y>.37
 
-static func steak_piece(table: Worktop) -> Node3D:
- var piece:=table.holder(Vector3.ZERO)
- table._mesh(piece,_steak_cut(),Vector3.ZERO,Color("a95042"),.50)
+static func steak_piece(work_surface: Worktop) -> Node3D:
+ var piece:=work_surface.holder(Vector3.ZERO)
+ work_surface._mesh(piece,_steak_cut(),Vector3.ZERO,Color("a95042"),.50)
  for i in 7:
   var at:=Vector3(-.36+i*.111,.012,.246+sin(i*.57)*.043)
-  table.orb(piece,at,Vector3(.102,.083,.064),Color("e2b790"),.52)
+  work_surface.orb(piece,at,Vector3(.102,.083,.064),Color("e2b790"),.52)
  for i in 3:
-  table.orb(piece,Vector3(.27-i*.22,.115,-.128+sin(i*.8)*.077),Vector3(.087,.005,.011),Color("db9d84")).rotation.y=.43+i*.16
+  work_surface.orb(piece,Vector3(.27-i*.22,.115,-.128+sin(i*.8)*.077),Vector3(.087,.005,.011),Color("db9d84")).rotation.y=.43+i*.16
  for side in [-1,1]:
-  var face:=table.holder(Vector3.ZERO,piece)
+  var face:=work_surface.holder(Vector3.ZERO,piece)
   face.name="FaceA" if side==1 else "FaceB"
   for i in 5:
    var y: float=side*.118
-   table.box(face,Vector3((i-2)*.166,y,0),Vector3(.036,.012,.43-absf(i-2)*.023),Color("5d352b"),.61).rotation.y=-.31
+   work_surface.box(face,Vector3((i-2)*.166,y,0),Vector3(.036,.012,.43-absf(i-2)*.023),Color("5d352b"),.61).rotation.y=-.31
   face.hide()
  return piece
 
@@ -410,54 +410,54 @@ static func _steak_edge(angle: float) -> Vector3:
  var curve:=1.+.14*sin(angle*3.+.42)+.055*sin(angle*5.)
  return Vector3(.58*cos(angle)*curve,0.,.34*sin(angle)*curve)
 
-static func fish_piece(table: Worktop,method: String,ready: bool) -> Node3D:
- var piece:=table.holder(Vector3.ZERO)
+static func fish_piece(work_surface: Worktop,method: String,ready: bool) -> Node3D:
+ var piece:=work_surface.holder(Vector3.ZERO)
  if method=="steam":
   var skin:=Color("a6aaa0") if ready else Color("8aa0a1")
-  table.orb(piece,Vector3(.03,.112,0),Vector3(.48,.124,.222),skin,.43)
-  table.orb(piece,Vector3(.16,.115,0),Vector3(.39,.108,.196),skin.lightened(.14),.38)
+  work_surface.orb(piece,Vector3(.03,.112,0),Vector3(.48,.124,.222),skin,.43)
+  work_surface.orb(piece,Vector3(.16,.115,0),Vector3(.39,.108,.196),skin.lightened(.14),.38)
   for side in [-1,1]:
-   var tail:=table.orb(piece,Vector3(-.465,.096,.076*side),Vector3(.184,.045,.068),skin.darkened(.16),.49)
+   var tail:=work_surface.orb(piece,Vector3(-.465,.096,.076*side),Vector3(.184,.045,.068),skin.darkened(.16),.49)
    tail.rotation.y=side*.49
-  table.orb(piece,Vector3(.343,.205,.021),Vector3(.027,.012,.031),Color("363f37"))
+  work_surface.orb(piece,Vector3(.343,.205,.021),Vector3(.027,.012,.031),Color("363f37"))
   for i in 3:
-   var dish_mark:=table.box(piece,Vector3(-.17+i*.118,.227,0),Vector3(.025,.009,.169),skin.darkened(.19))
+   var dish_mark:=work_surface.box(piece,Vector3(-.17+i*.118,.227,0),Vector3(.025,.009,.169),skin.darkened(.19))
    dish_mark.rotation.y=-.43
-   if ready:table.herb(piece,Vector3(-.12+i*.13,.236,.033*(i-1)),i*.69,.37)
+   if ready:work_surface.herb(piece,Vector3(-.12+i*.13,.236,.033*(i-1)),i*.69,.37)
  else:
   var crust:=Color("c17b36") if ready else Color("e3bb80")
   for group in 2:
    var at:=Vector3(.09*group-.03,.106,(group-.5)*.28)
-   table.orb(piece,at,Vector3(.369,.11,.134),crust,.67).rotation.y=-.28+.43*group
+   work_surface.orb(piece,at,Vector3(.369,.11,.134),crust,.67).rotation.y=-.28+.43*group
    for grain in 10:
     var x: float=-.255+(grain%5)*.109
     var z: float=(grain/5.-.5)*.093
     var tone:=crust.lightened(.07+.11*sin(grain*1.52))
-    table.orb(piece,at+Vector3(x,.087,z),Vector3(.037,.019,.036),tone,.72)
+    work_surface.orb(piece,at+Vector3(x,.087,z),Vector3(.037,.019,.036),tone,.72)
  return piece
 
-static func serve(table: Worktop,at: Vector3,method: String) -> void:
+static func serve(work_surface: Worktop,at: Vector3,method: String) -> void:
  match method:
   "steam":
-   table.vessel(at,1.58,BAMBOO,false,Color("ba935e"))
+   work_surface.vessel(at,1.58,BAMBOO,false,Color("ba935e"))
    for i in 11:
     var x: float=(i-5)*.221
-    table.box(table.world,at+Vector3(x,.069,0),Vector3(.187,.018,sqrt(1.27*1.27-x*x)*2.),BAMBOO.darkened(.12+(i%3)*.03))
+    work_surface.box(work_surface.world,at+Vector3(x,.069,0),Vector3(.187,.018,sqrt(1.27*1.27-x*x)*2.),BAMBOO.darkened(.12+(i%3)*.03))
   "oven","fry":
    var tint:=Color("718991") if method=="oven" else Color("ae8b5c")
-   table.box(table.world,at+Vector3.UP*.029,Vector3(2.95,.067,2.35),tint)
-   table.box(table.world,at+Vector3.UP*.071,Vector3(2.73,.029,2.14),Color("e8d9be"))
+   work_surface.box(work_surface.world,at+Vector3.UP*.029,Vector3(2.95,.067,2.35),tint)
+   work_surface.box(work_surface.world,at+Vector3.UP*.071,Vector3(2.73,.029,2.14),Color("e8d9be"))
    for side in [-1,1]:
-    table.box(table.world,at+Vector3(side*1.443,.148,0),Vector3(.094,.27,2.37),tint)
-    table.box(table.world,at+Vector3(0,.148,side*1.147),Vector3(2.91,.27,.093),tint)
+    work_surface.box(work_surface.world,at+Vector3(side*1.443,.148,0),Vector3(.094,.27,2.37),tint)
+    work_surface.box(work_surface.world,at+Vector3(0,.148,side*1.147),Vector3(2.91,.27,.093),tint)
     if method=="fry":
-     for i in 12:table.box(table.world,at+Vector3((i-5.5)*.229,.23,side*1.15),Vector3(.043,.143,.105),BRASS)
-  "pan":table.asset(PLATE,table.world,at,Vector3(3.48,1.55,2.88))
+     for i in 12:work_surface.box(work_surface.world,at+Vector3((i-5.5)*.229,.23,side*1.15),Vector3(.043,.143,.105),BRASS)
+  "pan":work_surface.asset(PLATE,work_surface.world,at,Vector3(3.48,1.55,2.88))
   "pot":
-   table.vessel(at,1.52,Color("8b9e83"),true)
-   table.cylinder(table.world,at+Vector3.UP*.097,1.05,1.05,.018,Color("cf9a57"),.30)
-  "mix":table.asset(BOWL,table.world,at,Vector3(3.44,.99,3.44))
-  _:table.vessel(at,1.61,Color("72958a"),false)
+   work_surface.vessel(at,1.52,Color("8b9e83"),true)
+   work_surface.cylinder(work_surface.world,at+Vector3.UP*.097,1.05,1.05,.018,Color("cf9a57"),.30)
+  "mix":work_surface.asset(BOWL,work_surface.world,at,Vector3(3.44,.99,3.44))
+  _:work_surface.vessel(at,1.61,Color("72958a"),false)
 
 static func serving_area(method: String) -> Vector2:
  match method:

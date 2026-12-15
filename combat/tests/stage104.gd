@@ -71,7 +71,8 @@ func run() -> void:
 		var enemy = map._spawn(map.config.default_enemy, actor.global_position + Vector3(0, 0, -3.2))
 		enemy.apply_damage(1)
 		var readout = enemy.get_children().filter(func(child): return child.get_script() == map.Readout)[0]
-		check(readout.bar.visible and readout.bar.text.contains("□"), "ordinary enemy displays remaining health")
+		await ticks(2)
+		check(readout.bar.visible and readout.bar.target < 1.0, "ordinary enemy displays remaining health")
 		check(map.get_children().any(func(child): return child.has_meta(&"expedition_damage")), "floating damage is present")
 		for frame in 3: await RenderingServer.frame_post_draw
 		check(root.get_texture().get_image().save_png(root.get_node("Farm").save_dir.path_join("ordinary_hit.png")) == OK, "hit feedback capture")

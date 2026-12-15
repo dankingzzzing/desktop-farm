@@ -5,6 +5,7 @@ enum Stage { LETTER, PREPARE, SHIPPING, REPLY, BRIDGE, RUINS, STUDY, PIE, FORGE,
 const CHAPTER_TITLES := ["四百年没吃饭","旧桥拦车","古印下的封印","一份安全的晚饭","月心的封印","仍有晚饭"]
 const SAVE_KEY := "moon_story"
 const DELIVERY_ID := "moon_first_dinner"
+const SAFE_DELIVERY_ID := "moon_safe_dinner"
 const DAILY_ID := "moon_daily_dinner"
 const RECIPE := "tomato_eggs"
 const SAFE_MEAL := "moon_pie"
@@ -32,6 +33,7 @@ func setup(farm: Node) -> void:
  farm.progress_data[SAVE_KEY] = {
   "stage":phase,
   "supplies_claimed":bool(data.get("supplies_claimed",false)),
+  "water_route_open":bool(data.get("water_route_open",false)),
   "sample_step":clampi(_number(data,"sample_step",0),0,SAMPLE_ACTIONS.size()),
   "daily_dispatched":_number(data,"daily_dispatched",-1),
   "daily_paid":_number(data,"daily_paid",-1)
@@ -82,7 +84,7 @@ func cooking_meal(farm: Node) -> bool:
 
 func needs_meal(farm: Node) -> bool:
  var phase := stage(farm)
- return phase in [Stage.PREPARE,Stage.PIE] or (phase == Stage.EPILOGUE and not sent_today(farm))
+ return phase == Stage.PREPARE or (phase == Stage.PIE and water_route_open(farm) and farm.delivery.get("moon_order_id") != SAFE_DELIVERY_ID) or (phase == Stage.EPILOGUE and not sent_today(farm))
 
 func can_cook(farm: Node) -> bool:
  return needs_meal(farm) and not farm.paused and farm.kitchen_data.is_empty() and not meal_ready(farm) and _has_goods(farm,ingredients(farm))
@@ -91,7 +93,7 @@ func can_claim_supplies(farm: Node) -> bool:
  return stage(farm) == Stage.PREPARE and not bool(_state(farm).get("supplies_claimed",false)) and not cooking_meal(farm) and not meal_ready(farm) and not _has_goods(farm,ingredients(farm))
 
 func is_shipment(payload: Dictionary) -> bool:
- return payload.get("moon_order_id","") in [DELIVERY_ID,DAILY_ID]
+ return payload.get("moon_order_id","") in [DELIVERY_ID,DAILY_ID,SAFE_DELIVERY_ID]
 
 func sent_today(farm: Node) -> bool:
  return int(_state(farm).get("daily_dispatched",-1)) >= farm.day
@@ -101,7 +103,7 @@ func paid_today(farm: Node) -> bool:
 
 func can_dispatch(farm: Node) -> bool:
  var phase := stage(farm)
- var has_order := phase == Stage.PREPARE or (phase == Stage.EPILOGUE and not sent_today(farm))
+ var has_order := phase == Stage.PREPARE or (phase == Stage.PIE and water_route_open(farm)) or (phase == Stage.EPILOGUE and not sent_today(farm))
  return has_order and not farm.paused and farm.delivery.is_empty() and meal_ready(farm)
 
 func _save_state(farm: Node,next: Dictionary) -> bool:
@@ -148,10 +150,13 @@ func dispatch(farm: Node) -> bool:
  var recipe := current_recipe(farm)
  if farm.lots.take(recipe,1,1,"",false,true).is_empty():return false
  var daily := stage(farm) == Stage.EPILOGUE
+ var safe := stage(farm) == Stage.PIE
+ var order_id := SAFE_DELIVERY_ID if safe else (DAILY_ID if daily else DELIVERY_ID)
+ var value := int(ROUTES["escort"]["reward"]) if safe else (DAILY_REWARD if daily else REWARD)
  var next := _state(farm).duplicate()
  if daily:next["daily_dispatched"] = farm.day
- else:next["stage"] = Stage.SHIPPING
- farm.delivery = {"moon_order_id":DAILY_ID if daily else DELIVERY_ID,"value":DAILY_REWARD if daily else REWARD,
+ elif not safe:next["stage"] = Stage.SHIPPING
+ farm.delivery = {"moon_order_id":order_id,"value":value,
   "seconds":DELIVERY_SECONDS,"cargo":{recipe:1},"quote_day":farm.day}
  if not _save_state(farm,next):
   farm.inventory = previous_inventory
@@ -160,7 +165,7 @@ func dispatch(farm: Node) -> bool:
   farm.message.emit("存档失败，做好的菜还在仓库。")
   return false
  farm.changed.emit()
- farm.message.emit("月亮的晚饭装车了" if daily else "第一份晚饭装车了 · 等月亮的回信")
+ farm.message.emit("月亮的晚饭装车了" if daily or safe else "第一份晚饭装车了 · 等月亮的回信")
  return true
 
 func settle(farm: Node,payload: Dictionary) -> void:
@@ -170,6 +175,9 @@ func settle(farm: Node,payload: Dictionary) -> void:
  if payload.get("moon_order_id") == DELIVERY_ID and phase == Stage.SHIPPING:
   next["stage"] = Stage.REPLY
   payment = REWARD
+ elif payload.get("moon_order_id") == SAFE_DELIVERY_ID and phase == Stage.PIE and water_route_open(farm):
+  next["stage"] = Stage.FORGE
+  payment = int(ROUTES["escort"]["reward"])
  elif payload.get("moon_order_id") == DAILY_ID and phase == Stage.EPILOGUE:
   var quoted_day := _number(payload,"quote_day",-1)
   if quoted_day >= 1 and quoted_day == int(next.get("daily_dispatched",-1)) and quoted_day > int(next.get("daily_paid",-1)):
@@ -201,6 +209,24 @@ func destination(farm: Node) -> String:
  for route in ROUTES:
   if int(ROUTES[route]["stage"]) == stage(farm):return route
  return ""
+
+func water_route_open(farm: Node) -> bool:
+ return bool(_state(farm).get("water_route_open",false))
+
+func can_story_travel(farm: Node, route: String) -> bool:
+ return not farm.paused and farm.delivery.is_empty() and _story_route_available(farm,route)
+
+func _story_route_available(farm: Node, route: String) -> bool:
+ return route in ["bridge","ruins","escort"] and route == destination(farm) and (route != "escort" or not water_route_open(farm))
+
+func finish_story_expedition(farm: Node, route: String) -> bool:
+ if not _story_route_available(farm,route):return false
+ if route != "escort":return finish_route(farm,route)
+ var next := _state(farm).duplicate()
+ next["water_route_open"] = true
+ if not _save_state(farm,next):return false
+ farm.changed.emit()
+ return true
 
 func can_travel(farm: Node,route: String) -> bool:
  return route not in ["","forge"] and route == destination(farm) and not farm.paused and farm.delivery.is_empty() and (route != "escort" or meal_ready(farm))
@@ -286,7 +312,7 @@ func journal_entry(farm: Node,index: int) -> Dictionary:
    }
   1:
    return {
-    "steps":[["乘皮卡前往旧桥，击退守卫后靠近收起古印。",phase>=Stage.RUINS]],
+    "steps":[["调查检查站的扣货单和防御日志，再从传送门撤离。",phase>=Stage.RUINS]],
     "reward":"%d 金币、古印，开放封印遗迹。"%int(ROUTES.bridge.reward)
    }
   2:
@@ -307,8 +333,9 @@ func journal_entry(farm: Node,index: int) -> Dictionary:
    var prepared: bool=phase>=Stage.FORGE or (phase==Stage.PIE and meal_ready(farm))
    return {
     "steps":[
-     [_cooking_goal(farm,SAFE_MEAL),prepared],
-     ["击退运输路上的影子，陪皮卡走到传送门并交付蜜派。",phase>=Stage.FORGE]
+     ["恢复溪谷水车和运输节点，从传送门撤离。",water_route_open(farm) or phase>=Stage.FORGE],
+     [_cooking_goal(farm,SAFE_MEAL),prepared or farm.delivery.get("moon_order_id")==SAFE_DELIVERY_ID],
+     ["在信箱将蜜派装车，送给月亮。",phase>=Stage.FORGE]
     ],
     "reward":"%d 金币，开放铸剑工坊的封印委托。"%int(ROUTES.escort.reward)
    }

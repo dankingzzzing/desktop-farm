@@ -39,8 +39,8 @@ var ground_root: Node3D
 var _cache: Dictionary = {}
 var _materials: Dictionary = {}
 var _clock: float = 0.0
-var _last_daylight: float = -1.0
-var _lighting_stamp=""
+
+
 var _lighting_key: float = -1.0
 var _land_animals: Array = []
 var _wind_key: float = -1.0
@@ -307,8 +307,8 @@ func _unleveled_height(x: float,z: float) -> float:
  var base := sin(x*.23+z*.12)*.19 + cos(z*.34-x*.09)*.14
  base+=Stream.valley_hills(Vector2(x,z))
  for ledge in [Vector4(-16.4,-18.50,.80,.35),Vector4(-17.0,-19.25,.70,.24),Vector4(-15.5,-18.9,.60,.20)]:
-  var r: float=Vector2(x-ledge.x,z-ledge.y).length()/ledge.z
-  if r<1.8:base+=exp(-pow(r,4.0))*ledge.w
+  var ledge_distance: float=Vector2(x-ledge.x,z-ledge.y).length()/ledge.z
+  if ledge_distance<1.8:base+=exp(-pow(ledge_distance,4.0))*ledge.w
  base += exp(-pow((x+4.8)/4.4,2)-pow((z-2.5)/3.8,2))*.44
  base += exp(-pow((x-5.0)/4.5,2)-pow((z+3.1)/4.3,2))*.38
  base += exp(-pow((x+10.0)/5.0,2)-pow((z+6.5)/4.4,2))*.65
@@ -708,7 +708,7 @@ func _terrain() -> void:
  for node in background_land.get_children():
   if String(node.name).begins_with("LandscapeCutEarthEdge_"):node.hide()
 
-func _ribbon(points: Array,width: float,mat: Material,y_offset: float = .025) -> void:
+func _ribbon(points: Array,width: float,_mat: Material,_y_offset: float = .025) -> void:
  var curve := Curve3D.new()
  for i in points.size():
   var p: Vector2 = points[i]
@@ -778,9 +778,9 @@ func _road_verges() -> void:
      p += Vector2(rng.randf_range(-.027,.027),rng.randf_range(-.027,.027))
      if float(section[1])<.7 and rng.randf()<.38:continue
      var scale_value := rng.randf_range(.48,1.02) if float(section[1])>.7 else rng.randf_range(.43,.72)
-     var basis := Basis(Vector3.UP,rng.randf_range(-PI,PI))*Basis.from_scale(Vector3(scale_value,rng.randf_range(.55,.82),scale_value*rng.randf_range(.78,1.05)))
+     var tree_basis := Basis(Vector3.UP,rng.randf_range(-PI,PI))*Basis.from_scale(Vector3(scale_value,rng.randf_range(.55,.82),scale_value*rng.randf_range(.78,1.05)))
      var group: Array=garden_groups if Layout.FARM_RECT.has_point(p) else groups
-     group[rng.randi_range(0,2)].append(Transform3D(basis,ground_position(p)-Vector3(0,.014,0)))
+     group[rng.randi_range(0,2)].append(Transform3D(tree_basis,ground_position(p)-Vector3(0,.014,0)))
  for i in 3:
   var template: Node3D = load("res://assets/environment/verge_pebble_%d.glb"%i).instantiate()
   _verge_meshes(template,Transform3D.IDENTITY,groups[i],i)
@@ -792,8 +792,8 @@ func _verge_meshes(node: Node3D,t: Transform3D,transforms: Array,index: int,buil
  if node is MeshInstance3D:
   var data: Array[Transform3D] = []
   for item in transforms:data.append(item*current)
-  var material: Material = node.mesh.surface_get_material(0)
-  var stones := _instances(data,node.mesh,material)
+  var surface_mat: Material = node.mesh.surface_get_material(0)
+  var stones := _instances(data,node.mesh,surface_mat)
   stones.name = "RoadEdgePebbles_%d"%index
   stones.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
   buildings.track(building,stones)
@@ -998,10 +998,10 @@ func _animal_floor_at_home(type: String,x: float,z: float,life_scale: float) -> 
  if Layout.OUTPOSTS.has(zone):
   var rect:=Layout.outpost_shelter(zone)
   var anchor: Vector2=Layout.OUTPOSTS[zone].shelter
-  var floor:=height_at(anchor.x,anchor.y)+.12
-  if rect.has_point(Vector2(x,z)):return floor
+  var floor_y:=height_at(anchor.x,anchor.y)+.12
+  if rect.has_point(Vector2(x,z)):return floor_y
   if x>rect.position.x+.18 and x<rect.end.x-.18 and z>=rect.end.y and z<rect.end.y+.55:
-   return lerpf(floor,height_at(x,z),smoothstep(0.,.55,z-rect.end.y))
+   return lerpf(floor_y,height_at(x,z),smoothstep(0.,.55,z-rect.end.y))
  if Layout.SHELTERS.has(zone):
   var data: Dictionary=Layout.SHELTERS[zone]
   var a: Vector2=data["position"]
@@ -1589,8 +1589,8 @@ func plot_position(i: int) -> Vector3:
   _plot_positions.append(ground_position(Layout.plot_center(_plot_positions.size())))
  return _plot_positions[i]+buildings.displacement(Layout.field_building(Layout.field_for_plot(i)))
 
-func _bake_mesh(node: Node3D,transform: Transform3D = Transform3D.IDENTITY) -> Mesh:
- var acc := transform*node.transform
+func _bake_mesh(node: Node3D,parent_transform: Transform3D = Transform3D.IDENTITY) -> Mesh:
+ var acc := parent_transform*node.transform
  if node is MeshInstance3D:
   var st := SurfaceTool.new()
   st.append_from(node.mesh,0,acc)
@@ -1781,12 +1781,12 @@ func _decorations() -> void:
   model("night_lantern",Vector3(p.x,h+.89,p.y),.75,0.,lamps)
   var light=OmniLight3D.new();lamps.add_child(light);light.position=Vector3(p.x,h+1.06,p.y);light.omni_range=2.9;light.light_color=Color("ffca78");windows.append(light)
  decoration_nodes["lanterns"] = lamps
- var garden := Node3D.new()
- add_child(garden)
+ var garden_root := Node3D.new()
+ add_child(garden_root)
  for i in 11:
   var p := Vector2(-4.8+i*.9,8.8+sin(i)*.45)
-  if not Rect2(Layout.PICKUP-Vector2(1.5,2.05),Vector2(3.,4.1)).has_point(p) and not _path_mask.has(Vector2i(floori(p.x/.16),floori(p.y/.16))):model("flowers",Vector3(p.x,height_at(p.x,p.y),p.y),1.05,i*.7,garden)
- decoration_nodes["garden"] = garden
+  if not Rect2(Layout.PICKUP-Vector2(1.5,2.05),Vector2(3.,4.1)).has_point(p) and not _path_mask.has(Vector2i(floori(p.x/.16),floori(p.y/.16))):model("flowers",Vector3(p.x,height_at(p.x,p.y),p.y),1.05,i*.7,garden_root)
+ decoration_nodes["garden"] = garden_root
 
 func set_wilds_visible(enabled: bool) -> void:
  for node in expansion_nodes:

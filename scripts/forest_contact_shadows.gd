@@ -17,6 +17,6 @@ func _process(_delta: float) -> void:
   var forward:=Vector3(sin(a["facing"]),0,cos(a["facing"]))
   p-=forward*.08;p.y=world.height_at(p.x,p.z)+.015
   var normal: Vector3=world.meadow_normal(p.x,p.z)
-  var basis:=Basis(Quaternion(Vector3.UP,normal))*Basis(Vector3.UP,a["facing"])
-  basis=basis.scaled(Vector3(float(a["radius"])*1.8,1.,(float(a["radius"])+float(a["half_length"]))*1.55))
-  multimesh.set_instance_transform(i,Transform3D(basis,p))
+  var shadow_basis:=Basis(Quaternion(Vector3.UP,normal))*Basis(Vector3.UP,a["facing"])
+  shadow_basis=shadow_basis.scaled(Vector3(float(a["radius"])*1.8,1.,(float(a["radius"])+float(a["half_length"]))*1.55))
+  multimesh.set_instance_transform(i,Transform3D(shadow_basis,p))

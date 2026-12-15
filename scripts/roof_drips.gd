@@ -43,8 +43,8 @@ func setup(land: Node3D,splashes: GPUParticles3D) -> void:
   _edge(mill.global_transform*Vector3(cos(a),5.975,sin(a)),mill.global_transform*Vector3(cos(b),5.975,sin(b)),"windmill")
 
 func _roof(node: Node3D,size: Vector3,centre_z: float,role: String) -> void:
- for sign in [-1,1]:
-  var x: float=sign*(size.x*.5+.035)
+ for side_sign in [-1,1]:
+  var x: float=side_sign*(size.x*.5+.035)
   _edge(node.global_transform*Vector3(x,size.z,centre_z-size.y*.5+.04),node.global_transform*Vector3(x,size.z,centre_z+size.y*.5-.04),role)
 
 func _edge(a: Vector3,b: Vector3,role: String) -> void:

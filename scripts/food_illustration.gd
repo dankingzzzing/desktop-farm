@@ -59,7 +59,7 @@ static func failed_dish() -> Texture2D:
    var dx=(x-13.5)/11.;var dy=(y-13.)/7.
    if dx*dx+dy*dy>1. and y<15:continue
    if y>=15 and absf(dx)>.95-(y-15)*.075:continue
-   var color=palette[posmod((x/3)*7+(y/3)*13,6)] if y<17 else Color("c5b89a")
+   var color=palette[posmod(int(x/3.0)*7+int(y/3.0)*13,6)] if y<17 else Color("c5b89a")
    image.set_pixel(x,y,color)
  for x in range(6,22):image.set_pixel(x,22,Color("8e856f"))
  return ImageTexture.create_from_image(image)

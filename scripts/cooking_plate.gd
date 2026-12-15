@@ -124,8 +124,8 @@ func _gui_input(event: InputEvent) -> void:
    elif held>=0:_drop(event.position)
    accept_event()
  elif event is InputEventMouseMotion and held>=0:
-  var position: Vector3=worktop.surface(event.position,.62)
-  dishes[held].position=Vector3(clampf(position.x,-3.8,4.),.62,clampf(position.z,-1.4,2.4))
+  var surface_point: Vector3=worktop.surface(event.position,.62)
+  dishes[held].position=Vector3(clampf(surface_point.x,-3.8,4.),.62,clampf(surface_point.z,-1.4,2.4))
   accept_event()
  queue_redraw()
 
@@ -198,10 +198,10 @@ func _draw() -> void:
  draw_string(font,Vector2(25,35),"已摆放 %d / %d    %.0f 秒"%[landed.size(),items.size(),maxf(0.,LIMIT-elapsed)],HORIZONTAL_ALIGNMENT_LEFT,-1,17,INK)
  if not is_processing():return
  for i in layout.size():
-  var target: Vector2=worktop.screen(layout[i]+Vector3.UP*.010)
+  var target_pixel: Vector2=worktop.screen(layout[i]+Vector3.UP*.010)
   var covered:=false
   for pos in landed.values():
    if layout[i].distance_to(pos)<.39:covered=true
   if covered:continue
-  draw_circle(target,16.,Color("c5d8a971"),true,-1.,true)
-  draw_arc(target,16.,0.,TAU,32,Color("88a375"),2.,true)
+  draw_circle(target_pixel,16.,Color("c5d8a971"),true,-1.,true)
+  draw_arc(target_pixel,16.,0.,TAU,32,Color("88a375"),2.,true)

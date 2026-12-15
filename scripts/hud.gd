@@ -238,10 +238,10 @@ func text(parent: Node,value: String,size: int = 16,color: Color = INK) -> Label
  parent.add_child(l)
  return l
 
-func icon(parent: Node,name: String,size: int = 28) -> TextureRect:
+func icon(parent: Node,icon_name: String,size: int = 28) -> TextureRect:
  var t := TextureRect.new()
  t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
- t.texture = Cartoon.texture(name)
+ t.texture = Cartoon.texture(icon_name)
  t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
  t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
  t.custom_minimum_size = Vector2(size,size)
@@ -412,9 +412,9 @@ func _animal_card() -> void:
  var v:=VBoxContainer.new();v.custom_minimum_size.x=276;v.size_flags_horizontal=Control.SIZE_EXPAND_FILL;v.add_theme_constant_override("separation",10);scroll.add_child(v)
  var top:=HBoxContainer.new();top.add_theme_constant_override("separation",9);v.add_child(top)
  animal_portrait=icon(top,"animal_cow",80);animal_portrait.size_flags_vertical=Control.SIZE_SHRINK_CENTER
- var name:=VBoxContainer.new();name.size_flags_horizontal=Control.SIZE_EXPAND_FILL;top.add_child(name)
- animal_title=text(name,"奶牛",24);animal_nickname=text(name,"名字：牛奶糖",13,MUTED)
- button(name,"改昵称",func():actions.open_rename(selected_id),"",Vector2(100,30))
+ var name_column:=VBoxContainer.new();name_column.size_flags_horizontal=Control.SIZE_EXPAND_FILL;top.add_child(name_column)
+ animal_title=text(name_column,"奶牛",24);animal_nickname=text(name_column,"名字：牛奶糖",13,MUTED)
+ button(name_column,"改昵称",func():actions.open_rename(selected_id),"",Vector2(100,30))
  button(top,"",func():select_animal(-1),"close",Vector2(30,30))
  appearance_label=text(v,"",13,MUTED)
  activity=text(v,"",14,GREEN);activity.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;activity.custom_minimum_size.x=270
@@ -719,7 +719,7 @@ func refresh() -> void:
  if journal_button:journal_button.text="Lv.%d · 订单与布置"%Farm.journey.level()
  money.text = str(Farm.coins)
  supplies.text = "%d  ·  种子 %d" % [Farm.feed,Farm.seeds]
- clock_label.text = "%02d : %02d" % [int(Farm.minute)/60,int(Farm.minute)%60]
+ clock_label.text = "%02d : %02d" % [int(int(Farm.minute)/60.0),int(Farm.minute)%60]
  day_label.text = "第 %d 天 · %s" % [Farm.day,"雨滴慢慢落" if Farm.weather == "rain" else ("好梦的夜晚" if Farm.is_night() else "晴朗的一天")]
  weather_icon.texture = load("res://assets/ui/%s.svg" % ("rain" if Farm.weather == "rain" else ("moon" if Farm.is_night() else "sun")))
  task_detail.text = "%s 添粮   %s 加水   %s 收获" % ["●" if Farm.tasks["feed"] else "○","●" if Farm.tasks["water"] else "○","●" if Farm.tasks["harvest"] else "○"]

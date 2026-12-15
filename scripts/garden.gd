@@ -7,7 +7,7 @@ var indicators: Array[Label3D] = []
 var care_targets: Array = []
 var soil_materials: Array[ShaderMaterial] = []
 var plant_materials: Dictionary = {}
-var _selected := -1
+
 var _growth_values: Array[float]=[]
 var _moisture_values: Array[float]=[]
 var _plant_instances: Array=[]
@@ -121,8 +121,8 @@ func surface_height(x: float,z: float) -> float:
  var rows:=.5+.5*cos(x*TAU/.53)
  return .006+(.095+.016*rows)*bank
 
-func _template_meshes(node: Node3D,transform := Transform3D.IDENTITY) -> Array:
- var result: Array = [];var t: Transform3D = transform*node.transform
+func _template_meshes(node: Node3D,parent_transform := Transform3D.IDENTITY) -> Array:
+ var result: Array = [];var t: Transform3D = parent_transform*node.transform
  if node is MeshInstance3D:result.append({"mesh":node.mesh,"transform":t})
  for c in node.get_children():
   if c is Node3D:result.append_array(_template_meshes(c,t))
@@ -161,9 +161,9 @@ func _instances(path: String,points: Array,progress: float,scale_factor: float,p
    var p: Vector3 = points[j]
    var variation:=.86+.24*(.5+.5*sin(p.x*17.3+p.z*11.7+j))
    var phase:=.5+.5*sin(p.x*8.3+p.z*4.7+j*1.7)
-   var transform: Transform3D = Transform3D(Basis(Vector3.UP,j*2.39996+p.x*.74+p.z*.47).scaled(Vector3(scale_factor,scale_factor*variation,scale_factor)),p)*part["transform"]
-   mm.set_instance_transform(j,transform);mm.set_instance_custom_data(j,Color(1.0 if fixed_growth else clampf(progress+(phase-.5)*.08,0,1),phase,_color_form,1))
-   var box: AABB = transform*mesh.get_aabb()
+   var plant_transform: Transform3D = Transform3D(Basis(Vector3.UP,j*2.39996+p.x*.74+p.z*.47).scaled(Vector3(scale_factor,scale_factor*variation,scale_factor)),p)*part["transform"]
+   mm.set_instance_transform(j,plant_transform);mm.set_instance_custom_data(j,Color(1.0 if fixed_growth else clampf(progress+(phase-.5)*.08,0,1),phase,_color_form,1))
+   var box: AABB = plant_transform*mesh.get_aabb()
    boxes[j] = box if first else boxes[j].merge(box)
   var node := MultiMeshInstance3D.new();node.multimesh=mm;node.material_override=plant_materials[key];node.extra_cull_margin=.1
   node.set_meta("fixed_growth",fixed_growth)

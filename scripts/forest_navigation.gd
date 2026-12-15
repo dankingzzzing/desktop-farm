@@ -103,14 +103,14 @@ func profile(a: Dictionary) -> AStarGrid2D:
    if _clearances[_grid_index(id)]<radius or not _placed_clear(Vector2(id)*.25,radius):result.set_point_solid(id)
  # Small clear pockets between shrubs are not valid spawn/goal locations unless
  # they connect to the stream. This also keeps a newly spawned goat out of traps.
- var seed:=Vector2i.ZERO;var nearest:=INF
+ var start_cell:=Vector2i.ZERO;var nearest:=INF
  for y in range(result.region.position.y,result.region.end.y):
   for x in range(result.region.position.x,result.region.end.x):
    var id:=Vector2i(x,y)
    if result.is_point_solid(id):continue
    var distance: float=(Vector2(id)*.25).distance_squared_to(Vector2(-18.5,-15.))
-   if distance<nearest:nearest=distance;seed=id
- var reachable: Dictionary={seed:true};var queue: Array[Vector2i]=[seed];var cursor:=0
+   if distance<nearest:nearest=distance;start_cell=id
+ var reachable: Dictionary={start_cell:true};var queue: Array[Vector2i]=[start_cell];var cursor:=0
  while cursor<queue.size():
   var id: Vector2i=queue[cursor];cursor+=1
   for step in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
@@ -123,7 +123,7 @@ func segment(a: Dictionary,p: Vector2,facing: float) -> PackedVector2Array:
  var extent:=Vector2(sin(facing),cos(facing))*float(a["half_length"])
  return PackedVector2Array([p-extent,p+extent])
 
-func pair_gap(a: Dictionary,p: Vector2,facing: float,b: Dictionary) -> float:
+func pair_gap(a: Dictionary,p: Vector2,_facing: float,b: Dictionary) -> float:
  return p.distance_to(Vector2(b["node"].position.x,b["node"].position.z))-envelope(a)-envelope(b)
 
 func body_clear(a: Dictionary,p: Vector2,facing: float,dynamic: bool=true) -> bool:
@@ -307,8 +307,8 @@ func _three_point_turn(a: Dictionary) -> bool:
    if not body_clear(a,p,float(a["facing"])+turn*i/8.):arc_clear=false;break
   if not arc_clear:continue
   for distance in [.70,1.10,1.55,2.0,2.5]:
-   for sign in [-1.,1.]:
-    var candidate: Vector2=p+forward*distance*sign
+   for side_sign in [-1.,1.]:
+    var candidate: Vector2=p+forward*distance*side_sign
     var safe:=true
     for j in 10:
      var q:=p.lerp(candidate,(j+1)/10.)
@@ -336,8 +336,8 @@ func _park_idle_neighbour(a: Dictionary) -> bool:
   if pair_gap(a,p,a["facing"],other)>.6 or (q-p).dot(forward)<-.2:continue
   var side:=Vector2(-forward.y,forward.x)
   for distance in [1.2,1.8,2.4]:
-   for sign in [1.,-1.]:
-    var candidate: Vector2=q+side*distance*sign+forward*.35
+   for side_sign in [1.,-1.]:
+    var candidate: Vector2=q+side*distance*side_sign+forward*.35
     if not point_clear(candidate,profile_radius(other)) or not body_clear(other,candidate,other["facing"]):continue
     if route(other,candidate,"yield"):
      other["yield_goal"]=other["home"];other["yield_mode"]="return";other["yield_goal_facing"]=INF;other["canter"]=false

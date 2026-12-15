@@ -113,7 +113,7 @@ func _market():
  var main=VBoxContainer.new();main.size_flags_horizontal=Control.SIZE_EXPAND_FILL;main.add_theme_constant_override("separation",10);layout.add_child(main)
  var bid=Farm.unit_price(commodity);var ask=Farm.market.ask(commodity);var change=Farm.market.change(commodity)
  var top=HBoxContainer.new();top.add_theme_constant_override("separation",16);main.add_child(top);Art.picture(top,commodity,Vector2(64,64))
- var name=VBoxContainer.new();name.size_flags_horizontal=Control.SIZE_EXPAND_FILL;top.add_child(name);hud.text(name,Farm.PRODUCTS[commodity]["name"],28);hud.text(name,"第 %d 天 · 日结报价"%Farm.day,16,hud.MUTED)
+ var name_column=VBoxContainer.new();name_column.size_flags_horizontal=Control.SIZE_EXPAND_FILL;top.add_child(name_column);hud.text(name_column,Farm.PRODUCTS[commodity]["name"],28);hud.text(name_column,"第 %d 天 · 日结报价"%Farm.day,16,hud.MUTED)
  var quote=VBoxContainer.new();top.add_child(quote)
  hud.text(quote,str(bid)+" 金币",32,Color("415e50")).horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
  hud.text(quote,"较昨日 %s%.1f%%"%["+" if change>=0 else "",change],16,Color("b97965") if change>0 else Color("6d947c")).horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
@@ -206,15 +206,15 @@ func _paper():
  for index in stories.size():_article(page,stories[index],index+1)
  _print(page,"市集商情 / 按物产分栏",29);_rule(page,true)
  var tables=HBoxContainer.new();tables.add_theme_constant_override("separation",20);page.add_child(tables)
- var printed=0
+
  for group in Catalog.GROUPS.slice(0,4):
   var desk=VBoxContainer.new();desk.custom_minimum_size.x=212;desk.add_theme_constant_override("separation",7);tables.add_child(desk);_print(desk,group["name"],22);_rule(desk)
   for key in group["keys"]:
-   var found=issue["table"].filter(func(item):return item["key"]==key)
+   var found=issue["table"].filter(func(entry):return entry["key"]==key)
    if found.is_empty():continue
    var item: Dictionary=found[0];var row=HBoxContainer.new();desk.add_child(row)
    _print(row,Farm.PRODUCTS[key]["name"],18).size_flags_horizontal=Control.SIZE_EXPAND_FILL
-   _print(row,"%d  %s%.0f%%"%[item["price"],"+" if item["change"]>=0 else "",item["change"]],18);printed+=1
+   _print(row,"%d  %s%.0f%%"%[item["price"],"+" if item["change"]>=0 else "",item["change"]],18)
  _print(page,"本期保存发行当日的实物收购价，单位：金币／份。旧存档新增的报道若标为明日预告，不追溯修改已经锁定的报价。",16,GREY,914);_rule(page,true)
  var lower=HBoxContainer.new();lower.add_theme_constant_override("separation",26);page.add_child(lower)
  var left=VBoxContainer.new();left.custom_minimum_size.x=440;left.add_theme_constant_override("separation",10);lower.add_child(left)

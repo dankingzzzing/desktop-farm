@@ -39,8 +39,8 @@ var game: Control
 var waiting := false
 var _reveal_dish := false
 
-func setup(owner: CanvasLayer) -> void:
- hud=owner
+func setup(host: CanvasLayer) -> void:
+ hud=host
  color=Color(.16,.21,.13,.67)
  mouse_filter=Control.MOUSE_FILTER_STOP
  set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

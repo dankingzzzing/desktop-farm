@@ -24,7 +24,7 @@ var chimney_smoke: GPUParticles3D
 var prep: Node3D
 func setup(land: Node3D):
  world=land;name="GardenKitchenModel";position=world.ground_position(POSITION)
- var wood=world.material("kitchen_oak",Color("bc9862"));var sage=world.material("kitchen_sage",Color("879c77"));var cream=world.material("kitchen_plaster",Color("ece0be"));var stone=world.material("kitchen_stone",Color("b4b29b"));var iron=world.material("kitchen_iron",Color("555d55"));var terracotta=world.material("kitchen_clay",Color("bf8664"));var milk=world.material("kitchen_ceramic",Color("f2e7cb"));var green=world.material("kitchen_herb",Color("7b9a59"))
+ var wood=world.material("kitchen_oak",Color("bc9862"));var sage=world.material("kitchen_sage",Color("879c77"));var cream=world.material("kitchen_plaster",Color("ece0be"));var stone=world.material("kitchen_stone",Color("b4b29b"));var iron=world.material("kitchen_iron",Color("555d55"));var terracotta=world.material("kitchen_clay",Color("bf8664"));var milk=world.material("kitchen_ceramic",Color("f2e7cb"));var _green=world.material("kitchen_herb",Color("7b9a59"))
  _box(Vector3(0,.045,0),Vector3(3.45,.09,2.75),stone)
  for i in 12:_box(Vector3(-1.52+i*.277,.103,0),Vector3(.268,.035,2.60),wood)
  _box(Vector3(0,.77,-1.13),Vector3(3.18,1.32,.11),cream)

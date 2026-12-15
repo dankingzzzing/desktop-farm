@@ -73,7 +73,7 @@ func _safe_site(origin: Vector2) -> Vector2:
  for distance in [0.,.30,.60,.90,1.20,1.5]:
   for j in 20:
    var p=origin+Vector2.from_angle(j*TAU/20.)*float(distance)
-   var shore=Layout.pond_distance(p)
+   var _shore=Layout.pond_distance(p)
    if not _site_clear(p):continue
    if world.basking_stones.any(func(s):return p.distance_to(s["centre"])<1.65):continue
    return p

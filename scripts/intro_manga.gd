@@ -16,11 +16,11 @@ func seek(time: float,amount: float) -> void:elapsed=time;reveal=amount;queue_re
 func _panel(index: int,points: PackedVector2Array,focus: Vector2,zoom: float) -> void:
  var bounds=Rect2(points[0],Vector2.ZERO)
  for p in points:bounds=bounds.expand(p)
- var texture=pictures[index];var full=texture.get_size();var visible=full/zoom
- if visible.x/visible.y>bounds.size.x/bounds.size.y:visible.x=visible.y*bounds.size.x/bounds.size.y
- else:visible.y=visible.x*bounds.size.y/bounds.size.x
- var corner=(focus*full-visible*.5).clamp(Vector2.ZERO,full-visible);var uv=PackedVector2Array()
- for p in points:uv.append((corner+(p-bounds.position)/bounds.size*visible)/full)
+ var texture=pictures[index];var full=texture.get_size();var visible_size=full/zoom
+ if visible_size.x/visible_size.y>bounds.size.x/bounds.size.y:visible_size.x=visible_size.y*bounds.size.x/bounds.size.y
+ else:visible_size.y=visible_size.x*bounds.size.y/bounds.size.x
+ var corner=(focus*full-visible_size*.5).clamp(Vector2.ZERO,full-visible_size);var uv=PackedVector2Array()
+ for p in points:uv.append((corner+(p-bounds.position)/bounds.size*visible_size)/full)
  draw_colored_polygon(points,Color.WHITE,uv,texture)
  var line=points.duplicate();line.append(points[0]);draw_polyline(line,Color("3c4940"),4.,true)
 func _draw() -> void:
@@ -52,6 +52,6 @@ func _draw() -> void:
  var row: Array=regions[2];var height=265.+sin(elapsed*1.8)*1.6;var extent=Vector2(row[2],row[3])*(height/row[3])
  draw_texture_rect_region(runner,Rect2(Vector2(545,936)-Vector2(extent.x*.5,extent.y),extent),Rect2(row[0],row[1],row[2],row[3]))
  _center("A LITTLE MEADOW",Vector2(960,1037),17,body_font,Color("87917c"))
-func _center(value: String,p: Vector2,size: int,font: Font,color: Color) -> void:
- var width=font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x
- draw_string(font,p-Vector2(width*.5,0),value,HORIZONTAL_ALIGNMENT_LEFT,-1,size,color)
+func _center(value: String,p: Vector2,font_size: int,font: Font,color: Color) -> void:
+ var width=font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x
+ draw_string(font,p-Vector2(width*.5,0),value,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size,color)

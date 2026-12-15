@@ -39,7 +39,7 @@ func _homestead() -> void:
  # A distinct limestone doorstep court; every paver follows the terrain height.
  for row in 3:
   for col in 8:
-   var p:=Vector2(1.49+col*.372+(.10 if row%2 else 0),-6.98+row*.343)
+   var p:=Vector2(1.49+col*.372+(.10 if row%2 else 0.0),-6.98+row*.343)
    if p.x>4.40:continue
    var stone:=_place("courtyard_paver",p,1.0,_rng.randf_range(-.04,.04))
    stone.position.y-=.008;stone.scale.x=_rng.randf_range(.98,1.06)
@@ -102,13 +102,13 @@ func _stream() -> void:
   var tangent:=Vector2(b["x"]-a["x"],b["z"]-a["z"]).normalized()
   var bank:=Vector2(tangent.y,-tangent.x)
   for j in 3:
-   var p: Vector2=Vector2(a["x"],a["z"])+bank*a["width"]*(.56 if j%2==0 else -.55)+tangent*(j-1)*.18
-   var rock:=_place("rock_%d"%(j%3),p,_rng.randf_range(.12,.23),_rng.randf()*TAU,.43)
+   var bank_point: Vector2=Vector2(a["x"],a["z"])+bank*a["width"]*(.56 if j%2==0 else -.55)+tangent*(j-1)*.18
+   var rock:=_place("rock_%d"%(j%3),bank_point,_rng.randf_range(.12,.23),_rng.randf()*TAU,.43)
    if rock:
-    rock.position.y=minf(float(a["y"])-.10,world.height_at(p.x,p.y)-.015)
+    rock.position.y=minf(float(a["y"])-.10,world.height_at(bank_point.x,bank_point.y)-.015)
     stream_stones.append(rock.position)
-  var p: Vector2=Vector2(a["x"],a["z"])+bank*(a["width"]+.26)
-  _place("bank_reeds",p,_rng.randf_range(.65,1.03),_rng.randf()*TAU)
+  var edge_point: Vector2=Vector2(a["x"],a["z"])+bank*(a["width"]+.26)
+  _place("bank_reeds",edge_point,_rng.randf_range(.65,1.03),_rng.randf()*TAU)
  # The ill-fitting bridge was removed; the creek remains open and continuous.
  # A broken trunk lies along the bank; it never dams the water or blocks the drink stations.
  var p:=Vector2(-19.45,-8.10)

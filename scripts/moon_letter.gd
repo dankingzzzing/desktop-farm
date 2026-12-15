@@ -6,10 +6,10 @@ const LANDSCAPE := preload("res://assets/story/valley_moonrise.png")
 
 const CHAPTER_NUMBERS := ["一","二","三","四","五","尾声"]
 const CHAPTER_PAGES := {
- Story.Stage.BRIDGE:["被截下的货箱","皮卡停在旧桥前。车斗被翻过，贴着月亮邮戳的几箱货全被扣下了。\n桥那头，一个木制守卫正对道路巡逻。", "旧桥遭遇"],
+ Story.Stage.BRIDGE:["被截下的货箱","皮卡停在旧桥前。车斗被翻过，贴着月亮邮戳的几箱货全被扣下了。\n查阅检查站的扣货单和防御系统日志，找出拦截指令的来历。", "旧桥遭遇"],
  Story.Stage.RUINS:["古印指向的遗迹","古印上的线纹与外婆灌渠图中的一角吻合。沿着旧渠尽头走，三块石碑围着一间没顶的石室。", "调查三块石碑"],
  Story.Stage.STUDY:["守护者的样本","饕影借月亮的饥饿吃了四百年。守卫拦车，是怕它再得到食物。\n守护者把一瓶样本交给你，试着找出送餐能量的两条支路。", "研究能量的去向"],
- Story.Stage.PIE:["把饭送到对的人手里","把月牙蜜派装好。皮卡送到传送门后，古印会把晚饭的能量导回月亮。\n剩下的那条支路上，有什么正在等你。", "安全送餐"],
+ Story.Stage.PIE:["把饭送到对的人手里","实验台找到了避开封印裂隙的支路。先恢复溪谷水车和运输线，再做月牙蜜派。", "安全送餐"],
  Story.Stage.FORGE:["守护者的铁砧","少了晚饭，饕影开始抢夺月亮的核心。守护者把封印坯送到了菜田南侧的铸剑工坊。稳住火候和应力，把它锻到 B 级。", "去工坊铸剑"],
  Story.Stage.CORE:["月心里的影子","月牙蜜派的能量已经送到。稳住供餐回路，按守护者教的方法挥剑切断三处紫线。\n接下来，它会第一次离开月亮。", "进入月心"],
  Story.Stage.EPILOGUE:["月亮又来写信了","今天的夜空刚刚好。我把昨天的碟子洗了，摆在窗边。\n要是你做了晚饭，能再给我留一份吗？\n—— 月亮", "今日的晚餐"]
@@ -77,18 +77,24 @@ func _campaign_page(letter: VBoxContainer,sidebar: VBoxContainer,phase: int) -> 
  match phase:
   Story.Stage.BRIDGE:
    _write(sidebar,"躲过冲撞后，趁守卫停下时攻击。",17,hud.MUTED)
-   _travel(sidebar,"乘皮卡去旧桥","bridge",true)
+   _story_travel(sidebar,"前往工业运输检查站","bridge")
    var replay: Button = hud.button(letter,"重看第一夜",_show_moonrise,"",Vector2(167,38))
    replay.name = "ReplayMoonrise"
   Story.Stage.RUINS:
    _write(sidebar,"沿着发光的古印去读石碑，再与守护者交谈。",17,hud.MUTED)
-   _travel(sidebar,"乘皮卡去遗迹","ruins")
+   _story_travel(sidebar,"前往月影古代遗迹","ruins")
   Story.Stage.STUDY:
    _write(sidebar,"带一份胡萝卜和一份小麦。样本操作在实验台最右侧的「月亮样本」。",17,hud.MUTED)
    _action(sidebar,"去实验台","OpenMoonSample",hud.lab_ui.open_moon_sample)
   Story.Stage.PIE:
-   _meal_line(sidebar)
-   _meal_preparation(sidebar)
+   if not Farm.moon_story.water_route_open(Farm):
+    _story_travel(sidebar,"前往溪谷林场","escort")
+   elif Farm.delivery.get("moon_order_id") == Story.SAFE_DELIVERY_ID:
+    clock = _write(sidebar,"",18,hud.GREEN)
+    update_clock()
+   else:
+    _meal_line(sidebar)
+    _meal_preparation(sidebar)
   Story.Stage.FORGE:
    _write(sidebar,"顺石板路走进工坊，在铁砧前按 E。选择封印坯，用鼠标落锤，达到 B 级即可交付。",17,hud.MUTED)
    _action(sidebar,"查看工坊位置","LocateMoonForge",func():hud.get_parent().locate_forge())
@@ -108,6 +114,11 @@ func _campaign_page(letter: VBoxContainer,sidebar: VBoxContainer,phase: int) -> 
     _meal_line(sidebar)
     _write(sidebar,"送达可得 %d 金币。"%Story.DAILY_REWARD,17,hud.GREEN)
     _meal_preparation(sidebar)
+
+func _story_travel(parent: VBoxContainer,title: String,route: String) -> void:
+ var launch := _action(parent,title,"EnterMoonExpedition",func():
+  if not hud.get_parent().open_story_expedition(route):_launch_error(parent))
+ launch.disabled = not Farm.moon_story.can_story_travel(Farm,route)
 
 func _travel(parent: VBoxContainer,title: String,destination: String,pack_food: bool=false) -> void:
  if destination in Farm.elements.COMBAT_ROUTES:
@@ -234,9 +245,6 @@ func _meal_preparation(parent: VBoxContainer) -> void:
  var story = Farm.moon_story
  if story.meal_ready(Farm):
   _write(parent,"晚饭已经入仓，可以装上一份。",17,hud.GREEN)
-  if story.stage(Farm)==Story.Stage.PIE:
-   _travel(parent,"送蜜派去传送门","escort",true)
-   return
   var submit := _action(parent,"装车送给月亮","DispatchMoonOrder",_dispatch)
   submit.disabled = not story.can_dispatch(Farm)
   if Farm.paused:_write(parent,"牧场已暂停。合上信箱后按空格继续。",16,hud.MUTED)

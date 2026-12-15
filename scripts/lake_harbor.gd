@@ -99,10 +99,10 @@ func _build_pier() -> void:
  var craft:=Craft.new()
  for i in 26:
   var z: float=(i+.5)*LENGTH/26.
-  var board:=BoxMesh.new()
-  board.size=Vector3(2.*DECK_HALF,.10,LENGTH/26.-.012)
+  var board_mesh:=BoxMesh.new()
+  board_mesh.size=Vector3(2.*DECK_HALF,.10,LENGTH/26.-.012)
   var slope:=atan2(_height(z-.1)-_height(z+.1),.20)
-  craft.add(board,Transform3D(Basis(Vector3.RIGHT,slope),Vector3(0.,_height(z)-.052,z)),"DockPlanks%d"%(i%3),[Color("af8a58"),Color("bd9864"),Color("b99261")][i%3])
+  craft.add(board_mesh,Transform3D(Basis(Vector3.RIGHT,slope),Vector3(0.,_height(z)-.052,z)),"DockPlanks%d"%(i%3),[Color("af8a58"),Color("bd9864"),Color("b99261")][i%3])
  for x in [-.80,.80]:
   for z in [.85,2.75,4.65,5.77]:
    var ground:=global_transform*Vector3(x,0.,z)
@@ -322,9 +322,9 @@ func tick(delta: float,axis: Vector2=Vector2.ZERO) -> void:
  if returning and point.distance_to(home)<.32:
   disembark(true)
   return
- var basis: Basis=world.camera.global_basis
- var forward:=Vector2(-basis.z.x,-basis.z.z).normalized()
- var right:=Vector2(basis.x.x,basis.x.z)
+ var camera_basis: Basis=world.camera.global_basis
+ var forward:=Vector2(-camera_basis.z.x,-camera_basis.z.z).normalized()
+ var right:=Vector2(camera_basis.x.x,camera_basis.x.z)
  var direction: Vector2=(right*axis.x+forward*axis.y).limit_length()
  if returning:
   var approach:=home+inward*2.65

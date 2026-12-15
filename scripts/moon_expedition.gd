@@ -1,5 +1,7 @@
 extends Node3D
 
+const Cues := preload("res://combat/topdown_prototype/combat_cues.gd")
+const CoreBoss := preload("res://combat/topdown_prototype/moon_core_boss.tscn")
 const Site=preload("res://scripts/moon_route_site.gd")
 const Avatar=preload("res://scripts/field_avatar.gd")
 const WALK_SPEED:=3.85
@@ -24,7 +26,7 @@ const RESULTS:={
  "core":["饕影已封印","核心重新亮了起来，夜空里的月亮恢复了原来的大小。回到农场后，信箱还会收到它的晚饭订单。"]
 }
 
-enum Enemy { APPROACH, WARN, CHARGE, RECOVER, DOWN }
+enum Enemy { APPROACH, WARN, CHARGE, RECOVER, DOWN, STUN, EVADE }
 class GroundedPlayer extends Node3D:
  func floor_height(_point: Vector2) -> float:return 0.
 
@@ -47,7 +49,16 @@ var _attacks:=0
 var _charge_end:=Vector2.ZERO
 var _aim:=Vector2(0,1)
 var _pulse:=false
+var _echo:=false
+var _charge_hit:=false
+var core_boss: Node3D
+var _core_audio: AudioStreamPlayer
+var _core_life: ProgressBar
+var _core_poise: ProgressBar
+var _core_stage: Label
 var _tell: MeshInstance3D
+var _front: MeshInstance3D
+var _body_parts: Array[Node] = []
 var _circle: MeshInstance3D
 var _dash_left:=0.
 var _dash_speed:=8.4
@@ -89,6 +100,25 @@ func setup(game: Node3D) -> void:
  owner_game=game
  name="MoonExpedition"
  set_physics_process(false)
+ if DisplayServer.get_name()!="headless":
+  _prepare_surface()
+
+# Compile the route material and lighting pipeline during the first farm draw.
+# This preview never attaches actors, HUD or a camera to the farm world.
+func _prepare_surface() -> void:
+ var view:=SubViewport.new()
+ view.size=Vector2i(64,64)
+ view.own_world_3d=true
+ view.render_target_update_mode=SubViewport.UPDATE_ONCE
+ add_child(view)
+ var preview:=Site.new()
+ view.add_child(preview)
+ preview.build("core")
+ var model:=Avatar.new()
+ preview.add_child(model)
+ model.build()
+ preview.equip(model.hands[1],true)
+ RenderingServer.frame_post_draw.connect(view.queue_free,CONNECT_ONE_SHOT)
 
 func enter(destination: String,meal: String="") -> bool:
  if active or not Farm.moon_story.can_travel(Farm,destination):return false
@@ -136,15 +166,30 @@ func _create_attempt() -> void:
  _victory=false;_arrived=false
  _notice_time=0.;_last_flash=0.
  _result=null
+ core_boss=null
+ _charge_hit=false
  foe_max=int({"bridge":3,"escort":4,"core":6}.get(route,0))
  foe_hp=foe_max
  foe_state=Enemy.APPROACH
  _enemy_clock=.60
  _phase_age=0.
  _attacks=0
+ _echo=false
+ _body_parts.clear()
  site=Site.new()
  add_child(site)
  site.build(route)
+ if route=="core":
+  core_boss=CoreBoss.instantiate()
+  site.add_child(core_boss)
+  _core_audio=Cues.new()
+  core_boss.add_child(_core_audio)
+  site.foe.reparent(core_boss)
+  _body_parts=site.foe.find_children("*","MeshInstance3D",true,false)
+  _front=site.ring(Vector3.ZERO,PULSE_RADIUS,Color("ffda86"))
+  _front.hide()
+  foe_max=core_boss.MAX_HEALTH
+  foe_hp=foe_max
  site.camera.make_current()
  position_xz=site.spawn
  player=GroundedPlayer.new()
@@ -187,6 +232,17 @@ func _build_overlay() -> void:
  if _element_left>0:
   _element_meter=hud.text(column,"",17,Color(Farm.elements.TYPES[_element].color).darkened(.29))
   _element_meter.name="MoonElementMeter"
+ if core_boss:
+  var boss_panel: PanelContainer=hud.panel(screen,Vector2(420,100))
+  boss_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
+  boss_panel.offset_left=-210.
+  boss_panel.offset_right=210.
+  boss_panel.offset_top=26.
+  var gauges:=VBoxContainer.new()
+  boss_panel.add_child(gauges)
+  _core_stage=hud.text(gauges,"",21)
+  _core_life=_core_bar(gauges,Color("#c16a82"),foe_max)
+  _core_poise=_core_bar(gauges,Color("#68a7af"),core_boss.MAX_POISE)
  var actions:=HBoxContainer.new()
  actions.add_theme_constant_override("separation",10)
  screen.add_child(actions)
@@ -207,6 +263,19 @@ func _build_overlay() -> void:
  _hint.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
  _notice=hud.text(info,"",17,Color("845941"))
  _notice.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+
+func _core_bar(parent: Node,color: Color,limit: float) -> ProgressBar:
+ var gauge:=ProgressBar.new()
+ gauge.max_value=limit
+ gauge.step=0.0
+ gauge.show_percentage=false
+ gauge.custom_minimum_size.y=11
+ var fill:=StyleBoxFlat.new()
+ fill.bg_color=color
+ fill.set_corner_radius_all(4)
+ gauge.add_theme_stylebox_override("fill",fill)
+ parent.add_child(gauge)
+ return gauge
 
 func handle_input(event: InputEvent) -> void:
  if not active:return
@@ -232,7 +301,7 @@ func handle_input(event: InputEvent) -> void:
   _attack_buffer=.17
 
 func _physics_process(delta: float) -> void:
- if not active or _result or not get_window().has_focus():return
+ if not active or _result or (not get_window().has_focus() and DisplayServer.get_name() != "headless"):return
  _phase_age+=delta
  _invulnerable=maxf(0.,_invulnerable-delta)
  _dash_cooldown=maxf(0.,_dash_cooldown-delta)
@@ -272,12 +341,16 @@ func _cast_element() -> bool:
  var origin:=position_xz
  match _element:
   "fire":
-   if foe_state!=Enemy.RECOVER or position_xz.distance_to(_foe_position())>Farm.elements.FIRE_REACH:
+   if (core_boss and (core_boss.transition_pending or core_boss.counter_pending)) or not _can_punish() or position_xz.distance_to(_foe_position())>Farm.elements.FIRE_REACH:
     _say("对手停顿时，靠近一些再用炽火斩。",1.8)
     return false
    origin=_foe_position()
-   _say("炽火斩 · %d 点伤害"%Farm.elements.FIRE_DAMAGE,1.7)
-   _damage_enemy(Farm.elements.FIRE_DAMAGE)
+   var damage: int=Farm.elements.FIRE_DAMAGE
+   if core_boss:
+    # Fire breaks guard early but preserves the following attack openings.
+    damage=mini(damage,foe_hp-((2-core_boss.phase)*3+maxi(0,3-core_boss.sequence)))
+   _say("炽火斩 · %d 点伤害"%damage,1.0)
+   _damage_enemy(damage,2.0)
   "water":
    if _shield_ready:
     _say("露水护盾仍在。",1.5)
@@ -323,7 +396,7 @@ func _step_player(delta: float) -> void:
  var progress:=1.-_swing_left/STRIKE_TIME if _swing_left>0. else 0.
  if _impact_pending and progress>=.28:
   _impact_pending=false
-  _hit_enemy()
+  if not core_boss or not (core_boss.transition_pending or core_boss.counter_pending):_hit_enemy()
  player.rotation.y=lerp_angle(player.rotation.y,atan2(facing.x,facing.y),1.-exp(-delta*19.))
  avatar.animate(delta,site.at(position_xz-prior),false,"expedition_swing" if _swing_left>0. else "",progress,site)
 
@@ -339,27 +412,76 @@ func _step_enemy(delta: float) -> void:
  var toward:=position_xz-at
  var distance:=toward.length()
  _enemy_clock-=delta
+ if core_boss:
+  var obscured:=toward.y < 0. and absf(toward.x)<1.26 and distance<2.45
+  for part in _body_parts:
+   part.transparency=move_toward(part.transparency,.67 if obscured else 0.,delta*6.)
+  if core_boss.counter_pending:
+   core_boss.counter_pending=false
+   if foe_state==Enemy.RECOVER and not core_boss.transition_pending:
+    foe_state=Enemy.EVADE
+    _enemy_clock=.52
+  if core_boss.transition_pending and foe_state==Enemy.RECOVER:
+   foe_state=Enemy.APPROACH
+   _enemy_clock=.12
+  if foe_state==Enemy.WARN and _pulse:
+   var progress:=clampf(1.-_enemy_clock/(1.12 if _echo else core_boss.windup(true)),.06,1.)
+   _front.scale=_circle.scale*progress
+ if core_boss and foe_state==Enemy.STUN:
+  if _enemy_clock<=0.:
+   core_boss.restore_poise()
+   foe_state=Enemy.APPROACH
+   foe.rotation.x=0.
+   _enemy_clock=.12 if core_boss.transition_pending else .62
+  return
  match foe_state:
+  Enemy.EVADE:
+   # Arc towards the centre rather than backing into the rim.
+   var side:=toward.normalized().orthogonal()
+   if side.dot(at)>0.:side=-side
+   var escape: Vector2=(side-toward.normalized()*.66-at*.34).normalized()
+   var trial: Vector2=site.move_actor(at,escape*delta*4.8)
+   if trial.distance_to(position_xz)>1.05:foe.position=site.at(trial)
+   foe.rotation.y=atan2(toward.x,toward.y)
+   foe.rotation.x=.21*sin(PI*clampf(_enemy_clock/.52,0.,1.))
+   if _enemy_clock<=0.:
+    foe_state=Enemy.APPROACH
+    _enemy_clock=.28
   Enemy.APPROACH:
    if distance>6.7 and route=="bridge":return
    if distance>2.3:
     var step: Vector2=site.move_actor(at,toward.normalized()*minf(distance-2.3,delta*(1.78 if route=="core" else 1.48)))
     foe.position=site.at(step)
    if distance>.1:foe.rotation.y=atan2(toward.x,toward.y)
-   if _enemy_clock<=0. and distance<4.25:_windup(at,toward)
+   if _enemy_clock<=0. and (distance<4.25 or (core_boss and core_boss.transition_pending)):_windup(at,toward)
   Enemy.WARN:
    foe.rotation.x=-.10+sin(_phase_age*22.)*.045
    if _enemy_clock<=0.:
     _tell.hide();_circle.hide()
     if _pulse:
-     if distance<PULSE_RADIUS:_hurt()
-     _recover()
+     if distance <= _pulse_radius():_hurt()
+     if core_boss and core_boss.phase==2 and not _echo:
+      _echo=true
+      _enemy_clock=1.12
+      _front.scale=_circle.scale*.06
+      _circle.show()
+      _core_audio.cue(&"boss_cast")
+     else:
+      _echo=false
+      _recover()
     else:foe_state=Enemy.CHARGE
   Enemy.CHARGE:
    var finish:=at.move_toward(_charge_end,delta*13.5)
    foe.position=site.at(finish)
-   if Geometry2D.get_closest_point_to_segment(position_xz,at,finish).distance_to(position_xz)<CHARGE_HIT_RADIUS:_hurt()
-   if finish.is_equal_approx(_charge_end):_recover()
+   if not _charge_hit and Geometry2D.get_closest_point_to_segment(position_xz,at,finish).distance_to(position_xz)<=CHARGE_HIT_RADIUS:
+    _charge_hit=true
+    _hurt()
+   if finish.is_equal_approx(_charge_end):
+    if core_boss and core_boss.phase>=1 and not core_boss.returning:
+     core_boss.returning=true
+     _windup(finish,position_xz-finish)
+    else:
+     _recover()
   Enemy.RECOVER:
    foe.rotation.x=lerpf(foe.rotation.x,.25,delta*7.)
    if _enemy_clock<=0.:
@@ -373,9 +495,19 @@ func _windup(at: Vector2,toward: Vector2) -> void:
  _attacks+=1
  _pulse=route!="bridge" and _attacks%2==0
  _enemy_clock=.94 if route=="bridge" else .76
- if route=="core" and foe_hp<=3:_enemy_clock=.64
+ _charge_hit=false
+ if core_boss:
+  _pulse=core_boss.next_is_pulse(_attacks)
+  _enemy_clock=core_boss.windup(_pulse)
+  _core_audio.cue(&"boss_cast")
  if _pulse:
   _circle.position=site.at(at,.034)
+  var ratio:=_pulse_radius()/PULSE_RADIUS
+  _circle.scale=Vector3(ratio,1.0,ratio)
+  if core_boss:
+   _front.position=_circle.position+Vector3.UP*.028
+   _front.scale=_circle.scale*.06
+   _front.show()
   _circle.show()
   return
  _aim=toward.normalized() if toward.length_squared()>.001 else Vector2(0,1)
@@ -387,30 +519,80 @@ func _windup(at: Vector2,toward: Vector2) -> void:
  var length:=maxf(.14,at.distance_to(_charge_end))
  _tell.position=site.at((at+_charge_end)*.5,.03)
  _tell.rotation.y=atan2(_aim.x,_aim.y)
- _tell.scale=Vector3(1.44,1,length)
+ _tell.scale=Vector3.ONE
+ _tell.mesh=_charge_warning(length)
  _tell.show()
 
+func _charge_warning(length: float) -> ImmediateMesh:
+ var surface:=ImmediateMesh.new()
+ surface.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+ var previous:=Vector3(-CHARGE_HIT_RADIUS,0.,length*.5)
+ for end in [1.0,-1.0]:
+  for index in range(13):
+   var angle:=float(index)*PI/12.0
+   var point:=Vector3(-cos(angle)*CHARGE_HIT_RADIUS*end,0.,
+    (length*.5+sin(angle)*CHARGE_HIT_RADIUS)*end)
+   surface.surface_add_vertex(Vector3.ZERO)
+   surface.surface_add_vertex(previous)
+   surface.surface_add_vertex(point)
+   previous=point
+ surface.surface_add_vertex(Vector3.ZERO)
+ surface.surface_add_vertex(previous)
+ surface.surface_add_vertex(Vector3(-CHARGE_HIT_RADIUS,0.,length*.5))
+ surface.surface_end()
+ return surface
+
 func _recover() -> void:
+ if core_boss:
+  _front.hide()
+  core_boss.returning=false
  foe_state=Enemy.RECOVER
  _enemy_clock=1.82 if route=="bridge" else 1.47
+ if core_boss:_enemy_clock=1.42-.10*core_boss.phase
  _tell.hide()
  _circle.hide()
 
+func _pulse_radius() -> float:
+ return float(core_boss.pulse_radius()) if core_boss else PULSE_RADIUS
+
+func _can_punish() -> bool:
+ # Early elemental breaks buy space before the next telegraph.
+ if core_boss and foe_state==Enemy.STUN and not core_boss.transition_pending and core_boss.sequence<3:
+  return false
+ return foe_state in [Enemy.RECOVER,Enemy.STUN]
+
 func _hit_enemy() -> void:
  var reach:=2.02 if route=="core" else 1.59
- if foe_state!=Enemy.RECOVER or position_xz.distance_to(_foe_position())>reach:
+ if not _can_punish() or position_xz.distance_to(_foe_position())>reach:
   if position_xz.distance_to(_foe_position())<reach:_say("等它冲过头，再趁停顿出手。",1.6)
   return
  _damage_enemy(1)
 
-func _damage_enemy(amount: int) -> void:
- var previous:=foe_hp
- foe_hp=maxi(0,foe_hp-amount)
+func _damage_enemy(amount: int, poise_damage := 1.0) -> void:
+ var prior_phase: int=core_boss.phase if core_boss else 0
+ foe_hp=core_boss.strike(foe_hp,amount,poise_damage) if core_boss else maxi(0,foe_hp-amount)
  _last_flash=.23
- if route=="core" and previous>3 and foe_hp in [1,2,3]:
-  _say("饕影开始狂暴。地面预警会更短。",2.3)
- _enemy_clock=maxf(_enemy_clock,.48)
+ if core_boss and foe_hp>0:
+  core_boss.counter_pending=true
+  if core_boss.phase!=prior_phase:
+   _say("饕影改变攻势 · "+core_boss.phase_label(),2.3)
+  if core_boss.broken and foe_state!=Enemy.STUN:
+   foe_state=Enemy.STUN
+   _enemy_clock=core_boss.STUN_SECONDS
+   site.foe.rotation.x=.32
+   _tell.hide()
+   _circle.hide()
+   _core_audio.cue(&"boss_break")
+   if core_boss.transition_pending:
+    _say("破韧 · 拉开距离，准备躲避震波",.82)
+   else:
+    _say("饕影破韧 · 趁现在攻击" if _can_punish() else "饕影失衡 · 调整站位",.82)
+ if not core_boss and foe_state!=Enemy.STUN:_enemy_clock=maxf(_enemy_clock,.48)
  if foe_hp==0:
+  if core_boss:
+   _front.hide()
+   _core_audio.cue(&"boss_break")
+   for part in _body_parts:part.transparency=0.
   foe_state=Enemy.DOWN
   site.foe.rotation.x=.63
   site.foe_eye.emission_energy_multiplier=.18
@@ -430,6 +612,7 @@ func _hurt() -> void:
   _say("南瓜浓汤抵住了这一下。",2.1)
   return
  hearts-=1
+ if core_boss:_core_audio.cue(&"hurt")
  _say("受击了。盯住地上的预警，侧向闪避。",1.9)
  if hearts<=0:_show_result(false)
 
@@ -521,7 +704,19 @@ func _update_hud() -> void:
  if _objective.text!=text:_objective.text=text
  if _hint.text!=prompt:_hint.text=prompt
  var health:="体力  "+"♥ ".repeat(hearts)+"◇ ".repeat(3-hearts)
- if foe_max>0:health+="     守卫  %d / %d"%[foe_hp,foe_max] if route=="bridge" else "     对手  %d / %d"%[foe_hp,foe_max]
+ if core_boss:
+  var live: bool=_stabilized and _severed.size()==LINKS.size()
+  _core_stage.get_parent().get_parent().visible=live
+  _core_life.value=foe_hp
+  _core_poise.value=core_boss.poise
+  var move_name: String=core_boss.phase_label()
+  if foe_state==Enemy.WARN:move_name=("余震" if _echo else "震波") if _pulse else "冲撞"
+  if core_boss.returning:move_name="折返"
+  if foe_state==Enemy.EVADE:move_name="撤步"
+  if foe_state==Enemy.DOWN:move_name="可封印"
+  _core_stage.text="饕影 · %d阶  %d/%d  ·  韧性 %d/%d  ·  %s" % [
+   core_boss.phase+1,foe_hp,foe_max,roundi(core_boss.poise),core_boss.MAX_POISE,move_name]
+ elif foe_max>0:health+="     守卫  %d / %d"%[foe_hp,foe_max] if route=="bridge" else "     对手  %d / %d"%[foe_hp,foe_max]
  if _soup_ready:health+="  ·  浓汤"
  if _health.text!=health:_health.text=health
  if _element_meter:
@@ -530,13 +725,18 @@ func _update_hud() -> void:
   if _element_meter.text!=gauge:_element_meter.text=gauge
 
 func _fight_hint() -> String:
+ if foe_state==Enemy.EVADE:return "饕影撤步 · 留意下一次起手"
+ if core_boss and core_boss.returning:return "折返冲撞 · 再向侧面闪避"
+ if _echo:return "余震将至 · 保持距离"
  if foe_state==Enemy.WARN:return "Shift 向侧面闪避" if not _pulse else "圆形震波 · 离开预警圈"
- if foe_state==Enemy.RECOVER:return "对手停顿了 · 靠近后轻击"
+ if core_boss and core_boss.transition_pending:return "转阶段 · 远离饕影"
+ if _can_punish():return "对手停顿了 · 靠近后轻击"
  return "注意对手的动作和地面的预警"
 
 func _show_result(success: bool) -> void:
  if _result:return
  _victory=success
+ if core_boss and success:_core_audio.cue(&"seal")
  var hud: CanvasLayer=owner_game.hud
  var backdrop:=ColorRect.new()
  backdrop.color=Color("1b2635a3")
@@ -591,6 +791,7 @@ func _dispose_attempt() -> void:
   remove_child(site)
   site.queue_free()
  _result=null
+ core_boss=null
 
 func leave() -> void:
  if not active:return

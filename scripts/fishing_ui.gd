@@ -29,8 +29,8 @@ var picture: TextureRect
 var _paints: Dictionary={}
 var _field_hud: Dictionary={}
 
-func setup(owner: Node3D) -> void:
- fishing=owner;hud=owner.game.hud
+func setup(host: Node3D) -> void:
+ fishing=host;hud=host.game.hud
  name="CreekFishingUI";mouse_filter=MOUSE_FILTER_IGNORE
  set_anchors_and_offsets_preset(PRESET_FULL_RECT)
  z_index=105
@@ -205,12 +205,12 @@ func _draw() -> void:
  if not fishing:return
  if fishing.stage==Type.Stage.BITE:
   var surface: Vector3=fishing.bobber.position+Vector3.UP*.47
-  var point: Vector2=get_global_transform_with_canvas().affine_inverse()*fishing.game.world.camera.unproject_position(surface)
+  var local_point: Vector2=get_global_transform_with_canvas().affine_inverse()*fishing.game.world.camera.unproject_position(surface)
   var lift:=sin(fishing.elapsed*9.)*4.
-  point.y-=lift
-  draw_circle(point,25.,Color("6d4b33"),true,-1.,true)
-  draw_circle(point,22.,Color("ffe5a5"),true,-1.,true)
-  draw_string(FONT,point+Vector2(-9.,10.),"！",HORIZONTAL_ALIGNMENT_LEFT,-1,29,INK)
+  local_point.y-=lift
+  draw_circle(local_point,25.,Color("6d4b33"),true,-1.,true)
+  draw_circle(local_point,22.,Color("ffe5a5"),true,-1.,true)
+  draw_string(FONT,local_point+Vector2(-9.,10.),"！",HORIZONTAL_ALIGNMENT_LEFT,-1,29,INK)
  if fishing.stage!=Type.Stage.FIGHT:return
  var fight_scale:=clampf(minf(size.x/1260.,size.y/719.),.61,1.43)
  var heat: float=clampf(fishing.line_wear*.71+fishing.strain*.87,0.,1.)

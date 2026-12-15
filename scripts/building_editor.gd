@@ -31,8 +31,8 @@ var _was_field:=false
 var _was_desktop:=false
 var _hud_visible:=true
 
-func setup(owner: Node3D) -> void:
- game=owner
+func setup(host: Node3D) -> void:
+ game=host
  layout=game.world.buildings
  name="MoveBuildings"
  layer=12
@@ -245,10 +245,10 @@ func _show_placement() -> void:
  if placement.has("shift"):
   ghost.position=placement.shift-shift
  else:
-  var offset: Vector2=candidate-layout.horizontal(selected)
+  var drag_offset: Vector2=candidate-layout.horizontal(selected)
   var center: Vector2=layout.footprint(selected).get_center()
   var from: Vector3=game.world.walk_position(center)
-  var to: Vector3=game.world.walk_position(center+offset)
+  var to: Vector3=game.world.walk_position(center+drag_offset)
   ghost.position=to-from
  var color:=RED if placement.has("error") else BLUE
  for material in [_shape,_ground]:material.set_shader_parameter("tint",color)

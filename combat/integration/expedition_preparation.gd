@@ -44,13 +44,31 @@ func _layer(fade := false) -> void:
 	if fade:
 		background.modulate.a = 0.0
 		background.create_tween().tween_property(background, "modulate:a", 1.0, 0.30)
+	var margin := MarginContainer.new()
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for side in ["top", "bottom", "left", "right"]:
+		margin.add_theme_constant_override("margin_" + side, 24)
+	background.add_child(margin)
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
+	margin.add_child(scroll)
 	var center := CenterContainer.new()
-	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	background.add_child(center)
+	center.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	center.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.add_child(center)
+	var card := PanelContainer.new()
+	var surface := StyleBoxFlat.new()
+	surface.bg_color = Color("#30464a")
+	surface.set_corner_radius_all(14)
+	for side in [SIDE_TOP, SIDE_BOTTOM, SIDE_LEFT, SIDE_RIGHT]:
+		surface.set_content_margin(side, 20)
+	card.add_theme_stylebox_override("panel", surface)
+	center.add_child(card)
 	layout = VBoxContainer.new()
 	layout.custom_minimum_size.x = 540
-	layout.add_theme_constant_override("separation", 12)
-	center.add_child(layout)
+	layout.add_theme_constant_override("separation", 10)
+	card.add_child(layout)
 
 func _label(value: String, size := 17) -> Label:
 	var label := Label.new()
@@ -81,6 +99,22 @@ func show_preparation() -> void:
 		if i >= ledger.data.unlocked:
 			selector.set_item_text(i, Names[i] + " · 未解锁")
 			selector.set_item_disabled(i, true)
+	var previews := ["公路 · 检查站 · 货运堆场", "厂房 · 设备区 · 内外通道", "石柱遗迹 · 封印 · 守卫"]
+	var cards := HBoxContainer.new()
+	cards.add_theme_constant_override("separation", 8)
+	layout.add_child(cards)
+	for index in Names.size():
+		var card := Button.new()
+		card.text = "%s\n%s" % [Names[index], previews[index] if index < ledger.data.unlocked else "未解锁"]
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.disabled = index >= ledger.data.unlocked
+		card.toggle_mode = true
+		card.button_pressed = index == selector.selected
+		cards.add_child(card)
+		card.pressed.connect(func():
+			selector.select(index)
+			selector.item_selected.emit(index))
+		selector.item_selected.connect(func(selected: int): card.set_pressed_no_signal(selected == index))
 	order = _option(["自由远征", "测试剧情委托 · 检查站", "测试日常委托"])
 	order.set_item_disabled(1, ledger.data.orders.story)
 	order.set_item_disabled(2, ledger.data.orders.daily)
@@ -109,6 +143,7 @@ func show_preparation() -> void:
 		count.value = mini(1, ledger.data.stock[slot])
 		row.add_child(count)
 		amounts.append(count)
+	_label("月亮送餐 · 专用料理库存 %d" % ledger.data.delivery, 19)
 	_label("暖汤恢复生命 · 炖菜提高攻击 · 果饮提高移速")
 	notice = _label("")
 	_button("乘皮卡出发", _launch_selection)
@@ -185,8 +220,18 @@ func _complete(outcome: String) -> void:
 func _show_result() -> void:
 	_layer()
 	_label("远征结算", 26)
-	_label("结果 %s · 测试地图奖励 %d · 测试订单报酬 %d" % [last.outcome, last.map_reward, last.order_reward])
-	_label("送餐损失 %d · 未食用的普通补给已经返还（测试规则）" % last.delivery_lost)
+	var result_name: String = {"success": "远征成功", "retreated": "主动撤离", "defeated": "战败", "abandoned": "放弃远征"}.get(last.outcome, last.outcome)
+	_label(result_name, 22)
+	_label("地图奖励 %d · 订单报酬 %d" % [last.map_reward, last.order_reward])
+	if last.has("returned_counts"):
+		for index in Food.Recipes.size():
+			var consumed := str(last.consumed_counts[index]) if last.has("consumed_counts") else "未记录"
+			_label("%s · 消耗 %s · 返还 %d" % [Food.Recipes[index].name, consumed, last.returned_counts[index]])
+	else:
+		_label("本次普通补给逐项用量未记录")
+	if last.order != "free":
+		var delivery_result := "已送达" if last.outcome == "success" else "战败损失" if last.delivery_lost > 0 else "已返还"
+		_label("专用送餐料理 · " + delivery_result)
 	_button("返回模拟农场", show_preparation)
 
 func _exit_tree() -> void:

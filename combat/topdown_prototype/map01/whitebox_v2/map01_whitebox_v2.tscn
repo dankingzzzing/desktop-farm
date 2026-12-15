@@ -1,0 +1,7 @@
+[gd_scene format=3]
+[ext_resource type="Script" path="res://combat/topdown_prototype/map01/whitebox_v2/whitebox_v2.gd" id="1"]
+[node name="Map01WhiteboxV2" type="Node3D"]
+script = ExtResource("1")
+enemy_count = 3
+battlefield_title = "Map01 V2 · 废弃工业运输中心"
+roster_hint = "石钳蟹 · 圆头异客 · 高颈异客"

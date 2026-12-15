@@ -96,10 +96,10 @@ func _step(a: Dictionary,dt: float) -> void:
   for j in 24:
    var direction:=Vector2.from_angle(j*TAU/24.)
    for distance in [.45,.75,1.05]:
-    var q: Vector2=p+direction*distance
-    if not _clear(q,.34):continue
-    var score: float=direction.dot(desired)*.30-_shore(q)*1.7+direction.dot(forward)*.12
-    if score>best_score:best_score=score;escape_point=q
+    var probe_point: Vector2=p+direction*distance
+    if not _clear(probe_point,.34):continue
+    var score: float=direction.dot(desired)*.30-_shore(probe_point)*1.7+direction.dot(forward)*.12
+    if score>best_score:best_score=score;escape_point=probe_point
   a["avoid_goal"]=escape_point;a["avoid_time"]=4.5
  if a["avoid_time"]>0.:
   desired=(Vector2(a["avoid_goal"])-p).normalized()

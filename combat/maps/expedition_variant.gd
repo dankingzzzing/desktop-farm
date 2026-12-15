@@ -5,6 +5,8 @@ const Bolt = preload("res://combat/maps/expedition_projectile.gd")
 
 func perform_attack(distance: float) -> void:
 	if kind == 2:
+		if not _can_strike(distance):
+			return
 		var bolt := Bolt.new()
 		bolt.actor = player
 		bolt.damage = settings.monster_damage

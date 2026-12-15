@@ -25,7 +25,7 @@ var _advance: float = 0.0
 var _dragging: bool = false
 var _drag_origin := Vector2i.ZERO
 var _window_origin := Vector2i.ZERO
-var _status: float = 0.0
+
 var _was_focused: bool = true
 var qa_mode: bool = false
 var weather_fx: Node3D
@@ -65,7 +65,7 @@ func _ready() -> void:
    _hd_fullscreen=true
    var screen:=DisplayServer.screen_get_usable_rect(window.current_screen)
    _fullscreen_window_size=Vector2i(1600,900).min(screen.size-Vector2i(80,92))
-   _fullscreen_window_position=screen.position+(screen.size-_fullscreen_window_size)/2
+   _fullscreen_window_position=screen.position+Vector2i(Vector2(screen.size-_fullscreen_window_size)*.5)
   elif not Farm.test_mode:fit_window_to_screen()
  get_tree().auto_accept_quit = false
  var paced:=not qa_mode or "--paced-test" in OS.get_cmdline_user_args()
@@ -141,6 +141,7 @@ func _ready() -> void:
  music.play()
  _audio()
  _apply_quality()
+ preload("res://combat/topdown_prototype/expedition_hub/farm_meal_service.gd").recover(Farm)
  _world_ready=true
  field_control.set_active(true)
  hud.set_field_mode(true)
@@ -220,7 +221,7 @@ func fit_window_to_screen() -> void:
  var factor:=minf(1.,minf(available.x/float(window.size.x),available.y/float(window.size.y)))
  if factor<1.:
   window.size=Vector2i(Vector2(window.size)*factor)
-  window.position=usable.position+(usable.size-window.get_size_with_decorations())/2+inset
+  window.position=usable.position+Vector2i(Vector2(usable.size-window.get_size_with_decorations())*.5)+inset
 
 func _sync_animals() -> void:
  var live_ids: Dictionary = {}
@@ -789,7 +790,7 @@ func toggle_desktop() -> void:
   _update_camera()
   window.size = _normal_size
   window.position = _normal_pos
-  window.mode = _desktop_saved_window_mode
+  window.mode = _desktop_saved_window_mode as Window.Mode
   hud.show_toast("回到完整牧场")
  _apply_quality()
 
@@ -798,3 +799,35 @@ func _companion_action(id: int) -> void:
  if not actor or not actor.adventure:return
  if actor.adventure.phase=="home":actor.adventure.request_trip()
  _camera_target=actor.position+Vector3.UP*.3;_pan=Vector3.ZERO;_camera_size=7.;_update_camera()
+
+func open_story_expedition(route: String) -> bool:
+ if not Farm.moon_story.can_story_travel(Farm,route) or has_node("StoryExpeditionLayer"):
+  return false
+ var layer := CanvasLayer.new()
+ layer.name = "StoryExpeditionLayer"
+ layer.layer = 90
+ layer.process_mode = Node.PROCESS_MODE_ALWAYS
+ var container := SubViewportContainer.new()
+ container.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+ container.stretch = true
+ var expedition_view := SubViewport.new()
+ expedition_view.own_world_3d = true
+ expedition_view.handle_input_locally = false
+ expedition_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+ var hub = load("res://combat/topdown_prototype/expedition_hub/story_expedition.tscn").instantiate()
+ hub.route = route
+ var previous_mode := process_mode
+ hub.return_requested.connect(func():
+  remove_child(layer)
+  layer.queue_free()
+  Farm.paused = false
+  process_mode = previous_mode
+ , CONNECT_DEFERRED | CONNECT_ONE_SHOT)
+ hud.close_modals()
+ Farm.paused = true
+ process_mode = Node.PROCESS_MODE_DISABLED
+ add_child(layer)
+ layer.add_child(container)
+ container.add_child(expedition_view)
+ expedition_view.add_child(hub)
+ return true

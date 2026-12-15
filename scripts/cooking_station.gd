@@ -143,8 +143,8 @@ func _use_model(event: InputEvent) -> void:
    view.accept_event()
    return
   for id in jars:
-   var position: Vector3=jars[id].get_meta("shelf")
-   if worktop.screen(position+Vector3.UP*.30).distance_to(event.position)<27.:
+   var shelf_point: Vector3=jars[id].get_meta("shelf")
+   if worktop.screen(shelf_point+Vector3.UP*.30).distance_to(event.position)<27.:
     _season(id)
     view.accept_event()
     return

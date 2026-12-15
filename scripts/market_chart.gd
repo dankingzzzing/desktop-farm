@@ -51,8 +51,8 @@ func _draw():
  for fraction in [0.,.33,.66,1.]:
   var i=roundi((points.size()-1)*fraction)
   if i in labels:continue
-  labels.append(i);var text=_time(rows[i]);var w=font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,14).x
-  draw_string(font,Vector2(clampf(points[i].x-w*.5,15,size.x-w-15),size.y-20),text,HORIZONTAL_ALIGNMENT_LEFT,-1,14,Color("82907b"))
+  labels.append(i);var time_text=_time(rows[i]);var w=font.get_string_size(time_text,HORIZONTAL_ALIGNMENT_LEFT,-1,14).x
+  draw_string(font,Vector2(clampf(points[i].x-w*.5,15,size.x-w-15),size.y-20),time_text,HORIZONTAL_ALIGNMENT_LEFT,-1,14,Color("82907b"))
  draw_circle(cursor,6.0,Color("fffbee"));draw_circle(cursor,3.8,Color("b88765"))
  var index=hover_index if hover_index>=0 else rows.size()-1;var p=points[index]
  if hover_index>=0:

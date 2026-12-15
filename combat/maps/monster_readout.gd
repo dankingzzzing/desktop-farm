@@ -1,26 +1,17 @@
 extends Node3D
 
-var bar: Label3D
+var bar: Control
 var previous := 0
 
-func setup(enemy: Node, is_boss: bool) -> void:
+func setup(enemy: Node, is_boss: bool, overlay: Control) -> void:
 	previous = enemy.health
-	bar = _label("", Color("#82d5a3"), Vector3(0, 2.42, 0))
-	bar.visible = false
-	var timeout := Timer.new()
-	timeout.one_shot = true
-	add_child(timeout)
-	timeout.timeout.connect(bar.hide)
-	enemy.visual.health_changed.connect(func(current: int, maximum: int):
+	if not is_boss:
+		bar = overlay.attach(enemy)
+	enemy.visual.health_changed.connect(func(current: int, _maximum: int):
 		var lost := previous - current
 		previous = current
-		if lost <= 0:
-			return
-		bar.visible = current > 0 and not is_boss
-		var filled := clampi(ceili(10.0 * current / maxi(1, maximum)), 0, 10)
-		bar.text = "■".repeat(filled) + "□".repeat(10 - filled)
-		timeout.start(2.0)
-		_damage(lost))
+		if lost > 0:
+			_damage(lost))
 
 func _label(value: String, tint: Color, where: Vector3) -> Label3D:
 	var label := Label3D.new()

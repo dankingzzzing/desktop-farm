@@ -30,8 +30,8 @@ func setup(land: Node3D) -> void:
  _add("farmhouse","农舍",Rect2(Layout.HOUSE-Vector2(2.18,1.93)*Layout.HOUSE_SCALE,Vector2(4.36,4.55)*Layout.HOUSE_SCALE))
  _add("warehouse","仓库",Rect2(Layout.WAREHOUSE-Vector2(2.55,.18),Vector2(5.10,3.98)))
 
-func _add(id: String,title: String,rect: Rect2,footprint := Rect2()) -> void:
- sites[id]={"title":title,"rect":rect,"footprint":footprint if footprint.has_area() else rect,"members":[],"foundation":null}
+func _add(id: String,title: String,rect: Rect2,base_footprint := Rect2()) -> void:
+ sites[id]={"title":title,"rect":rect,"footprint":base_footprint if base_footprint.has_area() else rect,"members":[],"foundation":null}
 
 func track(id: String,node: Node3D) -> void:
  if not sites.has(id):return

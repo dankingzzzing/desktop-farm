@@ -70,26 +70,26 @@ var rng := RandomNumberGenerator.new()
 func setup(farm: Node) -> void:
  var raw: Variant=farm.progress_data.get(SAVE_KEY)
  var saved: Dictionary=raw if raw is Dictionary else {}
- var draft: Dictionary={}
+ var saved_draft: Dictionary={}
  var source: Variant=saved.get("draft")
  if source is Dictionary:
   var id:=_known(source,"id",STOCK)
   if id!="" and (id!=STORY_BLANK or story_available(farm)):
-   draft=_new_job(id)
+   saved_draft=_new_job(id)
    for key in STATS+["heat","strain","brittle","soaks","charge","mutation","meal_left","quench_left"]:
     var limit: int={"brittle":60,"soaks":5,"charge":FRENZY_CHARGE,"mutation":3,"meal_left":BUFF_HITS,"quench_left":2}.get(key,100)
-    draft[key]=clampi(_number(source,key,draft[key]),0,limit)
-   draft["hits"]=_number(source,"hits")
-   draft["quote"]=mini(_number(source,"quote"),COIN_LIMIT)
-   draft["giant"]=_known(source,"giant",GIANTS)
-   draft["meal"]=_known(source,"meal",MEALS)
-   draft["quench"]=_known(source,"quench",QUENCH_PROFILES)
-   if draft["meal"]=="":draft["meal_left"]=0
+    saved_draft[key]=clampi(_number(source,key,saved_draft[key]),0,limit)
+   saved_draft["hits"]=_number(source,"hits")
+   saved_draft["quote"]=mini(_number(source,"quote"),COIN_LIMIT)
+   saved_draft["giant"]=_known(source,"giant",GIANTS)
+   saved_draft["meal"]=_known(source,"meal",MEALS)
+   saved_draft["quench"]=_known(source,"quench",QUENCH_PROFILES)
+   if saved_draft["meal"]=="":saved_draft["meal_left"]=0
    var remaining: Variant=source.get("frenzy",0.)
    if (remaining is int or remaining is float) and is_finite(float(remaining)):
-    draft["frenzy"]=clampf(float(remaining),0.,FRENZY_SECONDS)
+    saved_draft["frenzy"]=clampf(float(remaining),0.,FRENZY_SECONDS)
    var last: String=String(source.get("last",""))
-   draft["last"]=last if last in OUTCOMES else ""
+   saved_draft["last"]=last if last in OUTCOMES else ""
  var saved_book: Variant=saved.get("book")
  var book: Dictionary={}
  if saved_book is Dictionary:
@@ -106,7 +106,7 @@ func setup(farm: Node) -> void:
     record["form"]=form(record)
     var family_id:=family(record)
     if not book.has(family_id) or int(record["value"])>int(book[family_id]["value"]):book[family_id]=record
- farm.progress_data[SAVE_KEY]={"draft":draft,"book":book}
+ farm.progress_data[SAVE_KEY]={"draft":saved_draft,"book":book}
 
 func _known(data: Dictionary,key: String,catalog: Dictionary) -> String:
  var id:=str(data.get(key,""))

@@ -67,8 +67,8 @@ static func strawberry(c,detailed: bool,giant: bool=false) -> void:
    for row in 5:
     var t=.20+row*.13;var r=pow(sin(t*PI),.65)*(.56+.44*t)*size
     for n in 8:
-     var a=(n+row*.5)*TAU/8.;var seed=at+Vector3(cos(a)*(r+.0015),(t-.45)*size*1.6,sin(a)*(r+.0015))
-     c.egg(seed,Vector3(.004,.008,.004)*(1.35 if giant else 1.),"MAT_Strawberry_achenes",Color("efd49d"),Basis.IDENTITY,6)
+     var a=(n+row*.5)*TAU/8.;var seed_point=at+Vector3(cos(a)*(r+.0015),(t-.45)*size*1.6,sin(a)*(r+.0015))
+     c.egg(seed_point,Vector3(.004,.008,.004)*(1.35 if giant else 1.),"MAT_Strawberry_achenes",Color("efd49d"),Basis.IDENTITY,6)
  # Flower separates crop morphology from a generic red fruit shrub.
  var blossom=Vector3(.02,.22,-.10);c.rod(Vector3.ZERO,blossom,.003,"MAT_Strawberry_petiole",Color("728c4b"),.002)
  for j in 5:c.egg(blossom+Vector3(cos(j*TAU/5.)*.018,0,sin(j*TAU/5.)*.018),Vector3(.03,.008,.026),"MAT_Strawberry_flower",Color("fff4d9"),Basis.IDENTITY,8)

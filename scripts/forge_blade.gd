@@ -237,8 +237,8 @@ func _build_grip() -> void:
  _cylinder(_grip,Vector3(-.39-length*.48,0,0),length,radius,grip_tone,12,.12)
  for i in 4+_grade:
   var t:=float(i+1)/float(5+_grade)
-  var wrap:=_cylinder(_grip,Vector3(lerpf(left,-.405,t),0,0),.025+(i%2)*.008,radius*1.07,grip_tone.lightened(.10+i%2*.12),11)
-  wrap.rotation.y=sin(i*1.16)*(.11+_mutation*.07)
+  var grip_wrap:=_cylinder(_grip,Vector3(lerpf(left,-.405,t),0,0),.025+(i%2)*.008,radius*1.07,grip_tone.lightened(.10+i%2*.12),11)
+  grip_wrap.rotation.y=sin(i*1.16)*(.11+_mutation*.07)
  _cylinder(_grip,Vector3(left,0,0),.09,radius*1.25,metal,6 if _family=="honey" else 12,.42)
  _cylinder(_grip,Vector3(-.38,0,0),.09,radius*1.42,metal.lightened(.10),12,.37)
  if _family in ["honey","iron","fish","moon"]:

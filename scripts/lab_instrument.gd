@@ -62,7 +62,7 @@ func _pick_cell() -> void:
  var index: int=MACHINES.find(machine)
  if index<0:index=0
  var cell:=Vector2(ATLAS.get_width()/3.,ATLAS.get_height()/2.)
- _atlas.region=Rect2(Vector2(float(index%3)*cell.x,float(index/3)*cell.y),cell)
+ _atlas.region=Rect2(Vector2(float(index%3)*cell.x,float(int(index/3.0))*cell.y),cell)
 
 func _draw() -> void:
  if framed:

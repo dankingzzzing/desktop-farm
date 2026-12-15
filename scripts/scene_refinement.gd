@@ -119,7 +119,7 @@ static func register_shrubs(land: Node3D,blockers: Array[Vector3]):
   if not prop is Node3D:continue
   var asset: String=prop.get_meta("source_asset","")
   if asset in ["bank_reeds","woodland_fern","waterwheel_support","stream_waterwheel"] or asset.begins_with("rock_"):
-   var box: AABB=land._geometry_bounds(prop);land.fishing_exclusions.append(Rect2(Vector2(box.position.x,box.position.z),Vector2(box.size.x,box.size.z)).grow(.37))
+   var prop_bounds: AABB=land._geometry_bounds(prop);land.fishing_exclusions.append(Rect2(Vector2(prop_bounds.position.x,prop_bounds.position.z),Vector2(prop_bounds.size.x,prop_bounds.size.z)).grow(.37))
   if asset!="bush" and not asset.begins_with("forest_berry"):continue
   var bounds: AABB=land._geometry_bounds(prop);var rect=Rect2(Vector2(bounds.position.x,bounds.position.z),Vector2(bounds.size.x,bounds.size.z)).grow(.03)
   var centre=rect.get_center();land.shrub_obstacles.append(rect)

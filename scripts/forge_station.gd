@@ -91,8 +91,8 @@ var _prior_field: bool
 var _prior_weather: bool
 var _prior_rain_audio: bool
 
-func setup(owner: Node3D) -> void:
- game=owner
+func setup(host: Node3D) -> void:
+ game=host
  workshop=game.world.forge_workshop
  name="ForgeStation"
  layer=29

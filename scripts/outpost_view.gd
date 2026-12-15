@@ -5,8 +5,8 @@ const Craft=preload("res://scripts/mesh_craft.gd")
 var world: Node3D
 var sites: Dictionary={}
 
-func setup(owner: Node3D) -> void:
- world=owner
+func setup(host: Node3D) -> void:
+ world=host
  name="OutlyingPastures"
  for id in Layout.OUTPOSTS:
   var spec: Dictionary=Layout.OUTPOSTS[id]
@@ -16,8 +16,8 @@ func setup(owner: Node3D) -> void:
   add_child(root)
   world.buildings.track(id,root)
   var point:=Layout.outpost_sign(id)
-  var sign: Node3D=world.model("crop_sign",world.ground_position(point),1.13,0.,root)
-  sign.name="OutpostMarker_"+id
+  var site_sign: Node3D=world.model("crop_sign",world.ground_position(point),1.13,0.,root)
+  site_sign.name="OutpostMarker_"+id
   var label:=Label3D.new()
   label.name="OutpostSign_"+id
   label.font=preload("res://assets/ui/fonts/LXGWWenKaiScreen.ttf")
@@ -25,7 +25,7 @@ func setup(owner: Node3D) -> void:
   label.font_size=42;label.pixel_size=.0075;label.outline_size=12
   label.outline_modulate=Color("394535")
   root.add_child(label)
-  label.position=sign.position+Vector3.UP*1.01
+  label.position=site_sign.position+Vector3.UP*1.01
   var brush:=Node3D.new()
   brush.name="Uncleared_"+id
   root.add_child(brush)

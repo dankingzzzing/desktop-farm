@@ -652,7 +652,7 @@ func plant_plot(i: int,kind: String = "") -> bool:
    message.emit("收好了！空田可以再种一轮")
    changed.emit()
    return true
-   _water_plot(i);farm_action.emit("water",i)
+
   message.emit("土壤水分 %d%% · %s正在生长" % [int(p.get("moisture",0.)),PRODUCTS[p["crop"]]["name"]])
   changed.emit()
   return true

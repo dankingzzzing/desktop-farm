@@ -58,12 +58,12 @@ func clear(p: Vector2) -> bool:
 func route(goal: Vector2) -> bool:
  var key: String="%d/%s"%[world.get_instance_id(),actor.data["type"]]
  if not grids.has(key):
-  var grid:=AStarGrid2D.new();grid.region=Rect2i(-73,-80,126,119);grid.cell_size=Vector2(.35,.35);grid.diagonal_mode=AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES;grid.update()
-  for z in range(grid.region.position.y,grid.region.end.y):
-   for x in range(grid.region.position.x,grid.region.end.x):
+  var path_grid:=AStarGrid2D.new();path_grid.region=Rect2i(-73,-80,126,119);path_grid.cell_size=Vector2(.35,.35);path_grid.diagonal_mode=AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES;path_grid.update()
+  for z in range(path_grid.region.position.y,path_grid.region.end.y):
+   for x in range(path_grid.region.position.x,path_grid.region.end.x):
     var id:=Vector2i(x,z)
-    if not clear(Vector2(id)*.35):grid.set_point_solid(id)
-  grids[key]=grid
+    if not clear(Vector2(id)*.35):path_grid.set_point_solid(id)
+  grids[key]=path_grid
  var grid: AStarGrid2D=grids[key]
  var from:=Vector2i(roundi(actor.position.x/.35),roundi(actor.position.z/.35))
  var to:=Vector2i(roundi(goal.x/.35),roundi(goal.y/.35))

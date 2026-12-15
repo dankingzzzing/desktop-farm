@@ -81,10 +81,10 @@ func build(land: Node3D) -> void:
 
 func floor_at(point: Vector2,terrain: float) -> float:
  var local:=to_local(Vector3(point.x,global_position.y,point.y))
- var floor:=global_position.y+.09
- if DECK.has_point(Vector2(local.x,local.z)):return maxf(terrain,floor)
+ var floor_y:=global_position.y+.09
+ if DECK.has_point(Vector2(local.x,local.z)):return maxf(terrain,floor_y)
  if absf(local.x)<1.03 and local.z>=DECK.end.y and local.z<2.57:
-  return maxf(terrain,lerpf(floor,terrain,smoothstep(DECK.end.y,2.57,local.z)))
+  return maxf(terrain,lerpf(floor_y,terrain,smoothstep(DECK.end.y,2.57,local.z)))
  return terrain
 
 func can_use_from(at: Vector3) -> bool:

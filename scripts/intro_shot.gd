@@ -49,11 +49,11 @@ func _foreground_grass(time: float):
   draw_colored_polygon(points,Color(.25,.36,.20,.30))
 
 func _source(index: int,bounds: Rect2,focus: Vector2,zoom: float) -> Rect2:
- var s=pictures[index].get_size();var visible=s/zoom
- if visible.x/visible.y>bounds.size.x/bounds.size.y:visible.x=visible.y*bounds.size.x/bounds.size.y
- else:visible.y=visible.x*bounds.size.y/bounds.size.x
- var p=focus*s-visible*.5;p.x=clampf(p.x,0,s.x-visible.x);p.y=clampf(p.y,0,s.y-visible.y)
- return Rect2(p,visible)
+ var s=pictures[index].get_size();var visible_size=s/zoom
+ if visible_size.x/visible_size.y>bounds.size.x/bounds.size.y:visible_size.x=visible_size.y*bounds.size.x/bounds.size.y
+ else:visible_size.y=visible_size.x*bounds.size.y/bounds.size.x
+ var p=focus*s-visible_size*.5;p.x=clampf(p.x,0,s.x-visible_size.x);p.y=clampf(p.y,0,s.y-visible_size.y)
+ return Rect2(p,visible_size)
 func _image(index: int,rect: Rect2,focus: Vector2,zoom: float):draw_texture_rect_region(pictures[index],rect,_source(index,rect,focus,zoom))
 func _polygon(index: int,points: PackedVector2Array,focus: Vector2,zoom: float):
  var bounds=Rect2(points[0],Vector2.ZERO)
@@ -74,8 +74,8 @@ func _birds(time: float):
 func _petals(strength: float):
  for i in 34:
   var t=elapsed*(.7+i%3*.15);var p=Vector2(fposmod(170*i+t*(28+i%5*12),2200)-100,105+fposmod(i*73.+t*(19+i%4*8),950))
-  var a=maxf(.24,absf(sin(t*2.+i)));var b=maxf(.30,absf(cos(t*1.3+i)));var size=3.+i%4*2.
-  var shape=PackedVector2Array([p+Vector2(-size*a,0),p+Vector2(0,-size*b*.6),p+Vector2(size*a,0),p+Vector2(0,size*b*.6)])
+  var a=maxf(.24,absf(sin(t*2.+i)));var b=maxf(.30,absf(cos(t*1.3+i)));var draw_size=3.+i%4*2.
+  var shape=PackedVector2Array([p+Vector2(-draw_size*a,0),p+Vector2(0,-draw_size*b*.6),p+Vector2(draw_size*a,0),p+Vector2(0,draw_size*b*.6)])
   draw_colored_polygon(shape,Color(.86,.85,.52,.27*strength+.13))
 func _steam(base: Vector2,time: float):
  for i in 3:

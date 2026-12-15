@@ -9,10 +9,10 @@ position = Vector3(-13, 0.000, -18)
 position = Vector3(13, 0.000, -18)
 
 [node name="Point03" type="Marker3D" parent="."]
-position = Vector3(-9, 0.480, -28)
+position = Vector3(-6, 0, -18)
 
 [node name="Point04" type="Marker3D" parent="."]
-position = Vector3(9, 0.480, -28)
+position = Vector3(6, 0, -18)
 
 [node name="Point05" type="Marker3D" parent="."]
 position = Vector3(-15, 0.320, -26)
@@ -51,10 +51,10 @@ position = Vector3(-14, 1.800, -79)
 position = Vector3(14, 1.800, -79)
 
 [node name="Point17" type="Marker3D" parent="."]
-position = Vector3(-13, 0.000, -8)
+position = Vector3(-20, 0, -10)
 
 [node name="Point18" type="Marker3D" parent="."]
-position = Vector3(13, 0.000, -8)
+position = Vector3(20, 0, -10)
 
 [node name="Point19" type="Marker3D" parent="."]
 position = Vector3(-9, 0.000, 0)

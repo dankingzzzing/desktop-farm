@@ -1,0 +1,7 @@
+[gd_scene format=3]
+[ext_resource type="Script" path="res://combat/topdown_prototype/map01/map01.gd" id="1"]
+[node name="Map01IndustrialCheckpoint" type="Node3D"]
+script = ExtResource("1")
+enemy_count = 3
+battlefield_title = "Map01 · 运输检查站"
+roster_hint = "石钳蟹 · 圆头异客 · 高颈异客"

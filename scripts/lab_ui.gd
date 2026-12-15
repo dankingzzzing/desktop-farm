@@ -68,7 +68,7 @@ var _page_tabs: Array[Button]=[]
 var _machine_tabs: Dictionary={}
 var _dose_keys: Array[Button]=[]
 var _chip: Label
-var _chip_note: Label
+
 var _meter_note: Label
 var _readout_idle: String
 var _slot_busy: bool
@@ -89,8 +89,8 @@ var moon_objective: Label
 var moon_actions: Array[Button]=[]
 const Reaction=preload("res://scripts/lab_reaction.gd")
 
-func build(owner: CanvasLayer) -> void:
- hud=owner
+func build(host: CanvasLayer) -> void:
+ hud=host
  panel=hud.panel(hud.root,Vector2(1100,656))
  panel.name="ValleyLab"
  panel.add_theme_stylebox_override("panel",_shell("343836","99a38c",12,17))
@@ -587,19 +587,19 @@ func _guide_step(sample: Dictionary) -> String:
 func _refresh() -> void:
  var sample:=Lab.batch()
  var data:=Lab.state()
- var ready:=not sample.is_empty()
- var occupied:=sample_station if ready else ""
- if sample_name.text!=(Lab.FORMULAS[sample["formula"]]["name"] if ready else "容器槽为空"):
-  sample_name.text=Lab.FORMULAS[sample["formula"]]["name"] if ready else "容器槽为空"
+ var sample_ready:=not sample.is_empty()
+ var occupied:=sample_station if sample_ready else ""
+ if sample_name.text!=(Lab.FORMULAS[sample["formula"]]["name"] if sample_ready else "容器槽为空"):
+  sample_name.text=Lab.FORMULAS[sample["formula"]]["name"] if sample_ready else "容器槽为空"
   Motion.reveal(sample_name)
- var ground_ok: bool=ready and bool(sample.get("ground",false))
- var heated_ok: bool=ready and bool(sample.get("heated",false))
- var needed: float=float(Lab.FORMULAS[sample["formula"]]["purity"]) if ready else .0
+ var ground_ok: bool=sample_ready and bool(sample.get("ground",false))
+ var heated_ok: bool=sample_ready and bool(sample.get("heated",false))
+ var needed: float=float(Lab.FORMULAS[sample["formula"]]["purity"]) if sample_ready else .0
  sample_note.text=_stage_note(sample,ground_ok,heated_ok,needed)
  guide.text=_guide_step(sample)
  feedback.show_sample(occupied=="machine",Lab.total(sample),float(sample.get("bias",0.)))
- bottle_feedback.show_sample(ready,Lab.total(sample),float(sample.get("bias",0.)))
- if not ready:reaction.text=""
+ bottle_feedback.show_sample(sample_ready,Lab.total(sample),float(sample.get("bias",0.)))
+ if not sample_ready:reaction.text=""
  var spec: Array=MACHINES[machine]
  var power: String=POWER_NAMES[int(machine_settings.get(machine,0))]
  module_title.text=spec[0]
@@ -607,8 +607,8 @@ func _refresh() -> void:
  _power_tag.add_theme_color_override("font_color",MINT if power=="加强档" else DIM)
  module_note.text=spec[1]
  operation.text="启动"+spec[2]
- operation.disabled=not ready or sample_station!="machine" or busy>0. or (ground_ok if machine=="grind" else not sample.get("extracted",false))
- scan_key.disabled=not ready or not sample.get("extracted",false) or sample_station!="sensor" or busy>0.
+ operation.disabled=not sample_ready or sample_station!="machine" or busy>0. or (ground_ok if machine=="grind" else not sample.get("extracted",false))
+ scan_key.disabled=not sample_ready or not sample.get("extracted",false) or sample_station!="sensor" or busy>0.
  var locked: bool=busy>0.
  if _slot_busy!=locked or _slot_occupied!=occupied:
   _slot_busy=locked
@@ -617,7 +617,7 @@ func _refresh() -> void:
    var slot: Button=sample_slots[id]
    var is_here: bool=occupied==id
    slot.text=STATIONS[id]+("  ·  样品瓶" if is_here else "  ·  空")
-   slot.disabled=not ready or locked
+   slot.disabled=not sample_ready or locked
    _style_slot(slot,is_here)
    if is_here:Motion.reveal(slot)
  var supports_fine: bool=machine in FINE_MACHINES
@@ -643,16 +643,16 @@ func _refresh() -> void:
   _dose_keys[i].disabled=busy>0. or available<=0 or sample_station!="tray" or not ground_ok or (extracted if key=="solvent" else not extracted)
   if key=="alcohol" and (not heated_ok or absf(float(sample.get("bias",0.)))>.51):_dose_keys[i].disabled=true
   amounts.append("%s ×%d"%[labels[i],available])
- stock_line.text="   ".join(amounts)+("   ·   累计加入 %.1f mL"%float(sample.get("dosed_ml",0.)) if ready else "")
+ stock_line.text="   ".join(amounts)+("   ·   累计加入 %.1f mL"%float(sample.get("dosed_ml",0.)) if sample_ready else "")
  if instrument.machine!=machine:instrument.machine=machine
  if instrument.busy!=instrument.is_processing():instrument.set_process(instrument.busy)
  var running: bool=busy>0.
  _chip.text=("收集中 · %s" if running else "待机 · %s")%STATIONS.get(sample_station,"托盘")
  _chip.add_theme_color_override("font_color",MINT if running else MUTED)
- if not ready:
+ if not sample_ready:
   detected={}
   scan_revision=-1
- var stale: bool=ready and not detected.is_empty() and int(sample["revision"])!=scan_revision
+ var stale: bool=sample_ready and not detected.is_empty() and int(sample["revision"])!=scan_revision
  var sensing: bool=not detected.is_empty() and not stale
  sensor_head.busy=sensing
  sensor_head.set_process(sensing)

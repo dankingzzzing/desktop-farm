@@ -42,7 +42,7 @@ static func palette(a: Dictionary) -> Array[Color]:
 static func combination_name(a: Dictionary) -> String:
  var names: Array=["奶糖","薄荷","莓果","蓝铃","蜜桃","杏仁","丁香","海盐"]
  var seed_value:=int(a.get("coat_seed",1))
- return names[posmod(seed_value,8)]+" × "+names[posmod(seed_value/11+3,8)]
+ return names[posmod(seed_value,8)]+" × "+names[posmod(int(seed_value/11.0)+3,8)]
 
 static func apply_visual(node: Node,a: Dictionary) -> void:
  var colors:=palette(a)
@@ -54,13 +54,13 @@ static func apply_visual(node: Node,a: Dictionary) -> void:
 
 static func roll(a: Dictionary) -> void:
  var draw := randi_range(1,100)
- var index := 0
+ var coat_index := 0
  var cumulative := 0
  for i in CHANCES.size():
   cumulative += CHANCES[i]
-  if draw <= cumulative:index=i;break
- a["coat_id"]=IDS[index]
- a["variant"] = (String(ALTERNATES.get(a["type"],"")) if randf()<.45 else "") if index==0 else IDS[index]
+  if draw <= cumulative:coat_index=i;break
+ a["coat_id"]=IDS[coat_index]
+ a["variant"] = (String(ALTERNATES.get(a["type"],"")) if randf()<.45 else "") if coat_index==0 else IDS[coat_index]
  a["coat_seed"]=randi_range(1,999999)
  a["coat_finish"]=randf()
  a["coat_palette_version"]=2

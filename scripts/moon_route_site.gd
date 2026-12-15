@@ -22,6 +22,8 @@ var tethers: Dictionary = {}
 var foe: Node3D
 var foe_eye: StandardMaterial3D
 var freight: Node3D
+var _boxes := {}
+var _spheres := {}
 var _materials: Dictionary = {}
 var _surfaces: Dictionary = {}
 var _camera_focus := Vector2.ZERO
@@ -110,19 +112,21 @@ func _material(tint: Color,lit: bool=false) -> StandardMaterial3D:
  _materials[key]=mat
  return mat
 
-func _mesh(parent: Node3D,shape: Mesh,position: Vector3,tint: Color,lit: bool=false) -> MeshInstance3D:
+func _mesh(parent: Node3D,shape: Mesh,at_point: Vector3,tint: Color,lit: bool=false) -> MeshInstance3D:
  var m := MeshInstance3D.new()
  m.mesh=shape
  m.material_override=_material(tint,lit)
  parent.add_child(m)
- m.position=position
+ m.position=at_point
  if lit:m.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
  return m
 
-func box(parent: Node3D,position: Vector3,size: Vector3,tint: Color,lit: bool=false) -> MeshInstance3D:
- var shape := BoxMesh.new()
- shape.size=size
- return _mesh(parent,shape,position,tint,lit)
+func box(parent: Node3D,at_point: Vector3,size: Vector3,tint: Color,lit: bool=false) -> MeshInstance3D:
+ if not _boxes.has(size):
+  var shape := BoxMesh.new()
+  shape.size=size
+  _boxes[size]=shape
+ return _mesh(parent,_boxes[size],at_point,tint,lit)
 
 func _finish(mesh: MeshInstance3D,pigment: Color,edge: Color,kind: int) -> void:
  var key := [pigment,edge,kind]
@@ -137,34 +141,36 @@ func _finish(mesh: MeshInstance3D,pigment: Color,edge: Color,kind: int) -> void:
  mesh.material_override=_surfaces[key]
 
 
-func sphere(parent: Node3D,position: Vector3,radius: float,tint: Color,lit: bool=false) -> MeshInstance3D:
- var shape := SphereMesh.new()
- shape.radius=radius
- shape.height=radius*2.
- shape.radial_segments=16
- shape.rings=8
- return _mesh(parent,shape,position,tint,lit)
+func sphere(parent: Node3D,at_point: Vector3,radius: float,tint: Color,lit: bool=false) -> MeshInstance3D:
+ if not _spheres.has(radius):
+  var shape := SphereMesh.new()
+  shape.radius=radius
+  shape.height=radius*2.
+  shape.radial_segments=16
+  shape.rings=8
+  _spheres[radius]=shape
+ return _mesh(parent,_spheres[radius],at_point,tint,lit)
 
-func ring(position: Vector3,radius: float,tint: Color) -> MeshInstance3D:
+func ring(at_point: Vector3,radius: float,tint: Color) -> MeshInstance3D:
  var shape := TorusMesh.new()
  shape.inner_radius=radius-.043
  shape.outer_radius=radius+.043
  shape.rings=48
  shape.ring_segments=8
- return _mesh(self,shape,position,tint,true)
+ return _mesh(self,shape,at_point,tint,true)
 
-func _cylinder(parent: Node3D,position: Vector3,radius: float,height: float,tint: Color) -> MeshInstance3D:
+func _cylinder(parent: Node3D,at_point: Vector3,radius: float,height: float,tint: Color) -> MeshInstance3D:
  var shape := CylinderMesh.new()
  shape.top_radius=radius
  shape.bottom_radius=radius
  shape.height=height
  shape.radial_segments=24
- return _mesh(parent,shape,position,tint)
+ return _mesh(parent,shape,at_point,tint)
 
-func _prop(id: String,position: Vector3,scale_value: float=1.0,yaw: float=0.0) -> Node3D:
+func _prop(id: String,at_point: Vector3,scale_value: float=1.0,yaw: float=0.0) -> Node3D:
  var model: Node3D=load("res://assets/environment/"+id+".glb").instantiate()
  add_child(model)
- model.position=position
+ model.position=at_point
  model.scale=Vector3.ONE*scale_value
  model.rotation.y=yaw
  return model

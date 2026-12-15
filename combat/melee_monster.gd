@@ -189,7 +189,7 @@ func _follow(destination: Vector3, speed: float) -> bool:
 		recovery_attempts += 1
 		_stuck_turn = -_stuck_turn
 		var toward := (destination - global_position).slide(Vector3.UP).normalized()
-		_fallback_goal = NavigationServer3D.map_get_closest_point(agent.get_navigation_map(), global_position + toward.cross(Vector3.UP) * _stuck_turn * 1.2)
+		_fallback_goal = _find_recovery_goal(toward)
 		agent.target_position = _fallback_goal
 		_repath = 0.40
 	elif _repath <= 0.0 and (_fallback_goal.is_finite() or not _goal.is_finite() or _goal.distance_squared_to(destination) > 0.16):
@@ -210,6 +210,21 @@ func _follow(destination: Vector3, speed: float) -> bool:
 	if not direction.is_zero_approx():
 		rotation.y = atan2(direction.x, direction.z)
 	return false
+
+func _find_recovery_goal(toward: Vector3) -> Vector3:
+	var nav := agent.get_navigation_map()
+	var side := toward.cross(Vector3.UP) * _stuck_turn
+	for direction: Vector3 in [side, -side, -toward]:
+		var goal := NavigationServer3D.map_get_closest_point(nav, global_position + direction * 1.2)
+		var motion := (goal - global_position).slide(Vector3.UP)
+		if motion.length_squared() < 0.36 or motion.dot(direction) <= 0.0:
+			continue
+		if test_move(global_transform, motion):
+			continue
+		var path := NavigationServer3D.map_get_path(nav, global_position, goal, true)
+		if path.size() >= 2 and path[-1].distance_squared_to(goal) < 0.16:
+			return goal
+	return NavigationServer3D.map_get_closest_point(nav, _goal if _goal.is_finite() else global_position + toward * 1.2)
 
 func _update_pose(delta: float) -> void:
 	var tilt := 0.0

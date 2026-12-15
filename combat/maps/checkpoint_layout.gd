@@ -13,16 +13,17 @@ const STONE := Color("#72856a")
 var _materials: Dictionary = {}
 
 func _ready() -> void:
+	var edge := 24.0 if get_parent().get_parent().has_method("alert_level") else 18.0
 	for index in PROFILE.size() - 1:
 		var near_edge: Vector2 = PROFILE[index]
 		var far_edge: Vector2 = PROFILE[index + 1]
-		_strip(-18, -4, near_edge, far_edge, DIRT)
+		_strip(-edge, -4, near_edge, far_edge, DIRT)
 		_strip(-4, 4, near_edge, far_edge, ROAD)
-		_strip(4, 18, near_edge, far_edge, DIRT)
+		_strip(4, edge, near_edge, far_edge, DIRT)
 	for side in [-1.0, 1.0]:
-		_box(Vector3(side * 18, 1.4, -38), Vector3(0.5, 5.6, 92), STONE)
-	_box(Vector3(0, 1.2, 8), Vector3(36, 3.0, 0.45), STONE)
-	_box(Vector3(0, 2.9, -84), Vector3(36, 3.0, 0.45), WALL)
+		_box(Vector3(side * edge, 1.4, -38), Vector3(0.5, 5.6, 92), STONE)
+	_box(Vector3(0, 1.2, 8), Vector3(edge * 2, 3.0, 0.45), STONE)
+	_box(Vector3(0, 2.9, -84), Vector3(edge * 2, 3.0, 0.45), WALL)
 	_build_parking()
 	_build_road()
 	_build_checkpost()
@@ -30,6 +31,8 @@ func _ready() -> void:
 	_build_woodland()
 	_build_fort()
 	_build_elite()
+	if edge > 18.0:
+		_build_freight_yard()
 	_sign("08  撤离点", Vector3(0, 0, -81), Color("#b4e6af"))
 	for x in [-3.8, 3.8]:
 		_prop(x, -80, Vector3(0.25, 2.4, 0.25), TRIM)
@@ -141,6 +144,25 @@ func _box(point: Vector3, size: Vector3, paint: Color, collides := true) -> void
 		collider.size = size
 		_collide(point, collider)
 
+func _gateway(x: float, z: float, span: float, clearance: float, paint: Color) -> void:
+	var ground := ground_height(z)
+	for side in [-1.0, 1.0]:
+		_box(Vector3(x + side * (span * 0.5 + 0.4), ground + clearance * 0.5, z),
+			Vector3(0.8, clearance, 1.15), paint)
+	_box(Vector3(x, ground + clearance + 0.32, z), Vector3(span + 1.6, 0.64, 1.3), paint)
+	_box(Vector3(x, ground + clearance + 0.72, z), Vector3(1.15, 0.22, 1.45), TRIM, false)
+
+# The same surfaces feed rendering, collision and the runtime navigation bake.
+func _through_platform(x: float, z: float, width: float, length: float, rise: float, ramp: float, paint: Color) -> void:
+	var near := z + length * 0.5
+	var far := z - length * 0.5
+	var left := x - width * 0.5
+	var right := x + width * 0.5
+	var top := ground_height(z) + rise
+	_strip(left, right, Vector2(near + ramp, ground_height(near + ramp)), Vector2(near, top), paint)
+	_strip(left, right, Vector2(near, top), Vector2(far, top), paint)
+	_strip(left, right, Vector2(far, top), Vector2(far - ramp, ground_height(far - ramp)), paint)
+
 func _strip(left: float, right: float, near_edge: Vector2, far_edge: Vector2, paint: Color) -> void:
 	var a := Vector3(left, far_edge.y, far_edge.x)
 	var b := Vector3(right, far_edge.y, far_edge.x)
@@ -154,6 +176,7 @@ func _strip(left: float, right: float, near_edge: Vector2, far_edge: Vector2, pa
 	var mesh := builder.commit()
 	var visual := MeshInstance3D.new()
 	visual.mesh = mesh
+	visual.add_to_group(&"walkable_surface")
 	visual.material_override = _material(paint)
 	add_child(visual)
 	_collide(Vector3.ZERO, mesh.create_trimesh_shape())
@@ -174,3 +197,15 @@ func _material(color: Color) -> StandardMaterial3D:
 		mat.roughness = 0.89
 		_materials[color] = mat
 	return _materials[color]
+
+func _build_freight_yard() -> void:
+	for side in [-1.0, 1.0]:
+		for z in [-15.0, -34.0, -54.0]:
+			_cargo_unit(side * 20.0, z)
+		for z in [-11.0, -31.0, -49.0, -65.0]:
+			_box(Vector3(side * 21.8, ground_height(z) + 0.04, z), Vector3(0.17, 0.04, 2.1), TRIM, false)
+
+func _cargo_unit(x: float, z: float) -> void:
+	_prop(x, z, Vector3(2.8, 2.6, 5.0), CARGO)
+	for offset in [-2.05, -1.05, 0.0, 1.05, 2.05]:
+		_box(Vector3(x, ground_height(z) + 1.25, z + offset), Vector3(2.88, 2.38, 0.10), METAL, false)

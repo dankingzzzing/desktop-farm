@@ -21,8 +21,8 @@ var _notice_timer: Timer
 var _visible_page:=Vector2i(-1,-1)
 var _revision:=""
 
-func build(owner: CanvasLayer) -> void:
- hud=owner
+func build(host: CanvasLayer) -> void:
+ hud=host
  name="StoryJournal"
  size_flags_vertical=Control.SIZE_EXPAND_FILL
  add_theme_constant_override("separation",11)
@@ -261,8 +261,8 @@ func _card(title: String,fill: Color=Color("f6f2e6")) -> VBoxContainer:
  _text(body,title,17)
  return body
 
-func _text(parent: Control,value: String,size: int,color: Color=Color("40584b")) -> Label:
- var label: Label=hud.text(parent,value,size,color)
+func _text(parent: Control,value: String,font_size: int,color: Color=Color("40584b")) -> Label:
+ var label: Label=hud.text(parent,value,font_size,color)
  label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
  return label
 

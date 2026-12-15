@@ -17,7 +17,7 @@ extends Resource
 @export_range(0.0, 3.0) var special_hit_control := 0.0
 @export_range(0.0, 20.0) var special_hit_knockback := 0.0
 @export_range(0.1, 100.0) var player_knockback_deceleration := 12.0
-@export_range(1.0, 180.0) var strike_arc_degrees: float = 100.0
+@export_range(1.0, 360.0) var strike_arc_degrees: float = 100.0
 
 @export_range(1, 8) var dodge_capacity := 2
 @export_range(0.05, 20.0) var dodge_recharge := 2.0

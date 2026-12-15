@@ -66,8 +66,8 @@ var pump_feedback:=0.
 var _pump_ready_time:=0.
 var _pump_cd:=0.
 
-func setup(owner: Node3D) -> void:
- game=owner;farmer=game.field_control
+func setup(host: Node3D) -> void:
+ game=host;farmer=game.field_control
  name="CreekFishing"
  rng.randomize()
  ui=load("res://scripts/fishing_ui.gd").new()

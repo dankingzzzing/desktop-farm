@@ -39,12 +39,12 @@ func refresh() -> void:
  var alive: Dictionary={}
  for row in Farm.progress_data.get("decor",[]):
   var id =int(row["id"]);alive[id]=true
-  var point:=Vector2(row["x"],row["z"])
+  var decor_point:=Vector2(row["x"],row["z"])
   if nodes.has(id):
-   nodes[id].position=game.world.walk_position(point)
+   nodes[id].position=game.world.walk_position(decor_point)
    continue
   var spec: Dictionary=Farm.journey.DECOR[row["key"]]
-  var model: Node3D=game.world.model(spec["asset"],game.world.walk_position(point),spec["scale"],row["yaw"])
+  var model: Node3D=game.world.model(spec["asset"],game.world.walk_position(decor_point),spec["scale"],row["yaw"])
   model.name="PlayerDecor_%d"%id;model.set_meta("batchable",false);nodes[id]=model
  for id in nodes.keys():
   if not alive.has(id):nodes[id].queue_free();nodes.erase(id)

@@ -66,7 +66,7 @@ func build(owner_hud: CanvasLayer) -> void:
   var icon:=TextureRect.new();icon.expand_mode=TextureRect.EXPAND_IGNORE_SIZE;icon.texture=hud.Cartoon.texture(key);icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);icon.offset_left=18;icon.offset_right=-18;icon.offset_top=6;icon.offset_bottom=-6;icon.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED;icon.mouse_filter=Control.MOUSE_FILTER_IGNORE;pick.add_child(icon)
   pick.pressed.connect(func():Farm.selected_crop=key;refresh())
   seed_cards[key]=pick
-  var label: Label=hud.text(card,Farm.CROP_DATA[key]["name"],13);label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+  var crop_label: Label=hud.text(card,Farm.CROP_DATA[key]["name"],13);crop_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
  choose.item_selected.connect(func(i):Farm.selected_crop=crop_keys[i];refresh())
  modes=HBoxContainer.new();modes.add_theme_constant_override("separation",10);body.add_child(modes)
  for i in Farm.cultivation.MODES.size():
@@ -207,11 +207,11 @@ func _refresh_field_panel() -> void:
  if not field_panel.visible:return
  var unlocked: bool=Farm.fields.is_open(field_index)
  var level: int=Farm.fields.level(field_index)
- var name: String=Layout.FIELD_SECTIONS[field_index].name
+ var field_name: String=Layout.FIELD_SECTIONS[field_index].name
  field_total.text="已开垦 %d / %d 畦"%[Farm.plots.size(),Layout.MAX_PLOTS]
  for i in field_tabs.size():
   field_tabs[i].text="%s\n%s"%[Layout.FIELD_SECTIONS[i].name,"Lv.%d"%Farm.fields.level(i) if Farm.fields.is_open(i) else "待解锁"]
- field_title.text=name+(" · Lv.%d"%level if unlocked else " · 新增 %d 畦"%Layout.PLOTS_PER_FIELD)
+ field_title.text=field_name+(" · Lv.%d"%level if unlocked else " · 新增 %d 畦"%Layout.PLOTS_PER_FIELD)
  field_actions["unlock"].visible=not unlocked
  field_actions["story"].visible=not unlocked and field_index in [Farm.fields.EXTENSION,Farm.fields.DEW]
  field_actions["story"].text="查看溪谷复兴第 %d 章"%[2 if field_index==Farm.fields.DEW else 1]
@@ -223,7 +223,7 @@ func _refresh_field_panel() -> void:
  if not unlocked:
   field_detail.text=Farm.fields.unlock_hint(field_index)+affinity
   var cost: int=Farm.fields.unlock_cost(field_index)
-  field_actions["unlock"].text="开垦"+name+(" · %d 金币"%cost if cost>0 else "")
+  field_actions["unlock"].text="开垦"+field_name+(" · %d 金币"%cost if cost>0 else "")
   field_actions["unlock"].disabled=not Farm.fields.can_unlock(field_index)
   return
  var status: Dictionary=Farm.fields.status(field_index)

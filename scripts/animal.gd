@@ -178,10 +178,13 @@ func _make_badges() -> void:
  add_child(affection)
 
 func set_selected(value: bool) -> void:
+ var newly_selected := value and not ring.visible
  ring.visible = value
  if badge and int(data["ready"])>0 and _pet_time<=0:
   badge.text = _ready_note() if value else ""
   badge.modulate = Color("f3e8cde6")
+ if newly_selected:
+  selected.emit(self)
 
 func _play(clip: String) -> void:
  if not animation or _clip == clip:return
@@ -254,11 +257,11 @@ func _move_to_target(delta: float,offset: Vector3) -> void:
   var left:=_turn_escape_point-position;left.y=0.
   if left.length()<.025:_turn_escape_point=Vector3.INF;_progress_time=0.;_best_distance=INF
   else:
-   var next=world.animal_step(habitat_key,position,position+left.normalized()*minf(left.length(),delta*maxf(.16,speed*.65)),radius)
-   next.y=world.animal_floor_height(habitat_key,next.x,next.z,life_scale)+.025
-   if not spacing.allows(next,_facing) or Vector2(next.x-position.x,next.z-position.z).length()<.00001:_turn_escape_point=Vector3.INF
+   var next_step=world.animal_step(habitat_key,position,position+left.normalized()*minf(left.length(),delta*maxf(.16,speed*.65)),radius)
+   next_step.y=world.animal_floor_height(habitat_key,next_step.x,next_step.z,life_scale)+.025
+   if not spacing.allows(next_step,_facing) or Vector2(next_step.x-position.x,next_step.z-position.z).length()<.00001:_turn_escape_point=Vector3.INF
    else:
-    var step=next-position;position=next;_play("Walk");_progress_time=0.;_blocked_time=0.
+    var step=next_step-position;position=next_step;_play("Walk");_progress_time=0.;_blocked_time=0.
     if animation:animation.speed_scale=-.8 if step.dot(visual.global_basis.z)<0. else .8
     return
  var distance := offset.length()

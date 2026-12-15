@@ -38,13 +38,13 @@ func setup(owner: Node) -> void:
   var key:=str(section)
   var row: Variant=previous.get(key) if previous is Dictionary else null
   if not row is Dictionary:continue
-  var specialty: Variant=row.get("specialty","")
-  if not specialty is String or not SPECIALTIES.has(specialty):specialty=""
-  var level:=clampi(int(row.get("level",1)),1,MAX_LEVEL)
-  if level==1:specialty=""
-  elif specialty=="":level=mini(level,2)
-  else:level=maxi(level,3)
-  upgrades[key]={"level":level,"specialty":specialty}
+  var crop_specialty: Variant=row.get("specialty","")
+  if not crop_specialty is String or not SPECIALTIES.has(crop_specialty):crop_specialty=""
+  var field_level:=clampi(int(row.get("level",1)),1,MAX_LEVEL)
+  if field_level==1:crop_specialty=""
+  elif crop_specialty=="":field_level=mini(field_level,2)
+  else:field_level=maxi(field_level,3)
+  upgrades[key]={"level":field_level,"specialty":crop_specialty}
  var crops: Dictionary={}
  var known: Variant=data.get("quality_crops")
  if known is Dictionary:

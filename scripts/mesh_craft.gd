@@ -27,7 +27,7 @@ func rounded_box(p: Vector3,s: Vector3,bevel: float,label: String,color: Color):
      for i in ([0,2,1,0,3,2] if side>0 else [0,1,2,0,2,3]):st.set_normal(corners[i][1]);st.add_vertex(p+corners[i][0])
  add(st.commit(),Transform3D.IDENTITY,label,color)
 func egg(p: Vector3,s: Vector3,label: String,color: Color,rotation: Basis=Basis.IDENTITY,detail: int=12):
- var m=SphereMesh.new();m.radius=.5;m.height=1.;m.radial_segments=detail;m.rings=maxi(4,detail/2)
+ var m=SphereMesh.new();m.radius=.5;m.height=1.;m.radial_segments=detail;m.rings=maxi(4,int(detail/2.0))
  add(m,Transform3D(rotation.scaled_local(s),p),label,color)
 func rod(a: Vector3,b: Vector3,r: float,label: String,color: Color,top: float=-1.,detail: int=8):
  var d=b-a

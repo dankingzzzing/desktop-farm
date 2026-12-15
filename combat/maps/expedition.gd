@@ -6,6 +6,7 @@ const Readout = preload("res://combat/maps/monster_readout.gd")
 const Spawns = preload("res://combat/maps/expedition_spawns.gd")
 const Warnings = preload("res://combat/maps/expedition_warnings.gd")
 const DEFAULT_CHARGE_DURATION := 15.0
+const CANDIDATE_CHASE_SPEEDS := [4.1, 7.2, 3.0, 3.5]
 const FIRST_ATTACK_DELAY := 2.0
 const BossScript = preload("res://combat/maps/expedition_boss.gd")
 enum Expedition { EXPLORING, CHARGING, BOSS, OPEN, ENDED }
@@ -51,13 +52,24 @@ var _spawn_left := 0.0
 var _initial_pending := true
 var _panel: VBoxContainer
 var _input_router: Node
+var landmarks: Array[Label3D] = []
+var _candidate_balance := false
 var spawns := Spawns.new()
 var warnings := Warnings.new()
 var _random := RandomNumberGenerator.new()
 
 func _ready() -> void:
+	if config == null:
+		super._ready()
+		return
+	_candidate_balance = "--expedition-candidate-balance" in OS.get_cmdline_user_args()
+	if _candidate_balance:
+		initial_enemies = 3
+		alert_interval = 30.0
+		charge_radius = 12.0
+	config = config.duplicate()
+	config.bounds = AABB(config.bounds.position - Vector3(6, 0, 0), config.bounds.size + Vector3(12, 0, 0))
 	if alternate_geometry:
-		config = config.duplicate()
 		config.geometry = alternate_geometry
 		config.title = map_id
 	super._ready()
@@ -75,11 +87,12 @@ func _ready() -> void:
 	display = Display.new()
 	$HUD.add_child(display)
 	$HUD/Layout.hide()
-	for label in navigation.find_children("*", "Label3D", true, false):
-		if label.text.ends_with("撤离点"):
-			label.hide()
-		elif label.text.ends_with("精英战区"):
-			label.text = "传送门区域"
+	for label: Label3D in navigation.find_children("*", "Label3D", true, false):
+		if not label.text.ends_with("撤离点"):
+			if label.text.ends_with("精英战区"):
+				label.text = "传送门区域"
+			landmarks.append(label)
+		label.hide()
 	_marker("传送门", portal, Color.CYAN)
 	var ring := MeshInstance3D.new()
 	var torus := TorusMesh.new()
@@ -96,7 +109,15 @@ func _ready() -> void:
 	add_child(ring)
 	_marker("皮卡 · 撤离", truck, Color.GOLD)
 	_panel = VBoxContainer.new()
-	_panel.position = Vector2(390, 190)
+	_panel.anchor_left = 0.5
+	_panel.anchor_right = 0.5
+	_panel.anchor_top = 0.5
+	_panel.anchor_bottom = 0.5
+	_panel.offset_left = -155
+	_panel.offset_top = -65
+	_panel.offset_right = 155
+	_panel.offset_bottom = 65
+	_panel.add_theme_constant_override("separation", 12)
 	_panel.process_mode = Node.PROCESS_MODE_WHEN_PAUSED
 	$HUD.add_child(_panel)
 	var message := Label.new()
@@ -107,9 +128,18 @@ func _ready() -> void:
 	_panel.add_child(resume)
 	resume.pressed.connect(func(): _input_router.set_paused(false))
 	var abandon := Button.new()
-	abandon.text = "确认放弃远征"
+	abandon.text = "放弃远征…"
 	_panel.add_child(abandon)
-	abandon.pressed.connect(func(): finish(&"abandoned"))
+	abandon.pressed.connect(func():
+		if abandon.get_meta(&"confirming", false):
+			finish(&"abandoned")
+		else:
+			abandon.set_meta(&"confirming", true)
+			abandon.text = "确认放弃远征")
+	_input_router.pause_changed.connect(func(paused: bool):
+		if not paused:
+			abandon.set_meta(&"confirming", false)
+			abandon.text = "放弃远征…")
 	_panel.hide()
 	_input_router.pause_changed.connect(_panel.set_visible)
 	$HUD/Layout/Hints.text = "点击捕获鼠标 · E 交互 · Esc 暂停 · R 重试"
@@ -269,6 +299,10 @@ func _spawn(scene: PackedScene, point: Vector3) -> Monster:
 	enemy.first_attack_delay = FIRST_ATTACK_DELAY
 	if enemy is BossScript:
 		enemy.expanded_attacks = expanded_boss_attacks
+	elif _candidate_balance:
+		enemy.settings = enemy.settings.duplicate()
+		var variant: Variant = enemy.get("kind")
+		enemy.settings.chase_speed = CANDIDATE_CHASE_SPEEDS[0 if variant == null else int(variant) + 1]
 	enemy.collision_mask = 3
 	enemy.navigation_target_interval = config.navigation_target_interval
 	add_child(enemy)
@@ -280,7 +314,7 @@ func _spawn(scene: PackedScene, point: Vector3) -> Monster:
 	if DisplayServer.get_name() != "headless":
 		var readout := Readout.new()
 		enemy.add_child(readout)
-		readout.setup(enemy, enemy is BossScript)
+		readout.setup(enemy, enemy is BossScript, display.enemy_health)
 	enemy.state_changed.connect(func(next):
 		warnings.state_changed(enemy, next)
 		if next != &"defeated" or not enemies.has(enemy):

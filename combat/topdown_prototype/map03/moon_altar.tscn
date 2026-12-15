@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://combat/topdown_prototype/map03/moon_altar.gd" id="1"]
+
+[node name="MoonAltar" type="Node3D"]
+script = ExtResource("1")

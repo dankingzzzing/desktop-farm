@@ -37,7 +37,7 @@ func tick(delta: float):
   if not active:continue
   for j in 6:
    var t=_clock*(.7+j*.06)+j*2.399+i;var p=hives[i].position+Vector3(sin(t)*(.22+j*.035),.48+sin(t*1.7)*.13,cos(t*.91)*(.23+j*.025)+.31)
-   var basis=Basis(Vector3.UP,t).scaled_local(Vector3(.043,.035,.073));bees.multimesh.set_instance_transform(i*6+j,Transform3D(basis,p))
+   var bee_basis=Basis(Vector3.UP,t).scaled_local(Vector3(.043,.035,.073));bees.multimesh.set_instance_transform(i*6+j,Transform3D(bee_basis,p))
    for side in [-1.,1.]:
     var wing_basis=Basis(Vector3.FORWARD,side*(.6+sin(_clock*42.+j)*.65)).scaled_local(Vector3(.052,.008,.035))
     wings.multimesh.set_instance_transform(i*12+j*2+(1 if side>0 else 0),Transform3D(wing_basis,p+Vector3(side*.025,.019,0)))

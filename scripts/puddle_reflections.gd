@@ -13,7 +13,7 @@ var groups: Array[Dictionary] = []
 var actors: Array[Dictionary] = []
 var _materials: Dictionary = {}
 var _frame := 0
-var _known_animals := 0
+
 var _visibility_stamp=""
 var _actor_ids: Dictionary={}
 var _daylight=-1.
@@ -49,9 +49,9 @@ func setup(land: Node3D,animals: Node3D) -> void:
 			var count=node.multimesh.instance_count if node is MultiMeshInstance3D else 1
 			for index in count:
 				var local_transform=node.multimesh.get_instance_transform(index) if node is MultiMeshInstance3D else Transform3D.IDENTITY
-				var transform: Transform3D=node.global_transform*local_transform
+				var mesh_transform: Transform3D=node.global_transform*local_transform
 				if capture_bounds.size!=Vector2.ZERO:
-					var box: AABB=transform*mesh.get_aabb()
+					var box: AABB=mesh_transform*mesh.get_aabb()
 					if not capture_bounds.intersects(Rect2(Vector2(box.position.x,box.position.z),Vector2(box.size.x,box.size.z))):continue
 				if moving:moving_indices.append(entries.size())
 				entries.append({"source":node,"local":local_transform,"index":index})
@@ -132,16 +132,16 @@ func _sync_static() -> void:
 		for i in indices:
 			var entry: Dictionary=group["entries"][i]
 			var node: Variant=entry["source"]
-			var transform=Transform3D(Basis.from_scale(Vector3.ZERO),Vector3.ZERO)
+			var hidden_transform=Transform3D(Basis.from_scale(Vector3.ZERO),Vector3.ZERO)
 			if is_instance_valid(node) and node.is_visible_in_tree():
 				var local: Transform3D=entry["local"]
 				if node is MultiMeshInstance3D:
 					if node.multimesh==null or int(entry["index"])>=node.multimesh.instance_count:
-						mm.set_instance_transform(i,transform)
+						mm.set_instance_transform(i,hidden_transform)
 						continue
 					local=node.multimesh.get_instance_transform(entry["index"])
-				transform=mirror*node.global_transform*local
-			mm.set_instance_transform(i,transform);static_uploads+=1
+				hidden_transform=mirror*node.global_transform*local
+			mm.set_instance_transform(i,hidden_transform);static_uploads+=1
 
 func _sync_actors() -> void:
 	for i in range(actors.size()-1,-1,-1):

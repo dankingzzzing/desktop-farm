@@ -17,8 +17,8 @@ func _register(nodes: Array) -> void:
    var mm: MultiMesh=node.multimesh
    for i in mm.instance_count:
     var at:=mm.get_instance_transform(i)
-    var bounds: AABB=node.global_transform*at*mm.mesh.get_aabb()
-    occluders.append({"box":bounds.grow(.08),"node":node,"index":i,"transform":at,"tree":true})
+    var mesh_bounds: AABB=node.global_transform*at*mm.mesh.get_aabb()
+    occluders.append({"box":mesh_bounds.grow(.08),"node":node,"index":i,"transform":at,"tree":true})
    continue
   var asset:=String(node.get_meta("source_asset",""))
   if not asset.begins_with("oak_") and asset not in ["stream_waterwheel","shelter_duck","home_duck","rock_0","rock_1","rock_2"]:continue

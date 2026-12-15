@@ -71,7 +71,8 @@ func begin(map_index: int, order: String, gear: Array, slots: Array) -> String:
 	if order != "free":
 		next.delivery -= 1
 	var id := Crypto.new().generate_random_bytes(16).hex_encode()
-	next.active = {"id":id,"map":map_index,"order":order,"gear":gear.duplicate(),"slots":slots.duplicate(true)}
+	next.active = {"id":id,"map":map_index,"order":order,"gear":gear.duplicate(),"slots":slots.duplicate(true),
+		"initial_counts": slots.map(func(row): return row.count)}
 	return id if _commit(next) else ""
 
 func consume(id: String, slot: int) -> bool:
@@ -109,6 +110,14 @@ func settle(id: String, outcome: String) -> Dictionary:
 	next.coins += map_reward + order_reward
 	var summary := {"outcome":outcome,"map_reward":map_reward,"order_reward":order_reward,"first":first,
 		"order":run.order,"delivery_lost":int(outcome == "defeated" and run.order != "free")}
+	summary["returned_counts"] = [0, 0, 0]
+	if run.has("initial_counts"):
+		summary["consumed_counts"] = [0, 0, 0]
+	for index in run.slots.size():
+		var row: Dictionary = run.slots[index]
+		summary.returned_counts[row.dish] += row.count
+		if summary.has("consumed_counts"):
+			summary.consumed_counts[row.dish] += run.initial_counts[index] - row.count
 	next.active = {}
 	next.completed[id] = summary
 	return summary.duplicate() if _commit(next) else {}

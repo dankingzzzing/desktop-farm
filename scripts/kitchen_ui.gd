@@ -166,7 +166,7 @@ func _select_method(id: String) -> void:
  refresh(true)
 
 func adjust(key: String,step: int):
- var value=clampi(int(selected.get(key,0))+step,0,mini(9,int(Farm.inventory.get(key,0))/batch))
+ var value=clampi(int(selected.get(key,0))+step,0,mini(9,int(float(int(Farm.inventory.get(key,0)))/batch)))
  if value>0:selected[key]=value
  else:selected.erase(key)
  refresh(true)
@@ -213,9 +213,9 @@ func refresh(force: bool=false):
   var row=HBoxContainer.new();pot_rows.add_child(row);row.custom_minimum_size=Vector2(150,34);Art.picture(row,key,Vector2(26,26));hud.text(row,"%s × %d"%[Farm.PRODUCTS[key]["name"],int(selected[key])*batch],16)
  rack.choose(method)
  pot_hint.text="点台面上的厨具，再选这锅要用的食材。" if method.is_empty() else "%s · %s"%[Methods.TOOLS[method]["tool"],Methods.TOOLS[method]["hint"]]
- var ready=not busy and not method.is_empty() and selected.size()>=2 and selected.size()<=6
- for key in selected:ready=ready and int(Farm.inventory.get(key,0))>=int(selected[key])*batch
- cook_button.disabled=not ready;cook_button.text="进入操作台 · %d 份"%batch
+ var can_cook=not busy and not method.is_empty() and selected.size()>=2 and selected.size()<=6
+ for key in selected:can_cook=can_cook and int(Farm.inventory.get(key,0))>=int(selected[key])*batch
+ cook_button.disabled=not can_cook;cook_button.text="进入操作台 · %d 份"%batch
  _clear(cookbook)
  var index=0
  for key in Farm.kitchen.RECIPES:
@@ -305,12 +305,12 @@ func _bait_page() -> void:
   var line:=HBoxContainer.new();card.add_child(line)
   var copy:=VBoxContainer.new();copy.size_flags_horizontal=Control.SIZE_EXPAND_FILL;line.add_child(copy)
   var costs: PackedStringArray=[]
-  var ready: bool=not Farm.paused
+  var can_start: bool=not Farm.paused
   for item in recipe["materials"]:
    var required: int=recipe["materials"][item]
    var stock: int=Farm.lots.eligible(item)
    costs.append("%s %d/%d"%[Farm.PRODUCTS[item]["name"],stock,required])
-   ready=ready and stock>=required
+   can_start=can_start and stock>=required
   var owned: int=Gear.data()["bait"].get(id,0)
   hud.text(copy,"%s   ·   已有 %d 份"%[recipe["name"],owned],22)
   hud.text(copy,"   +   ".join(costs)+"  →  %d 份 · "%recipe["amount"]+recipe["effect"],16,hud.MUTED)
@@ -318,5 +318,5 @@ func _bait_page() -> void:
    if Gear.cook_bait(id):hud.show_toast(recipe["name"]+"已收入渔具袋");refresh(true)
   ,"fish",Vector2(151,44))
   button.name="CraftBait_"+id
-  button.disabled=not ready
+  button.disabled=not can_start
  hud.button(bait_recipes,"去渔具商人处装备",func():hud.get_parent().fishing.ui.open_merchant(),"fish",Vector2(220,43))
