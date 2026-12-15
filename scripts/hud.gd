@@ -90,6 +90,7 @@ var lab_ui: Node
 var management: VBoxContainer
 var management_scroll: ScrollContainer
 var management_toggle: Button
+var yard_shortcut: Button
 var plot_bubbles: Control
 var _quiet_watch: Array = []
 var _quiet_panels: Array[Control]=[]
@@ -155,7 +156,9 @@ func build() -> void:
  ranches.name="OpenOutpostManagement"
  var move_buildings:=button(management,"移动建筑",func():get_parent().building_editor.open(),"app",Vector2(190,44))
  move_buildings.name="OpenBuildingEditor"
- button(management,"庭院工坊",func():get_parent().building_editor.open_yard(),"leaf",Vector2(190,44)).name="OpenGardenStudio"
+ yard_shortcut=button(management,"庭院工坊",_open_yard,"leaf",Vector2(190,44))
+ yard_shortcut.name="OpenGardenStudio"
+ yard_shortcut.add_theme_font_size_override("font_size",17)
  buildings=preload("res://scripts/homestead_ui.gd").new();add_child(buildings);buildings.build(self)
  button(management,"开荒手账",func():buildings.open(),"leaf",Vector2(190,42)).name="OpenHomesteadJournal"
  garage=preload("res://scripts/pickup_garage.gd").new();add_child(garage);garage.build(self)
@@ -224,8 +227,25 @@ func set_management(shown: bool) -> void:
  management_toggle.text="经营手账  ▴" if shown else "经营手账  ▾"
  tutorial.visible=not shown
  if shown:
+  _yard_hint()
   management_scroll.scroll_vertical=0
   _fit_management()
+
+func _yard_hint() -> int:
+ var editor=preload("res://scripts/yard_editor.gd")
+ var tab: int=editor.ROAD
+ if Farm.yard.nursery.phase()==3:
+  tab=editor.FLOWERS
+ elif Farm.yard.state().last_visit<Farm.day:
+  var guest: Dictionary=Farm.yard.visitor()
+  if guest.open and guest.ready:tab=editor.VISIT
+ yard_shortcut.text="庭院工坊"+{editor.FLOWERS:" · 收花",editor.VISIT:" · 迎客"}.get(tab,"")
+ return tab
+
+func _open_yard() -> void:
+ var tab:=_yard_hint()
+ set_management(false)
+ get_parent().building_editor.open_yard(tab)
 
 func present_panel(control: Control) -> void:
  preload("res://scripts/ui_motion.gd").reveal(control)
@@ -805,6 +825,7 @@ func select_animal(id: int) -> void:
  refresh()
 
 func refresh() -> void:
+ if yard_shortcut and management_scroll.visible:_yard_hint()
  if not root:return
  var moon_hint: String=Farm.moon_story.shortcut_text(Farm)
  build_shortcut.visible=not Farm.construction.built("coop") or not Farm.construction.built("house")
