@@ -305,7 +305,7 @@ func _sign(parent: Node3D,title: String) -> void:
  letters.position=Vector3(0,.467,.040)
  parent.add_child(letters)
 
-func _stakes(parent: Node3D,at: Vector2,size: Vector2) -> void:
+func _stakes(parent: Node3D,at: Vector2,size: Vector2,prepared: bool=false) -> void:
  var anchor:=_at(at,"SurveyedGround",parent)
  var c:=Craft.new()
  for x in [-1.,1.]:
@@ -313,6 +313,12 @@ func _stakes(parent: Node3D,at: Vector2,size: Vector2) -> void:
    var post:=Vector3(x*size.x*.44,0,z*size.y*.43)
    c.box(post+Vector3.UP*.13,Vector3(.073,.26,.073),"SurveyStake",WOOD)
    c.box(post+Vector3.UP*.245,Vector3(.078,.08,.078),"StakePaint",Color("e6bf73"))
+   if z>0.:
+    c.box(post+Vector3(-x*.092,.192,0),Vector3(.18,.05,.014),"StakePaint",Color("e6bf73"))
+ if prepared:
+  # Furrows are only a visual marker. The real plot still opens at the roof milestone.
+  for row in [-1,0,1]:
+   c.box(Vector3(row*size.x*.25,.012,0),Vector3(size.x*.19,.074,size.y*.75),"PreparedRows",Color("956245"))
  c.mount(anchor)
 
 func _camp(parent: Node3D,blocks: Array,at: Vector2) -> void:
@@ -323,9 +329,17 @@ func _camp(parent: Node3D,blocks: Array,at: Vector2) -> void:
   c.rod(Vector3(0,0,z),Vector3(0,1.11,z),.038,"CampPoles",WOOD)
  _roof(c,Vector3(0,1.10,0),2.23,1.90,.63,Color("c8ab71"),.034)
  for side in [-1.,1.]:
-  c.rod(Vector3(0,1.086,side*.77),Vector3(side*1.32,.027,side*1.02),.012,"GuyRope",Color("dfcfaa"))
- c.box(Vector3(.83,.18,.67),Vector3(.34,.36,.36),"CampKit",WOOD)
- c.box(Vector3(-.42,.09,.10),Vector3(.58,.10,1.13),"WovenBedroll",Color("81967a"))
+  c.box(Vector3(side*1.07,.174,0),Vector3(.036,.27,1.79),"CanvasSkirt",Color("b78d59"))
+  for z in [-.88,.88]:
+   c.rod(Vector3(side*1.07,.29,z),Vector3(side*1.32,.027,signf(z)*1.02),.012,"GuyRope",Color("dfcfaa"),-1.,6)
+   c.rod(Vector3(side*1.32,0,signf(z)*1.02),Vector3(side*1.32,.123,signf(z)*1.02),.026,"CampPoles",WOOD,-1.,6)
+  c.rod(Vector3(side*1.07,.29,.892),Vector3(0,1.074,.892),.034,"CampPoles",WOOD)
+ c.box(Vector3(.77,.201,.65),Vector3(.34,.31,.36),"CampKit",WOOD)
+ c.box(Vector3(.77,.368,.65),Vector3(.365,.05,.38),"CampMat",Color("c3a071"))
+ c.box(Vector3(-.42,.098,.10),Vector3(.58,.10,1.13),"WovenBedroll",SAGE)
+ c.rod(Vector3(-.70,.194,.58),Vector3(-.14,.194,.58),.09,"WovenBedroll",SAGE)
+ for x in [-.596,-.244]:
+  c.rod(Vector3(x-.027,.194,.58),Vector3(x+.027,.194,.58),.096,"GuyRope",Color("dfcfaa"))
  c.mount(tent)
  _surface_block(blocks,at,Vector2(1.10,.83),1.15)
 
@@ -336,40 +350,94 @@ func _stockyard(parent: Node3D,blocks: Array,at: Vector2) -> void:
  for i in 4:
   var spot:=Vector3((i%2-.5)*.62,.29+float(i>=2)*.38,-.19+float(i>=2)*.09)
   c.box(spot,Vector3(.54,.38,.66),"StackedCrates",WOOD)
-  for x in [-.21,.21]:c.box(spot+Vector3(x,0,.343),Vector3(.073,.35,.025),"CrateBraces",PALE)
+  for x in [-.21,.21]:
+   c.box(spot+Vector3(x,0,.343),Vector3(.073,.35,.029),"CrateBraces",PALE)
+   c.box(spot+Vector3(x,.189,0),Vector3(.073,.028,.68),"CrateBraces",PALE)
+  var slant: float=.13 if i%2 else -.13
+  c.rod(spot+Vector3(-.20,-slant,.344),spot+Vector3(.20,slant,.344),.029,"CrateBraces",PALE,-1.,4)
  c.mount(yard)
  _surface_block(blocks,at-Vector2(0,.13),Vector2(.60,.36),.87)
+
+# Lay full courses with a constant reveal, even on the narrow mill extension.
+# MeshCraft batches by key, so the second stone tone needs its own key.
+func _coping(c: RefCounted,size: Vector2,top: float) -> void:
+ var edge:=.18
+ # Recess the edge slightly to avoid coplanar faces against the slab.
+ var course:=size-Vector2.ONE*.022
+ for front in [true,false]:
+  var span: float=course.x if front else course.y-2.*edge
+  var count:=maxi(2,roundi(span/.49))
+  var step:=span/count
+  var dims:=Vector3(step-.018,.075,edge) if front else Vector3(edge,.075,step-.018)
+  for sign_side in [-1.,1.]:
+   for i in count:
+    var offset: float=(i+.5)*step-span*.5
+    var x: float=offset if front else sign_side*(course.x-edge)*.5
+    var z: float=sign_side*(course.y-edge)*.5 if front else offset
+    c.box(Vector3(x,top+.011,z),dims,"FoundationCoping" if i%2 else "CutStone",STONE.lightened(.13 if i%2 else .035))
 
 func _frame(parent: Node3D,blocks: Array,at: Vector2,size: Vector2,height: float,roof_color: Color,phase: int) -> void:
  var anchor:=_at(at,"ConstructionWork",parent)
  var origin: Vector3=anchor.position
  var c:=Craft.new()
  c.box(Vector3(0,.04,0),Vector3(size.x,.16,size.y),"RubbleFoundation",STONE)
- for i in maxi(2,roundi(size.x/.51)):
-  var x: float=-size.x*.42+i*.43
-  c.box(Vector3(x,.118,size.y*.48),Vector3(.39,.10,.21),"FoundationCoping",STONE.lightened(.10 if i%2==0 else .03))
+ _coping(c,size,.12)
+ if phase==1:
+  # Prepared timbers lie flat on the slab before the frame is raised.
+  for i in 3:
+   c.box(Vector3(0,.157,(i-1)*.15),Vector3(size.x*(.62+.033*i),.074,.132),"WallPlates",WOOD)
+  for side in [-1.,1.]:
+   c.box(Vector3(side*size.x*.19,.166,0),Vector3(.06,.068,.457),"BundleStraps",PALE)
  if phase>=2:
+  var run:=minf(size.y*.31,.59)
+  var rise:=minf(height*.4,.61)
   for x in [-size.x*.44,size.x*.44]:
    for z in [-size.y*.42,size.y*.42]:
     var top:=Vector3(x,height,z)
     c.box(Vector3(x,height*.5+.06,z),Vector3(.135,height,.15),"StructuralPosts",WOOD)
-    c.rod(Vector3(x,.44,z),top-Vector3(0,.48,0)+Vector3(0,0,signf(z)*-.56),.035,"DiagonalBraces",PALE)
+    # Both ends seat in timber, not in the air below the wall plate.
+    c.rod(top-Vector3.UP*rise,top-Vector3.BACK*signf(z)*run,.051,"DiagonalBraces",PALE,-1.,4)
+    c.box(Vector3(x,.20,z),Vector3(.196,.13,.194),"CutStone",STONE.lightened(.035))
    c.box(Vector3(x,height,0),Vector3(.128,.15,size.y*.92),"WallPlates",WOOD)
+  var crest:=height+size.x*.20
   for z in [-size.y*.43,size.y*.43]:
    c.box(Vector3(0,height,z),Vector3(size.x*.94,.14,.14),"BentBeam",WOOD)
+   c.box(Vector3(0,(height+crest)*.5,z),Vector3(.104,crest-height,.10),"BentBeam",WOOD)
    if phase<3:
-    for side in [-1.,1.]:c.rod(Vector3(side*size.x*.46,height,z),Vector3(0,height+size.x*.21,z),.052,"ExposedRafter",PALE)
- if phase>=3:_roof(c,Vector3(0,height+size.x*.20,0),size.x+.19,size.y+.20,.39,roof_color)
+    for side in [-1.,1.]:
+     c.rod(Vector3(side*size.x*.46,height,z),Vector3(0,crest,z),.069,"ExposedRafter",PALE,-1.,4)
+  if phase==2:
+   c.box(Vector3(0,crest,0),Vector3(.10,.11,size.y*.93),"RidgeRail",WOOD)
+  else:
+   # First courses of siding enclose the sides; keep the entrance and truss readable.
+   var board:=minf(.19,height*.137)
+   for x in [-size.x*.44,size.x*.44]:
+    for row in 3:
+     var pos:=Vector3(x,.16+(row+.5)*board,0)
+     c.box(pos,Vector3(.077,board-.012,size.y*.835),"DiagonalBraces",PALE)
+   _roof(c,Vector3(0,crest,0),size.x+.19,size.y+.20,.39,roof_color)
  c.mount(anchor)
  blocks.append({"rect":Rect2(at-size*.5,size),"top_y":origin.y+(height+.55 if phase>=2 else .20)})
 
 func _roof(c: RefCounted,at: Vector3,width: float,depth: float,pitch: float,tint: Color,thickness: float=.09) -> void:
  var length:=width*.5/cos(pitch)+.03
+ var seams:=maxi(2,roundi(depth/.62))
+ var band:=tint.lightened(.24)
  for side in [-1.,1.]:
   var mesh:=BoxMesh.new()
   mesh.size=Vector3(length,thickness,depth)
   var position:=at+Vector3(side*width*.25,-tan(pitch)*width*.25,0)
-  c.add(mesh,Transform3D(Basis(Vector3.BACK,-side*pitch),position),"RoofPanels",tint)
+  var slope:=Transform3D(Basis(Vector3.BACK,-side*pitch),position)
+  c.add(mesh,slope,"RoofPanels",tint)
+  var strip:=BoxMesh.new()
+  strip.size=Vector3(length-.03,.025,.043)
+  for i in range(1,seams):
+   var offset:=Vector3(0,thickness*.5,depth*(float(i)/seams-.5))
+   c.add(strip,slope.translated_local(offset),"RoofBindings",band)
+  var trim:=BoxMesh.new()
+  trim.size=Vector3(length,thickness+.021,.049)
+  for z in [-1.,1.]:
+   c.add(trim,slope.translated_local(Vector3(0,0,z*depth*.5)),"RoofBindings",band)
  c.box(at+Vector3.UP*.029,Vector3(.091,.076,depth+.09),"RidgeCap",tint.darkened(.17))
 
 func _expansion(id: String,parent: Node3D,blocks: Array,phase: int) -> void:
@@ -390,6 +458,11 @@ func _expansion(id: String,parent: Node3D,blocks: Array,phase: int) -> void:
      var brick:=CLAY.lerp(Color("d28f69"),.20*float(layer%3))
      c.box(Vector3(side*.157,y,0),Vector3(.062,.060,.378),"Masonry%d"%(layer%3),brick)
      c.box(Vector3(0,y,side*.157),Vector3(.25,.060,.062),"Masonry%d"%(layer%3),brick)
+   if phase>=3:
+    # Oversailing brick cap leaves the flue open.
+    for side in [-1.,1.]:
+     c.box(Vector3(side*.17,.442,0),Vector3(.095,.067,.436),"MasonryBand",Color("e1ab76"))
+     c.box(Vector3(0,.442,side*.17),Vector3(.246,.067,.095),"MasonryBand",Color("e1ab76"))
    c.mount(stack)
   "mill":
    var at:=Layout.MILL+Vector2(1.13,-.25)
@@ -413,6 +486,9 @@ func _roof_vent(parent: Node3D,at: Vector3,width: float,phase: int) -> void:
    for z in [-.235,.235]:
     c.box(Vector3(0,.05+i*.067,z),Vector3(width*.93,.027,.067),"VentLouvers",SAGE.darkened(.27))
  if phase>=3:_roof(c,Vector3(0,.40,0),width+.23,.66,.26,SAGE,.065)
+ if phase>=2:
+  for x in [-width*.44,width*.44]:
+   c.box(Vector3(x,.144,0),Vector3(.086,.226,.422),"VentLouvers",SAGE.darkened(.27))
  c.mount(ridge)
 
 func _canopy(parent: Node3D,blocks: Array,at: Vector2,size: Vector2,height: float,tint: Color,phase: int) -> void:
@@ -432,6 +508,9 @@ func _canopy(parent: Node3D,blocks: Array,at: Vector2,size: Vector2,height: floa
  if phase>=2:
   c.box(Vector3(0,height-.067,size.y*.40),Vector3(size.x,.14,.14),"EaveBeam",WOOD)
   c.box(Vector3(0,height+.13,-size.y*.50),Vector3(size.x,.14,.12),"WallBeam",WOOD)
+  for i in [-1,0,1]:
+   var x: float=i*(size.x*.5-.12)
+   c.rod(Vector3(x,height-.021,size.y*.40),Vector3(x,height+.162,-size.y*.5),.067,"Brace",PALE,-1.,4)
  if phase>=3:
   var mesh:=BoxMesh.new()
   mesh.size=Vector3(size.x+.21,.086,size.y+.26)
@@ -464,7 +543,7 @@ func _fields(parent: Node3D,blocks: Array,tier: int,phase: int) -> void:
  var count: int=Rules.FIELD_COUNTS[mini(tier+1,3)] if phase>0 else usable
  if phase>0 and tier<2:
   for i in range(usable,count):
-   if phase<3:_stakes(parent,Layout.plot_center(i),Vector2(1.52,1.59))
+   if phase<3:_stakes(parent,Layout.plot_center(i),Vector2(1.52,1.59),phase==2)
  var top_stage:=tier>=2 or tier==1 and phase>=3
  var connected:=tier>=3
  var woodwork:=_at(Vector2(15.88,.81),"GardenIrrigation",parent)
@@ -507,6 +586,8 @@ func _specialize(id: String,parent: Node3D,blocks: Array,phase: int) -> void:
    nest.position=above-parent.position-Vector3.UP*(depth+.02)
    var c:=Craft.new()
    c.box(Vector3(0,-.09,0),Vector3(.76,.25,.68),"BrooderBraces",WOOD)
+   for x in [-.265,.265]:
+    c.box(Vector3(x,-.028,0),Vector3(.084,.153,.716),"BrooderBraces",WOOD)
    if phase>=2:
     c.box(Vector3(0,.215,0),Vector3(.68,.39,.58),"WarmWall",PALE)
     c.box(Vector3(0,.221,.298),Vector3(.427,.194,.032),"GlassStrip",Color("678d8d"))
@@ -520,15 +601,23 @@ func _glazed_wing(parent: Node3D,blocks: Array,at: Vector2,extent: Vector2,heigh
  var anchor:=_at(at,node_name,parent)
  var c:=Craft.new()
  _foundation(c,at,extent*.5,.122)
+ _coping(c,extent,.122)
  if phase>=2:
+  var eave:=height+.25-tan(.36)*extent.x*.45
   for x in [-extent.x*.44,extent.x*.44]:
    for z in [-extent.y*.43,extent.y*.43]:
-    c.box(Vector3(x,height*.50,z),Vector3(.106,height,.102),"AnnexPosts",WOOD)
+    var post_height:=minf(height,eave)
+    c.box(Vector3(x,post_height*.50,z),Vector3(.106,post_height,.102),"AnnexPosts",WOOD)
   c.box(Vector3(0,.46,0),Vector3(extent.x*.91,.76,extent.y*.89),"LowerSiding",tint.darkened(.12))
   c.box(Vector3(0,1.16,0),Vector3(extent.x*.88,.62,extent.y*.89),"WindowRibbon",Color("769397"))
   for x in [-extent.x*.30,0.,extent.x*.30]:
    c.box(Vector3(x,1.16,extent.y*.455),Vector3(.039,.68,.048),"Casement",PALE)
   c.box(Vector3(0,1.54,0),Vector3(extent.x*.97,.14,extent.y*.97),"AnnexLintel",PALE)
+  # Continue the clerestory up to the eave; narrow wings previously had daylight
+  # between the lintel and the underside of the roof.
+  c.box(Vector3(0,(eave+1.60)*.5,0),Vector3(extent.x*.89,eave-1.60,extent.y*.88),"LowerSiding",tint.darkened(.12))
+  for z in [-extent.y*.43,extent.y*.43]:
+   c.box(Vector3(0,eave,z),Vector3(extent.x*.91,.072,.075),"AnnexLintel",PALE)
  if phase>=3:
   _roof(c,Vector3(0,height+.25,0),extent.x+.19,extent.y+.21,.36,tint,.073)
   for x in [-extent.x*.38,extent.x*.38]:
@@ -553,11 +642,17 @@ func _utility_tower(parent: Node3D,blocks: Array,at: Vector2,asset: PackedScene,
  var anchor:=_at(at,"CanalWaterTower" if water else "MillGrainSilo",parent)
  var craft:=Craft.new()
  _foundation(craft,at,half*1.08,.13)
+ for x in [-half.x*.66,half.x*.66]:
+  for z in [-half.y*.66,half.y*.66]:
+   craft.box(Vector3(x,.132,z),Vector3(.181,.081,.181),"CutStone",STONE.lightened(.13))
  if phase==2:
   for x in [-half.x*.66,half.x*.66]:
    for z in [-half.y*.66,half.y*.66]:
     craft.box(Vector3(x,.57,z),Vector3(.10,.98,.10),"TowerFramework",WOOD)
     craft.rod(Vector3(x,.29,z),Vector3(-x,.99,z),.032,"CrossBrace",PALE)
+   craft.box(Vector3(x,1.033,0),Vector3(.114,.094,half.y*1.32),"TowerFramework",WOOD)
+  for z in [-half.y*.66,half.y*.66]:
+   craft.box(Vector3(0,1.035,z),Vector3(half.x*1.60,.106,.116),"TowerFramework",WOOD)
  if phase>=3:
   var piece:=asset.instantiate() as Node3D
   anchor.add_child(piece)
@@ -568,6 +663,8 @@ func _utility_tower(parent: Node3D,blocks: Array,at: Vector2,asset: PackedScene,
    for path in [[Vector3(.26,.47,.18),Vector3(.26,.82,.18)],[Vector3(.26,.78,.18),Vector3(.26,.78,1.26)]]:
     craft.rod(path[0],path[1],.055,"CanalFeedPipe",Color("889397"))
    craft.rod(Vector3(.26,.78,1.26),Vector3(.26,.51,1.26),.076,"FeedSpout",BLUE)
+   for z in [.57,1.15]:
+    craft.rod(Vector3(.26,.78,z),Vector3(.26,.78,z+.041),.071,"FeedSpout",BLUE)
  craft.mount(anchor)
  _surface_block(blocks,at,half+Vector2(.06,.06),height+.16 if phase>=3 else (1.11 if phase==2 else .13))
 
@@ -584,6 +681,9 @@ func _barn_water(parent: Node3D,blocks: Array,at: Vector2,phase: int) -> void:
   c.box(Vector3(0,.219,0),Vector3(.53,.02,.25),"LowWater",Color("94bcb0"))
   c.rod(Vector3(.26,.123,-.12),Vector3(.26,.45,-.12),.040,"FloatPipe",BLUE)
   c.rod(Vector3(.26,.45,-.12),Vector3(.10,.45,-.12),.039,"Inlet",BLUE)
+  c.rod(Vector3(.10,.45,-.12),Vector3(.10,.402,-.12),.035,"Inlet",BLUE)
+  c.rod(Vector3(.10,.416,-.12),Vector3(.10,.392,-.12),.045,"BrassCollar",PALE)
+  c.rod(Vector3(.26,.40,-.12),Vector3(.26,.495,-.12),.048,"BrassCollar",PALE)
  c.mount(anchor)
  _surface_block(blocks,at,Vector2(.33,.20),.45 if phase>=3 else (.32 if phase==2 else .16))
 

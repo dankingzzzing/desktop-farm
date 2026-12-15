@@ -158,47 +158,95 @@ func _counter() -> void:
   for i in 4:
    herb(little,Vector3(cos(i*1.75)*.10,.07,sin(i*1.75)*.12),i*.9,.65)
 
+# A single coloured mesh per board or wheel-thrown dish. Rings run clockwise
+# from the underside to the lip and then back towards the centre.
+func _band(surface: SurfaceTool,lower: PackedVector3Array,upper: PackedVector3Array,tone: Color) -> void:
+ surface.set_color(tone.srgb_to_linear())
+ for i in lower.size():
+  var next:=(i+1)%lower.size()
+  if lower[i]!=lower[next]:
+   surface.add_vertex(lower[i])
+   surface.add_vertex(lower[next])
+   surface.add_vertex(upper[next])
+  if upper[i]!=upper[next]:
+   surface.add_vertex(lower[i])
+   surface.add_vertex(upper[next])
+   surface.add_vertex(upper[i])
+
+func _finish_craft(parent: Node3D,surface: SurfaceTool,roughness: float) -> void:
+ surface.generate_normals()
+ surface.index()
+ var piece:=_mesh(parent,surface.commit(),Vector3.ZERO,Color.WHITE,roughness)
+ var paint:=piece.material_override.duplicate() as StandardMaterial3D
+ paint.vertex_color_use_as_albedo=true
+ piece.material_override=paint
+
+func _board_ring(half: Vector2,inset: float,height: float) -> PackedVector3Array:
+ var outline:=PackedVector3Array()
+ var radius:=.19-inset
+ for sign_pair: Vector2 in [Vector2(1,1),Vector2(-1,1),Vector2(-1,-1),Vector2(1,-1)]:
+  var pivot:=(half-Vector2.ONE*.19)*sign_pair
+  var angle:=sign_pair.angle()-PI*.25
+  for i in 4:
+   var corner:=pivot+Vector2.from_angle(angle+i*PI/6.)*radius
+   outline.append(Vector3(corner.x,height,corner.y))
+ return outline
+
 func board(at: Vector3,dimensions: Vector2) -> Node3D:
  var block:=holder(at)
- box(block,Vector3(0,-.030,0),Vector3(dimensions.x,.13,dimensions.y),Color("785240"))
- box(block,Vector3(0,.032,0),Vector3(dimensions.x*.984,.08,dimensions.y*.98),Color("ce9a62"))
- var edge:=Color("ae754d")
+ var wood:=SurfaceTool.new()
+ wood.begin(Mesh.PRIMITIVE_TRIANGLES)
+ var profile:=[Vector2(.048,-.095),Vector2(0,-.054),Vector2(0,.029),
+  Vector2(.042,.0825),Vector2(.125,.0825),Vector2(.147,.072)]
+ var tones:=[Color("704332"),Color("996041"),Color("c17e4d"),
+  Color("e6ad70"),Color("d89958"),Color("a46d43"),Color("d99e63")]
+ var ring:=PackedVector3Array()
+ ring.resize(16)
+ ring.fill(Vector3.DOWN*.095)
+ for i in profile.size():
+  var next:=_board_ring(dimensions*.5,profile[i].x,profile[i].y)
+  _band(wood,ring,next,tones[i])
+  ring=next
+ var center:=PackedVector3Array()
+ center.resize(ring.size())
+ center.fill(Vector3.UP*.072)
+ wood.set_smooth_group(1) # Keep the flat work surface separate from its rolled edge.
+ _band(wood,ring,center,tones.back())
+ # Keep the grain within the routed lip, even on the narrow seasoning shelf.
  for i in 12:
-  var grain_x: float=cos(i*2.2)*dimensions.x*.25
-  var wave:=box(block,Vector3(grain_x,.074,-dimensions.y*.42+i*dimensions.y*.075),Vector3(dimensions.x*(.31+.25*absf(sin(i*2.64))),.004,.014),edge)
-  wave.rotation.y=.021*sin(i*.8)
- for side in [-1,1]:
-  box(block,Vector3(0,.078,side*dimensions.y*.430),Vector3(dimensions.x*.88,.009,.025),edge)
-  box(block,Vector3(side*dimensions.x*.442,.078,0),Vector3(.025,.009,dimensions.y*.86),edge)
+  var width:=dimensions.x*(.074+.14*absf(sin(i*2.64)))
+  var x:=cos(i*2.2)*(dimensions.x*.5-width-.21)
+  var z:=(i/11.-.5)*(dimensions.y-.48)
+  var a:=Vector3(x-width,.074,z-.009)
+  var b:=Vector3(x+width,.074,z+.009)
+  var middle:=Vector3(x+.09,.074,z)
+  wood.set_color(Color("c58a51" if i%3 else "e7af73").srgb_to_linear())
+  for vertex in [a,middle+Vector3.FORWARD*.009,b,a,b,middle+Vector3.BACK*.009]:
+   wood.add_vertex(vertex)
+ _finish_craft(block,wood,.68)
  return block
 
 func vessel(at: Vector3,radius: float,rim_color: Color=JADE,deep: bool=false,liner: Color=CREAM) -> Node3D:
  var dish:=holder(at)
  var height:=.30 if deep else .15
- var profile:=[Vector2(0,.022),Vector2(.46,.023),Vector2(.62,.065),Vector2(.86,height*.64),Vector2(1.,height*.96),
-  Vector2(1.,height+ .024),Vector2(.91,height+.028),Vector2(.83,height*.92),Vector2(.64,.062),Vector2(0,.061)]
+ var profile:=[Vector2(0,.022),Vector2(.46,.023),Vector2(.62,.065),Vector2(.86,height*.64),
+  Vector2(1.,height),Vector2(.991,height+.021),Vector2(.967,height+.028),Vector2(.94,height+.027),
+  Vector2(.83,height*.92),Vector2(.64,.062),Vector2(0,.061)]
+ var tones:=[rim_color.darkened(.18),rim_color.darkened(.09),rim_color.lightened(.11),rim_color,
+  rim_color.darkened(.11),rim_color.lightened(.16),rim_color.lerp(liner,.76),
+  rim_color,liner.lerp(rim_color,.10),liner]
  var clay:=SurfaceTool.new()
  clay.begin(Mesh.PRIMITIVE_TRIANGLES)
- for i in 48:
-  var from:=float(i)*TAU/48.
-  var to:=float(i+1)*TAU/48.
-  for ring in range(profile.size()-1):
-   var a: Vector2=profile[ring]
-   var b: Vector2=profile[ring+1]
-   var tone:=rim_color if ring in [4,5,6] else (liner if ring>6 else rim_color.lightened(.20))
-   for vertex in [Vector3(cos(from)*a.x,a.y,sin(from)*a.x),Vector3(cos(to)*b.x,b.y,sin(to)*b.x),Vector3(cos(to)*a.x,a.y,sin(to)*a.x),
-    Vector3(cos(from)*a.x,a.y,sin(from)*a.x),Vector3(cos(from)*b.x,b.y,sin(from)*b.x),Vector3(cos(to)*b.x,b.y,sin(to)*b.x)]:
-    clay.set_color(tone)
-    clay.add_vertex(Vector3(vertex.x*radius,vertex.y,vertex.z*radius))
- clay.generate_normals()
- var pottery:=MeshInstance3D.new()
- pottery.mesh=clay.commit()
- var glaze:=StandardMaterial3D.new()
- glaze.vertex_color_use_as_albedo=true
- glaze.cull_mode=BaseMaterial3D.CULL_DISABLED
- glaze.roughness=.29
- pottery.material_override=glaze
- dish.add_child(pottery)
+ var ring:=PackedVector3Array()
+ for i in profile.size():
+  var next:=PackedVector3Array()
+  var r: float=radius*profile[i].x
+  for j in 48:
+   var angle:=TAU*j/48.
+   next.append(Vector3(r*cos(angle),profile[i].y,r*sin(angle)))
+  if i>0:_band(clay,ring,next,tones[i-1])
+  ring=next
+ _finish_craft(dish,clay,.32)
  return dish
 
 func herb(parent: Node3D,at: Vector3,angle: float,scale_value: float=1.) -> void:
@@ -223,7 +271,13 @@ func cut_section(ingredient: String,first: int,last: int,count: int) -> Node3D:
  var piece:=holder(Vector3.ZERO)
  var flat:=.77 if ingredient in ["meat","fish","pork","beef","rabbit_meat"] else .88
  var length:=float(last-first)*SLICE_WIDTH
- _mesh(piece,_cut_skin(ingredient,first,last,count,flat),Vector3.ZERO,tint[0],.39).name="ContinuousSkin"
+ # The stove updates albedo and roughness on this material as it heats.
+ # Keep that colour independent of the skin's permanent vein pattern.
+ var skin:=_mesh(piece,_cut_skin(ingredient,first,last,count,flat),Vector3.ZERO,tint[0],.39)
+ skin.name="ContinuousSkin"
+ var pigment:=skin.material_override.duplicate() as StandardMaterial3D
+ pigment.vertex_color_use_as_albedo=true
+ skin.material_override=pigment
  for side in [-1,1]:
   var edge:=first if side<0 else last
   var phase:=float(edge)/count
@@ -265,7 +319,13 @@ func _cut_skin(ingredient: String,first_index: int,end_index: int,count: int,fla
    var last:=TAU*float(sector+1)/20.
    for uv in [Vector2(lo,first),Vector2(high,last),Vector2(high,first),Vector2(lo,first),Vector2(lo,last),Vector2(high,last)]:
     var phase:=lerpf(first_index,end_index,uv.x)/count
-    var radius: float=_slice_radius(ingredient,phase)*(1.-grooves*cos(uv.y*7.))
+    var fold:=cos(uv.y*7.)
+    var radius: float=_slice_radius(ingredient,phase)*(1.-grooves*fold)
+    var shade:=.93-.065*fold
+    if ingredient in ["pumpkin","moonpumpkin"]:shade=.83-.17*fold
+    elif ingredient=="carrot":shade=.89+.11*sin(phase*46.+cos(uv.y*3.))
+    elif ingredient in ["strawberry","starberry"]:shade=.86+.14*cos(uv.y*10.+phase*46.)
+    skin.set_color(Color(shade,shade,shade))
     skin.add_vertex(Vector3((uv.x-.5)*length,radius*cos(uv.y)*flat,radius*sin(uv.y)))
  skin.generate_normals()
  skin.index()

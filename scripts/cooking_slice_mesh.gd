@@ -6,13 +6,21 @@ const RINGS := 22
 const LENGTH := 1.65
 const EPS := .0002
 const MIN_VOLUME := .003
+const PRODUCE := preload("res://shaders/kitchen_produce.gdshader")
+# Indices match the shader's kind hint_enum. Meat is the default.
+const SKINS := {"tomato":1,"carrot":2,"pumpkin":3,"moonpumpkin":4,"cabbage":5,
+ "strawberry":6,"starberry":7,"fish":8,"truffle":9}
+const LENGTHS := {"tomato":1.15,"strawberry":1.13,"starberry":1.08,"cabbage":1.29,"pumpkin":1.40}
+
+static func _squash(item: String) -> float:
+ return .75 if item in ["beef","fish","pork","rabbit_meat","chicken_meat","duck_meat"] else .88
 
 # Each face stores a clockwise polygon and whether its surface is exposed flesh.
 static func whole(item: String) -> Array:
  var faces: Array=[]
  var rings: Array[PackedVector3Array]=[]
- var squash:=.75 if item in ["beef","fish","pork","rabbit_meat","chicken_meat","duck_meat"] else .88
- var length: float={"tomato":1.15,"strawberry":1.13,"starberry":1.08,"cabbage":1.29,"pumpkin":1.40}.get(item,LENGTH)
+ var squash:=_squash(item)
+ var length: float=LENGTHS.get(item,LENGTH)
  var ridges:=.055 if item in ["pumpkin","moonpumpkin"] else .009
  for row in range(RINGS+1):
   var phase:=float(row)/RINGS
@@ -108,8 +116,7 @@ static func model(table: Worktop,faces: Array,item: String,browning: float=0.) -
  for face in faces:
   var polygon: PackedVector3Array=face[0]
   var fresh: bool=face[1]
-  var tint: Color=palette[1] if fresh else palette[0]
-  tint=tint.lerp(Color("92573a"),browning)
+  surface.set_uv(Vector2(1. if fresh else 0.,0.))
   var center:=Vector3.ZERO
   if fresh:
    for point in polygon:center+=point
@@ -122,16 +129,18 @@ static func model(table: Worktop,faces: Array,item: String,browning: float=0.) -
    if normal.length_squared()<.9:continue
    for point in [a,b,c]:
     surface.set_normal(normal)
-    var color:=tint
-    if fresh and point==center:color=color.lerp(palette[2],.29)
-    surface.set_color(color.srgb_to_linear())
     surface.add_vertex(point)
  surface.index()
  var shape:=MeshInstance3D.new()
  shape.mesh=surface.commit()
- var paint:=StandardMaterial3D.new()
- paint.vertex_color_use_as_albedo=true
- paint.roughness=lerpf(.46,.72,browning)
+ var paint:=ShaderMaterial.new()
+ paint.shader=PRODUCE
+ paint.set_shader_parameter("kind",SKINS.get(item,0))
+ paint.set_shader_parameter("to_unit",Vector3(2./float(LENGTHS.get(item,LENGTH)),1./(.48*_squash(item)),1./.48))
+ paint.set_shader_parameter("skin",palette[0])
+ paint.set_shader_parameter("flesh",palette[1])
+ paint.set_shader_parameter("accent",palette[2])
+ paint.set_shader_parameter("toast",clampf(browning,0.,1.))
  shape.material_override=paint
  table.world.add_child(shape)
  return shape
@@ -144,9 +153,13 @@ static func serve(table: Worktop,faces: Array,item: String,browning: float) -> N
  for face in faces:
   if not face[1]:continue
   var rim: PackedVector3Array=face[0]
-  var forward: Vector3=(rim[2]-rim[0]).cross(rim[1]-rim[0]).normalized()
-  if forward.length_squared()<.9:continue
-  piece.basis=Basis(Quaternion(forward,Vector3.UP))
+  # The first three points often lie on one source triangle edge. Sum signed
+  # area over the entire rim so the cut side still faces up after a recut.
+  var forward:=Vector3.ZERO
+  for i in range(1,rim.size()-1):
+   forward+=(rim[i+1]-rim[0]).cross(rim[i]-rim[0])
+  if forward.length_squared()<1e-12:continue
+  piece.basis=Basis(Quaternion(forward.normalized(),Vector3.UP))
   break
  piece.position=-(piece.basis*origin)
  return serving

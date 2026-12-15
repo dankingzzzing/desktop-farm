@@ -1572,14 +1572,63 @@ func _pond(rng: RandomNumberGenerator) -> void:
   var rock := model("rock_%d" % (i%3),Vector3(p.x,height_at(p.x,p.y)-.06,p.y),rng.randf_range(.38,.72),rng.randf()*TAU)
   rock.scale.y *= .6
  # A short timber fishing deck, safely outside the animal enclosure.
- var deck_level:=maxf(height_at(POND.x,7.72),height_at(POND.x,8.98))+.055
+ _fishing_deck()
+
+func _fishing_deck() -> void:
+ var level:=maxf(height_at(POND.x,7.72),height_at(POND.x,8.98))+.055
+ # The fence shader reads local Y as the grain axis. Tip the finished planks
+ # across the bank, retaining the original 1.55 m span and 20 mm board gaps.
+ var rim:=PackedVector3Array([
+  Vector3(.039,.775,-.095),Vector3(.050,.764,-.084),Vector3(.050,.764,.084),Vector3(.039,.775,.095),
+  Vector3(-.039,.775,.095),Vector3(-.050,.764,.084),Vector3(-.050,.764,-.084),Vector3(-.039,.775,-.095)])
+ var grain:=[.0,.04,.53,.57,.79,.83,1.32,1.36,1.58]
+ var cap:=[0,1,2,0,2,3,0,3,4,0,4,7,4,5,6,4,6,7]
+ var boards:=SurfaceTool.new()
+ boards.begin(Mesh.PRIMITIVE_TRIANGLES)
+ boards.set_smooth_group(-1)
+ var pins: Array[Transform3D]=[]
  for i in 7:
-  cube(Vector3(POND.x,deck_level,7.72+i*.21),Vector3(1.55,.10,.19),material("deck",Color("ab8759")))
+  var offset:=Vector3(0,0,i*.21)
+  # Offset grain rather than repeating one knot seven times. No scene RNG.
+  var uv_offset:=Vector2(i*.317,i*.137)
+  for j in rim.size():
+   for corner in [0,1,2,0,2,3]:
+    var side:=j+(1 if corner==1 or corner==2 else 0)
+    var v:=rim[side%rim.size()]
+    if corner<2:v.y=-v.y
+    boards.set_uv(uv_offset+Vector2(grain[side],.5+v.y/1.55))
+    boards.add_vertex(offset+v)
+  for sign_y in [-1.,1.]:
+   for k in cap.size():
+    var v:=rim[cap[k if sign_y>0 else cap.size()-1-k]]
+    v.y*=sign_y
+    boards.set_uv(Vector2(.5+v.x*4.,.5+v.z*4.))
+    boards.add_vertex(offset+v)
+   pins.append(Transform3D(Basis.IDENTITY,Vector3(POND.x+sign_y*.64,level+.0505,7.72+offset.z)))
+ boards.generate_normals()
+ boards.index()
+ var deck:=MeshInstance3D.new()
+ deck.name="PondDeckPlanks"
+ deck.mesh=boards.commit()
+ deck.material_override=_fence_material()
+ deck.rotation.z=PI*.5
+ deck.position=Vector3(POND.x,level,7.72)
+ add_child(deck)
+ # Seat both longitudinal bearers into the piles and the underside of the planks.
+ var frame: Array[Transform3D]=[]
  for x in [POND.x-.64,POND.x+.64]:
-  # Tops finish 25 mm below the planks' underside; no coplanar corner faces.
+  frame.append(Transform3D(Basis.from_scale(Vector3(.105,.08,1.39)),Vector3(x,level-.088,8.35)))
   for z in [7.72,8.98]:
-   var support:=cube(Vector3(x,deck_level-.425,z),Vector3(.12,.70,.12),material("deckpost",Color("806343")))
-   support.name="PondDeckSupport"
+   frame.append(Transform3D(Basis.from_scale(Vector3(.12,.65,.12)),Vector3(x,level-.45,z)))
+ _instances(frame,BoxMesh.new(),material("deckpost",Color("806343"))).name="PondDeckSupport"
+ var pin:=CylinderMesh.new()
+ pin.radial_segments=6
+ pin.rings=0
+ pin.cap_bottom=false
+ pin.top_radius=.013
+ pin.bottom_radius=.017
+ pin.height=.005
+ _instances(pins,pin,material("deck_pin",Color("634d39"),.65)).name="PondDeckPins"
 
 func _make_pond_fish() -> void:
  var source: Node3D = load("res://assets/environment/river_minnow.glb").instantiate()

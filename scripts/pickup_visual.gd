@@ -5,9 +5,20 @@ const Craft := preload("res://scripts/mesh_craft.gd")
 const Contact := preload("res://scripts/model_contact.gd")
 const Living := preload("res://scripts/living_scene.gd")
 const FREIGHT := "res://assets/homestead/freight_cc0.glb"
+const FREIGHT_LIVERY := preload("res://shaders/freight_livery.gdshader")
 const IRON := Color("4d5b55")
 const RAIL := Color("b5a884")
 const TIMBER := Color("9b734e")
+const SADDLE := Color("794932")
+const BRASS := Color("c79b57")
+const LENS := Color("ffe3a2")
+# The imported crate has its origin on the bottom. Both the garage and the
+# farm lower the parent by .075; cargo is a sibling of the visible chassis.
+const GROUND := .075
+const PICKUP_LIFT := GROUND-.0355
+const BIKE_DECK := .705
+const TRIKE_DECK := .505
+const DECK_HALF := .04
 
 var body_paint: Array[StandardMaterial3D]=[]
 var top_paint: Array[StandardMaterial3D]=[]
@@ -23,7 +34,9 @@ func _ready() -> void:
  _pickup=Node3D.new()
  _pickup.name="RoundedPickupChassis"
  add_child(_pickup)
+ _pickup.position.y=PICKUP_LIFT
  Living.build_pickup(_pickup)
+ _pickup_trim()
  for part: MeshInstance3D in _pickup.find_children("*","MeshInstance3D",true,false):
   if not part.material_override is StandardMaterial3D:continue
   var surface:=String(part.name)
@@ -37,9 +50,7 @@ func _ready() -> void:
  for i in 4:
   var crate:=BOX.instantiate() as Node3D
   cargo.add_child(crate)
-  crate.position=Vector3(-.29 if i%2==0 else .29,.738,-.57 if i<2 else -1.01)
   crate.rotation.y=.035 if i%2==0 else -.045
-  crate.scale=Vector3.ONE*.36
   crate.hide()
   _boxes.append(crate)
 
@@ -56,7 +67,7 @@ func configure(paint: Dictionary,engine: int,rack: int,tier: int=2) -> void:
     _other.queue_free()
    _other=Node3D.new()
    add_child(_other)
-   _other.position.y=.075
+   _other.position.y=GROUND
    if tier==3:_freight(paint)
    else:_cycle(Color(paint["body"]),Color(paint["roof"]),tier==1)
   _other.show()
@@ -72,96 +83,193 @@ func configure(paint: Dictionary,engine: int,rack: int,tier: int=2) -> void:
   _attachments.queue_free()
  _attachments=Node3D.new()
  _attachments.name="PerformanceParts"
+ _attachments.position.y=PICKUP_LIFT
  add_child(_attachments)
  var craft:=Craft.new()
+ # The original chrome bumper ends at z=1.65; accessories belong in front.
  if engine>0:
-  craft.rounded_box(Vector3(0,.405,1.505),Vector3(1.34,.106,.14),.03,"TowBumper",IRON)
-  for x in [-.50,.50]:
-   craft.box(Vector3(x,.407,1.57),Vector3(.116,.07,.035),"CopperBraces",RAIL)
+  craft.rounded_box(Vector3(0,.365,1.666),Vector3(1.30,.085,.104),.026,"TowBumper",IRON)
+  for x in [-.49,.49]:
+   craft.box(Vector3(x,.435,1.685),Vector3(.082,.19,.080),"CopperBraces",BRASS)
+   craft.box(Vector3(x,.436,1.73),Vector3(.05,.094,.013),"TowBumper",IRON)
  if engine>1:
-  craft.rod(Vector3(-.43,.45,1.50),Vector3(-.43,.60,1.53),.022,"LightBraces",IRON)
-  craft.rod(Vector3(.43,.45,1.50),Vector3(.43,.60,1.53),.022,"LightBraces",IRON)
-  for x in [-.43,.43]:
-   var light:=Vector3(x,.61,1.535)
-   craft.rod(light,light+Vector3(0,0,.06),.065,"RallyFogLightRim",IRON,.061,12)
-   craft.rod(light+Vector3(0,0,.061),light+Vector3(0,0,.071),.051,"AmberLenses",Color("e6b678"),.047,12)
+  for x in [-.32,.32]:
+   var light:=Vector3(x,.56,1.645)
+   craft.rod(Vector3(x,.39,1.68),light,.025,"TowBumper",IRON)
+   craft.rod(light,light+Vector3(0,0,.068),.086,"TowBumper",IRON,.088,16)
+   craft.rod(light+Vector3(0,0,.064),light+Vector3(0,0,.083),.081,"CopperBraces",BRASS,.079,16)
+   craft.rod(light+Vector3(0,0,.08),light+Vector3(0,0,.093),.067,"AmberLenses",LENS,.058,16)
  if rack>0:
-  for x in [-.64,.64]:
-   for z in [-.37,-1.17]:
-    craft.box(Vector3(x,1.034,z),Vector3(.056,.29,.069),"RackPosts",IRON)
-    craft.box(Vector3(x,1.178,z),Vector3(.087,.055,.095),"RackCaps",RAIL)
-   craft.rod(Vector3(x,1.132,-.37),Vector3(x,1.132,-1.17),.029,"RackRails",RAIL)
+  for x in [-.675,.675]:
+   for z in [-.29,-1.37]:
+    craft.box(Vector3(x,1.055,z),Vector3(.067,.266,.075),"RackPosts",IRON)
+    craft.box(Vector3(x,1.18,z),Vector3(.084,.047,.092),"RackCaps",RAIL)
+   craft.rod(Vector3(x,1.133,-.29),Vector3(x,1.133,-1.37),.028,"RackCaps",RAIL)
    if rack>1:
-    craft.box(Vector3(x,1.219,-.756),Vector3(.069,.145,.84),"TimberSides",TIMBER)
-    craft.box(Vector3(x,1.281,-.756),Vector3(.075,.034,.85),"RackTops",RAIL)
-  if rack>1:craft.rod(Vector3(-.63,1.27,-.37),Vector3(.63,1.27,-.37),.026,"CabHeadboard",IRON)
+    for y in [1.025,1.22]:
+     craft.box(Vector3(x,y,-.83),Vector3(.05,.13,1.16),"TimberSides",TIMBER)
+     for z in [-.29,-1.37]:
+      craft.box(Vector3(x*1.042,y,z),Vector3(.035,.14,.063),"RackPosts",IRON)
+      craft.rod(Vector3(x,y,z),Vector3(x*1.079,y,z),.016,"RackCaps",RAIL)
+    craft.box(Vector3(x,1.292,-.83),Vector3(.076,.031,1.17),"RackCaps",RAIL)
+  if rack>1:craft.rod(Vector3(-.675,1.27,-.29),Vector3(.675,1.27,-.29),.025,"RackPosts",IRON)
  craft.mount(_attachments)
+
+func _pickup_trim() -> void:
+ var c:=Craft.new()
+ for side in [-1.,1.]:
+  # Cream parts join the existing roof paint group in _ready().
+  c.box(Vector3(side*.744,.876,.49),Vector3(.014,.045,1.01),"PickupCreamTrim",Color("eee0b9"))
+  c.box(Vector3(side*.745,.87,-.86),Vector3(.014,.042,1.26),"PickupCreamTrim",Color("eee0b9"))
+  c.box(Vector3(side*.771,.332,.0),Vector3(.156,.055,.98),"RunningBoards",IRON)
+  c.box(Vector3(side*.848,.345,.0),Vector3(.019,.025,.92),"PickupCreamTrim",Color("eee0b9"))
+  _sprout(c,Vector3(side*.748,.685,.41),side,.121)
+ for i in 7:
+  c.box(Vector3((i-3)*.064,.85,1.093),Vector3(.036,.076,.016),"RunningBoards",IRON)
+ c.mount(_pickup)
+
+# A raised two-leaf enamel seal ties the vehicles to the same small farm.
+func _sprout(c: RefCounted,p: Vector3,side: float,r: float) -> void:
+ var out:=Vector3.RIGHT*side*r
+ c.rod(p-out*.13,p+out*.08,r,"HarvestRim",BRASS,r,16)
+ c.rod(p+out*.075,p+out*.11,r*.87,"HarvestEnamel",Color("fff0c9"),r*.87,16)
+ var ink:=Color("396757")
+ var center:=p+out*.128
+ c.rod(center-Vector3.UP*r*.52,center+Vector3.UP*r*.12,.071*r,"HarvestSprout",ink)
+ for direction in [-1.,1.]:
+  var high: bool=direction*side>0.
+  var leaf:=Vector3(.095,.44,.84 if high else .72)*r
+  c.egg(center+Vector3(0,.265 if high else .065,direction*.315)*r,leaf,"HarvestSprout",ink,Basis(Vector3.RIGHT,-direction*.58),8)
 
 func show_load(units: int) -> void:
  var count:=clampi(ceili(units/(10. if _type==2 else 5.)),0,_boxes.size())
  for i in _boxes.size():
   var box:=_boxes[i]
   box.visible=_type!=3 and i<count and (_type!=0 or i==0)
+  if not box.visible:continue
   if _type==2:
-   box.position=Vector3(-.29 if i%2==0 else .29,.738,-.57 if i<2 else -1.01)
-   box.scale=Vector3.ONE*.36
+   box.position=Vector3(-.29 if i%2==0 else .29,PICKUP_LIFT+.634,-.56 if i<2 else -1.13)
+   box.scale=Vector3.ONE*.74
   elif _type==1:
-   box.position=Vector3(-.20 if i%2==0 else .20,.54,-.44 if i<2 else -.82)
-   box.scale=Vector3.ONE*.29
+   box.position=Vector3(-.18 if i%2==0 else .18,GROUND+TRIKE_DECK+DECK_HALF,-.51 if i<2 else -.82)
+   box.scale=Vector3.ONE*.49
   else:
-   box.position=Vector3(0,.66,-.67)
-   box.scale=Vector3.ONE*.28
+   box.position=Vector3(0,GROUND+BIKE_DECK+DECK_HALF,-.71)
+   box.scale=Vector3.ONE*.51
 
 func _cycle(paint: Color,lining: Color,trike: bool) -> void:
- var craft:=Craft.new()
- var front:=Vector3(0,.31,.70)
- var rear:=Vector3(0,.31,-.65)
- var joint:=Vector3(0,.42,-.10)
- var seat:=Vector3(0,.82,-.22)
+ var c:=Craft.new()
+ var front:=Vector3(0,.326,.70)
+ var rear:=Vector3(0,.326,-.65)
+ var joint:=Vector3(0,.36,-.10)
+ var seat:=Vector3(0,.82,-.205)
  var neck:=Vector3(0,.77,.39)
- _wheel(craft,front,.32)
+ _wheel(c,front,.32)
+ _fender(c,front,paint)
  if trike:
-  for side in [-1.,1.]:_wheel(craft,rear+Vector3(side*.47,0.,0.),.32)
-  craft.rod(rear+Vector3(-.49,0,0),rear+Vector3(.49,0,0),.044,"RearAxle",IRON)
- else:_wheel(craft,rear,.32)
- for pair in [[rear,joint],[joint,seat],[rear,seat],[seat,neck],[joint,neck]]:
-  craft.rod(pair[0],pair[1],.036 if trike else .026,"PaintedFrame",paint,.028,9)
- for x in [-.065,.065]:
-  craft.rod(front+Vector3(x,.032,0),neck+Vector3(x,0,0),.024,"Fork",paint,.023)
- craft.rod(neck,neck+Vector3(0,.21,-.025),.023,"HandleStem",IRON)
- craft.rod(neck+Vector3(-.24,.21,-.025),neck+Vector3(.24,.21,-.025),.023,"Handlebars",IRON)
- craft.rounded_box(seat+Vector3(0,.044,-.028),Vector3(.23,.08,.27),.043,"Seat",Color("604538"))
- craft.rod(Vector3(-.13,.43,-.10),Vector3(.13,.43,-.10),.044,"PedalCrank",RAIL)
- for side in [-1.,1.]:
-  craft.box(joint+Vector3(side*.17,side*.077,side*.076),Vector3(.12,.07,.13),"Pedals",IRON)
- var half_width:=.42 if trike else .20
- var bed_y:=.505 if trike else .63
- craft.rounded_box(Vector3(0,bed_y,-.665),Vector3(half_width*2.,.08,.70 if trike else .46),.022,"CargoDeck",TIMBER)
- for side in [-1.,1.]:
-  craft.box(Vector3(side*half_width,bed_y+.104,-.665),Vector3(.037,.17,.70 if trike else .46),"CargoRails",paint if trike else lining)
- if trike:
-  craft.box(Vector3(0,bed_y+.10,-1.),Vector3(.86,.16,.042),"TrikeTailgate",lining)
-  craft.rounded_box(Vector3(.0,.425,-.405),Vector3(.39,.28,.37),.042,"MotorHousing",IRON)
-  for x in [-.32,.32]:craft.box(Vector3(x,.61,-1.028),Vector3(.11,.05,.03),"TailLamps",Color("bf644d"))
+  for side in [-1.,1.]:
+   var hub:=rear+Vector3(side*.51,0,0)
+   _wheel(c,hub,.32)
+   _fender(c,hub,paint)
+  c.rod(rear+Vector3(-.52,0,0),rear+Vector3(.52,0,0),.044,"Ironwork",IRON)
+  c.rod(joint,rear,.041,"PaintedFrame",paint,.037)
+  c.rod(seat,Vector3(0,.47,-.32),.025,"PaintedFrame",paint)
+  c.rounded_box(Vector3(0,.36,-.446),Vector3(.38,.204,.385),.036,"Ironwork",IRON)
  else:
-  craft.rod(Vector3(-.095,.54,-.70),Vector3(-.13,.02,-.73),.018,"Kickstand",IRON)
- craft.box(neck+Vector3(0,.11,.075),Vector3(.14,.095,.10),"HeadLamp",lining)
- craft.mount(_other)
+  _wheel(c,rear,.32)
+  # Rear stays straddle the tyre instead of cutting through it.
+  for x in [-.057,.057]:
+   var hub:=rear+Vector3(x,0,0)
+   c.rod(hub,joint,.021,"PaintedFrame",paint,.025)
+   c.rod(hub,seat,.019,"PaintedFrame",paint,.023)
+  c.rod(rear+Vector3(-.057,0,0),Vector3(-.16,.017,-.71),.015,"Ironwork",IRON)
+ for pair in [[joint,seat],[seat,neck],[joint,neck]]:
+  c.rod(pair[0],pair[1],.036 if trike else .028,"PaintedFrame",paint,.028,10)
+ var bars:=neck+Vector3(0,.217,-.03)
+ c.rod(neck,bars,.024,"Ironwork",IRON)
+ for side in [-1.,1.]:
+  var x: float=side*.066
+  var crown:=neck+Vector3(x,-.042,.024)
+  c.rod(front+Vector3(x,0,0),crown,.024,"PaintedFrame",paint,.022)
+  c.rod(crown,neck,.023,"PaintedFrame",paint)
+  var grip:=bars+Vector3(side*.196,.024,-.024)
+  c.rod(bars,grip,.021,"Ironwork",IRON)
+  c.rod(grip,grip+Vector3(side*.13,0,-.065),.031,"Leather",SADDLE,.034,10)
+  var pedal:=joint+Vector3(side*.113,side*.091,side*.091)
+  c.rod(joint+Vector3(side*.113,0,0),pedal,.016,"Ironwork",IRON)
+  c.box(pedal+Vector3(side*.053,0,0),Vector3(.108,.04,.086),"Ironwork",IRON)
+ c.rod(joint-Vector3.RIGHT*.12,joint+Vector3.RIGHT*.12,.033,"Ironwork",IRON)
+ c.rod(joint+Vector3.RIGHT*.064,joint+Vector3.RIGHT*.093,.092,"WheelRims",RAIL,.092,16)
+ if not trike:
+  for sign_y in [-1.,1.]:
+   c.rod(rear+Vector3(.078,sign_y*.032,0),joint+Vector3(.078,sign_y*.086,0),.011,"Ironwork",IRON)
+  c.rod(rear+Vector3.RIGHT*.058,rear+Vector3.RIGHT*.091,.04,"WheelRims",RAIL)
+ c.egg(seat+Vector3(0,.048,-.032),Vector3(.248,.113,.269),"Leather",SADDLE)
+ c.egg(seat+Vector3(0,.053,.057),Vector3(.155,.091,.22),"Leather",SADDLE)
+ c.egg(bars+Vector3(.145,.048,-.018),Vector3(.08,.072,.08),"Bell",BRASS)
+ var lamp:=neck+Vector3(0,.10,.043)
+ c.rod(lamp-Vector3.BACK*.046,lamp+Vector3.BACK*.079,.043,"Ironwork",IRON,.087,16)
+ c.rod(lamp+Vector3.BACK*.078,lamp+Vector3.BACK*.105,.086,"Bell",BRASS,.077,16)
+ c.egg(lamp+Vector3.BACK*.107,Vector3(.132,.132,.058),"HeadLamp",LENS)
+ _cargo_rack(c,rear,trike,paint,lining)
+ for part in c.mount(_other):
+  if part.name=="EnamelFenders":
+   part.material_override.cull_mode=BaseMaterial3D.CULL_DISABLED
 
-func _wheel(craft: RefCounted,point: Vector3,radius: float) -> void:
+func _cargo_rack(c: RefCounted,rear: Vector3,trike: bool,paint: Color,lining: Color) -> void:
+ var half_width:=.42 if trike else .207
+ var y:=TRIKE_DECK if trike else BIKE_DECK
+ var z:=-.665 if trike else -.71
+ var length:=.70 if trike else .487
+ var end:=z-length*.5
+ c.rounded_box(Vector3(0,y,z),Vector3(half_width*2.,DECK_HALF*2.,length),.022,"CargoDeck",TIMBER)
+ for side in [-1.,1.]:
+  var x: float=side*half_width
+  var pivot:=rear+Vector3(side*(.33 if trike else .062),0,0)
+  for d in [-1.,1.]:
+   var post_z: float=z+d*(length*.5-.036)
+   c.rod(pivot,Vector3(x*.87,y-.023,post_z),.018,"Ironwork",IRON)
+   c.box(Vector3(x,y+.108,post_z),Vector3(.043,.195,.047),"PaintedFrame",paint)
+  c.box(Vector3(x,y+.101,z),Vector3(.034,.129,length),"CargoRails",lining)
+  c.box(Vector3(x,y+.19,z),Vector3(.046,.037,length+.014),"PaintedFrame",paint)
+  _sprout(c,Vector3(x+side*.021,y+.103,z-.241 if trike else z),side,.060)
+ c.box(Vector3(0,y+.094,end),Vector3(half_width*2.,.123,.027),"CargoRails",lining)
+ c.box(Vector3(0,y+.177,end),Vector3(half_width*2.,.041,.04),"PaintedFrame",paint)
+ for side in [-1.,1.]:
+  c.box(Vector3(side*half_width*.71,y+.083,end-.019),Vector3(.094 if trike else .06,.051,.024),"TailLamps",Color("bd513a"))
+
+# A rolled crown with short return lips, all guards share one surface.
+func _fender(c: RefCounted,hub: Vector3,paint: Color) -> void:
+ var st:=SurfaceTool.new()
+ st.begin(Mesh.PRIMITIVE_TRIANGLES)
+ var rim: Array[Vector2]=[Vector2(-.055,.34),Vector2(-.05,.356),Vector2(-.033,.365),Vector2(.033,.365),Vector2(.05,.356),Vector2(.055,.34)]
+ var directions: Array[Vector2]=[Vector2(-1.,.1),Vector2(-.79,.61),Vector2(-.19,.98),Vector2(.19,.98),Vector2(.79,.61),Vector2(1.,.1)]
+ for i in 13:
+  for j in rim.size()-1:
+   for k in [0,1,2,0,2,3]:
+    var index:=j+int(k==1 or k==2)
+    var angle: float=lerpf(-1.19,1.05,(i+int(k>=2))/13.)
+    var radial:=Vector3(0,cos(angle),sin(angle))
+    st.set_normal((Vector3.RIGHT*directions[index].x+radial*directions[index].y).normalized())
+    st.add_vertex(hub+Vector3.RIGHT*rim[index].x+radial*rim[index].y)
+ st.index()
+ c.add(st.commit(),Transform3D.IDENTITY,"EnamelFenders",paint)
+
+func _wheel(c: RefCounted,point: Vector3,radius: float) -> void:
+ # Torus rings sweep around the wheel; ring_segments describe the tube.
+ var pose:=Transform3D(Basis(Vector3.FORWARD,PI*.5),point)
  var tire:=TorusMesh.new()
  tire.inner_radius=radius-.062;tire.outer_radius=radius+.006
- tire.rings=8;tire.ring_segments=22
- var pose:=Transform3D(Basis(Vector3.FORWARD,PI*.5),point)
- craft.add(tire,pose,"Tires",Color("323939"))
+ tire.rings=28;tire.ring_segments=8
+ c.add(tire,pose,"Tires",Color("323939"))
  var rim:=TorusMesh.new()
  rim.inner_radius=radius-.082;rim.outer_radius=radius-.054
- rim.rings=6;rim.ring_segments=22
- craft.add(rim,pose,"WheelRims",Color("b0a892"))
- craft.rod(point-Vector3.RIGHT*.062,point+Vector3.RIGHT*.062,.037,"WheelHubs",IRON,.035,10)
- for i in 7:
-  var angle:=float(i)*TAU/7.
-  craft.rod(point+Vector3(.024,0,0),point+Vector3(0.,cos(angle),sin(angle))*(radius-.062),.008,"Spokes",RAIL)
+ rim.rings=28;rim.ring_segments=6
+ c.add(rim,pose,"WheelRims",RAIL)
+ c.rod(point-Vector3.RIGHT*.07,point+Vector3.RIGHT*.07,.036,"Ironwork",IRON,.036,10)
+ for i in 10:
+  var angle:=float(i)*TAU/10.
+  c.rod(point+Vector3(.027 if i%2==0 else -.027,0,0),point+Vector3(0.,cos(angle),sin(angle))*(radius-.074),.0065,"WheelRims",RAIL,-1.,5)
 
 func _freight(paint: Dictionary) -> void:
  var packed: PackedScene=load(FREIGHT)
@@ -171,11 +279,30 @@ func _freight(paint: Dictionary) -> void:
  var fit:=3.83/maxf(.4,box.size.z)
  body.scale=Vector3.ONE*fit
  body.position=-Vector3(box.get_center().x,box.position.y,box.get_center().z)*fit
- for part: MeshInstance3D in body.find_children("*","MeshInstance3D",true,false):
-  for surface in part.mesh.get_surface_count():
-   var original:=part.mesh.surface_get_material(surface) as StandardMaterial3D
-   if not original:continue
-   var material:=original.duplicate() as StandardMaterial3D
-   material.albedo_color=material.albedo_color.lerp(Color(paint["body"]),.28)
-   material.roughness=.66
-   part.set_surface_override_material(surface,material)
+ # Never tint the wheels, roll-up door or the shared GLB resource.
+ var shell:=body.find_child("body",true,false) as MeshInstance3D
+ if shell:
+  var original:=shell.mesh.surface_get_material(0) as StandardMaterial3D
+  if original and original.albedo_texture:
+   var enamel:=ShaderMaterial.new()
+   enamel.shader=FREIGHT_LIVERY
+   enamel.set_shader_parameter("palette",original.albedo_texture)
+   enamel.set_shader_parameter("enamel",Color(paint["body"]))
+   shell.set_surface_override_material(0,enamel)
+ var c:=Craft.new()
+ var trim:=Color(paint["roof"])
+ for side in [-1.,1.]:
+  var x: float=side*.771
+  c.box(Vector3(x,1.732,-.65),Vector3(.018,.057,2.39),"FleetTrim",trim)
+  c.box(Vector3(x,.923,-.65),Vector3(.018,.035,2.39),"FleetTrim",trim)
+  for z in [-1.776,.476]:
+   c.box(Vector3(x,1.308,z),Vector3(.021,.74,.032),"FleetTrim",trim)
+   c.box(Vector3(x,.876,z),Vector3(.025,.052,.124),"Clearance",BRASS)
+  _sprout(c,Vector3(x,1.307,-.65),side,.30)
+  c.box(Vector3(side*.61,1.18,-1.857),Vector3(.047,1.12,.035),"DoorTrack",IRON)
+  c.box(Vector3(side*.53,.687,-1.856),Vector3(.132,.054,.032),"Clearance",BRASS)
+ c.box(Vector3(0,1.448,1.123),Vector3(1.103,.046,.16),"FleetTrim",trim)
+ c.box(Vector3(0,.77,1.805),Vector3(.61,.127,.022),"DoorTrack",IRON)
+ for y in [.742,.798]:
+  c.box(Vector3(0,y,1.824),Vector3(.52,.018,.017),"FleetTrim",trim)
+ c.mount(_other)
