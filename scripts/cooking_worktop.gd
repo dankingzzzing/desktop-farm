@@ -249,11 +249,32 @@ func vessel(at: Vector3,radius: float,rim_color: Color=JADE,deep: bool=false,lin
  _finish_craft(dish,clay,.32)
  return dish
 
+# A folded sprig with a pale midrib. Each leaf is a single coloured mesh.
 func herb(parent: Node3D,at: Vector3,angle: float,scale_value: float=1.) -> void:
- var leaf:=orb(parent,at,Vector3(.26,.046,.097)*scale_value,LEAF,.56)
+ var leaf:=holder(at,parent)
  leaf.rotation.y=angle
- var vein:=box(parent,at+Vector3.UP*.036*scale_value,Vector3(.24,.006,.014)*scale_value,Color("a5b568"))
- vein.rotation.y=angle
+ leaf.scale=Vector3.ONE*scale_value
+ var surface:=SurfaceTool.new()
+ surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+ var last:=PackedVector3Array()
+ for step in 9:
+  var t:=step/8.
+  var arch:=maxf(0.,sin(t*PI))
+  var width:=.104*pow(arch,.77)*(1.12-.28*t)
+  var spine:=Vector3(.52*t-.26,.054*arch+.023*t-.032,-.02*arch)
+  var row:=PackedVector3Array()
+  for v: float in [-1.,-.076,.076,1.]:
+   row.append(spine+Vector3(0.,-.32*absf(v)*width,v*width))
+  if step>0:
+   for k in 3:
+    var color: Color=[LEAF,Color("c8d37b"),Color("78a33f")][k]
+    surface.set_color(color.lerp(Color("a1b958"),t*.24).srgb_to_linear())
+    if step>1:
+     for point in [last[k],row[k+1],last[k+1]]:surface.add_vertex(point)
+    if step<8:
+     for point in [last[k],row[k],row[k+1]]:surface.add_vertex(point)
+  last=row
+ _finish_craft(leaf,surface,.53)
 
 func blade_tool() -> Node3D:
  var knife:=holder(Vector3.ZERO)
@@ -331,6 +352,74 @@ func _cut_skin(ingredient: String,first_index: int,end_index: int,count: int,fla
  skin.index()
  return skin.commit()
 
+# Single-surface pastry and preserves. Ring coordinates are shared with
+# serving pieces so the contact sampler sees the same silhouette as the player.
+func food_ring(at: Vector3,radii: Vector2,count: int=24,wave: float=0.,lobes: int=5,yaw: float=0.) -> PackedVector3Array:
+ var ring:=PackedVector3Array()
+ for i in count:
+  var a:=TAU*i/count
+  var p:=(Vector2.from_angle(a)*radii*(1.+wave*cos(lobes*a))).rotated(yaw)
+  ring.append(at+Vector3(p.x,0.,p.y))
+ return ring
+
+func food_dot(surface: SurfaceTool,at: Vector3,radii: Vector2,tint: Color,yaw: float=0.,height: float=.005) -> void:
+ var rim:=food_ring(at,radii,8,0.,0,yaw)
+ var top:=food_ring(at+Vector3.UP*height,radii*.72,8,0.,0,yaw)
+ _band(surface,rim,top,tint.darkened(.10))
+ _band(surface,top,food_ring(at+Vector3.UP*height,Vector2.ZERO,8),tint)
+
+func _finish_food(parent: Node3D,food: String,index: int) -> void:
+ var surface:=SurfaceTool.new()
+ surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+ var wet:=food in ["berry_puree","honey","milk","milk_tea_tree"]
+ var jam:=food=="berry_puree"
+ var cake:=food in ["corn_cake","pancake"]
+ var corn:=food=="corn"
+ var size:=Vector2(.29,.20)
+ var profile: Array[Vector2]=[Vector2(0,.018),Vector2(.86,.018),Vector2(1.,.052),Vector2(.99,.134),Vector2(.84,.183),Vector2(.66,.202),Vector2(0,.202)]
+ var tones: Array[Color]=[Color("a75e35"),Color("bf7136"),Color("efa858"),Color("bd6c34"),Color("da8746"),Color("e5a255")]
+ var ripple:=.018
+ if wet:
+  var syrup:=Color("b52b4c") if jam else (Color("ea9824") if food=="honey" else Color("fff0ce"))
+  size=Vector2(.248,.213)
+  profile=[Vector2(0,0),Vector2(.87,0),Vector2(1.,.03),Vector2(.87,.073),Vector2(.53,.104),Vector2(0,.104)]
+  tones=[syrup.darkened(.23),syrup.darkened(.13),syrup,syrup.lightened(.09),syrup.lightened(.17)]
+  ripple=.054
+ elif cake or corn:
+  size=Vector2(.30,.26) if cake else Vector2(.22,.176)
+  profile=[Vector2(0,0),Vector2(.86,0),Vector2(.98,.024),Vector2(1.,.062),Vector2(.96,.098),Vector2(.90,.119),Vector2(.76,.128),Vector2(0,.128)]
+  tones=[Color("a55727"),Color("be6b2e"),Color("efae49"),Color("ffcf73"),Color("c57435"),Color("e59b41"),Color("ffcb68")]
+  ripple=.033 if cake else .065
+ var ring:=PackedVector3Array()
+ for k in profile.size():
+  var pos:=profile[k]
+  var next:=food_ring(Vector3.UP*pos.y,size*pos.x,24,ripple,5 if wet else (8 if corn else 5),index*.58)
+  if k>0:_band(surface,ring,next,tones[k-1])
+  ring=next
+ surface.set_smooth_group(1)
+ if wet:
+  if jam:
+   for i in 7:
+    var at:=Vector3(.115*cos(i*2.4),.093,.084*sin(i*2.4))
+    food_dot(surface,at,Vector2(.046,.041),Color("9f2147") if i%2 else Color("dd4563"),i,.026)
+    food_dot(surface,at+Vector3(.006,.026,.004),Vector2(.009,.014),Color("ffcb87"),i,.003)
+  food_dot(surface,Vector3(-.034,.104,-.032),Vector2(.059,.018),Color("ffbdac") if jam else Color("fffad1"),-.43)
+ elif corn or cake:
+  for i in 9:
+   var a:=i*2.4+index
+   var p:=Vector2.from_angle(a)*size*.23*sqrt(float(i))
+   var tint:=Color("ffd95f") if i%2 else Color("ee9c2e")
+   if food=="pancake":tint=Color("c27636")
+   food_dot(surface,Vector3(p.x,.128,p.y),Vector2(.038,.027),tint,a,.021 if food!="pancake" else .003)
+ else:
+  for i in 3:
+   # Three slanted baked-in scoring marks, inset pale crumb.
+   var at:=Vector3(.11*(i-1),.202,0).rotated(Vector3.UP,-index*.58)
+   var yaw:=index*.58-1.16
+   food_dot(surface,at,Vector2(.092,.025),Color("ad612c"),yaw)
+   food_dot(surface,at+Vector3.UP*.005,Vector2(.077,.014),Color("ffe198"),yaw)
+ _finish_craft(parent,surface,.27 if wet else .60)
+
 func garnish(item: String,index: int) -> Node3D:
  var node:=holder(Vector3.ZERO)
  if item in ["egg","duck_egg"]:
@@ -346,25 +435,11 @@ func garnish(item: String,index: int) -> Node3D:
    wedge.rotation=Vector3(.10*sin(i*2.3),.54*i,1.31+i*.20)
    wedge.scale=Vector3(.71,.61,.58)
  elif item=="leaf" or item=="cabbage":
-  for i in 3:herb(node,Vector3(cos(i*1.9)*.105,.083,sin(i*1.9)*.11),i*1.68,.94)
- elif item in ["honey","milk","milk_tea_tree"]:
-  orb(node,Vector3(0,.052,0),Vector3(.248,.064,.213),Color("e9aa49") if item=="honey" else Color("fff2d7"),.24)
-  orb(node,Vector3(-.074,.103,-.03),Vector3(.058,.016,.034),Color("fff7ce"),.33)
- elif item=="berry_puree":
   for i in 3:
-   var angle:=i*TAU/3.
-   orb(node,Vector3(cos(angle)*.084,.085,sin(angle)*.078),Vector3(.166,.075,.161),Color("af4864").lightened(i*.05),.33)
-  orb(node,Vector3(-.067,.148,.011),Vector3(.077,.016,.042),Color("e59b99"),.28)
- elif item=="corn_cake":
-  var cake:=cylinder(node,Vector3(0,.061,0),.285,.30,.112,Color("bb7837"),.63)
-  cake.scale.z=.86
-  cylinder(node,Vector3(0,.122,0),.263,.27,.015,Color("edb85e"),.56).scale.z=.86
-  for i in 4:orb(node,Vector3(-.15+.098*i,.131,.06*cos(i*1.8)),Vector3(.039,.019,.029),Color("f1d17b"))
- elif item in ["wheat","bread_tree","corn","flour"]:
-  var slice:=cylinder(node,Vector3(0,.106,0),.27,.29,.17,BAKED,.61)
-  slice.scale.z=.69
-  cylinder(node,Vector3(0,.198,0),.22,.23,.019,AMBER,.60).scale.z=.69
-  for i in 4:orb(node,Vector3(-.13+.082*i,.213,cos(i*1.8)*.047),Vector3(.036,.016,.027),CREAM)
+   var angle:=i*TAU/3.+index*.47
+   herb(node,Vector3(cos(angle)*.138,.075+i*.008,-sin(angle)*.138),angle,.84+i*.061)
+ elif item in ["honey","milk","milk_tea_tree","berry_puree","corn_cake","pancake","wheat","bread_tree","corn","flour"]:
+  _finish_food(node,item,index)
  else:
   var piece:=cut_segment(item,index%4,4)
   piece.reparent(node,false)

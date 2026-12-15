@@ -1,5 +1,6 @@
 extends RefCounted
 
+const ServingArt := preload("res://scripts/cooking_serving_art.gd")
 const Methods := preload("res://scripts/cooking_methods.gd")
 const Worktop := preload("res://scripts/cooking_worktop.gd")
 const Egg := preload("res://scripts/cooking_egg.gd")
@@ -643,7 +644,7 @@ static func fish_piece(table: Worktop,method: String,ready: bool) -> Node3D:
     table.orb(piece,at+Vector3(x,.087,z),Vector3(.037,.019,.036),tone,.72)
  return piece
 
-static func serve(table: Worktop,at: Vector3,method: String) -> void:
+static func serve(table: Worktop,at: Vector3,method: String,recipe: String="") -> void:
  match method:
   "steam":
    table.vessel(at,1.58,BAMBOO,false,Color("ba935e"))
@@ -651,27 +652,18 @@ static func serve(table: Worktop,at: Vector3,method: String) -> void:
     var x: float=(i-5)*.221
     table.box(table.world,at+Vector3(x,.069,0),Vector3(.187,.018,sqrt(1.27*1.27-x*x)*2.),BAMBOO.darkened(.12+(i%3)*.03))
   "oven","fry","griddle":
-   var tint:=Color("718991") if method=="oven" else (IRON if method=="griddle" else Color("ae8b5c"))
-   var mat_color:=Color("535c57") if method=="griddle" else Color("e8d9be")
-   var rim:=.11 if method=="griddle" else .27
-   table.box(table.world,at+Vector3.UP*.029,Vector3(2.95,.067,2.35),tint)
-   table.box(table.world,at+Vector3.UP*.071,Vector3(2.73,.029,2.14),mat_color)
-   for side in [-1,1]:
-    table.box(table.world,at+Vector3(side*1.443,.07+rim*.5,0),Vector3(.094,rim,2.37),tint)
-    table.box(table.world,at+Vector3(0,.07+rim*.5,side*1.147),Vector3(2.91,rim,.093),tint)
-    if method=="griddle":
-     table.box(table.world,at+Vector3(side*1.56,.114,0),Vector3(.29,.112,.62),WOOD)
-    if method=="fry":
-     for i in 12:table.box(table.world,at+Vector3((i-5.5)*.229,.23,side*1.15),Vector3(.043,.143,.105),BRASS)
+   ServingArt.tray(table,at,method,serving_floor(method))
   "pan":table.asset(PLATE,table.world,at,Vector3(3.48,1.55,2.88))
   "pot":
    table.vessel(at,1.52,Color("8b9e83"),true)
-   table.cylinder(table.world,at+Vector3.UP*.097,1.05,1.05,.018,Color("cf9a57"),.30)
+   ServingArt.broth(table,at,recipe,1.05,serving_floor(method))
   "claypot":
    table.vessel(at,1.58,Color("ad6e53"),true,Color("daa381"))
-   table.cylinder(table.world,at+Vector3.UP*.097,1.09,1.09,.018,Color("b66d42"),.30)
+   ServingArt.broth(table,at,recipe,1.09,serving_floor(method))
   "mortar":table.vessel(at,1.58,Color("8d977e"),false,Color("bbbba2"))
-  "mix":table.asset(BOWL,table.world,at,Vector3(3.44,.99,3.44))
+  "mix":
+   table.asset(BOWL,table.world,at,Vector3(3.44,.99,3.44))
+   if recipe in ["star_milk","strawberry_milk"]:ServingArt.broth(table,at,recipe,1.12,serving_floor(method))
   _:table.vessel(at,1.61,Color("72958a"),false)
 
 static func rectangular_dish(method: String) -> bool:

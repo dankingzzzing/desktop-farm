@@ -119,6 +119,16 @@ func _guild() -> void:
   var icon:=Craft.certificate(exam+1) if exam>=0 else Craft.kind(active.kind)
   var deadline: String="限时 %d 秒 · 要求报名后新铸"%active["seconds"] if exam>=0 else "第 %d 天截止"%active.due
   _item_row(icon,"%s\n%s · %s"%[title,_rule(active),deadline])
+  var forge: RefCounted=Farm.smithy
+  var draft: Dictionary=forge.draft(Farm)
+  if draft.is_empty():
+   _line("工位还没有作品。选好样式后，可以在这里查达标项。",16)
+  elif draft.id==Rules.STORY_BLANK:
+   _line("当前是主线封印委托的作品，不用于公会交付。",16)
+  else:
+   var finished: bool=forge.finished(draft)
+   if _contract_preview(active,forge.appraisal(draft),finished):
+    station._key(body,"查看结算选项","ForgeContractPreviewToSale",_switch.bind("sale"),Vector2(178,39))
   station._key(body,"放弃当前委托","CancelForgeContract",_cancel_contract,Vector2(180,39))
  else:
   _line("今日委托",20,LIGHT)
@@ -146,6 +156,41 @@ func _cancel_contract() -> void:
  Farm.smithy.guild.cancel(Farm)
  refresh()
 
+func _grade_text(value: int) -> String:
+ return Rules.GRADES[clampi(value,0,Rules.GRADES.size()-1)]
+
+func _contract_preview(active: Dictionary,piece: Dictionary,finished: bool) -> bool:
+ var checks:=Guild.contract_checks(active,piece)
+ if checks.is_empty():return false
+ var pass_count:=0
+ for check in checks:
+  if check.ok:pass_count+=1
+ var all_pass:=pass_count==checks.size()
+ var summary: String
+ if not finished:summary="工位预检 · 尚未收工"
+ elif all_pass:summary="交付预检 · 本件已达标"
+ else:summary="交付预检 · 未达标，仍可查看直售和挂牌"
+ var heading:=_line("%s · %d/%d 项"%[summary,pass_count,checks.size()],17,GOLD if all_pass and finished else LIGHT)
+ heading.name="ForgeContractChecklist"
+ var grid:=GridContainer.new()
+ grid.columns=2
+ grid.add_theme_constant_override("h_separation",15)
+ grid.add_theme_constant_override("v_separation",4)
+ body.add_child(grid)
+ for check in checks:
+  var copy: String
+  match String(check.id):
+   "kind":copy="造型：%s / %s"%[Guild.TYPES.get(check.have,"未选"),Guild.TYPES.get(check.need,"指定造型")]
+   "level":copy="作品强化：+%d / +%d"%[int(check.have),int(check.need)]
+   "grade":copy="工坊评级：%s / %s"%[_grade_text(int(check.have)),_grade_text(int(check.need))]
+   "fresh":copy="来源：%s"%("报名后的新作" if check.ok else "不是报名后的新作")
+   "exam_step":copy="考核记录：%d / %d"%[int(check.have),int(check.need)]
+   _:continue
+  var label:=station._line(grid,("%s · "%("通过" if check.ok else "待补"))+copy,15,SOFT if check.ok else GOLD) as Label
+  label.name="ForgeContractCheck_"+String(check.id)
+  label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ return finished and all_pass
+
 func _sale() -> void:
  var forge: RefCounted=Farm.smithy
  var draft: Dictionary=forge.draft(Farm)
@@ -164,8 +209,9 @@ func _sale() -> void:
   var examiner:="交付考核" if int(active.exam)>=0 else "交付委托"
   var icon:=Craft.certificate(int(active.exam)+1) if int(active.exam)>=0 else Craft.kind(active.kind)
   _item_row(icon,"%s要求 %s"%[examiner,_rule(active)])
+  var ready:=_contract_preview(active,piece,true)
   var deliver: Button=station._key(body,examiner,"ForgeDeliverContract",station._close_work.bind("contract",105),Vector2(175,43))
-  deliver.disabled=not forge.guild.eligible(Farm,piece)
+  deliver.disabled=not ready
  body.add_child(HSeparator.new())
  _line("次日拍卖 · 挂牌费 %d 金币 · 成交费 6%%"%fee,20,LIGHT)
  var price_row:=HBoxContainer.new()

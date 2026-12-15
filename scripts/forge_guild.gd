@@ -147,12 +147,32 @@ func _set_contract(farm: Node,contract: Dictionary) -> bool:
  farm.changed.emit()
  return true
 
+# One source for the workshop preview and actual hand-in. Never changes a job.
+static func contract_checks(contract: Dictionary,weapon: Dictionary) -> Array[Dictionary]:
+ if contract.is_empty():return []
+ var kind: String=weapon.get("kind","")
+ var level:=int(weapon.get("hits",0))
+ var grade:=int(weapon.get("grade",0))
+ var checks: Array[Dictionary]=[
+  {"id":"kind","have":kind,"need":contract.kind,"ok":kind==contract.kind},
+  {"id":"level","have":level,"need":int(contract.hits),"ok":level>=int(contract.hits)},
+  {"id":"grade","have":grade,"need":int(contract.grade),"ok":grade>=int(contract.grade)},
+ ]
+ if int(contract.exam)>=0:
+  var fresh:=int(weapon.get("begun",0))>=int(contract.opened_ms)
+  var count:=int(weapon.get("quenches",0))
+  var needed:=int(contract.quenches)
+  checks.append({"id":"fresh","have":fresh,"need":true,"ok":fresh})
+  if needed>0 or count<needed:
+   checks.append({"id":"exam_step","have":count,"need":needed,"ok":count>=needed})
+ return checks
+
 func eligible(farm: Node,weapon: Dictionary) -> bool:
- var contract:=active(farm)
- if contract.is_empty():return false
- if weapon.get("kind","")!=contract.kind or int(weapon.get("hits",0))<contract.hits or int(weapon.get("grade",0))<contract.grade:return false
- if int(contract["exam"])<0:return true
- return int(weapon.get("begun",0))>=int(contract["opened_ms"]) and int(weapon.get("quenches",0))>=int(contract["quenches"])
+ var checks:=contract_checks(active(farm),weapon)
+ if checks.is_empty():return false
+ for check in checks:
+  if not check.ok:return false
+ return true
 
 # The smithy commits this change with the accepted workpiece and its coin award.
 func receive(farm: Node,weapon: Dictionary,destination: String,reserve: int) -> Dictionary:

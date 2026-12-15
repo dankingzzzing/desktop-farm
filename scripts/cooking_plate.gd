@@ -3,6 +3,7 @@ extends Control
 signal finished(score: int)
 signal ready_to_confirm(ready: bool)
 
+const ServingArt := preload("res://scripts/cooking_serving_art.gd")
 const Worktop := preload("res://scripts/cooking_worktop.gd")
 const Tools := preload("res://scripts/cooking_tools.gd")
 const Egg := preload("res://scripts/cooking_egg.gd")
@@ -41,7 +42,7 @@ var _view_start: Vector3
 var _aim_start: Vector3
 var _dish_aim: Vector3
 var _dish_zoom: float
-const PRESENTATION_ANGLE := Vector3(1.58,2.30,4.0)
+const PRESENTATION_ANGLE := Vector3(1.23,3.06,4.0)
 
 func _ready() -> void:
  custom_minimum_size=Vector2(930,459)
@@ -51,7 +52,14 @@ func _ready() -> void:
  worktop=Worktop.new()
  add_child(worktop)
  worktop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
- Tools.serve(worktop,DISH,method)
+ # A short-range contact shade grounds small portions without changing farm lighting.
+ var room:=worktop.camera.get_world_3d().environment
+ if room and RenderingServer.get_current_rendering_method()=="forward_plus":
+  room.ssao_enabled=true
+  room.ssao_radius=.23
+  room.ssao_intensity=2.4
+  room.ssao_power=1.36
+ Tools.serve(worktop,DISH,method,recipe)
  worktop.board(TRAY,TRAY_SIZE)
  for i in items.size():
   var model: Node3D
@@ -69,6 +77,7 @@ func _ready() -> void:
   elif items[i]=="fish" and method in ["steam","fry"]:model=Tools.fish_piece(worktop,method,true)
   elif recipe=="mortar_jam" and items[i]=="strawberry":model=worktop.garnish("berry_puree",i)
   elif recipe=="griddle_corn_cake" and items[i] in ["corn","flour"]:model=worktop.garnish("corn_cake",i)
+  elif recipe in ["honey_pancake","corn_pancake"] and items[i]=="wheat":model=worktop.garnish("pancake",i)
   elif items[i]=="tomato":
    model=worktop.holder(Vector3.ZERO)
    var slice:=worktop.cut_segment("tomato",1+i%2,4)
@@ -90,14 +99,9 @@ func _ready() -> void:
   _fit_pose(i)
   model.position=tray(i)
  if recipe=="moon_pie":
-  var crust: MeshInstance3D=worktop.cylinder(worktop.world,DISH+Vector3.UP*.102,.69,.77,.11,Color("c38a4c"))
-  crust.scale.z=.79
-  worktop.cylinder(worktop.world,DISH+Vector3.UP*.169,.534,.54,.021,Color("e7b369")).scale.z=.79
+  ServingArt.moon_pie(worktop,DISH,Tools.serving_floor(method),_plate_floor()-DISH.y)
  elif recipe=="tomato_eggs":
-  for i in 6:
-   var angle:=TAU*i/6.
-   var glaze: MeshInstance3D=worktop.orb(worktop.world,DISH+Vector3(.51*cos(angle),.076,.37*sin(angle)),Vector3(.34,.012,.12),Color("d98956"),.31)
-   glaze.rotation.y=-angle
+  ServingArt.tomato_glaze(worktop,DISH,Tools.serving_floor(method))
  placement_audio=AudioStreamPlayer.new()
  placement_audio.stream=DISH_SOUND
  placement_audio.max_polyphony=2
@@ -105,6 +109,9 @@ func _ready() -> void:
 
 func _plate_floor() -> float:
  return DISH.y+(.181 if recipe=="moon_pie" else Tools.serving_floor(method))
+
+func serving_area() -> Vector2:
+ return Vector2(.79,.63) if recipe=="moon_pie" else Tools.serving_area(method)
 
 func tray(index: int) -> Vector3:
  var columns:=_columns()
@@ -141,6 +148,7 @@ func _cancel_drag() -> void:
   _resettle()
  else:_animate_to(index,old_pos)
  ready_to_confirm.emit(not landed.is_empty())
+ queue_redraw()
 
 func _gui_input(event: InputEvent) -> void:
  if _closeup or Farm.paused:return
@@ -204,7 +212,7 @@ func _drop_position(index: int,point: Vector2) -> Vector3:
  var center:=shape.get_center()
  var offset:=Vector2(center.x-DISH.x,center.z-DISH.z)
  var half:=Vector2(shape.size.x,shape.size.z)*.5
- var interior:=Vector2(.79,.63) if recipe=="moon_pie" else Tools.serving_area(method)
+ var interior:=serving_area()
  if not Contact.footprint_fits(offset,half,interior,Tools.rectangular_dish(method) and recipe!="moon_pie"):return Vector3.INF
  return on_plate
 
@@ -352,12 +360,27 @@ func _score() -> int:
 func _draw() -> void:
  if not is_instance_valid(worktop) or _closeup:return
  var font:=get_theme_default_font()
- draw_rect(Rect2(12,10,265,37),Color("344738ee"))
- draw_string(font,Vector2(25,35),"已经摆放 %d 块食材"%landed.size(),HORIZONTAL_ALIGNMENT_LEFT,-1,17,INK)
+ var caption:="已摆放 %d / %d 块"%[landed.size(),items.size()]
+ var width:=ceilf(font.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x)
+ var background:=Color("354838")
+ draw_rect(Rect2(27,12,width+12.,32),background)
+ draw_circle(Vector2(27,28),16,background,true,-1.,true)
+ draw_circle(Vector2(39+width,28),16,background,true,-1.,true)
+ draw_string(font,Vector2(33,34),caption,HORIZONTAL_ALIGNMENT_LEFT,-1,16,INK)
  if not is_processing() or held<0 or not aimed.is_finite():return
  var settled:=_supported(held,aimed,placement_order)
  var footprint:=_footprint(held,settled)
  var center: Vector3=footprint.get_center()
  center.y=footprint.position.y+.01
- var landing_point: Vector2=worktop.screen(center)
- draw_arc(landing_point,13.,0.,TAU,28,Color("c8da9c"),2.,true)
+ # Project the actual landing envelope onto the dish, including stack height.
+ # The four corners track the box used by the existing fit test after a turn.
+ var half:=Vector3(footprint.size.x,0.,footprint.size.z)*.5
+ for side in [-1,1]:
+  for edge in [-1,1]:
+   var corner:=center+Vector3(side*half.x,0.,edge*half.z)
+   var a:=worktop.screen(corner-Vector3(side*half.x*.54,0.,0.))
+   var b:=worktop.screen(corner)
+   var c:=worktop.screen(corner-Vector3(0.,0.,edge*half.z*.54))
+   var elbow:=PackedVector2Array([a,b,c])
+   draw_polyline(elbow,Color("36512cce"),4.,true)
+   draw_polyline(elbow,Color("ecf7aa"),1.9,true)

@@ -1,6 +1,7 @@
 extends ColorRect
 
 const Kitchen := preload("res://scripts/farm_kitchen.gd")
+const PlatingIdeas := preload("res://scripts/plating_ideas.gd")
 const Rules := preload("res://scripts/cooking_methods.gd")
 const Worktop := preload("res://scripts/cooking_worktop.gd")
 const Craft := preload("res://scripts/craft_icons.gd")
@@ -43,6 +44,7 @@ var paused_here := false
 var instructions: Label
 var next_button: Button
 var game: Control
+var ideas: PlatingIdeas
 var waiting := false
 var _reveal_dish := false
 
@@ -178,13 +180,16 @@ func _show_stage() -> void:
      game.items.append(item)
      if int(ingredients[item])>1:game.items.append(item)
    game.items.append("leaf")
-   instructions.text="拖入切块自由堆叠。滚轮转向，Shift 加滚轮翻转，食物也能拖回备菜板。"
+   instructions.text="每种主料摆一块，摆盘分就满了。拖动摆放、堆叠或退回备菜板；滚轮旋转，Shift＋滚轮翻面。"
  stage_host.add_child(game)
  game.modulate.a=.6
  game.create_tween().tween_property(game,"modulate:a",1.,.14)
  if spec.kind=="stove":game.finished.connect(_stage_finished)
  else:game.finished.connect(_score_piece.bind(spec.kind))
  if spec.kind=="plate":
+  ideas=PlatingIdeas.new()
+  stage_host.add_child(ideas)
+  ideas.setup(hud,game,Farm.PRODUCTS)
   game.ready_to_confirm.connect(func(ready: bool):next_button.disabled=not ready)
   next_button.text="确认摆盘"
   next_button.disabled=true
@@ -201,6 +206,7 @@ func _stage_finished(added: Dictionary) -> void:
   cooked_eggs=game.tools.egg_results()
   browning=clampf(game.state.completion()*.28+game.state.scorch*.42,0.,.85) if game.state.mode!="mix" else 0.
  waiting=true
+ if ideas:ideas.hide()
  marks.merge(added,true)
  instructions.hide()
  result_panel.show()
@@ -285,6 +291,10 @@ func cancel() -> void:
  hide()
 
 func _clear_game() -> void:
+ if ideas:
+  stage_host.remove_child(ideas)
+  ideas.queue_free()
+  ideas=null
  if not is_instance_valid(game):return
  stage_host.remove_child(game)
  game.queue_free()
