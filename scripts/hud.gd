@@ -18,6 +18,11 @@ const MUTED := Color("81917e")
 const PAPER := Color("fcf9ed")
 const GREEN := Color("7c9667")
 var root: Control
+var dashboard: Control
+var _watch_bar: PanelContainer
+var _watch_clock: Label
+var _watch_weather: TextureRect
+var _watch_notice: Label
 var money: Label
 var supplies: Label
 var clock_label: Label
@@ -110,6 +115,14 @@ func build() -> void:
  var disabled=style(Color("edeedf"),10,Color("dfe2d3"));disabled.shadow_size=0
  theme.set_stylebox("disabled","Button",disabled);theme.set_color("font_disabled_color","Button",Color("a2aa94"))
  root.theme = theme
+ # Keep the dashboard separate from prompts, confirmations and action feedback.
+ # One parent visibility change preserves each tool's own visibility state.
+ dashboard=Control.new()
+ dashboard.name="RanchDashboard"
+ dashboard.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ root.add_child(dashboard)
+ dashboard.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+ _build_watch_bar()
  _top()
  _toolbar()
  _task_card()
@@ -123,14 +136,14 @@ func build() -> void:
  management_scroll.name="ManagementFlyout"
  management_scroll.mouse_filter=Control.MOUSE_FILTER_STOP
  management_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
- root.add_child(management_scroll)
+ dashboard.add_child(management_scroll)
  management=VBoxContainer.new()
  management.name="ManagementMenu"
  management.add_theme_constant_override("separation",7)
  management.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  management_scroll.add_child(management)
- management_toggle=button(root,"经营手账  ▾",func():set_management(not management_scroll.visible),"leaf",Vector2(190,42))
- management_toggle.position=Vector2(26,188)
+ management_toggle=button(dashboard,"经营手账  ▾",func():set_management(not management_scroll.visible),"leaf",Vector2(190,42))
+ management_toggle.position=Vector2(26,197)
  set_management(false)
  journal_button=button(management,"牧场小日记",func():journal_ui.open(),"basket",Vector2(190,44))
  journal_button.name="OpenRanchJournal"
@@ -158,7 +171,7 @@ func build() -> void:
  forge_button.name="LocateForgeWorkshop"
  forge_button.icon=preload("res://scripts/forge_art.gd").icon("anvil")
  forge_button.add_theme_constant_override("icon_max_width",24)
- plot_bubbles=preload("res://scripts/plot_status_ui.gd").new();root.add_child(plot_bubbles);plot_bubbles.setup(self)
+ plot_bubbles=preload("res://scripts/plot_status_ui.gd").new();dashboard.add_child(plot_bubbles);plot_bubbles.setup(self)
  _toast()
  if Creator.enabled():
   creator_ui=load("res://scripts/creator_ui.gd").new()
@@ -273,7 +286,7 @@ func button(parent: Node,label: String,action: Callable,icon_name: String = "",m
  return b
 
 func _top() -> void:
- var p := panel(root,Vector2(210,64))
+ var p := panel(dashboard,Vector2(210,64))
  _quiet_panels.append(p)
  p.position = Vector2(26,22)
  var row := HBoxContainer.new()
@@ -284,7 +297,7 @@ func _top() -> void:
  row.add_child(v)
  text(v,"桌面农场",21)
  text(v,"A  L I T T L E  M E A D O W",9,MUTED)
- var time_panel := panel(root,Vector2(204,64))
+ var time_panel := panel(dashboard,Vector2(204,64))
  _quiet_panels.append(time_panel)
  time_panel.anchor_left = .5
  time_panel.anchor_right = .5
@@ -300,7 +313,7 @@ func _top() -> void:
  times.add_child(tv)
  clock_label = text(tv,"10 : 20",21)
  day_label = text(tv,"第 1 天 · 晴朗的一天",11,MUTED)
- var resource_panel := panel(root,Vector2(310,64))
+ var resource_panel := panel(dashboard,Vector2(310,64))
  _quiet_panels.append(resource_panel)
  resource_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
  resource_panel.grow_horizontal=Control.GROW_DIRECTION_BEGIN
@@ -317,21 +330,73 @@ func _top() -> void:
  rr.add_child(spacer)
  icon(rr,"hay",25)
  supplies = text(rr,"120  ·  种子 24",14)
- view_toggle=button(root,"视角 · 图鉴",_toggle_views,"leaf",Vector2(114,33))
+ view_toggle=button(dashboard,"视角 · 图鉴",_toggle_views,"leaf",Vector2(114,33))
  view_toggle.position=Vector2(26,99)
- view_toggle.tooltip_text="展开视角和图鉴 · F1 / F2 / F3 / F5 / F6"
+ view_toggle.tooltip_text="展开视角和图鉴 · F1 / F2 / F3 / F5 / F6 · V 静赏"
  var views := HBoxContainer.new();view_strip=views
  views.position = Vector2(26,141)
  views.add_theme_constant_override("separation",6)
- root.add_child(views)
+ dashboard.add_child(views)
  for i in 3:
   button(views,["牧场","近看","农田"][i],func():view_requested.emit(i),["leaf","paw","seed"][i],Vector2(83,35))
  button(views,"林间",func():view_requested.emit(3),"leaf",Vector2(83,35))
  button(views,"全景",func():view_requested.emit(4),"leaf",Vector2(83,35))
  button(views,"图鉴",func():field_ui.open_book(),"leaf",Vector2(83,35))
+ var watch:=button(views,"静赏 · V",toggle_watch,"",Vector2(91,35))
+ watch.name="EnterWatch"
+ watch.tooltip_text="只收起界面，牧场照常运转。按 V 或 Esc 返回。"
+
+func _build_watch_bar() -> void:
+ var center:=CenterContainer.new()
+ center.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ root.add_child(center)
+ center.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+ center.offset_top=22
+ _watch_bar=panel(center)
+ _watch_bar.name="WatchBar"
+ _watch_bar.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR
+ var skin:=style(Color("fffbedf2"),24,Color("d9dfc8"))
+ skin.content_margin_top=6;skin.content_margin_bottom=6;skin.content_margin_right=7
+ _watch_bar.add_theme_stylebox_override("panel",skin)
+ var row:=HBoxContainer.new()
+ row.add_theme_constant_override("separation",10)
+ _watch_bar.add_child(row)
+ _watch_weather=icon(row,"sun",26)
+ _watch_clock=text(row,"",19)
+ _watch_clock.custom_minimum_size.x=48
+ _watch_notice=text(row,"",16,Color("924c2b"))
+ var back:=button(row,"退出静赏 · V",toggle_watch,"",Vector2(110,36))
+ back.name="ExitWatch"
+ back.tooltip_text="恢复工具栏和手账 · V / Esc"
+ _watch_bar.hide()
+
+func watching() -> bool:
+ return not dashboard.visible
+
+func toggle_watch() -> void:
+ if not root.visible or modal_open():return
+ if management_scroll.visible:set_management(false)
+ view_strip.hide()
+ var enable:=not watching()
+ dashboard.visible=not enable
+ _watch_bar.visible=enable
+ if enable:
+  _sync_watch(Farm.supply_warning())
+  preload("res://scripts/ui_motion.gd").reveal(_watch_bar)
+ _hud_idle=0.
+
+func _sync_watch(warning: String) -> void:
+ _watch_weather.texture=weather_icon.texture
+ _watch_clock.text=clock_label.text.replace(" ","")
+ # The full warning names a hidden action; give the condition here instead.
+ var notice:=PackedStringArray()
+ if Farm.paused:notice.append("已暂停")
+ if warning!="":notice.append(warning.get_slice(" · ",0))
+ _watch_notice.text=" · ".join(notice)
+ _watch_notice.visible=not notice.is_empty()
 
 func _toolbar() -> void:
- var dock := panel(root,Vector2(648,74));care_dock=dock
+ var dock := panel(dashboard,Vector2(648,74));care_dock=dock
  dock.name = "CareToolbar"
  dock.anchor_left = .5
  dock.anchor_right = .5
@@ -365,7 +430,7 @@ func _toolbar() -> void:
  tools.offset_top = -459
  tools.offset_bottom = -28
  tools.add_theme_constant_override("separation",9)
- root.add_child(tools)
+ dashboard.add_child(tools)
  button(tools,"",func():zoom_requested.emit(-2.0),"zoom_in",Vector2(46,43)).tooltip_text = "放大 · 滚轮向上"
  button(tools,"",func():zoom_requested.emit(2.0),"zoom_out",Vector2(46,43)).tooltip_text = "缩小 · 滚轮向下"
  button(tools,"",func():reset_requested.emit(),"reset",Vector2(46,43)).tooltip_text = "回到牧场全景 · Home"
@@ -377,7 +442,7 @@ func _toolbar() -> void:
  button(tools,"",toggle_help,"help",Vector2(46,43)).tooltip_text = "怎么玩"
  pause_button = button(tools,"",toggle_pause,"pause",Vector2(46,43))
  pause_button.tooltip_text = "暂停牧场 · P"
- var hint := text(root,"F7 实地操作 · 滚轮缩放 · 中键平移 · 右键旋转",12,Color("f9f4df"))
+ var hint := text(dashboard,"F7 实地操作 · 滚轮缩放 · 中键平移 · 右键旋转",12,Color("f9f4df"))
  control_hint=hint
  hint.anchor_left = .5
  hint.anchor_right = .5
@@ -390,10 +455,11 @@ func _toolbar() -> void:
  hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 func _task_card() -> void:
- tutorial = panel(root,Vector2(218,122))
+ tutorial = panel(dashboard,Vector2(218,122))
  var compact:=style();compact.content_margin_left=12;compact.content_margin_right=12;compact.content_margin_top=10;compact.content_margin_bottom=10
  tutorial.add_theme_stylebox_override("panel",compact)
  tutorial.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
+ tutorial.grow_vertical=Control.GROW_DIRECTION_BEGIN
  tutorial.offset_left = 26
  tutorial.offset_right = 244
  tutorial.offset_top = -248
@@ -409,7 +475,7 @@ func _task_card() -> void:
  task_label = text(v,"今天的三件小事",12,MUTED)
  task_detail = text(v,"○ 添牧草   ○ 加清水   ○ 收一次获",11)
  ready_label = text(v,"9 份小确幸可以收获",12,GREEN)
- performance_label = text(root,"",11,Color("e6efd8"))
+ performance_label = text(dashboard,"",11,Color("e6efd8"))
  performance_label.position = Vector2(29,157)
  performance_label.visible="--show-performance" in OS.get_cmdline_user_args()
 
@@ -515,7 +581,7 @@ func _modals() -> void:
  hv.add_theme_constant_override("separation",17)
  help_panel.add_child(hv)
  text(hv,"欢迎来到你的小小牧场",25)
- for line in ["B 打开开荒手账；在放样牌旁按 E 可查看工地。","小动物会自己散步、吃饭、喝水，夜深后休息。","点击动物可改名；奶牛挤奶、绵羊剪毛；成年猪兔育肥后可加工。","直接点击田里的杂草和小虫，逐个清理。","点击窝里的蛋收取；留蛋游玩约 8 分钟会尝试孵化。","宝宝跟着家长，累计在线约 2 小时长大，点击可看进度。","点击田畦，选择种子、浇水和收获。","点击皮卡打开车库，从货仓装车出售。载重和送达时间随改装变化。","滚轮靠近远离 · 中键平移 · 右键拖动调节视角。","F1 牧场 · F2 近看 · F3 农田 · F4 图鉴。","F5 林间 · F6 全景；图鉴里可查看异色手帐。","F7 实地操作 · WASD 移动 · Shift 快跑 · 空格跳跃。","靠近栅栏、农田或溪边后按 E，按屏幕提示互动。","鱼咬钩时左键提竿，按住左键加力，松开卸力。","近处左键播种、收割、抱起小动物 · 右键放下。","Ctrl 左键查看动物 · Shift 左键踢脚逗鸡。","F11 原生分辨率全屏 · F8 桌面小窗 · P 暂停。"]:
+ for line in ["B 打开开荒手账；在放样牌旁按 E 可查看工地。","小动物会自己散步、吃饭、喝水，夜深后休息。","点击动物可改名；奶牛挤奶、绵羊剪毛；成年猪兔育肥后可加工。","直接点击田里的杂草和小虫，逐个清理。","点击窝里的蛋收取；留蛋游玩约 8 分钟会尝试孵化。","宝宝跟着家长，累计在线约 2 小时长大，点击可看进度。","点击田畦，选择种子、浇水和收获。","点击皮卡打开车库，从货仓装车出售。载重和送达时间随改装变化。","滚轮靠近远离 · 中键平移 · 右键拖动调节视角。","F1 牧场 · F2 近看 · F3 农田 · F4 图鉴。","F5 林间 · F6 全景；图鉴里可查看异色手帐。","F7 实地操作 · WASD 移动 · Shift 快跑 · 空格跳跃。","靠近栅栏、农田或溪边后按 E，按屏幕提示互动。","鱼咬钩时左键提竿，按住左键加力，松开卸力。","近处左键播种、收割、抱起小动物 · 右键放下。","Ctrl 左键查看动物 · Shift 左键踢脚逗鸡。","F11 全屏 · F8 桌面小窗 · V 静赏 · Tab 隐藏界面 · P 暂停。"]:
   text(hv,line,15)
  button(hv,"好，慢慢生活吧",close_modals,"leaf",Vector2(500,44))
  help_panel.hide()
@@ -745,7 +811,9 @@ func refresh() -> void:
  task_detail.text = "%s 添粮   %s 加水   %s 收获" % ["●" if Farm.tasks["feed"] else "○","●" if Farm.tasks["water"] else "○","●" if Farm.tasks["harvest"] else "○"]
  task_label.text = "做完三件小事，奖励 80 金币" if not Farm.tasks["reward"] else "今天已经照顾得很好了"
  ready_label.text = "%d 份小确幸可以收获" % Farm.ready_count() if Farm.ready_count() > 0 else "食槽 %d%%  ·  清水 %d%%" % [Farm.food,Farm.water]
- if Farm.supply_warning()!="":ready_label.text=Farm.supply_warning()
+ var warning:=Farm.supply_warning()
+ if warning!="":ready_label.text=warning
+ if watching():_sync_watch(warning)
  pause_button.icon = load("res://assets/ui/play.svg" if Farm.paused else "res://assets/ui/pause.svg")
  if selected_id >= 0:
   var a := Farm.get_animal(selected_id)
@@ -878,6 +946,10 @@ func _input(event: InputEvent) -> void:
 
 func _update_quiet_hud(delta: float) -> void:
  if not root or not care_dock:return
+ if watching():
+  var fishing: Node3D=get_parent().fishing
+  _watch_bar.visible=not modal_open() and (not fishing or fishing.stage==fishing.Stage.IDLE)
+  return
  _hud_idle+=delta;_views_idle+=delta
  var mouse:=root.get_global_mouse_position()
  if view_strip.get_global_rect().grow(14).has_point(mouse) or view_toggle.get_global_rect().grow(10).has_point(mouse):_views_idle=0.0

@@ -54,11 +54,15 @@ func setup(owner: Node3D) -> void:
  name="CreekFishingUI";mouse_filter=MOUSE_FILTER_IGNORE
  set_anchors_and_offsets_preset(PRESET_FULL_RECT)
  z_index=105
- goal=hud.panel(self)
+ goal=hud.panel(hud.dashboard)
  goal.mouse_filter=MOUSE_FILTER_IGNORE
  goal.set_anchors_and_offsets_preset(PRESET_CENTER_TOP)
  goal.offset_left=-216;goal.offset_right=216
- goal.offset_top=94;goal.offset_bottom=147
+ # Keep this optional hint between the clock and the expanded camera strip.
+ var hint_style:=hud.style() as StyleBoxFlat
+ hint_style.content_margin_top=6;hint_style.content_margin_bottom=6
+ goal.add_theme_stylebox_override("panel",hint_style)
+ goal.offset_top=94;goal.offset_bottom=134
  _center(goal,"溪边的第一尾鱼 · 往农场西侧走",18)
  goal.hide()
  banner=hud.panel(self,Vector2(460,94))

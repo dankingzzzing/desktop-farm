@@ -133,13 +133,8 @@ func _ready() -> void:
  action_feedback=preload("res://scripts/farm_action_feedback.gd").new();add_child(action_feedback);action_feedback.setup(self)
  Farm.farm_action.connect(action_feedback.launch)
  Farm.changed.connect(_state_changed)
- music = AudioStreamPlayer.new()
- music.stream = load("res://assets/audio/meadow.ogg")
- music.stream.loop = true
- music.volume_db = -15.0
+ music = preload("res://scripts/meadow_music.gd").new()
  add_child(music)
- music.play()
- _audio()
  _apply_quality()
  _world_ready=true
  field_control.set_active(true)
@@ -340,7 +335,7 @@ func toggle_field_mode() -> void:
  hud.show_toast("实地操作 · WASD 移动 · 空格跳跃 · 左键互动" if field_control.active else "回到观景视角")
 
 func _audio() -> void:
- if music:music.volume_db = -80.0 if Farm.muted else -15.0
+ if music:music.sync_audio()
 
 func _apply_quality() -> void:
  var viewport:=get_viewport()
@@ -509,6 +504,7 @@ func _input(event: InputEvent) -> void:
     if field_control.active and field_control.resource_work.active():field_control.resource_work.cancel()
     elif not hud.root.visible:hud.root.show()
     elif hud.modal_open() or hud.management_scroll.visible:hud.close_modals()
+    elif hud.watching():hud.toggle_watch()
     elif desktop_mode:toggle_desktop()
     else:_select(null)
    KEY_SPACE,KEY_P:
@@ -530,7 +526,17 @@ func _input(event: InputEvent) -> void:
    KEY_F5:set_view(3)
    KEY_F6:set_view(4)
    KEY_F11:toggle_fullscreen()
-   KEY_TAB:hud.root.visible = not hud.root.visible
+   KEY_V:
+    if event.ctrl_pressed or event.meta_pressed or event.alt_pressed or get_viewport().gui_get_focus_owner() is TextEdit:return
+    if not hud.root.visible or hud.modal_open() or decorating.active:return
+    hud.toggle_watch()
+    get_viewport().set_input_as_handled()
+   KEY_TAB:
+    if not hud.root.visible:hud.root.show()
+    elif hud.modal_open():return
+    elif hud.watching():hud.toggle_watch()
+    else:hud.root.hide()
+    get_viewport().set_input_as_handled()
    KEY_X:field_control.toggle_knife()
    KEY_F:
     if field_control.active and world.lake_harbor.field==field_control:

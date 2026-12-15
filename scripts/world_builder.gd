@@ -39,9 +39,8 @@ var ground_root: Node3D
 var _cache: Dictionary = {}
 var _materials: Dictionary = {}
 var _clock: float = 0.0
-var _last_daylight: float = -1.0
-var _lighting_stamp=""
-var _lighting_key: float = -1.0
+var _lighting_stamp:=Vector3(-1.,-1.,-1.)
+var _cloud_cover: float = -1.0
 var _land_animals: Array = []
 var _wind_key: float = -1.0
 var _forest_chunks: Array = []
@@ -1956,25 +1955,55 @@ func tick(delta: float) -> void:
  if rain:rain.speed_scale = 0.0 if Farm.paused else 1.0
  if rain:rain.emitting = Farm.weather == "rain"
  var hour := Farm.minute / 60.0
- var daylight := smoothstep(5.5,8.0,hour) * (1.0-smoothstep(17.0,21.0,hour))
+ var daylight := Art.daylight(hour)
  if has_meta("cut_earth_material"):get_meta("cut_earth_material").set_shader_parameter("daylight",daylight)
  if details:details.tick(daylight,_clock,delta)
  water_material.set_shader_parameter("daylight",daylight)
  container_water_material.set_shader_parameter("daylight",daylight)
  if lake_water_material:lake_water_material.set_shader_parameter("daylight",daylight)
- var lighting_key: float = float(int(Farm.minute)) + (100000.0 if Farm.weather == "rain" else 0.0) + (10000.0 if Farm.quality != 1 else 0.0)
- if lighting_key == _lighting_key:return
- _lighting_key = lighting_key
- var dusk := (1.0-smoothstep(17.0,19.8,hour)) * smoothstep(15.0,18.0,hour)
- sun.light_energy = lerpf(.27,1.38,daylight)*(.72 if Farm.weather == "rain" else 1.0)
- sun.light_color = Color("b4c6f7").lerp(Color("fff1d0"),daylight).lerp(Color("ffc899"),dusk*.55)
- environment.ambient_light_color = Color("96a9c9").lerp(Color("d3e1d8"),daylight)
- environment.ambient_light_energy = lerpf(.36,.38,daylight)
+ _update_lighting(hour,daylight,raining,delta)
+
+func _update_lighting(hour: float,daylight: float,raining: bool,delta: float) -> void:
+ # A loaded rainy farm starts under cloud. Live showers roll in ahead of
+ # puddles and clear while the road is still wet, without changing the save.
+ var target:=1.0 if raining else 0.0
+ if _cloud_cover<0.0:_cloud_cover=target
+ elif not Farm.paused:_cloud_cover=move_toward(_cloud_cover,target,delta*(.25 if raining else .125))
+ var stamp:=Vector3(Farm.minute,roundf(_cloud_cover*64.),Farm.quality)
+ if stamp==_lighting_stamp:return
+ if stamp.z!=_lighting_stamp.z:
+  sun.shadow_enabled=Farm.quality==1
+  environment.ssao_enabled=Farm.quality==1
+ _lighting_stamp=stamp
+ _apply_sky(hour,daylight,smoothstep(0.,64.,stamp.y))
+
+func _apply_sky(hour: float,daylight: float,cloud: float) -> void:
+ # Keep the original noon key. A shallow, periodic arc stays above the tree
+ # line, with no shadow flip at midnight or new light / post-process pass.
+ var arc:=sin((hour-12.5)*TAU/24.)
+ var angle:=Vector3(-48.+15.*arc*arc,-142.+28.*arc,0.)
+ if not sun.rotation_degrees.is_equal_approx(angle):sun.rotation_degrees=angle
+ var dawn:=smoothstep(5.5,6.85,hour)*(1.-smoothstep(6.85,9.,hour))
+ var honey:=smoothstep(15.8,18.25,hour)*(1.-smoothstep(18.25,19.85,hour))
+ var blue:=smoothstep(18.6,19.8,hour)*(1.-smoothstep(19.8,21.7,hour))
+ var direct:=Color("b4c6f7").lerp(Color("fff1d0"),daylight)
+ direct=direct.lerp(Color("ffdcc5"),dawn).lerp(Color("ffbf7b"),honey)
+ sun.light_color=direct.lerp(Color("b2bdfa"),blue).lerp(Color("ceddee"),cloud*daylight)
+ sun.light_energy=(lerpf(.27,1.38,daylight)+.10*dawn+.19*honey)*lerpf(1.,.63,cloud)
+ sun.shadow_opacity=lerpf(1.,.69,cloud)
+ var fill:=Color("96a9c9").lerp(Color("d3e1d8"),daylight)
+ fill=fill.lerp(Color("b6cfe8"),dawn).lerp(Color("babbda"),honey).lerp(Color("a2b4de"),blue)
+ environment.ambient_light_color=fill.lerp(Color("c2d7e7"),cloud*daylight)
+ environment.ambient_light_energy=lerpf(.375,.38,daylight)+.07*dawn+.06*honey+.08*cloud
  moon_fill.light_energy=.075*(1.-daylight)
- environment.fog_light_color = Color("2f506e").lerp(Color("9db6a4"),daylight)
- environment.fog_density = .0030 if Farm.weather == "rain" else .0011
- environment.background_color = Color("283e54").lerp(Color("b4c5aa"),daylight)
- for light in windows:light.light_energy=(1.0-daylight)*1.6
- window_material.set_shader_parameter("night_amount",1.0-daylight)
- sun.shadow_enabled = Farm.quality == 1
- environment.ssao_enabled = Farm.quality == 1
+ var mist:=Color("2f506e").lerp(Color("9db6a4"),daylight)
+ mist=mist.lerp(Color("e7c5ba"),dawn).lerp(Color("e79463"),honey).lerp(Color("747eb6"),blue)
+ var sky:=mist.lerp(Color("344e6e").lerp(Color("829cb8"),daylight),cloud)
+ environment.fog_light_color=sky
+ environment.fog_density=lerpf(.0011+.0012*dawn+.00055*honey+.0007*blue,.00255,cloud)
+ var sky_weight:=maxf(maxf(cloud,dawn),maxf(honey,blue))
+ environment.background_color=Color("283e54").lerp(Color("b4c5aa"),daylight).lerp(sky,sky_weight)
+ # Warm windows precede the road lanterns on the way into blue hour.
+ var windows_on:=clampf(1.-daylight+.18*honey+.10*cloud*daylight,0.,1.)
+ for light in windows:light.light_energy=windows_on*1.6
+ window_material.set_shader_parameter("night_amount",windows_on)

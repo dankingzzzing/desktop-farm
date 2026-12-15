@@ -1,5 +1,6 @@
 extends Node3D
 const Layout=preload("res://scripts/ranch_layout.gd")
+const Art=preload("res://scripts/art_direction.gd")
 
 var world: Node3D
 var residents: Node3D
@@ -183,7 +184,7 @@ func tick(delta: float) -> void:
 	rain.speed_scale=speed_scale;splashes.speed_scale=speed_scale
 	ripple_particles.speed_scale=speed_scale;foot_ripples.speed_scale=speed_scale
 	# Start the loop on demand and let the fade finish before releasing its voice.
-	if raining and not Farm.muted and not Farm.paused and not rain_audio.playing:
+	if raining and not Farm.muted and not Farm.paused and not rain_audio.has_stream_playback():
 		rain_audio.play()
 	if rain_audio.stream_paused!=Farm.paused:rain_audio.stream_paused=Farm.paused
 	for step in steps:
@@ -207,7 +208,7 @@ func tick(delta: float) -> void:
 	var angle:=deg_to_rad(clampf(Farm.rain_direction,-55,55))
 	var direction:=Vector3(sin(angle),-cos(angle),.06).normalized()
 	drop_process.direction=direction;drop_material.set_shader_parameter("streak_direction",direction)
-	var daylight:=smoothstep(5.5,8.0,Farm.minute/60)*(1.0-smoothstep(17.0,21.0,Farm.minute/60))
+	var daylight:=Art.daylight(Farm.minute/60.0)
 	roof_drips.tick(delta,daylight)
 	water_impacts.tick(delta)
 	world.ground_material.set_shader_parameter("wetness",wetness)
@@ -215,11 +216,11 @@ func tick(delta: float) -> void:
 	puddle_material.set_shader_parameter("wetness",wetness)
 	puddle_material.set_shader_parameter("weather_time",weather_time)
 	puddle_material.set_shader_parameter("daylight",daylight)
-	puddle_material.set_shader_parameter("sky_colour",Color("283b54").lerp(Color("8da6b4"),daylight))
+	puddle_material.set_shader_parameter("sky_colour",Color("283b54").lerp(Color("8da6b4"),daylight).lerp(world.environment.fog_light_color,.60))
 	ripple_particles.emitting=raining
 	ripple_view.render_target_update_mode=SubViewport.UPDATE_ALWAYS if wetness>.05 and not Farm.paused else SubViewport.UPDATE_DISABLED
 	reflection.tick(wetness,daylight)
 	pond_reflection.tick(1.0,daylight)
 	var volume:= -80.0 if Farm.muted or not raining else -18.0
 	rain_audio.volume_db=-80.0 if Farm.muted else move_toward(rain_audio.volume_db,volume,delta*34)
-	if rain_audio.playing and volume<=-80. and rain_audio.volume_db<=-80.:rain_audio.stop()
+	if rain_audio.has_stream_playback() and volume<=-80. and rain_audio.volume_db<=-80.:rain_audio.stop()

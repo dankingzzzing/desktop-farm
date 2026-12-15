@@ -50,6 +50,7 @@ var gait: SkeletonModifier3D
 var field_handled:=false
 var _turn_escape_point:=Vector3.INF
 var _turn_stuck:=0.
+var attention: SkeletonModifier3D
 
 func setup(record: Dictionary,land: Node3D,_index: int) -> void:
  data = record
@@ -121,6 +122,11 @@ func setup(record: Dictionary,land: Node3D,_index: int) -> void:
   var grounding=preload("res://scripts/forest_grounding.gd").new()
   grounding.world=world;grounding.animal={"node":self,"visual":visual,"type":"goata","height":height,"drink_pose":neutral}
   skeleton.add_child(neutral);skeleton.add_child(grounding);slope_grounding=grounding
+ var rig:=visual.find_child("*Skeleton*",true,false) as Skeleton3D
+ if rig and rig.find_bone("Head")>=0:
+  attention=preload("res://scripts/animal_attention.gd").new()
+  attention.actor=self
+  rig.add_child(attention)
 
 
 func _bounds(node: Node3D,t: Transform3D = Transform3D.IDENTITY) -> AABB:

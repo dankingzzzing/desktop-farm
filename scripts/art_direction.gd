@@ -12,6 +12,10 @@ const BARK_LIGHT := Color("b9b08e")
 const MEADOW_DARK := Color("667f55")
 const MEADOW_LIGHT := Color("8fa16d")
 
+# The clock is measured in game hours. Keep light, water and ambience in phase.
+static func daylight(hour: float) -> float:
+ return smoothstep(5.5,8.0,hour) * (1.0-smoothstep(17.0,21.0,hour))
+
 static func leaves(label: String) -> Color:
  var light := "sunlit" in label
  if "birch" in label:return LEAF_BIRCH_LIGHT if light else LEAF_BIRCH
