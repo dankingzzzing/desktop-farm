@@ -141,7 +141,8 @@ func _instances(path: String,points: Array,progress: float,scale_factor: float,p
     var result=_instances(path,points,progress,scale_factor,group,fixed_growth,mode)
     if mode==1:bounds=result
    return bounds
-  parts=preload("res://scripts/crop_meshes.gd").parts(crop,detail_mode==1,_growing_form)
+  var stage:=1 if progress<.50 else (2 if progress<.75 else 3)
+  parts=preload("res://scripts/crop_meshes.gd").parts(crop,detail_mode==1,_growing_form,stage)
  else:
   scene=load("res://assets/environment/"+path+".glb").instantiate();parts=_template_meshes(scene)
  var boxes: Array[AABB] = []

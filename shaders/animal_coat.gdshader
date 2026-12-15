@@ -23,8 +23,13 @@ instance uniform vec4 palette_accent : source_color=vec4(.6,.4,.7,1.);
 instance uniform vec4 palette_beak : source_color=vec4(.7,.5,.6,1.);
 instance uniform vec4 palette_eye : source_color=vec4(.25,.5,.6,1.);
 varying vec3 coat_position;
+varying float shorn_fleece;
 
-void vertex(){coat_position=CUSTOM0.rgb;}
+void vertex(){
+ coat_position=CUSTOM0.rgb;
+ // Alpha stores the same bind-pose mask used by the shearing blend shape.
+ shorn_fleece=CUSTOM0.a*sheared_amount;
+}
 
 float patch_field(vec3 p){
  float seed=coat_seed*.0137;
@@ -112,10 +117,17 @@ void fragment(){
  if(has_coat_texture){paint *= texture(coat_texture,UV).rgb;}
  if(patterned_coat){paint=regional_coat(paint,UV);paint=coloured_eye(paint,UV,eye_left);paint=coloured_eye(paint,UV,eye_right);}
  paint*=COLOR.rgb;
- float torso=smoothstep(.16,.29,coat_position.y)*(1.-smoothstep(.63,.78,coat_position.z));
- float dark_fur=1.-smoothstep(.025,.18,max(max(paint.r,paint.g),paint.b));
- vec3 short_fur=paint*.96+mix(vec3(.028,.020,.012),vec3(.14,.115,.090),dark_fur);
- paint=mix(paint,short_fur,sheared_amount*torso*.55);
+ // Clipped fibres expose the warmer, darker undercoat. Broad curved passes
+ // stay attached to the bind pose; fade only the fine relief at a distance.
+ if(sheared_amount>.001){
+  float row=8.0*coat_position.z+.64*sin(4.2*coat_position.y+1.1*coat_position.z);
+  float visibility=1.0-smoothstep(.20,.52,fwidth(row));
+  float nap=cos(TAU*row)*visibility;
+  float dark_fur=1.-smoothstep(.025,.18,max(max(paint.r,paint.g),paint.b));
+  vec3 clipped=paint*vec3(.65,.56,.52)+vec3(.022,.014,.010);
+  clipped=mix(clipped,paint*.98+vec3(.050,.036,.026),dark_fur);
+  paint=mix(paint,clipped*(1.+.070*nap),shorn_fleece);
+ }
  if(eye_closure>.001){paint=sleeping_eye(paint,UV,eye_left);paint=sleeping_eye(paint,UV,eye_right);}
  // Preserve the authored face, markings and brushwork; avoid world-space grain
  // swimming across a skinned animal or extra displacement of the original rig.
@@ -125,6 +137,6 @@ void fragment(){
  // Chocolate/charcoal coats retain their warm undertone in the shaded wood.
  // This per-instance setting is enabled only on the three dark forest animals.
  ALBEDO+=vec3(.075,.052,.034)*woodland_coat*(1.-smoothstep(.012,.11,max(max(paint.r,paint.g),paint.b)));
- ROUGHNESS = clamp(coat_roughness-.045*(1.-coat_finish),.80,1.);
+ ROUGHNESS = clamp(coat_roughness-.045*(1.-coat_finish)-.10*shorn_fleece,.80,1.);
  SPECULAR = .12;
 }

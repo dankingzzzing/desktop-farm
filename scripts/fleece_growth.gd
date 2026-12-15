@@ -1,7 +1,7 @@
 extends RefCounted
 
-# One shared relative blend shape changes the actual skinned silhouette. No
-# replacement actor, no lost rig, identity, feet or coat seed after shearing.
+# The shared mesh keeps the authored rig and coat. Individual animals only
+# animate a single weight, from full fleece (0) to freshly sheared (1).
 static var cache: Dictionary={}
 var actor: Node3D
 var targets: Array[MeshInstance3D]=[]
@@ -9,39 +9,70 @@ var _last_amount:=-1.
 
 func setup(a: Node3D) -> void:
  actor=a
+ var alpaca: bool=actor.data["type"]=="alpaca"
  for mesh in actor.visual.find_children("*","MeshInstance3D",true,false):
   if not mesh.mesh is ArrayMesh:continue
   var source: ArrayMesh=mesh.mesh
-  var key:=source.get_instance_id()
-  if not cache.has(key):cache[key]=_make(source)
+  var key: String="%s:%s"%[source.get_instance_id(),actor.data["type"]]
+  if not cache.has(key):cache[key]=_make(source,alpaca)
   mesh.mesh=cache[key];targets.append(mesh)
  tick()
 
-func _make(source: ArrayMesh) -> ArrayMesh:
- var result:=ArrayMesh.new();result.blend_shape_mode=Mesh.BLEND_SHAPE_MODE_RELATIVE;result.add_blend_shape("FreshlySheared")
+# Smoothstep together with its slope, so the silhouette and the shading
+# transition at the same rate along the leg and collar seams.
+static func _ramp(start: float,finish: float,value: float) -> Vector2:
+ var t:=clampf((value-start)/(finish-start),0.,1.)
+ return Vector2(t*t*(3.-2.*t),6.*t*(1.-t)/(finish-start))
+
+func _make(source: ArrayMesh,alpaca: bool) -> ArrayMesh:
+ # Use absolute targets: the renderer packs normals as unit directions, so
+ # a zero relative normal is not a reliable way to keep a face unchanged.
+ var result:=ArrayMesh.new()
+ result.blend_shape_mode=Mesh.BLEND_SHAPE_MODE_NORMALIZED
+ result.add_blend_shape("FreshlySheared")
  var box:=source.get_aabb()
+ var size:=box.size.max(Vector3.ONE*.00001)
+ var center:=box.position+size*(Vector3(.5,.29,.40) if alpaca else Vector3(.5,.52,.39))
+ var trim:=Vector3(.18,.18 if alpaca else .14,.04)
  for surface in source.get_surface_count():
   var arrays:=source.surface_get_arrays(surface)
   var points: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
-  var delta:=PackedVector3Array();delta.resize(points.size())
-  # In these imported rigs the original longest body axis is Z. Normalised
-  # custom coordinates are the same stable bind-pose frame used by coats.
+  var shape:=[];shape.resize(Mesh.ARRAY_MAX)
+  var sheared:=points.duplicate()
+  var normals:=PackedVector3Array()
+  var tangents:=PackedFloat32Array()
+  if arrays[Mesh.ARRAY_NORMAL]!=null:normals=arrays[Mesh.ARRAY_NORMAL].duplicate()
+  if arrays[Mesh.ARRAY_TANGENT]!=null:tangents=arrays[Mesh.ARRAY_TANGENT].duplicate()
+  var coat:=PackedFloat32Array();coat.resize(points.size()*4)
   for i in points.size():
-   var p: Vector3=(points[i]-box.position)/box.size.max(Vector3.ONE*.00001)
-   var torso: float=smoothstep(.16,.29,p.y)*(1.-smoothstep(.63,.78,p.z))
-   var goal:=p
-   goal.x=.5+(p.x-.5)*.82
-   goal.y=.40+(p.y-.40)*.86
-   goal.z=.37+(p.z-.37)*.96
-   delta[i]=(goal-p)*box.size*torso
-  var blend:=[];blend.resize(Mesh.ARRAY_MAX);blend[Mesh.ARRAY_VERTEX]=delta
-  var normals: PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
-  var normal_delta:=PackedVector3Array();normal_delta.resize(normals.size());blend[Mesh.ARRAY_NORMAL]=normal_delta
-  if arrays[Mesh.ARRAY_TANGENT]!=null:
-   var tangent_delta:=PackedFloat32Array();tangent_delta.resize(arrays[Mesh.ARRAY_TANGENT].size());blend[Mesh.ARRAY_TANGENT]=tangent_delta
+   var p: Vector3=(points[i]-box.position)/size
+   # Both are in bind space. Sheep carry the head in front of the chest;
+   # alpacas carry it above the back, so a common Z cutoff clips their ears.
+   var legs:=_ramp(.14,.26,p.y) if alpaca else _ramp(.23,.39,p.y)
+   var collar:=_ramp(.40,.64,p.y) if alpaca else _ramp(.58,.71,p.z)
+   var weight:=legs.x*(1.-collar.x)
+   coat[4*i]=p.x;coat[4*i+1]=p.y;coat[4*i+2]=p.z;coat[4*i+3]=weight
+   if weight==0.:continue
+   var offset: Vector3=(center-points[i])*trim
+   sheared[i]+=offset*weight
+   # Jacobian of P + offset(P) * weight(P) in the mesh's native units.
+   var jacobian:=Basis.from_scale(Vector3.ONE-trim*weight)
+   jacobian.y+=offset*(legs.y*(1.-collar.x)/size.y)
+   if alpaca:jacobian.y-=offset*(legs.x*collar.y/size.y)
+   else:jacobian.z-=offset*(legs.x*collar.y/size.z)
+   if not normals.is_empty():
+    normals[i]=(jacobian.inverse().transposed()*normals[i]).normalized()
+   if not tangents.is_empty():
+    var j:=i*4
+    var tangent: Vector3=(jacobian*Vector3(tangents[j],tangents[j+1],tangents[j+2])).normalized()
+    tangents[j]=tangent.x;tangents[j+1]=tangent.y;tangents[j+2]=tangent.z
+  shape[Mesh.ARRAY_VERTEX]=sheared
+  if not normals.is_empty():shape[Mesh.ARRAY_NORMAL]=normals
+  if not tangents.is_empty():shape[Mesh.ARRAY_TANGENT]=tangents
+  arrays[Mesh.ARRAY_CUSTOM0]=coat
   var flags:=source.surface_get_format(surface)&Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS
-  if arrays[Mesh.ARRAY_CUSTOM0]!=null:flags|=Mesh.ARRAY_CUSTOM_RGB_FLOAT<<Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
-  result.add_surface_from_arrays(source.surface_get_primitive_type(surface),arrays,[blend],{},flags)
+  flags|=Mesh.ARRAY_CUSTOM_RGBA_FLOAT<<Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
+  result.add_surface_from_arrays(source.surface_get_primitive_type(surface),arrays,[shape],{},flags)
   result.surface_set_material(surface,source.surface_get_material(surface))
  result.custom_aabb=box
  return result

@@ -48,7 +48,11 @@ func leaf(a: Vector3,b: Vector3,c: Vector3,width: float,label: String,color: Col
     point.y-=absf(float(sample[1]))*width*shape*.22
     v.append(point);uv.append(Vector2(.5+float(sample[1])*.5,t))
    for order in [[0,2,1],[0,3,2],[0,1,2],[0,2,3]]:
-    var normal=(v[order[1]]-v[order[0]]).cross(v[order[2]]-v[order[0]]).normalized()
+    # Godot treats clockwise faces as front-facing. Keep both sides, but
+    # omit the collapsed triangles at the two pointed ends of a blade.
+    var normal=(v[order[2]]-v[order[0]]).cross(v[order[1]]-v[order[0]])
+    if normal.length_squared()<1e-16:continue
+    normal=normal.normalized()
     for i in order:st.set_normal(normal);st.set_uv(uv[i]);st.add_vertex(v[i])
  add(st.commit(),Transform3D.IDENTITY,label,color)
 func surfaces() -> Array:
