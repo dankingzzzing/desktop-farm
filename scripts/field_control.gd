@@ -22,6 +22,7 @@ var world: Node3D
 var active:=false
 var avatar: Node3D
 var riding=Riding.new()
+var first_person=preload("res://scripts/field_walk_camera.gd").new()
 var heading:=0.
 var velocity:=Vector2.ZERO
 var airborne:=false
@@ -110,6 +111,7 @@ func _add_solid(rect: Rect2,top_y: float=INF,outpost: String="") -> void:
  solids.append({"rect":rect.grow(RADIUS),"top_y":top_y,"outpost":outpost})
 
 func setup_prompt() -> void:
+ first_person.setup(self)
  resource_work.setup(self)
  prompt=game.hud.panel(game.hud.root)
  prompt.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -121,6 +123,9 @@ func setup_prompt() -> void:
 
 func set_active(enabled: bool) -> void:
  if active==enabled:return
+ if not enabled:
+  first_person.leave()
+  avatar.clear_farm_gesture()
  active=enabled
  world.forge_workshop.update_walk_view(position,enabled)
  if enabled:
@@ -396,10 +401,12 @@ func step(axis: Vector2,delta: float,sprint: bool=false) -> void:
  if game._camera_target.distance_squared_to(aim)>.0000001:
   game._camera_target=aim
   game._camera_dirty=true
+ if first_person.active:first_person.sync_camera()
  _update_prompt()
 
 func _nearest_interaction() -> Dictionary:
  if is_instance_valid(held) or _pending.is_valid():return {}
+ if first_person.active:return first_person.target.find()
  var harbor: Node3D=world.lake_harbor
  if harbor.field==self:
   var spot: Dictionary=harbor.fishing_spot() if velocity==Vector2.ZERO else {}
@@ -515,6 +522,10 @@ func _rank(point: Vector3) -> float:
 
 func _update_prompt() -> void:
  if not prompt:return
+ if first_person.active:
+  _interactable=_nearest_interaction() if first_person.can_walk() else {}
+  first_person.prompt(_interactable)
+  return
  if airborne or game.hud.modal_open() or game.decorating.active or resource_work.active():
   prompt.hide()
   return
@@ -539,16 +550,33 @@ func _update_prompt() -> void:
  prompt.position=(local-Vector2(horizontal,fit.y+27.)).clamp(Vector2(12,112),game.hud.root.size-fit-Vector2(86,142))
  prompt.show()
 
-func interact() -> void:
+func interact(pet_only: bool=false) -> void:
  if not active or airborne or riding.busy() or Farm.paused or game.hud.modal_open() or game.decorating.active or game.fishing.stage!=game.fishing.Stage.IDLE:return
  if resource_work.active():
   resource_work.hit()
   return
  var item:=_nearest_interaction()
  if item.is_empty():return
+ if first_person.active:
+  if not first_person.can_walk() or not prompt.is_visible_in_tree():return
+  if not first_person.target.same(item,_interactable) or not item.get("enabled",true):return
+  if pet_only and item.kind not in ["animal","pet"]:return
+  if pet_only:item.kind="pet"
+  if item.kind not in ["gate","plot","animal","pet","nest","care","hive"]:first_person.leave()
  _face(item["point"])
  match item["kind"]:
-  "gate":world.gates.use(item["gate"]);_play("work")
+  "gate":
+   var gate: Dictionary=item.gate
+   var previous: bool=Farm.gates.get(gate.zone,false)
+   world.gates.use(gate)
+   if previous!=Farm.gates.get(gate.zone,false):
+    _play("work")
+    avatar.farm_gesture("gate",item.point)
+  "pet":_pet_actor(game.residents.get_node_or_null("Animal_%d"%item.id))
+  "care":
+   if Farm.remove_plot_hazard(item.id,item.hazard,item.slot):
+    _play("work")
+    avatar.farm_gesture("gather",item.point)
   "field_sign":game.hud.field_ui.open_fields(item["id"])
   "outpost_sign":game.hud.outpost_ui.open(item["id"])
   "construction":game.hud.buildings.open(item["id"])
@@ -556,7 +584,8 @@ func interact() -> void:
   "farm_work":_do_farm_work(item["id"])
   "plot":tend(item["id"],"auto")
   "animal":gather_animal(item["id"])
-  "nest":_queue_gather("gather",func():Farm.collect_nest(item["id"]))
+  "nest":
+   if _queue_gather("gather",func():Farm.collect_nest(item["id"])):avatar.farm_gesture("gather",item.point)
   "fish":game.fishing.start(item["spot"])
   "mail":game.hud.town_ui.open_mailbox()
   "garage":game.hud.garage.open()
@@ -566,7 +595,7 @@ func interact() -> void:
   "hive":
    var index: int=item["id"]
    if int(Farm.apiary.state(Farm,index).get("ready",0))>0:
-    _queue_gather("gather",func():Farm.apiary.collect(Farm,index))
+    if _queue_gather("gather",func():Farm.apiary.collect(Farm,index)):avatar.farm_gesture("gather",item.point)
    else:Farm.apiary.collect(Farm,index)
   "boat":world.lake_harbor.board(self)
   "boat_fish":
@@ -574,17 +603,30 @@ func interact() -> void:
    if not spot.is_empty():
     world.lake_harbor.velocity=Vector2.ZERO
     game.fishing.start(spot)
+ if first_person.active and not first_person.can_walk():first_person.leave()
+
+func _pet_actor(actor: Node3D) -> void:
+ if actor and game._pet(actor.animal_id):
+  _play("work")
+  avatar.farm_gesture("pet",actor.position+Vector3.UP*actor.height*.62,actor)
 
 func gather_animal(id: int) -> void:
  var actor: Node3D=game.residents.get_node_or_null("Animal_%d"%id)
  if actor and can_reach(actor.position) and not actor.field_handled:
   _face(actor.position)
-  _queue_gather("gather",func():Farm.collect(id))
+  if _queue_gather("gather",func():Farm.collect(id)):
+   avatar.farm_gesture("gather",actor.position+Vector3.UP*actor.height*.48,actor)
 
 func _queue_gather(action: String,callback: Callable) -> bool:
  if Farm.paused or _pending.is_valid() or is_instance_valid(held):return false
  velocity=Vector2.ZERO
- _pending=callback
+ # Keep the chosen ID for the delayed contact frame. A wandering animal
+ # can leave arm's reach; never switch to another resident at commit.
+ if first_person.active:
+  var requested:=_interactable
+  _pending=func():
+   if first_person.target.reachable(requested):callback.call()
+ else:_pending=callback
  _play(action,.62)
  return true
 
@@ -611,6 +653,9 @@ func _ray_depth(origin: Vector3,direction: Vector3,point: Vector3,radius: float)
  return depth
 
 func click(screen: Vector2,alternate: bool=false,inspect: bool=false) -> void:
+ if first_person.active:
+  interact()
+  return
  if airborne or Farm.paused or riding.busy() or world.lake_harbor.field==self or is_instance_valid(held) or _pending.is_valid():return
  if resource_work.active():
   resource_work.hit()
@@ -642,7 +687,8 @@ func click(screen: Vector2,alternate: bool=false,inspect: bool=false) -> void:
   elif animal.data["type"] in SMALL:
    pickup(animal)
   else:
-   game._select(animal);game._pet(animal.animal_id);_play("work")
+   game._select(animal)
+   _pet_actor(animal)
   return
  if alternate and _startle_wild(origin,direction):return
  var egg: Dictionary=world.nests.hit(origin,direction)
@@ -650,7 +696,14 @@ func click(screen: Vector2,alternate: bool=false,inspect: bool=false) -> void:
   if can_reach(origin+direction*float(egg["distance"])):_queue_gather("gather",func():Farm.collect_nest(egg["type"]))
   else:_far()
   return
- if world.gates.pick(origin,direction,position):_play("work");return
+ var before:=Farm.gates.duplicate()
+ if world.gates.pick(origin,direction,position):
+  for gate in world.gates.entries:
+   if before.get(gate.zone,false)!=Farm.gates.get(gate.zone,false):
+    _play("work")
+    avatar.farm_gesture("gate",gate.centre)
+    break
+  return
  var section: int=world.garden.field_sign_hit(origin,direction,position)
  if section>=0:game.hud.field_ui.open_fields(section);return
  var outpost: String=world.outpost_view.pick(origin,direction,position)
@@ -683,9 +736,14 @@ func tend(index: int,action: String) -> bool:
  if action=="harvest":
   if plot["crop"]=="" or float(plot["progress"])<1.:return false
   _face(world.plot_position(index))
-  return _queue_gather("harvest",func():Farm.tend_plot(index,"harvest"))
+  if not _queue_gather("harvest",func():Farm.tend_plot(index,"harvest")):return false
+  avatar.farm_gesture("harvest",world.plot_position(index))
+  return true
  var ok: bool=Farm.plant_plot(index) if action=="seed" else Farm.tend_plot(index,action)
- if ok:_face(world.plot_position(index));_play("work")
+ if ok:
+  _face(world.plot_position(index))
+  _play("work")
+  avatar.farm_gesture(action if action in ["water","seed"] else "gather",world.plot_position(index))
  return ok
 
 func _far() -> void:

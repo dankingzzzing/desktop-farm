@@ -1,0 +1,197 @@
+extends RefCounted
+
+# The ranch is built from render meshes and custom movement bounds, not
+# PhysicsBodies. Compare hits on the centre ray, then check reach and blockers.
+const Layout=preload("res://scripts/ranch_layout.gd")
+var field: Node3D
+var world: Node3D
+var _eye_height: float
+var _eye: Vector3
+var _ray: Vector3
+var _closest: float
+var _choice: Dictionary
+
+func setup(player: Node3D,eye_height: float) -> void:
+ _eye_height=eye_height
+ field=player
+ world=field.world
+
+func find() -> Dictionary:
+ if field.airborne or Farm.paused:return {}
+ _eye=world.camera.global_position
+ _ray=-world.camera.global_basis.z
+ _closest=2.65
+ _choice={}
+ _gates()
+ _animals()
+ _plots()
+ _work()
+ if _choice.is_empty() or not reachable(_choice):return {}
+ return _choice
+
+# A moving animal or a newly-ready harvest must not silently replace the
+# last prompt between rendering that frame and receiving the button press.
+func same(a: Dictionary,b: Dictionary) -> bool:
+ return not a.is_empty() and not b.is_empty() and a.kind==b.kind and a.id==b.id and a.label==b.label and a.get("slot")==b.get("slot")
+
+func _hit(item: Dictionary,half: Vector3,offset:=Vector3.ZERO) -> void:
+ var center: Vector3=item.point+offset
+ var contact: Variant=AABB(center-half,half*2.).intersects_ray(_eye,_ray)
+ if contact!=null:_offer(item,_eye.distance_to(contact))
+
+func _offer(item: Dictionary,depth: float) -> void:
+ if depth<.001 or depth>=_closest:return
+ _closest=depth
+ _choice=item
+
+func _gates() -> void:
+ for gate in world.gates.entries:
+  if not field.can_reach(gate.centre,1.50):continue
+  var item:={"kind":"gate","id":gate.zone,"gate":gate,"point":gate.centre,"label":world.gates.action_text(gate),"reach":1.50}
+  # Open gates can be closed by looking at either swung leaf. Don't let
+  # an empty doorway, or an invisible box in its centre, eat a crop click.
+  var length: float=gate.width/gate.hinges.size()
+  for hinge in gate.hinges:
+   var local: Transform3D=hinge.global_transform.affine_inverse()
+   var bounds:=AABB(Vector3(-.025,-.03,-.068),Vector3(length+.05,gate.height+.055,.136))
+   var hit: Variant=bounds.intersects_ray(local*_eye,local.basis*_ray)
+   if hit==null:continue
+   var leaf: Dictionary=item.duplicate()
+   leaf["point"]=hinge.global_transform*hit
+   _offer(leaf,_eye.distance_to(leaf.point))
+
+func _animals() -> void:
+ for actor in field.game.residents.get_children():
+  if actor.field_handled or not actor.is_visible_in_tree() or not field.can_reach(actor.position,1.64):continue
+  var data: Dictionary=actor.data
+  var product: String=Farm.CATALOG[data.type].get("product","")
+  var collect: bool=int(data.get("ready",0))>0 and not Farm.is_baby(data) and product in ["milk","goat_milk","egg","duck_egg","wool"]
+  var radius:=maxf(.15,actor.radius)
+  var label: String="收取 "+Farm.PRODUCTS[product].name if collect else "摸摸 "+str(data.name)
+  _hit({"kind":"animal" if collect else "pet","id":actor.animal_id,
+   "point":actor.position+Vector3.UP*actor.height*.50,"label":label,"reach":1.64},
+   Vector3(radius,maxf(.12,actor.height*.50),radius))
+
+func _plots() -> void:
+ var at:=Vector2(field.position.x,field.position.z)
+ for index in Farm.plots.size():
+  if not Farm.construction.plot_open(index):continue
+  var soil: Vector3=world.plot_position(index)
+  if at.distance_squared_to(Vector2(soil.x,soil.z))>1.7*1.7:continue
+  var plot: Dictionary=Farm.plots[index]
+  var kind: String=plot.crop
+  var name: String=Farm.PRODUCTS[kind].name if kind!="" else Farm.PRODUCTS[Farm.selected_crop].name
+  var action: String="播种" if kind=="" else ("收割" if plot.progress>=1. else "浇水")
+  var item:={"kind":"plot","id":index,"point":soil+Vector3.UP*.12,"reach":1.70,"label":action+" "+name}
+  if action=="浇水" and float(plot.get("moisture",0.))>82.:
+   item["enabled"]=false
+   item.label=name+" · 水分充足"
+  var scale:=Layout.plot_scale(index)
+  var half:=Vector3(.95*scale.x,.07,.99*scale.y)
+  _hit(item,half,Vector3.DOWN*.04)
+  if kind!="":
+   # Keep the canopy narrower than the soil bed. A tall crop directly under
+   # the farmer must not swallow the forward ray intended for the next bed.
+   var h:=clampf(float(Farm.CROP_DATA[kind].height)*(.45+.55*float(plot.progress)),.12,1.35)
+   var crown:=AABB(soil+Vector3(-.68,.10,-.69),Vector3(1.36,h,1.38))
+   if not crown.has_point(_eye):
+    var hit: Variant=crown.intersects_ray(_eye,_ray)
+    if hit!=null:_offer(item,_eye.distance_to(hit))
+  for slot in world.garden.care_targets[index]:
+   var box: AABB=slot.box
+   box.position+=world.buildings.displacement(Layout.field_building(Layout.field_for_plot(index)))
+   var hit: Variant=box.grow(.045).intersects_ray(_eye,_ray)
+   if hit==null:continue
+   var depth:=_eye.distance_to(hit)
+   if _choice.get("kind")=="plot" and _choice.id==index:depth=minf(depth,_closest-.0001)
+   _offer({"kind":"care","id":index,"slot":slot.slot,"hazard":slot.kind,"point":box.get_center(),
+    "label":"拔草" if slot.kind=="weed" else "捉虫","reach":2.65},depth)
+
+func _work() -> void:
+ var field_game: Node3D=field.game
+ for id in world.homestead.interaction_ids:
+  if not field.can_reach(world.homestead.point(id),1.47):continue
+  var item: Dictionary=world.homestead.interaction(id)
+  if item.is_empty():continue
+  var half: Vector3=item.get("half",Vector3(.43,.36,.39) if item.kind=="material" else Vector3(.27,.36,.15))
+  _hit(item,half,Vector3.DOWN*.15)
+ var nest: Dictionary=world.nests.hit(_eye,_ray)
+ if not nest.is_empty() and nest.distance<1.55:
+  _offer({"kind":"nest","id":nest.type,"point":_eye+_ray*float(nest.distance),"label":"捡蛋"},nest.distance)
+ for hive in world.apiary.hives:
+  if not hive.is_visible_in_tree():continue
+  var front: Vector3=hive.global_position+hive.global_basis.z*.42
+  if not field.can_reach(front,1.52):continue
+  var id: int=hive.get_meta("apiary_index")
+  var n: int=Farm.apiary.state(Farm,id).get("ready",0)
+  _hit({"kind":"hive","id":id,"point":front+Vector3.UP*.51,
+   "label":"收取蜂蜜 ×%d"%n if n>0 else "查看蜂箱"},Vector3(.36,.50,.38))
+ for section in world.garden.field_signs:
+  var point: Vector3=world.garden.field_signs[section].global_position
+  if field.can_reach(point,1.55):
+   _hit({"kind":"field_sign","id":section,"point":point,"label":"查看"+str(Layout.FIELD_SECTIONS[section].name)},Vector3(.4,.43,.3),Vector3.DOWN*.27)
+ for id in Layout.OUTPOSTS:
+  var point: Vector3=world.outpost_view.sign_position(id)
+  if field.can_reach(point,1.74):
+   _hit({"kind":"outpost_sign","id":id,"point":point,"label":"查看"+str(Layout.OUTPOSTS[id].name)},Vector3(.35,.5,.35))
+ if is_instance_valid(field.mailbox) and field.can_reach(field.mailbox.position,1.64):
+  _hit({"kind":"mail","id":"mail","point":field.mailbox.position+Vector3.UP*.84,"label":"打开信箱"},Vector3(.24,.46,.27))
+ if field.story_pickup and field.story_pickup.visible and Farm.delivery.is_empty() and field.can_reach(field.story_pickup.position,2.06):
+  _hit({"kind":"garage","id":"garage","point":field.story_pickup.position+Vector3.UP*.66,"label":"打开运货车库"},Vector3(.60,.58,1.02))
+ if field.lab_hatch and field.lab_hatch.visible and field.position.z>field.lab_hatch.position.z and field.can_reach(field.lab_hatch.position,1.86):
+  _hit({"kind":"lab","id":"lab","point":field.lab_hatch.position+Vector3.UP*.26,"label":"打开实验室"},Vector3(.52,.31,.4))
+ if world.kitchen.visible and world.kitchen.can_use_from(field.position):
+  _hit({"kind":"kitchen","id":"kitchen","point":world.kitchen.position+Vector3(0.,1.10,-.03),"label":"使用厨房"},Vector3(1.22,.5,.44))
+ if world.forge_workshop.can_use_from(field.position):
+  _hit({"kind":"forge","id":"forge","point":world.forge_workshop.interaction_point(),"label":"使用铸剑工位"},Vector3(.76,.5,.4))
+ var jetty: Vector3=world.lake_harbor.board_point()
+ if field.can_reach(jetty,1.28) and field.position.y>jetty.y-.44:
+  _hit({"kind":"boat","id":"boat","point":jetty,"label":"登上划艇"},Vector3(.64,.38,.85))
+ var spot: Dictionary=field_game.fishing.nearby()
+ if not spot.is_empty() and _ray.dot(_eye.direction_to(spot.water))>.91 and _choice.is_empty():
+  _choice={"kind":"fish","id":spot.id,"spot":spot,"point":spot.stand,"label":"钓鱼"}
+
+func reachable(item: Dictionary) -> bool:
+ if item.is_empty():return false
+ var point: Vector3=item.point
+ if item.kind in ["animal","pet"]:
+  var actor: Node3D=field.game.residents.get_node_or_null("Animal_%d"%item.id)
+  if not actor or actor.field_handled or not actor.is_visible_in_tree():return false
+  point=actor.position+Vector3.UP*actor.height*.5
+ if not field.can_reach(point,item.get("reach",field.REACH)):return false
+ if absf(point.y-field.position.y)>1.7:return false
+ # C can restore an overhead camera before the delayed contact frame.
+ var origin: Vector3=field.global_position+Vector3.UP*_eye_height
+ var start:=Vector2(origin.x,origin.z)
+ var finish:=Vector2(point.x,point.z)
+ var path:=Rect2(start,Vector2.ZERO).expand(finish).grow(.001)
+ for zone in field.pens:
+  if Layout.OUTPOSTS.has(zone) and not Farm.outposts.is_developed(zone):continue
+  if item.kind=="gate" and item.gate.building==zone:continue
+  var rect: Rect2=field.pens[zone]
+  if not rect.intersects(path) or rect.encloses(path):continue
+  # A visible crop over a low rail isn't reachable through that rail.
+  for edge in 4:
+   var hit: Variant=Geometry2D.segment_intersects_segment(start,finish,rect.get_center()+rect.size*_corner(edge),rect.get_center()+rect.size*_corner((edge+1)%4))
+   if hit!=null and not field._gate_clear(zone,hit):return false
+ for solid in field.solids:
+  if solid.outpost!="" and not Farm.outposts.is_developed(solid.outpost):continue
+  var rect: Rect2=Rect2(solid.rect).grow(-field.RADIUS)
+  if not path.intersects(rect):continue
+  # A terminal such as the mailbox occupies its own blocking footprint.
+  if item.kind not in ["plot","care","gate","animal","pet"] and rect.has_point(finish):continue
+  if _blocks(origin,point,rect,solid.top_y):return false
+ for x in range(floori(path.position.x/2.),floori(path.end.x/2.)+1):
+  for z in range(floori(path.position.y/2.),floori(path.end.y/2.)+1):
+   for obstacle in world.field_obstacles.get(Vector2i(x,z),[]):
+    if _blocks(origin,point,obstacle.rect,INF if obstacle.tree else obstacle.top_y):return false
+ return true
+
+static func _corner(i: int) -> Vector2:
+ return Vector2(-.5 if i in [0,3] else .5,-.5 if i<2 else .5)
+
+static func _blocks(eye: Vector3,point: Vector3,rect: Rect2,top: float) -> bool:
+ if minf(eye.y,point.y)>=top:return false
+ var bottom:=minf(eye.y,point.y)-.1
+ var height:=minf(top,maxf(eye.y,point.y)+.1)-bottom
+ return AABB(Vector3(rect.position.x,bottom,rect.position.y),Vector3(rect.size.x,height,rect.size.y)).intersects_segment(eye,point)!=null

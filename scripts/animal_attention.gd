@@ -17,6 +17,8 @@ var _yaw:=0.
 var _tilt_side:=1.
 var _quick:=false
 var _companion:=false
+var _touch_left:=0.
+var _touch_yaw:=0.
 
 func _ready() -> void:
  _head=get_skeleton().find_bone("Head")
@@ -43,7 +45,28 @@ func _relaxed() -> bool:
  if actor.adventure and actor.adventure.phase!="home":return false
  return minf(actor.data["hunger"],actor.data["thirst"])>=65.
 
+# Only field petting starts this layer. Lean into the second stroke in the
+# authored head frame. Rest, husbandry and navigation retain priority.
+func nuzzle(from: Vector3) -> void:
+ if actor.field_handled or actor.state!="idle" or actor._pet_time<=0.:return
+ var toward: Vector3=from-actor.global_position
+ _touch_yaw=clampf(angle_difference(actor.visual.rotation.y,atan2(toward.x,toward.z)),-.21,.21)
+ _touch_left=.94
+ _duration=0.
+ greeting=false
+
 func _tick(delta: float) -> void:
+ if _touch_left>0.:
+  if actor.field_handled or actor.state!="idle" or actor._pet_time<=0. or actor.rest_visual.closure>0. or (actor.adventure and actor.adventure.phase!="home"):
+   _touch_left=0.
+   _offset=Vector3.ZERO
+   return
+  _touch_left=maxf(0.,_touch_left-delta)
+  var t:=1.-_touch_left/.94
+  var lean:=smoothstep(.12,.43,t)*(1.-smoothstep(.67,1.,t))
+  var stroke:=sin((t-.27)*TAU*2.8)
+  _offset=Vector3(-.13+.042*stroke,_touch_yaw,stroke*(.14 if _companion else .085))*lean
+  return
  _cooldown=maxf(0.,_cooldown-delta)
  _next_look=maxf(0.,_next_look-delta)
  if not _relaxed():

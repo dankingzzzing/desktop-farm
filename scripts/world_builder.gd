@@ -28,6 +28,8 @@ var camera: Camera3D
 var sun: DirectionalLight3D
 var moon_fill: DirectionalLight3D
 var environment: Environment
+var _sky_material: ShaderMaterial
+var _story_moon_large:=false
 var rotor: Node3D
 var rain: GPUParticles3D
 var plot_nodes: Array[Node3D] = []
@@ -641,7 +643,19 @@ func cube(pos: Vector3,size: Vector3,mat: Material,parent: Node = null) -> MeshI
 func _lighting() -> void:
  var env_node := WorldEnvironment.new()
  environment = Environment.new()
- environment.background_mode = Environment.BG_COLOR
+ # The sky is decoration, not a second light source. Keep the farm's ambient
+ # palette and shadow rig independent of its stars, cloud banks and sun.
+ _sky_material=ShaderMaterial.new()
+ _sky_material.shader=preload("res://shaders/valley_sky.gdshader")
+ var backdrop:=Sky.new()
+ # Only a solid fallback enters the radiance pass. Incremental mode allows
+ # a small cubemap; the full-resolution, visible sky still updates directly.
+ backdrop.process_mode=Sky.PROCESS_MODE_INCREMENTAL
+ backdrop.radiance_size=Sky.RADIANCE_SIZE_32
+ backdrop.sky_material=_sky_material
+ environment.sky=backdrop
+ environment.reflected_light_source=Environment.REFLECTION_SOURCE_DISABLED
+ environment.background_mode=Environment.BG_SKY
  environment.background_color = Color("b4c5aa")
  environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
  environment.ambient_light_color = Color("cbdcdb")
@@ -1970,7 +1984,12 @@ func _update_lighting(hour: float,daylight: float,raining: bool,delta: float) ->
  if _cloud_cover<0.0:_cloud_cover=target
  elif not Farm.paused:_cloud_cover=move_toward(_cloud_cover,target,delta*(.25 if raining else .125))
  var stamp:=Vector3(Farm.minute,roundf(_cloud_cover*64.),Farm.quality)
- if stamp==_lighting_stamp:return
+ # A letter can change the size of the moon while the clock is paused.
+ var story=Farm.moon_story
+ var chapter: int=story.stage(Farm)
+ var large: bool=chapter>=story.Stage.BRIDGE and chapter<story.Stage.EPILOGUE
+ if stamp==_lighting_stamp and _story_moon_large==large:return
+ _story_moon_large=large
  if stamp.z!=_lighting_stamp.z:
   sun.shadow_enabled=Farm.quality==1
   environment.ssao_enabled=Farm.quality==1
@@ -2003,6 +2022,19 @@ func _apply_sky(hour: float,daylight: float,cloud: float) -> void:
  environment.fog_density=lerpf(.0011+.0012*dawn+.00055*honey+.0007*blue,.00255,cloud)
  var sky_weight:=maxf(maxf(cloud,dawn),maxf(honey,blue))
  environment.background_color=Color("283e54").lerp(Color("b4c5aa"),daylight).lerp(sky,sky_weight)
+ # Ease the visible sun down to the hills without flattening gameplay shadows.
+ # The moon follows the northern trail. Both paths are periodic across midnight.
+ var solar_height:=.84*cos((hour-12.5)*TAU/24.)
+ var azimuth:=deg_to_rad(angle.y)
+ var cycle:=hour*TAU/24.
+ var moon_height:=.36*cos(cycle)+.07
+ var bearing:=.28+sin(cycle)*.48
+ _sky_material.set_shader_parameter("phase",Vector4(daylight,cloud,maxf(dawn,honey),blue))
+ _sky_material.set_shader_parameter("breeze",_clock)
+ _sky_material.set_shader_parameter("valley",environment.background_color)
+ _sky_material.set_shader_parameter("sun_dir",Vector3(sin(azimuth)*cos(solar_height),sin(solar_height),cos(azimuth)*cos(solar_height)))
+ _sky_material.set_shader_parameter("moon_dir",Vector3(sin(bearing)*cos(moon_height),sin(moon_height),-cos(bearing)*cos(moon_height)))
+ _sky_material.set_shader_parameter("moon_radius",.098 if _story_moon_large else .044)
  # Warm windows precede the road lanterns on the way into blue hour.
  var windows_on:=clampf(1.-daylight+.18*honey+.10*cloud*daylight,0.,1.)
  for light in windows:light.light_energy=windows_on*1.6

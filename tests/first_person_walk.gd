@@ -1,0 +1,178 @@
+extends SceneTree
+
+var farm: Node
+var game: Node3D
+var field: Node3D
+var camera: Camera3D
+var checks:=0
+var failures:=0
+
+func _initialize() -> void:
+ create_timer(64.).timeout.connect(func():quit(90))
+ call_deferred("run")
+
+func check(ok: bool,label: String) -> void:
+ checks+=1
+ if not ok:
+  failures+=1
+  push_error(label)
+ print("WALK_CHECK ",ok," ",label)
+
+func press(code: Key) -> void:
+ var key:=InputEventKey.new()
+ key.keycode=code
+ key.pressed=true
+ game._input(key)
+
+func click(button: MouseButton) -> void:
+ var event:=InputEventMouseButton.new()
+ event.button_index=button
+ event.pressed=true
+ game._input(event)
+
+func stand(x: float,z: float) -> void:
+ field.position=Vector3(x,field.floor_height(Vector2(x,z)),z)
+ field.velocity=Vector2.ZERO
+ field.avatar.reset_feet()
+ field.step(Vector2.ZERO,.02)
+
+func aim(point: Vector3,show_prompt: bool=true) -> void:
+ var ray:=camera.global_position.direction_to(point)
+ game._camera_yaw=rad_to_deg(atan2(-ray.x,-ray.z))
+ field.first_person.pitch=-rad_to_deg(asin(ray.y))
+ game._update_camera()
+ if show_prompt:field._update_prompt()
+
+func stepping(axis: Vector2,frames: int) -> void:
+ for i in frames:field.step(axis,1./60.)
+
+func run() -> void:
+ farm=root.get_node("Farm")
+ var args:=Array(OS.get_cmdline_user_args())
+ if not farm.test_mode or not args.any(func(x):return x.begins_with("--save-dir=")) or FileAccess.file_exists(farm.save_dir.path_join("farm.json")) or FileAccess.file_exists(farm.save_dir.path_join("farm.backup.json")):
+  push_error("Use --test and an empty --save-dir.")
+  quit(2)
+  return
+ print("WALK_PID ",OS.get_process_id())
+ var scene:=load("res://scenes/main.tscn") as PackedScene
+ if not scene:
+  quit(3)
+  return
+ game=scene.instantiate()
+ root.add_child(game)
+ current_scene=game
+ if not game.has_method("_update_camera"):
+  quit(4)
+  return
+ while not game._world_ready:await process_frame
+ field=game.field_control
+ camera=game.world.camera
+ game._update_camera()
+ check(field.active and not field.first_person.active and field.avatar.visible,"initial F7 third person")
+ var previous:=camera.global_transform
+ var previous_near:=camera.near
+ press(KEY_C)
+ check(field.first_person.active and field.visible and not field.avatar.visible and camera.fov==63.,"C enters at eye height, does not remove farmer from world")
+ var event:=InputEventMouseMotion.new()
+ event.screen_relative=Vector2(65.,-1600.)
+ game._input(event)
+ check(camera.global_basis.z.y<-.98 and is_zero_approx(camera.global_basis.x.y),"look up without roll")
+ press(KEY_ESCAPE)
+ check(not field.first_person.active and field.avatar.visible and camera.global_transform.is_equal_approx(previous) and camera.near==previous_near,"Esc restores prior field lens and framing")
+ press(KEY_C)
+ var spawn: Vector3=field.position
+ stepping(Vector2(0.,1.),60)
+ check(field.position.distance_to(spawn)>2.,"starting view points along the open path")
+ var carrot: Vector3=game.world.plot_position(0)+Vector3.UP*.18
+ var tomato: Vector3=game.world.plot_position(1)+Vector3.UP*.21
+ var before: int=farm.inventory.get("carrot",0)
+ stand(8.42,-2.)
+ aim(carrot)
+ check(field._interactable.is_empty() and not field.prompt.visible,"rail blocks harvest even when nearby")
+ press(KEY_E)
+ click(MOUSE_BUTTON_LEFT)
+ stepping(Vector2.ZERO,29)
+ check(farm.inventory.get("carrot",0)==before and farm.plots[0].crop=="carrot","no hidden E or mouse fallback")
+ var gate: Dictionary=game.world.gates.entries.filter(func(entry):return entry.zone=="farm")[0]
+ stand(7.96,gate.centre.z)
+ aim(gate.centre)
+ check(field._interactable.get("kind")=="gate" and field.prompt.visible,"real garden hinge under reticle")
+ press(KEY_E)
+ check(farm.gates.get("farm",false) and field.avatar.gestures.kind=="gate","gate reacts to E")
+ game.world.gates._process(.72)
+ # main._wasd() maps physical W to +Y, not screen-space Vector2.UP.
+ stepping(Vector2(0.,1.),48)
+ check(field.position.x>9.4 and camera.global_position.distance_to(field.position+Vector3.UP*field.first_person.EYE_HEIGHT)<.001,"W walks through the opened gate with camera")
+ stand(11.20,-2.)
+ aim(carrot)
+ check(field._interactable.get("id")==0 and "收割" in field.prompt_text.text,"carrot targeted between two reachable plots")
+ farm.plots[1].watered=false
+ farm.plots[1].moisture=0.
+ var prev_tomato: Dictionary=farm.plots[1].duplicate(true)
+ aim(tomato,false)
+ check(field._nearest_interaction().get("id")==1 and field._interactable.id==0,"ray moved from carrot to tomato before UI refreshed")
+ press(KEY_E)
+ check(not field._pending.is_valid() and farm.plots[0].crop=="carrot" and farm.plots[1]==prev_tomato,"a stale prompt cannot redirect E")
+ aim(carrot)
+ click(MOUSE_BUTTON_LEFT)
+ check(field._pending.is_valid() and field.avatar.gestures.kind=="harvest","left click starts indicated harvest")
+ press(KEY_C)
+ stepping(Vector2.ZERO,41)
+ press(KEY_C)
+ aim(carrot)
+ check(farm.inventory.get("carrot",0)>before and farm.plots[0].crop=="" and farm.plots[1].crop=="tomato","only the chosen plot is harvested")
+ var seeds: int=farm.seeds
+ press(KEY_E)
+ check(farm.seeds<seeds and field.avatar.gestures.kind=="seed","replant uses real seeds")
+ field._update_prompt()
+ press(KEY_E)
+ check(farm.plots[0].watered and field.avatar.gestures.kind=="water","water the new sowing")
+ field._update_prompt()
+ check("水分充足" in field.prompt_text.text and not field.prompt_text.text.begins_with("E"),"wet soil does not advertise another watering")
+ exercise_animal()
+ press(KEY_C)
+ check(not field.first_person.active and field.avatar.visible,"C returns to third person")
+ stand(7.96,gate.centre.z)
+ press(KEY_E)
+ check(not farm.gates.get("farm",true) and field.avatar.gestures.kind=="gate","third person shares the gate gesture")
+ press(KEY_C)
+ press(KEY_TAB)
+ press(KEY_ESCAPE)
+ check(not field.first_person.active and field.avatar.visible and game.hud.root.visible,"Esc exits even when Tab hid the interface")
+ press(KEY_F7)
+ press(KEY_C)
+ check(not field.active and not field.first_person.active,"observation mode remains unaffected")
+ game.queue_free()
+ await process_frame
+ await process_frame
+ print("FIRST_PERSON_WALK ",checks-failures,"/",checks)
+ quit(int(failures>0))
+
+func exercise_animal() -> void:
+ var cow: Dictionary=farm.make_animal("cow")
+ farm.animals.append(cow)
+ farm.changed.emit()
+ var actor: Node3D=game.residents.get_node("Animal_%d"%cow.id)
+ actor.position=game.world.ground_position(Vector2(-5.1,7.2))
+ stand(-5.1,8.42)
+ aim(actor.position+Vector3.UP*actor.height*.5)
+ check(field._interactable.get("kind")=="pet","pet when there is no milk")
+ press(KEY_E)
+ check(cow.bond==5 and field.avatar.gestures.kind=="pet","real pet and shared gesture")
+ check(game.hud.toast.visible and not game.hud.toast.get_global_rect().intersects(field.prompt.get_global_rect()),"pet result does not cover live gaze prompt")
+ var coins: int=farm.coins
+ click(MOUSE_BUTTON_RIGHT)
+ check(cow.bond==5 and farm.coins==coins,"pet cooldown is unchanged")
+ cow.ready=1
+ field._update_prompt()
+ check(field._interactable.get("kind")=="animal","ready animal offers collection")
+ var milk: int=farm.inventory.get("milk",0)
+ press(KEY_E)
+ actor.position.x-=3.
+ stepping(Vector2.ZERO,40)
+ check(farm.inventory.get("milk",0)==milk and cow.ready==1,"no remote gathering at contact")
+ actor.position.x+=3.
+ field._update_prompt()
+ press(KEY_E)
+ stepping(Vector2.ZERO,40)
+ check(farm.inventory.get("milk",0)>milk and cow.ready==0,"milk from nearby animal exactly once")

@@ -163,6 +163,15 @@ func mitten(hand: Node3D,side: float) -> void:
  var wrist:=Basis(Vector3.BACK,-side*.33)
  _egg(Vector3(.023*side,.043,0),Vector3(.141,.068,.142),HEM,wrist)
  _egg(Vector3(.028*side,.055,0),Vector3(.141,.066,.143),CLOTH,wrist)
+ # Two golden stitches echo the twin sprout on the satchel clasp. Bond them
+ # to the curved back of the mitten, away from the thumb and folded cuff.
+ for d in [-1.,1.]:
+  var x:=.016*side+float(d)*.009
+  var y:=-.025
+  var z:=.061*sqrt(1.-pow(x/.062,2.)-pow((y+.008)/.068,2.))
+  var normal:=Vector3(x/.062,(y+.008)/.068,z/.064).normalized()
+  var tangent:=Basis.looking_at(normal,Vector3.UP,true)
+  _egg(Vector3(x,y,z),Vector3(.024,.011,.011),TRIM if d<0. else Color("ffda90"),tangent*Basis(Vector3.BACK,-d*.66))
  _mount(hand,"FieldGlove")
 
 func sock(shin: Node3D) -> void:

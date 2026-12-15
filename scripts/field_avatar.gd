@@ -56,6 +56,19 @@ var eyes: Array[MeshInstance3D]=[]
 var mouth: Node3D
 var effort_mouth: MeshInstance3D
 var blink_clock:=0.
+var gestures:=preload("res://scripts/field_gestures.gd").new()
+
+func set_walk_camera(camera: Camera3D) -> void:
+ gestures.set_camera(camera,hands)
+
+func clear_farm_gesture() -> void:
+ gestures.clear()
+
+func farm_gesture(verb: String,point: Vector3,actor: Node3D=null) -> void:
+ gestures.play(verb,global_position,point,actor)
+
+func _exit_tree() -> void:
+ gestures.dispose()
 
 func build() -> void:
  _sphere.radius=.5;_sphere.height=1.;_sphere.radial_segments=16;_sphere.rings=9
@@ -338,6 +351,7 @@ func animate(delta: float,motion: Vector3,carrying: bool,gesture: String,action:
  var afloat: bool=is_instance_valid(land.lake_harbor) and land.lake_harbor.field==get_parent()
  var seated: bool=gesture in ["ride","buck","rowboat"] or (fishing and afloat)
  var free_feet:=not (seated or fishing or jumping)
+ gestures.step(delta,free_feet and not carrying and not knife_drawn and gesture in ["","work","harvest","gather"])
  # Braking must not leave a stationary character running in place. The controller
  # owns displacement, so these filtered values affect pose, not movement.
  var target_speed:=minf(speed,4.22) if free_feet else 0.
@@ -404,7 +418,7 @@ func animate(delta: float,motion: Vector3,carrying: bool,gesture: String,action:
  pelvis_height=lerpf(pelvis_height if pelvis_height>0. else desired,desired,1.-exp(-delta*20.))
  if not seated:pelvis_height=minf(pelvis_height,hip_limit+.004)
  var sway:=Vector3(-rolling*.022+pull.x*.063,pelvis_height-HIP_HEIGHT,-effort*.075)
- var lean:=.042*weight+.16*gait+.33*harvest-effort*.38+pull.y*.17+.11*landing
+ var lean:=gestures.bow()+.042*weight+.16*gait+.33*harvest-effort*.38+pull.y*.17+.11*landing
  if jumping:lean=.19*tuck
  if gesture=="fish_bite":lean=.22*effort
  if gesture=="buck":lean=-.30*action
@@ -420,6 +434,7 @@ func animate(delta: float,motion: Vector3,carrying: bool,gesture: String,action:
   var hip: Vector3=trunk.transform*Vector3(side*.115,HIP_HEIGHT,0.)
   _pose_leg(index,hip,ankles[index],foot_pitch[index])
   hands[index].position=Vector3.DOWN*.166
+  hands[index].rotation.z=0.
   var free_arms:=not carrying and gesture in ["","jump","work","harvest","gather"]
   var spread:=.16+.10*weight+.22*tuck if free_arms else -.055
   var drive:=swing*side
@@ -464,6 +479,7 @@ func animate(delta: float,motion: Vector3,carrying: bool,gesture: String,action:
   elif gesture=="work":
    arms[index].rotation.x-=pose*(1.04 if index==1 else .70)
    elbows[index].rotation.x-=pose*.43
+  if not gestures.kind.is_empty():gestures.pose_arm(index,arms[index],elbows[index],hands[index])
   if knife_drawn and not carrying and not fishing and not seated and index==1:
    arms[index].rotation=Vector3(-.96-.43*pose,0.,-.25)
    elbows[index].rotation.x=-1.32

@@ -372,6 +372,8 @@ func toggle_fullscreen() -> void:
 func _process(delta: float) -> void:
  _apply_frame_limit()
  if not _world_ready:return
+ if field_control.first_person.active and not field_control.first_person.can_walk():
+  field_control.first_person.leave()
  if (intro and intro.active) or hud.moonrise.visible or moon_expedition.active or forge_station.active:return
  if field_control.active:
   var axis:=Vector2.ZERO
@@ -413,10 +415,13 @@ func _apply_frame_limit() -> void:
  if Engine.max_fps!=cap:Engine.max_fps=cap
 
 func _exit_tree() -> void:
+ if is_instance_valid(field_control):field_control.first_person.release_mouse()
  if is_instance_valid(music):music.stop()
  if is_instance_valid(weather_fx):weather_fx.shutdown()
 
 func _notification(what: int) -> void:
+ if what in [NOTIFICATION_WM_WINDOW_FOCUS_OUT,NOTIFICATION_APPLICATION_FOCUS_OUT]:
+  if _world_ready and is_instance_valid(field_control):field_control.first_person.leave()
  if what == NOTIFICATION_WM_CLOSE_REQUEST:
   Farm.save_game()
   get_tree().quit()
@@ -434,6 +439,8 @@ func reload_after_creator() -> void:
 
 func _input(event: InputEvent) -> void:
  if not _world_ready:return
+ var walk=field_control.first_person
+ if walk.active and not walk.can_walk():walk.leave()
  if building_editor.active:
   if (event is InputEventKey and building_editor.handle_key(event)) or building_editor.captured_mouse(event):
    get_viewport().set_input_as_handled()
@@ -492,8 +499,19 @@ func _input(event: InputEvent) -> void:
    elif event.button_index==MOUSE_BUTTON_RIGHT and event.pressed:fishing.stop()
    get_viewport().set_input_as_handled()
   return
+ if walk.active and event is InputEventMouse:
+  walk.mouse(event)
+  get_viewport().set_input_as_handled()
+  return
  if event is InputEventKey and event.pressed and not event.echo:
+  if walk.active and event.keycode in [KEY_B,KEY_F4,KEY_F9,KEY_F10,KEY_P]:
+   walk.leave()
   match event.keycode:
+   KEY_C:
+    if event.ctrl_pressed or event.meta_pressed or event.alt_pressed or get_viewport().gui_get_focus_owner() is TextEdit:return
+    if field_control.active:
+     walk.toggle()
+     get_viewport().set_input_as_handled()
    KEY_F10:
     if hud.creator_ui:
      hud.creator_ui.open()
@@ -503,6 +521,10 @@ func _input(event: InputEvent) -> void:
    KEY_F9:building_editor.open();get_viewport().set_input_as_handled()
    KEY_ESCAPE:
     if field_control.active and field_control.resource_work.active():field_control.resource_work.cancel()
+    elif walk.active:
+     walk.leave()
+     hud.root.show()
+     get_viewport().set_input_as_handled()
     elif not hud.root.visible:hud.root.show()
     elif hud.modal_open() or hud.management_scroll.visible:hud.close_modals()
     elif hud.watching():hud.toggle_watch()
@@ -538,15 +560,22 @@ func _input(event: InputEvent) -> void:
     elif hud.watching():hud.toggle_watch()
     else:hud.root.hide()
     get_viewport().set_input_as_handled()
-   KEY_X:field_control.toggle_knife()
+   KEY_X:
+    if not walk.active:field_control.toggle_knife()
    KEY_F:
     if field_control.active and world.lake_harbor.field==field_control:
      world.lake_harbor.disembark()
      get_viewport().set_input_as_handled()
    KEY_R:
+    if walk.active:
+     walk.leave()
+     hud.show_toast("已回到第三人称 · 靠近坐骑后再按 R 骑乘")
+     get_viewport().set_input_as_handled()
+     return
     if world.lake_harbor.field!=field_control:field_control.riding.toggle()
     get_viewport().set_input_as_handled()
    KEY_Q:
+    if walk.active:return
     _camera_yaw-=7.5
     _camera_dirty=true
    KEY_E:
@@ -564,7 +593,7 @@ func _input(event: InputEvent) -> void:
   get_window().position = _window_origin+DisplayServer.mouse_get_position()-_drag_origin
 
 func _unhandled_input(event: InputEvent) -> void:
- if not _world_ready or moon_expedition.active:return
+ if not _world_ready or moon_expedition.active or field_control.first_person.active:return
  if forge_station.active:
   forge_station.click_bench(event)
   return
@@ -708,13 +737,15 @@ func _select(animal: Node3D) -> void:
  if selected:selected.set_selected(true)
  hud.select_animal(selected.animal_id if selected else -1)
 
-func _pet(id: int) -> void:
+func _pet(id: int) -> bool:
  var data := Farm.get_animal(id)
- var before: int = data.get("bond",0)
+ if data.is_empty():return false
+ var before: float=data["pet_at"]
  Farm.pet(id)
- if int(data.get("bond",0)) > before:
-  for a in residents.get_children():
-   if a.animal_id == id:a.react()
+ if float(data["pet_at"])==before:return false
+ var actor: Node3D=residents.get_node_or_null("Animal_%d"%id)
+ if actor:actor.react()
+ return true
 
 func _collect(id: int) -> void:
  var actor: Node3D=residents.get_node_or_null("Animal_%d"%id)
@@ -805,6 +836,9 @@ func _clamp_pan() -> void:
  _pan.z=clampf(_pan.z,-57.-_camera_target.z,36.-_camera_target.z)
 
 func _update_camera() -> void:
+ if field_control and field_control.first_person.active:
+  field_control.first_person.sync_camera()
+  return
  _camera_dirty=false
  var limits := camera_zoom_limits()
  _camera_size = clampf(_camera_size,limits.x,limits.y)
@@ -853,7 +887,7 @@ func toggle_desktop() -> void:
  else:
   window.transparent = false
   get_viewport().transparent_bg = false
-  world.environment.background_mode = Environment.BG_COLOR
+  world.environment.background_mode = Environment.BG_SKY if world.environment.sky else Environment.BG_COLOR
   world.background_land.visible = true
   world.set_wilds_visible(true)
   for edge in world.island_edges:edge.hide()
@@ -882,6 +916,7 @@ func _companion_action(id: int) -> void:
 func open_story_expedition(route: String) -> bool:
  if not Farm.moon_story.can_story_travel(Farm,route) or has_node("StoryExpeditionLayer"):
   return false
+ field_control.first_person.leave()
  var layer := CanvasLayer.new()
  layer.name = "StoryExpeditionLayer"
  layer.layer = 90

@@ -81,6 +81,8 @@ var view_toggle: Button
 var care_dock: PanelContainer
 var field_toggle: Button
 var control_hint: Label
+var field_walk_active := false
+var _walk_controls: Dictionary={}
 var side_tools: VBoxContainer
 var _hud_idle: float=0.0
 var _views_idle: float=0.0
@@ -581,7 +583,7 @@ func _modals() -> void:
  hv.add_theme_constant_override("separation",17)
  help_panel.add_child(hv)
  text(hv,"欢迎来到你的小小牧场",25)
- for line in ["B 打开开荒手账；在放样牌旁按 E 可查看工地。","小动物会自己散步、吃饭、喝水，夜深后休息。","点击动物可改名；奶牛挤奶、绵羊剪毛；成年猪兔育肥后可加工。","直接点击田里的杂草和小虫，逐个清理。","点击窝里的蛋收取；留蛋游玩约 8 分钟会尝试孵化。","宝宝跟着家长，累计在线约 2 小时长大，点击可看进度。","点击田畦，选择种子、浇水和收获。","点击皮卡打开车库，从货仓装车出售。载重和送达时间随改装变化。","滚轮靠近远离 · 中键平移 · 右键拖动调节视角。","F1 牧场 · F2 近看 · F3 农田 · F4 图鉴。","F5 林间 · F6 全景；图鉴里可查看异色手帐。","F7 实地操作 · WASD 移动 · Shift 快跑 · 空格跳跃。","靠近栅栏、农田或溪边后按 E，按屏幕提示互动。","鱼咬钩时左键提竿，按住左键加力，松开卸力。","近处左键播种、收割、抱起小动物 · 右键放下。","Ctrl 左键查看动物 · Shift 左键踢脚逗鸡。","F11 全屏 · F8 桌面小窗 · V 静赏 · Tab 隐藏界面 · P 暂停。"]:
+ for line in ["B 打开开荒手账；在放样牌旁按 E 可查看工地。","小动物会自己散步、吃饭、喝水，夜深后休息。","点击动物可改名；奶牛挤奶、绵羊剪毛；成年猪兔育肥后可加工。","直接点击田里的杂草和小虫，逐个清理。","点击窝里的蛋收取；留蛋游玩约 8 分钟会尝试孵化。","宝宝跟着家长，累计在线约 2 小时长大，点击可看进度。","点击田畦，选择种子、浇水和收获。","点击皮卡打开车库，从货仓装车出售。载重和送达时间随改装变化。","滚轮靠近远离 · 中键平移 · 右键拖动调节视角。","F1 牧场 · F2 近看 · F3 农田 · F4 图鉴。","F5 林间 · F6 全景；图鉴里可查看异色手帐。","F7 实地操作；步行时按 C 切换「芽芽漫步」，按 Esc 返回。","靠近栅栏、农田或溪边后按 E，按屏幕提示互动。","鱼咬钩时左键提竿，按住左键加力，松开卸力。","近处左键播种、收割、抱起小动物 · 右键放下。","Ctrl 左键查看动物 · Shift 左键踢脚逗鸡。","F11 全屏 · F8 桌面小窗 · V 静赏 · Tab 隐藏界面 · P 暂停。"]:
   text(hv,line,15)
  button(hv,"好，慢慢生活吧",close_modals,"leaf",Vector2(500,44))
  help_panel.hide()
@@ -782,13 +784,17 @@ func show_toast(value: String) -> void:
  if garage and garage.panel.visible:
   garage.notice(value)
   return
- var at_bottom: bool=is_instance_valid(buildings) and buildings.panel.visible
- toast.offset_top = -51 if at_bottom else -185
- toast.offset_bottom = -2 if at_bottom else -136
+ _position_toast()
  toast_label.text = value
  toast_timer = 4.0
  toast.show()
  toast.modulate.a = 1.0
+
+func _position_toast() -> void:
+ # Keep result feedback separate from the live first-person target.
+ var at_bottom: bool=is_instance_valid(buildings) and buildings.panel.visible
+ toast.offset_top = -94 if field_walk_active else (-51 if at_bottom else -185)
+ toast.offset_bottom = -45 if field_walk_active else (-2 if at_bottom else -136)
 
 func select_animal(id: int) -> void:
  selected_id = id
@@ -876,10 +882,29 @@ func toggle_settings() -> void:
   _modal_backdrop.show()
   _refresh_settings()
 
-func set_field_mode(active: bool) -> void:
+func set_field_mode(active: bool, first_person: bool=false) -> void:
+ # The pointer is reserved for looking; stop advertising clickable controls.
+ var walk:=active and first_person
+ if walk and not field_walk_active:
+  for button_group in [view_toggle,view_strip,management_toggle,care_dock,side_tools]:
+   _walk_controls[button_group]=button_group.visible
+   button_group.hide()
+ elif not walk and field_walk_active:
+  for button_group in _walk_controls:
+   button_group.visible=_walk_controls[button_group]
+  _walk_controls.clear()
+ field_walk_active=walk
+ _position_toast()
  field_toggle.text="返" if active else "走"
  field_toggle.tooltip_text="返回观景 · F7" if active else "实地操作 · F7"
- control_hint.text="WASD 移动 · 空格跳跃 · E 互动 · F11 全屏" if active else "F7 实地操作 · 滚轮缩放 · 中键平移 · 右键旋转"
+ control_hint.add_theme_color_override("font_outline_color",Color("263833ed"))
+ control_hint.add_theme_constant_override("outline_size",4 if field_walk_active else 0)
+ if field_walk_active:
+  control_hint.text="芽芽漫步 · 鼠标环顾 · E / 左键互动 · C / Esc 返回"
+ elif active:
+  control_hint.text="WASD 移动 · 空格跳跃 · E 互动 · C 芽芽漫步"
+ else:
+  control_hint.text="F7 实地操作 · 滚轮缩放 · 中键平移 · 右键旋转"
 
 func toggle_help() -> void:
  var show_now := not help_panel.visible

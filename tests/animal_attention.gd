@@ -104,6 +104,20 @@ func _run() -> void:
  a.end_field_action(a.position)
  a.react()
  check(not pose._relaxed(),"pet reaction")
+ var keep: Dictionary=a.data.duplicate(true)
+ var fixed:=a.transform
+ var before_target: Vector3=a.target
+ field.avatar.farm_gesture("pet",a.global_position,a)
+ pose._tick(.42)
+ check(pose._offset.length()>.08 and not pose.greeting,"a field stroke gets a separate head response")
+ check(a.data==keep and a.transform==fixed and a.target==before_target,"nuzzling cannot touch gameplay data or navigation")
+ pose._tick(.57)
+ check(pose._offset.is_zero_approx(),"the head settles after the stroke")
+ pose.nuzzle(field.global_position)
+ a.begin_field_action()
+ pose._tick(.12)
+ check(pose._touch_left==0. and pose._offset.is_zero_approx(),"being carried cancels the reaction")
+ a.end_field_action(a.position)
  # Two alert companions facing the same visitor should not greet in unison.
  var partners:=animals.filter(func(node):return node.data.type in ["cat","dog"])
  field.position=Vector3(-.85,.12,-5.82)
