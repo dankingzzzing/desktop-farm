@@ -3,7 +3,7 @@ extends Node
 const Mode=preload("res://scripts/creator_mode.gd")
 const Layout=preload("res://scripts/ranch_layout.gd")
 const DATA_NAMES:={"coins":"金币","feed":"牧草","seeds":"种子","day":"游戏日","minute":"当天分钟","weather":"当前天气","weather_mode":"天气模式","animals":"动物与亲密度","plots":"田畦与作物","inventory":"库存数量","inventory_lots":"库存批次与品质","tasks":"每日任务","progress_data":"全部经营与剧情进度","dish_mail":"料理委托","delivery":"运输单","kitchen_data":"当前烹饪","recipe_book":"菜谱图鉴","recipe_mastery":"菜谱熟练度","market_data":"行情与报纸","apiary_data":"蜂箱","food":"食槽总储量","water":"水槽总储量","pen_supplies":"栏舍补给","decorations":"庭院装饰","coat_samples":"毛色样本","gates":"栏门","discovered_crops":"作物图鉴","discovered_animals":"动物图鉴"}
-const PROGRESS_SECTIONS:={"moon_story":"月亮主线","valley_story":"溪谷复兴","orders":"邻里订单","fields":"田区升级","outposts":"外围牧场","smithy":"铸剑与装备","valley_lab":"实验室","fishing_gear":"钓鱼装备","fish_records":"鱼类图鉴","decor":"庭院摆放"}
+const PROGRESS_SECTIONS:={"moon_story":"月亮主线","valley_story":"溪谷复兴","orders":"邻里订单","fields":"田区升级","outposts":"外围牧场","smithy":"铸剑与装备","valley_lab":"实验室","fishing_gear":"钓鱼装备","fish_records":"鱼类图鉴","decor":"庭院摆放","yard":"道路与精修"}
 const WEATHER:=["sun","rain","auto"]
 const TAB_DATA:=2
 

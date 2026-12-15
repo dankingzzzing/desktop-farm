@@ -6,6 +6,7 @@ const HOUSE_SCALE := 1.05
 const MILL := Vector2(-25.5,-17.4)
 const WAREHOUSE := Vector2(12.0,-10.25)
 const PICKUP := Vector2(2.6,9.55)
+const COURTYARD_LAMPS := [Vector2(-1.8,10.8),Vector2(6.1,10.8),Vector2(7.8,8.7),Vector2(1.10,8.13)]
 const FORGE_CENTER := Vector2(12.25,14.45)
 const FORGE_DECK := Rect2(-3.30,-1.94,6.60,5.42)
 const FORGE_RAMP_HALF := 1.40

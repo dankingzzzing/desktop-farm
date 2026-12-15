@@ -236,7 +236,7 @@ func _water_distance(p: Vector2) -> float:return minf(minf(Layout.pond_distance(
 
 func tick(daylight: float,time: float,delta: float=0.0) -> void:
  for node in background_dynamic:
-  node.visible=world.background_land.visible and (node.name!="Windmill" or Farm.construction.built("mill"))
+  node.visible=world.background_land.visible and (node.name!="Windmill" or world.homestead.visual_level("mill")>0)
  var residents: Node=world.get_parent().get("residents")
  if residents:
   for actor in residents.get_children():

@@ -14,6 +14,7 @@ var _plant_instances: Array=[]
 var _soil_beds: Array[Node3D]=[]
 var _locked_land: Dictionary={}
 var _reservoirs: Array[Node3D]=[]
+var field_trim:=preload("res://scripts/field_trim.gd").new()
 var field_signs: Dictionary={}
 var _sections: Dictionary={}
 var _shown_plots:=-1
@@ -85,6 +86,12 @@ func _build_field_markers() -> void:
    world.model("field_weed",world.ground_position(centre+Vector2(-.20,.12)),1.6,index*.61,brush)
    world.model("rock_%d"%(index%3),world.ground_position(centre+Vector2(.32,-.11))-Vector3.UP*.075,.35,index*.39,brush)
 
+func preview_soil(count: int) -> void:
+ # Leave crops, access rights, and the number of tilled beds untouched.
+ for i in mini(Layout.STARTING_PLOTS,_soil_beds.size()):
+  _soil_beds[i].visible=i<count or world.homestead.plot_visible(i)
+ world.set_cultivated_count(maxi(count,_shown_plots))
+
 func _refresh_fields() -> void:
  var accessible: int=Farm.construction.field_count()+Farm.plots.size()-Layout.STARTING_PLOTS
  if _shown_plots!=accessible:
@@ -94,7 +101,9 @@ func _refresh_fields() -> void:
    _soil_beds[i].visible=i<_shown_plots
    beds[i].visible=i<_shown_plots
  for section in _reservoirs.size():
-  _reservoirs[section].visible=Farm.fields.level(section)>=2
+  var level: int=Farm.fields.level(section)
+  _reservoirs[section].visible=level>=2
+  field_trim.refresh(self,section,level,_shown_plots)
  for section in field_signs:
   var unlocked: bool=Farm.fields.is_open(section)
   _locked_land[section].visible=not unlocked

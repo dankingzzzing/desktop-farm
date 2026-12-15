@@ -32,6 +32,7 @@ var pickup=preload("res://scripts/pickup_service.gd").new()
 var moon_story=preload("res://scripts/moon_story.gd").new()
 var smithy=preload("res://scripts/forge_progress.gd").new()
 var journey=preload("res://scripts/ranch_journey.gd").new()
+var yard=preload("res://scripts/farm_yard.gd").new()
 const Coats=preload("res://scripts/coat_catalog.gd")
 
 const CATALOG := {
@@ -392,6 +393,7 @@ func new_farm(announce: bool=true) -> void:
  elements.setup(self)
  outposts.setup(self)
  journey.setup(self)
+ yard.setup(self)
  campaign.setup(self)
  moon_story.setup(self)
  smithy.setup(self)
@@ -446,6 +448,7 @@ func advance(delta: float,tick_kitchen: bool=true) -> void:
  if journey.farm!=self:journey.setup(self)
  if market.farm!=self:market.setup(self)
  active_seconds+=delta
+ yard.nursery.tick()
  construction.tick(delta)
  minute += delta * 0.65
  if minute >= 1440.0:
@@ -846,6 +849,7 @@ func habitat_capacity(type:String) -> int:
  return construction.habitat_capacity(type,normal)
 
 func buy_supply(kind: String) -> void:
+ if kind not in ["seed","feed"]:return
  var price: int = 18 if kind == "feed" else 12
  if coins < price:
   message.emit("金币不够了，仓库里的收获可以出售")
@@ -853,6 +857,12 @@ func buy_supply(kind: String) -> void:
  coins -= price
  if kind == "feed":feed += 60
  else:seeds += 12
+ if not save_game():
+  if kind=="feed":feed-=60
+  else:seeds-=12
+  coins+=price
+  message.emit("补给未保存，金币已退回")
+  return
  message.emit("补给已送到仓库")
  changed.emit()
 
@@ -876,13 +886,18 @@ func sell() -> int:
  return value
 
 func buy_decoration(key: String) -> void:
- if decorations.get(key,false):return
+ if key not in ["lanterns","garden"] or decorations.get(key,false):return
  var price := 90 if key == "lanterns" else 65
  if coins < price:
   message.emit("再攒 %d 金币就能带回家了" % (price - coins))
   return
  coins -= price
  decorations[key] = true
+ if not save_game():
+  decorations[key]=false
+  coins+=price
+  message.emit("装饰未保存，金币已退回")
+  return
  message.emit("新的小装饰已经摆好了")
  changed.emit()
 
@@ -1036,6 +1051,8 @@ func load_game(simulate_offline: bool=true,allow_backup: bool=true) -> bool:
   outposts.setup(self)
   _sync_supplies()
   journey.setup(self)
+  yard.setup(self)
+  if simulate_offline and not test_mode:yard.nursery.resume_after(elapsed)
   lots.setup(self);cultivation.setup(self)
   market.setup(self)
   return true

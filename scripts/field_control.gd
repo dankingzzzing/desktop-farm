@@ -366,6 +366,7 @@ func step(axis: Vector2,delta: float,sprint: bool=false) -> void:
  # Walking translates the camera; only a camera control changes its compass.
  var direction:=Vector2(axis.x,-axis.y).rotated(-deg_to_rad(game._camera_yaw))
  var wanted:=direction.limit_length()*(4.22 if sprint else 2.48)
+ if Farm.yard.cells.has(Farm.yard.cell(old)):wanted*=1.15
  # Integrate the acceleration ramp, including the partial frame when it ends.
  var dt:=minf(.05,delta)
  var previous:=velocity
@@ -418,6 +419,10 @@ func _nearest_interaction() -> Dictionary:
   return {"kind":"forge","point":world.forge_workshop.interaction_point(),"label":"使用铸剑工位"}
  var best: Dictionary={}
  var score:=INF
+ var house: Node3D=game.decorating.greenhouse
+ if is_instance_valid(house) and can_reach(house.position,2.35):
+  score=_rank(house.position)-.28
+  best={"kind":"flowers","point":house.position+Vector3.UP,"label":"收花" if Farm.yard.nursery.phase()==3 else "照看花房"}
  if is_instance_valid(story_pickup) and story_pickup.visible and Farm.delivery.is_empty() and can_reach(story_pickup.position,2.06):
   best={"kind":"garage","point":story_pickup.position+Vector3.UP*.82,"label":"打开运货车库"}
   score=_rank(story_pickup.position)-.24
@@ -578,6 +583,7 @@ func interact(pet_only: bool=false) -> void:
     _play("work")
     avatar.farm_gesture("gather",item.point)
   "field_sign":game.hud.field_ui.open_fields(item["id"])
+  "flowers":game.building_editor.open_yard(4)
   "outpost_sign":game.hud.outpost_ui.open(item["id"])
   "construction":game.hud.buildings.open(item["id"])
   "material":_gather_material(item["id"])
@@ -668,6 +674,10 @@ func click(screen: Vector2,alternate: bool=false,inspect: bool=false) -> void:
   if actor.field_handled:continue
   var hit:=_ray_depth(origin,direction,actor.position+Vector3.UP*actor.height*.49,maxf(actor.radius,.17))
   if hit<depth:depth=hit;animal=actor
+ if game.decorating.flower_hit(origin,direction,depth):
+  if can_reach(game.decorating.greenhouse.position,2.35):game.building_editor.open_yard(4)
+  else:_far()
+  return
  var work: Dictionary=world.homestead.hit(origin,direction,depth)
  if not work.is_empty():
   if not can_reach(work["point"]):_far();return

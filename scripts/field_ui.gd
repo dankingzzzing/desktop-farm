@@ -266,7 +266,7 @@ func _refresh_upgrades(level: int) -> void:
   var supplies:=PackedStringArray()
   for key in spec.cargo:
    supplies.append("%s %d / %d"%[Farm.PRODUCTS[key].name,mini(Farm.inventory.get(key,0),spec.cargo[key]),spec.cargo[key]])
-  var next: String=spec.effect if level!=2 else "任选一项专精，从下一轮播种生效。"
+  var next: String=spec.effect if level!=2 else "金星牌为精品，果实牌为育种。任选一项，从下一轮播种生效。"
   if not supplies.is_empty():next+="  所需材料 · "+"、".join(supplies)
   hint+="\n"+next if not hint.is_empty() else next
  field_upgrade_hint.text=hint

@@ -3,6 +3,7 @@ render_mode diffuse_lambert_wrap,specular_disabled;
 varying vec3 local;
 uniform float moisture=1.0;
 uniform float bed_seed=0.0;
+uniform bool enriched=false;
 float hash21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float noise21(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(hash21(i),hash21(i+vec2(1,0)),f.x),mix(hash21(i+vec2(0,1)),hash21(i+vec2(1,1)),f.x),f.y);}
 void vertex(){local=VERTEX;}
@@ -19,6 +20,10 @@ void fragment(){
  colour*=1.0-furrow*.10;
  colour*=.85+loam*.25+crumbs*.09;
  colour=mix(colour,colour*1.12,shoulder*.46);
+ if(enriched){
+  colour*=vec3(.74,.68,.72);
+  colour+=vec3(.077,.062,.039)*smoothstep(.68,.85,crumbs)*smoothstep(.03,.11,local.y);
+ }
  ALBEDO=colour+vec3(.015,.009,.004)*smoothstep(.60,.83,grains);
  float height=loam*.005+crumbs*.0025+grains*.0008;
  vec3 dp1=dFdx(VERTEX),dp2=dFdy(VERTEX);

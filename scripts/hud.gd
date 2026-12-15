@@ -155,6 +155,7 @@ func build() -> void:
  ranches.name="OpenOutpostManagement"
  var move_buildings:=button(management,"移动建筑",func():get_parent().building_editor.open(),"app",Vector2(190,44))
  move_buildings.name="OpenBuildingEditor"
+ button(management,"庭院工坊",func():get_parent().building_editor.open_yard(),"leaf",Vector2(190,44)).name="OpenGardenStudio"
  buildings=preload("res://scripts/homestead_ui.gd").new();add_child(buildings);buildings.build(self)
  button(management,"开荒手账",func():buildings.open(),"leaf",Vector2(190,42)).name="OpenHomesteadJournal"
  garage=preload("res://scripts/pickup_garage.gd").new();add_child(garage);garage.build(self)
@@ -580,9 +581,10 @@ func _modals() -> void:
  help_panel.offset_top = -240
  help_panel.offset_bottom = 240
  var hv := VBoxContainer.new()
- hv.add_theme_constant_override("separation",17)
+ hv.add_theme_constant_override("separation",15)
  help_panel.add_child(hv)
  text(hv,"欢迎来到你的小小牧场",25)
+ text(hv,"G 庭院工坊 · 铺路、摆设、花房与精修。F9 可搬迁建筑。",15)
  for line in ["B 打开开荒手账；在放样牌旁按 E 可查看工地。","小动物会自己散步、吃饭、喝水，夜深后休息。","点击动物可改名；奶牛挤奶、绵羊剪毛；成年猪兔育肥后可加工。","直接点击田里的杂草和小虫，逐个清理。","点击窝里的蛋收取；留蛋游玩约 8 分钟会尝试孵化。","宝宝跟着家长，累计在线约 2 小时长大，点击可看进度。","点击田畦，选择种子、浇水和收获。","点击皮卡打开车库，从货仓装车出售。载重和送达时间随改装变化。","滚轮靠近远离 · 中键平移 · 右键拖动调节视角。","F1 牧场 · F2 近看 · F3 农田 · F4 图鉴。","F5 林间 · F6 全景；图鉴里可查看异色手帐。","F7 实地操作；步行时按 C 切换「芽芽漫步」，按 Esc 返回。","靠近栅栏、农田或溪边后按 E，按屏幕提示互动。","鱼咬钩时左键提竿，按住左键加力，松开卸力。","近处左键播种、收割、抱起小动物 · 右键放下。","Ctrl 左键查看动物 · Shift 左键踢脚逗鸡。","F11 全屏 · F8 桌面小窗 · V 静赏 · Tab 隐藏界面 · P 暂停。"]:
   text(hv,line,15)
  button(hv,"好，慢慢生活吧",close_modals,"leaf",Vector2(500,44))
@@ -642,6 +644,7 @@ func _refresh_shop() -> void:
   _supply_row("蔬菜种子","菜园与幻想作物共用，12 颗",12,func():Farm.buy_supply("seed"),"seed")
   _supply_row("晚风小夜灯","门前添上四盏暖灯，夜晚自动亮起",90,func():Farm.buy_decoration("lanterns"),"moon",Farm.decorations["lanterns"])
   _supply_row("门前小花境","让回家的小路开满雏菊",65,func():Farm.buy_decoration("garden"),"leaf",Farm.decorations["garden"])
+  button(shop_body,"庭院工坊   ·   试摆装饰、铺路、建花房",func():get_parent().building_editor.open_yard(1),"leaf",Vector2(710,42))
  else:
   var count:=0
   var grid:=GridContainer.new();grid.columns=3
@@ -819,6 +822,7 @@ func refresh() -> void:
  ready_label.text = "%d 份小确幸可以收获" % Farm.ready_count() if Farm.ready_count() > 0 else "食槽 %d%%  ·  清水 %d%%" % [Farm.food,Farm.water]
  var warning:=Farm.supply_warning()
  if warning!="":ready_label.text=warning
+ elif Farm.yard.nursery.phase()==3:ready_label.text="花房已开花  ·  按 G 收花"
  if watching():_sync_watch(warning)
  pause_button.icon = load("res://assets/ui/play.svg" if Farm.paused else "res://assets/ui/pause.svg")
  if selected_id >= 0:

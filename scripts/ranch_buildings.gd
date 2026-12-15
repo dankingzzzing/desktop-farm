@@ -83,6 +83,7 @@ func prepare_obstacles() -> void:
   sites[id].parts=parts
   sites[id].foundation_rect=support
  _obstacles.assign(_fixed_clearance)
+ for p in Layout.COURTYARD_LAMPS:_obstacles.append(_circle_box(p,.17))
  for id in ["companions","meadow"]:
   _obstacles.append(Layout.ZONES[id].rect)
  var meadow: Dictionary=Layout.SHELTERS.meadow
@@ -109,6 +110,28 @@ func clearance_rects() -> Array[Rect2]:
  var result:=_fixed_clearance.duplicate()
  for entry in _owned_clearance:result.append(translated_rect(entry.id,entry.rect))
  return result
+
+func yard_space(p: Vector2,radius: float,road: bool) -> String:
+ if not p.is_finite() or not Wilds.contains(p):return "已超出陆地"
+ if Wilds.in_lake_margin(p,radius+.3) or Layout.pond_distance(p)<radius+.1 or Stream.sample(p).x<radius+.2 or Stream.inlet_distance(p)<radius+.2:
+  return "请离水岸远一些"
+ var area:=_circle_box(p,radius)
+ var low:=INF
+ var high:=-INF
+ for corner in [area.position,area.end,Vector2(area.position.x,area.end.y),Vector2(area.end.x,area.position.y)]:
+  if not Wilds.contains(corner):return "请留在陆地内"
+  var y: float=world.walk_height_at(corner.x,corner.y)
+  low=minf(low,y)
+  high=maxf(high,y)
+ if high-low>(.25 if road else .18):return "坡度太大"
+ for id in sites:
+  if area.intersects(translated_rect(id,sites[id].foundation_rect)):return "与%s重叠"%sites[id].title
+ for obstacle in _obstacles:
+  if obstacle.intersects(area):return "这里有树石或固定设施"
+ for row in _owned_clearance:
+  if translated_rect(row.id,row.rect).intersects(area):return "请给设施留出空位"
+ if not road and Farm.yard.overlaps(area):return "请给小路留出空间"
+ return ""
 
 func _valid_saved_offset(value: Variant) -> Vector3:
  if not value is Array or value.size()!=3:return Vector3.ZERO
@@ -156,6 +179,7 @@ func check(id: String,target: Vector2,residents: Node3D=null) -> Dictionary:
   var radius: float=Farm.journey.DECOR[row.key].radius
   area=area.merge(_circle_box(Vector2(row.x,row.z),radius))
  var moving: Array[Rect2]=[]
+ if Farm.yard.overlaps(area):return {"error":"与自铺道路重叠，请先收起路面"}
  for part in sites[id].parts:moving.append(Rect2(part.position+target,part.size).grow(CLEARANCE))
  for index in decor.carried:
   var row: Dictionary=decor.rows[index]
@@ -247,7 +271,8 @@ func commit(id: String,target: Vector2,game: Node3D) -> Dictionary:
  game.roof_visibility.relocate(id,delta)
  if Rect2(preload("res://scripts/duck_waterways.gd").BOUNDS).intersects(source.merge(footprint(id))):world.duck_waterways.grids.clear()
  preload("res://scripts/companion_adventures.gd").invalidate_layout(world)
- if decor.carried.is_empty():game.decorating.refresh_navigation()
+ game.decorating.refresh_navigation()
+ game.decorating.rebuild_roads(true)
  Farm.changed.emit()
  return result
 

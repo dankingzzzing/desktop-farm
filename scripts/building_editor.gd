@@ -9,6 +9,7 @@ const Blueprint=preload("res://shaders/building_blueprint.gdshader")
 var game: Node3D
 var layout: RefCounted
 var toolbar: PanelContainer
+var yard: PanelContainer
 var choices: OptionButton
 var status: Label
 var apply_button: Button
@@ -30,6 +31,7 @@ var _was_paused:=false
 var _was_field:=false
 var _was_desktop:=false
 var _hud_visible:=true
+var _saved_view: Dictionary={}
 
 func setup(host: Node3D) -> void:
  game=host
@@ -63,6 +65,7 @@ func setup(host: Node3D) -> void:
  title_row.add_child(choices)
  var locate: Button=hud.button(title_row,"定位",_locate_selected,"",Vector2(72,41))
  locate.name="FocusBuilding"
+ hud.button(title_row,"庭院  G",open_yard,"leaf",Vector2(117,41)).name="OpenGardenStudio"
  var close_button: Button=hud.button(title_row,"退出",close,"",Vector2(72,41))
  close_button.name="CloseBuildingEditor"
  hud.text(rows,"长按拖动后松手放置 · 点选后用 WASD 移动 · 滚轮缩放 · 中键平移",16)
@@ -80,7 +83,17 @@ func setup(host: Node3D) -> void:
  _shape=ShaderMaterial.new();_shape.shader=Blueprint
  _ground=_shape.duplicate();_ground.set_shader_parameter("footprint",true)
  toolbar.hide()
+ yard=preload("res://scripts/yard_editor.gd").new()
+ add_child(yard)
+ yard.setup(self)
  game.get_window().focus_exited.connect(_cancel_drag)
+
+func open_yard(tab: int=0,item: String="") -> void:
+ if not active:open()
+ if active:yard.start(tab,item)
+
+func open_decor(item: String) -> void:
+ open_yard(1,item)
 
 func toggle() -> void:
  if active:close()
@@ -88,7 +101,6 @@ func toggle() -> void:
 
 func open() -> void:
  if active or not game._world_ready or (game.intro and game.intro.active):return
- game.decorating.cancel()
  game.hud.close_modals()
  _was_desktop=game.desktop_mode
  _was_field=game.field_control.active
@@ -96,6 +108,7 @@ func open() -> void:
  _hud_visible=game.hud.root.visible
  if _was_desktop:game.toggle_desktop()
  if _was_field:game.toggle_field_mode()
+ _saved_view={"target":game._camera_target,"pan":game._pan,"size":game._camera_size,"pitch":game._camera_pitch,"yaw":game._camera_yaw,"mode":game._view_mode}
  game._select(null)
  game.hud.root.hide()
  Farm.paused=true
@@ -111,6 +124,7 @@ func open() -> void:
 
 func close() -> void:
  if not active:return
+ yard.stop()
  active=false
  _held=false
  _dragging=false
@@ -118,6 +132,13 @@ func close() -> void:
  toolbar.hide()
  game.hud.root.visible=_hud_visible
  Farm.paused=_was_paused
+ game._camera_target=_saved_view.target
+ game._pan=_saved_view.pan
+ game._camera_size=_saved_view.size
+ game._camera_pitch=_saved_view.pitch
+ game._camera_yaw=_saved_view.yaw
+ game._view_mode=_saved_view.mode
+ game._update_camera()
  if _was_desktop:game.toggle_desktop()
  if _was_field:game.toggle_field_mode()
  game.hud.refresh()
@@ -306,6 +327,9 @@ func _process(delta: float) -> void:
  _drag_to(_pointer)
 
 func press(screen: Vector2) -> void:
+ if yard.visible:
+  yard.press(screen)
+  return
  _grab=_cursor_ground(screen)
  if not _grab.is_finite():return
  var on_preview:=false
@@ -321,6 +345,7 @@ func press(screen: Vector2) -> void:
  _dragging=false
 
 func captured_mouse(event: InputEvent) -> bool:
+ if yard.visible:return yard.capture(event)
  if not _held:return false
  if event is InputEventMouseMotion:
   _pointer=event.position
@@ -342,9 +367,13 @@ func captured_mouse(event: InputEvent) -> bool:
  return false
 
 func handle_key(event: InputEventKey) -> bool:
+ if yard.visible:return yard.key_event(event)
  if choices.get_popup().visible:return false
  if not event.pressed:return true
  var key:=event.physical_keycode if event.physical_keycode!=0 else event.keycode
+ if key==KEY_G and not event.echo:
+  open_yard()
+  return true
  if key in [KEY_F9,KEY_ESCAPE,KEY_ENTER,KEY_KP_ENTER,KEY_F11]:
   if event.echo:return true
   match key:

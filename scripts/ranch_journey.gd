@@ -1,16 +1,26 @@
 extends RefCounted
 
+const Nursery=preload("res://scripts/flower_house.gd")
+
 const THRESHOLDS:=[0,45,120,240,420,680]
 const DECOR:={
  "flowers":{"name":"一簇野花","asset":"woodland_flowers","price":18,"level":1,"scale":.65,"radius":.45},
  "crate":{"name":"收获木箱","asset":"farm_crate","price":28,"level":2,"scale":.75,"radius":.52},
  "bench":{"name":"午后长椅","asset":"bench","price":65,"level":3,"scale":.85,"radius":1.0},
- "cart":{"name":"向日葵小推车","asset":"garden_cart","price":90,"level":4,"scale":.80,"radius":.95},
- "barrel":{"name":"橡木小桶","asset":"ranch_barrel","price":35,"level":2,"scale":.70,"radius":.48}
+ "cart":{"name":"向日葵小推车","asset":"garden_cart","price":90,"level":4,"scale":.80,"radius":1.25},
+ "barrel":{"name":"橡木小桶","asset":"ranch_barrel","price":35,"level":2,"scale":.70,"radius":.48},
+ "fern":{"name":"溪边蕨丛","asset":"woodland_fern","price":12,"level":1,"scale":.83,"radius":.32},
+ "lamp":{"name":"暖光庭灯","asset":"night_lantern","price":32,"level":1,"scale":1.35,"radius":.26},
+ "mushrooms":{"name":"蘑菇家族","asset":"forest_mushrooms","price":22,"level":2,"scale":1.1,"radius":.34},
+ "wood":{"name":"冬日柴堆","asset":"firewood_stack","price":34,"level":2,"scale":.78,"radius":.57},
+ "watch":{"name":"守田稻草人","asset":"farm_scarecrow","price":56,"level":3,"scale":.82,"radius":.55},
+ "tree":{"name":"红果苹果树","asset":"orchard_apple_tree","price":126,"level":4,"scale":.78,"radius":1.10},
+ "herbs":{"name":"香草小盆","asset":"kitchen_herbs","price":20,"level":1,"scale":1.1,"radius":.49},
+ "garland":{"name":"蔷薇花车","price":85,"level":1,"blooms":4,"radius":.82},
+ "fountain":{"name":"鸢尾喷泉","price":185,"level":1,"blooms":14,"radius":.94},
+ "glasshouse":{"name":"育苗花房","price":Nursery.COSTS[0],"level":1,"radius":1.36}
 }
-const AREAS:=[Rect2(8.8,-16.5,7.0,3.1),Rect2(8.5,8.55,6.8,1.45),Rect2(-1.9,-16.7,8.0,3.0)]
 var farm: Node
-var placement_check: Callable
 
 func setup(owner_farm: Node) -> void:
  farm=owner_farm
@@ -33,7 +43,7 @@ func award(amount: int,notify: bool=true) -> String:
  if level()>before:
   var names: Array[String]=[]
   for key in DECOR:
-   if DECOR[key]["level"]>before and DECOR[key]["level"]<=level():names.append(DECOR[key]["name"])
+   if DECOR[key]["level"]>before and DECOR[key]["level"]<=level() and not DECOR[key].has("blooms"):names.append(DECOR[key]["name"])
   farm.seeds+=2*(level()-before)
   var text: String="牧场 Lv.%d · 种子 +%d%s"%[level(),2*(level()-before)," · 解锁"+"、".join(names) if not names.is_empty() else ""]
   if notify:farm.message.emit(text)
@@ -134,28 +144,65 @@ func delivered(payload: Dictionary) -> String:
    return award(int(payload["order_xp"]),false)
  return ""
 
-func placeable(key: String,p: Vector2,ignore_id: int=-1) -> bool:
- if not DECOR.has(key):return false
- var radius: float=DECOR[key]["radius"]
- var within =false
- for area in AREAS:
-  if area.grow(-minf(radius,.48)).has_point(p):within=true
- if not within:return false
- for row in farm.progress_data.get("decor",[]):
-  if int(row["id"])==ignore_id:continue
-  if p.distance_to(Vector2(row["x"],row["z"]))<radius+float(DECOR[row["key"]]["radius"])+.14:return false
- return not placement_check.is_valid() or placement_check.call(key,p)
+func placement_reason(key: String,p: Vector2,ignore_id: int=-1) -> String:
+ if not DECOR.has(key) or not farm.yard.check_space.is_valid():return "请选择装饰"
+ var spec: Dictionary=DECOR[key]
+ var rows: Array=farm.progress_data.decor
+ if ignore_id<0:
+  if key=="glasshouse" and not farm.yard.nursery.parcel().is_empty():return "已有花房，可以免费挪动"
+  if int(spec.get("blooms",0))>farm.yard.nursery.total():return "在花房累计收获 %d 束花后解锁"%spec.blooms
+  if rows.size()>=farm.yard.MAX_DECOR:return "最多摆放 %d 件装饰"%farm.yard.MAX_DECOR
+  if level()<spec.level:return "牧场 Lv.%d 解锁"%spec.level
+  if farm.coins<spec.price:return "还差 %d 金币"%(spec.price-farm.coins)
+ for row in rows:
+  if int(row.id)==ignore_id:continue
+  if p.distance_to(Vector2(row.x,row.z))<spec.radius+DECOR[row.key].radius+.08:return "和其他装饰太近"
+ return farm.yard.check_space.call(p,spec.radius,false)
 
-func place(key: String,p: Vector2,yaw: float=0.) -> bool:
- if not DECOR.has(key) or farm.paused or level()<int(DECOR[key]["level"]) or farm.coins<int(DECOR[key]["price"]) or farm.progress_data["decor"].size()>=24 or not placeable(key,p):return false
- farm.coins-=int(DECOR[key]["price"])
- var rows: Array=farm.progress_data["decor"];rows.append({"id":int(farm.progress_data["next_decor"]),"key":key,"x":p.x,"z":p.y,"yaw":yaw});farm.progress_data["next_decor"]=int(farm.progress_data["next_decor"])+1
- farm.changed.emit();farm.save_game();farm.message.emit("摆好了 · "+DECOR[key]["name"]);return true
+func place(key: String,p: Vector2,yaw: float=0.,move_id: int=-1) -> bool:
+ if not is_finite(yaw) or placement_reason(key,p,move_id)!="":return false
+ var d: Dictionary=farm.progress_data
+ var rows: Array=d.decor
+ var id: int=d.next_decor if move_id<0 else move_id
+ var fresh: Dictionary={"id":id,"key":key,"x":p.x,"z":p.y,"yaw":yaw}
+ var index: int=rows.size()
+ var prev: Dictionary={}
+ if move_id>=0:
+  index=rows.find_custom(func(row):return row.id==move_id and row.key==key)
+  if index<0:return false
+  prev=rows[index]
+  rows[index]=fresh
+ else:
+  farm.coins-=DECOR[key].price
+  rows.append(fresh)
+  d.next_decor=id+1
+ if not farm.save_game():
+  if move_id>=0:rows[index]=prev
+  else:
+   rows.pop_back()
+   d.next_decor=id
+   farm.coins+=DECOR[key].price
+  farm.message.emit("布置未保存，已保留原样和金币")
+  return false
+ farm.changed.emit()
+ return true
 
 func remove_decor(id: int) -> bool:
  var rows: Array=farm.progress_data["decor"]
  for i in rows.size():
   if int(rows[i]["id"])==id:
-   var price =int(DECOR[rows[i]["key"]]["price"]);rows.remove_at(i);farm.coins+=price
-   farm.changed.emit();farm.save_game();farm.message.emit("已收起装饰 · 退回 %d 金币"%price);return true
+   if rows[i].key=="glasshouse" and farm.yard.nursery.state().flower!="":
+    farm.message.emit("收花后才能收起花房，培育时可以免费挪动")
+    return false
+   var row: Dictionary=rows.pop_at(i)
+   var price: int=DECOR[row.key].price
+   farm.coins+=price
+   if not farm.save_game():
+    rows.insert(i,row)
+    farm.coins-=price
+    farm.message.emit("收起未保存，装饰仍在原位")
+    return false
+   farm.changed.emit()
+   farm.message.emit("已收起装饰 · 退回 %d 金币"%price)
+   return true
  return false

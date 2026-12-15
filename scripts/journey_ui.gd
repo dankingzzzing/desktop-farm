@@ -109,15 +109,16 @@ func _growth() -> void:
  for level in range(1,7):
   var names: Array[String]=[]
   for key in Farm.journey.DECOR:
-   if Farm.journey.DECOR[key]["level"]==level:names.append(Farm.journey.DECOR[key]["name"])
+   if Farm.journey.DECOR[key]["level"]==level and not Farm.journey.DECOR[key].has("blooms"):names.append(Farm.journey.DECOR[key]["name"])
   hud.text(content,"Lv.%d · %d 经验 · %s"%[level,Farm.journey.THRESHOLDS[level-1],"、".join(names) if not names.is_empty() else "牧场成长纪念"],16,hud.INK if level<=Farm.journey.level() else hud.MUTED)
 
 func _decor() -> void:
  hud.text(content,"把牧场慢慢布置成喜欢的样子",22)
- hud.text(content,"选择装饰后，在果园后侧、林间空地或农田南侧的绿色区域点击摆放。",14)
- hud.text(content,"R 旋转 · 右键 / Esc 取消 · 摆好后才能扣款；收起全额退回金币。",13,hud.MUTED)
+ hud.text(content,"按 G 打开庭院工坊。选择摆件后点空地放置，蓝色可放，红色表示冲突。",14)
+ hud.text(content,"R 旋转 · 右键 / Esc 取消 · 确认后扣款，挪动免费，收起退回金币。",13,hud.MUTED)
  for key in Farm.journey.DECOR:
   var spec: Dictionary=Farm.journey.DECOR[key]
+  if spec.has("blooms") or key=="glasshouse":continue
   var row =HBoxContainer.new();row.add_theme_constant_override("separation",14);content.add_child(row)
   hud.icon(row,"leaf" if key=="flowers" else "warehouse",36)
   var text: Label=hud.text(row,"%s · %d 金币 · Lv.%d"%[spec["name"],spec["price"],spec["level"]],17);text.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -125,4 +126,6 @@ func _decor() -> void:
  if not Farm.progress_data["decor"].is_empty():
   hud.text(content,"已经摆好的小角落",18)
   for placed in Farm.progress_data["decor"]:
-   hud.button(content,"收起 %s #%d · 全额退回金币"%[Farm.journey.DECOR[placed["key"]]["name"],placed["id"]],func():Farm.journey.remove_decor(int(placed["id"])),"basket",Vector2(820,38))
+   var spec: Dictionary=Farm.journey.DECOR[placed.key]
+   var refund: String="退回地基费 %d 金币"%spec.price if placed.key=="glasshouse" else "退回 %d 金币"%spec.price
+   hud.button(content,"收起 %s #%d · %s"%[spec.name,placed.id,refund],func():Farm.journey.remove_decor(int(placed.id)),"basket",Vector2(820,38))

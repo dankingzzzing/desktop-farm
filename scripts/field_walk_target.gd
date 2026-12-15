@@ -109,6 +109,12 @@ func _plots() -> void:
 
 func _work() -> void:
  var field_game: Node3D=field.game
+ var yard: Node=field_game.decorating
+ var depth: float=yard.flower_depth(_eye,_ray)
+ if depth<_closest:
+  var house: Node3D=yard.greenhouse
+  _offer({"kind":"flowers","id":house.get_instance_id(),"point":house.position+Vector3.UP*.8,
+   "reach":2.35,"label":"收花" if Farm.yard.nursery.phase()==3 else "照看花房"},depth)
  for id in world.homestead.interaction_ids:
   if not field.can_reach(world.homestead.point(id),1.47):continue
   var item: Dictionary=world.homestead.interaction(id)

@@ -129,7 +129,7 @@ func _ready() -> void:
  Farm.delivery_completed.connect(harvest_fx.payment)
  decorating=preload("res://scripts/ranch_decorating.gd").new();add_child(decorating);decorating.setup(self)
  building_editor=preload("res://scripts/building_editor.gd").new();add_child(building_editor);building_editor.setup(self)
- hud.journal_ui.placement_requested.connect(decorating.start)
+ hud.journal_ui.placement_requested.connect(building_editor.open_decor)
  action_feedback=preload("res://scripts/farm_action_feedback.gd").new();add_child(action_feedback);action_feedback.setup(self)
  Farm.farm_action.connect(action_feedback.launch)
  Farm.changed.connect(_state_changed)
@@ -149,7 +149,7 @@ func _ready() -> void:
  await get_tree().process_frame
  if creator_reload:hud.show_toast("创建者数据已保存并加载。")
  elif Farm.offline_report != "":hud.show_toast(Farm.offline_report)
- elif not Farm.construction.built("house"):hud.show_toast("从三畦小田开荒。按 B 打开建造手账。")
+ elif not Farm.construction.built("house"):hud.show_toast("从三畦小田开荒。按 B 建房，按 G 布置庭院。")
  elif Farm.moon_story.stage(Farm)==Farm.moon_story.Stage.LETTER:hud.show_toast("信箱里有一封月亮寄来的信。")
  elif not Farm.tasks["reward"]:hud.show_toast("欢迎回家。先添点牧草，再收下今天的小礼物吧")
 
@@ -472,7 +472,6 @@ func _input(event: InputEvent) -> void:
    hud.kitchen_ui.steps.handle_key(event)
    get_viewport().set_input_as_handled()
   return
- if decorating and decorating.handle(event):get_viewport().set_input_as_handled();return
  if intro and intro.active:return
  if get_viewport().gui_get_focus_owner() is LineEdit:return
  if fishing.stage!=fishing.Stage.IDLE:
@@ -504,7 +503,7 @@ func _input(event: InputEvent) -> void:
   get_viewport().set_input_as_handled()
   return
  if event is InputEventKey and event.pressed and not event.echo:
-  if walk.active and event.keycode in [KEY_B,KEY_F4,KEY_F9,KEY_F10,KEY_P]:
+  if walk.active and event.keycode in [KEY_B,KEY_G,KEY_F4,KEY_F9,KEY_F10,KEY_P]:
    walk.leave()
   match event.keycode:
    KEY_C:
@@ -519,6 +518,9 @@ func _input(event: InputEvent) -> void:
    KEY_F7:toggle_field_mode();get_viewport().set_input_as_handled()
    KEY_F8:toggle_desktop();get_viewport().set_input_as_handled()
    KEY_F9:building_editor.open();get_viewport().set_input_as_handled()
+   KEY_G:
+    if not hud.modal_open():building_editor.open_yard(4 if Farm.yard.nursery.phase()==3 else 0)
+    get_viewport().set_input_as_handled()
    KEY_ESCAPE:
     if field_control.active and field_control.resource_work.active():field_control.resource_work.cancel()
     elif walk.active:
@@ -597,7 +599,7 @@ func _unhandled_input(event: InputEvent) -> void:
  if forge_station.active:
   forge_station.click_bench(event)
   return
- if fishing.stage!=fishing.Stage.IDLE or hud.modal_open() or decorating and decorating.active or intro and intro.active:return
+ if fishing.stage!=fishing.Stage.IDLE or hud.modal_open() or intro and intro.active:return
  if event is InputEventMouseButton and event.pressed:
   match event.button_index:
    MOUSE_BUTTON_WHEEL_UP:zoom(-1.2)
@@ -619,7 +621,7 @@ func _unhandled_input(event: InputEvent) -> void:
   # +/-7 m offset per preset.
   _clamp_pan()
   _camera_dirty=true
- if event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+ if not decorating.active and event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
   _camera_yaw=wrapf(_camera_yaw-event.relative.x*.20,-180.,180.)
   _camera_pitch = clampf(_camera_pitch+event.relative.y*.12,14.0,65.0)
   _camera_dirty=true
@@ -652,6 +654,9 @@ func _pick_observation(screen: Vector2) -> void:
  var egg: Dictionary=world.nests.hit(origin,direction)
  if not egg.is_empty() and float(egg["distance"])<nearest:
   Farm.collect_nest(egg["type"]);_select(null);return
+ if decorating.flower_hit(origin,direction,nearest):
+  building_editor.open_yard(4)
+  return
  var build_target: Dictionary=world.homestead.hit(origin,direction,nearest)
  if not build_target.is_empty():
   _select(null)

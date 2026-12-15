@@ -66,6 +66,7 @@ func build(owner_ui: CanvasLayer) -> void:
  flow.add_child(head)
  var heading: Label=hud.text(head,"开荒手账",32,INK)
  heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ hud.button(head,"庭院精修",func():hud.get_parent().building_editor.open_yard(2,selected),"leaf",Vector2(139,42)).name="OpenYardFinish"
  route_toggle=hud.button(head,"升级路线",_toggle_route,"",Vector2(136,42))
  route_toggle.name="ToggleUpgradeRoute"
  route_toggle.tooltip_text="按目标等级查看前置工程与材料预算，不会自动开工。"

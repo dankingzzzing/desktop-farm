@@ -1863,7 +1863,7 @@ func _decorations() -> void:
  var lamps := Node3D.new()
  lamps.name = "EveningLanterns"
  add_child(lamps)
- for p in [Vector2(-1.8,10.8),Vector2(6.1,10.8),Vector2(7.8,8.7)]:
+ for p in Layout.COURTYARD_LAMPS:
   var h=height_at(p.x,p.y)
   cube(Vector3(p.x,h+.45,p.y),Vector3(.065,.90,.065),material("lampwood",Color("7c6244")),lamps)
   model("night_lantern",Vector3(p.x,h+.89,p.y),.75,0.,lamps)

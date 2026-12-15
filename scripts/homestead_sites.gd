@@ -4,6 +4,7 @@ const Rules := preload("res://scripts/homestead_buildings.gd")
 const Layout := preload("res://scripts/ranch_layout.gd")
 const Craft := preload("res://scripts/mesh_craft.gd")
 const Trim := preload("res://scripts/homestead_trim.gd")
+const YardTrim := preload("res://scripts/yard_trim.gd")
 const Kitchen := preload("res://scripts/garden_kitchen.gd")
 const Workstations := preload("res://scripts/homestead_workstations.gd")
 const Contact := preload("res://scripts/model_contact.gd")
@@ -50,6 +51,7 @@ var interaction_ids: Array=[]
 var obstacles: Array[Dictionary]=[]
 var revision := 0
 var _signature := ""
+var _try_on: Dictionary={}
 var _progress_badge: Label3D
 var _exclude: Array[Rect2]=[]
 
@@ -145,6 +147,19 @@ func setup() -> void:
  interaction_ids=MARKS.keys()+Rules.GATHER_NODES.keys()+Workstations.STATIONS.keys()
  refresh()
 
+func try_finish(id: String="",tier: int=0,color: String="sage") -> void:
+ var update_soil: bool=id=="fields" or _try_on.has("fields")
+ _try_on.clear()
+ if id!="":_try_on[id]={"tier":tier,"color":color}
+ refresh()
+ if update_soil:world.garden.preview_soil(Rules.FIELD_COUNTS[visual_level("fields")])
+
+# A projection only changes geometry. Prices, plot access and collisions always
+# come from the built site, including while a higher tier is on screen.
+func visual_level(id: String) -> int:
+ var actual: int=Farm.construction.level(id)
+ return maxi(actual,int(_try_on[id].tier)+1) if _try_on.has(id) else actual
+
 func refresh() -> void:
  var rules=Farm.construction
  var job: Dictionary=rules.active_job()
@@ -153,7 +168,7 @@ func refresh() -> void:
  var active: String=job.get("id","")
  var waiting: bool=rules.awaiting_materials()
  var phase:=_phase(rules.progress()) if active!="" and not waiting else 0
- var stamp:=str([rules.data()["levels"],active,phase,world.background_land.visible])
+ var stamp:=str([rules.data()["levels"],active,phase,world.background_land.visible,Farm.yard.state().finishes,_try_on])
  if stamp!=_signature:
   _signature=stamp
   _apply_structure_visibility()
@@ -174,9 +189,9 @@ func _apply_structure_visibility() -> void:
  for name_key in SITE_MODELS:
   var node:=world.get_node_or_null(name_key) as Node3D
   var site: String=SITE_MODELS[name_key]
-  if node:node.visible=rules.built(site) and (site!="mill" or world.background_land.visible)
+  if node:node.visible=visual_level(site)>0 and (site!="mill" or world.background_land.visible)
  for zone in world.shelter_nodes:
-  world.shelter_nodes[zone].visible=rules.built("coop" if zone=="poultry" else "barns")
+  world.shelter_nodes[zone].visible=visual_level("coop" if zone=="poultry" else "barns")>0
  for entry in world.facilities:
   var zone: String=entry["zone"]
   if zone=="poultry" or zone in Rules.BARN_ZONES:
@@ -191,11 +206,12 @@ func _apply_structure_visibility() -> void:
 
 func _update_site(id: String,active: String,phase: int) -> void:
  var spec: Dictionary=sites[id]
- var tier: int=Farm.construction.level(id)
- var working:=id==active
+ var tier:=visual_level(id)
+ var preview:=_try_on.has(id)
+ var working:=id==active and not preview
  var step:=phase if working else 0
  var marker: Node3D=spec["marker"]
- marker.visible=(tier<Rules.SITES[id]["stages"].size() or working) and (id!="mill" or world.background_land.visible)
+ marker.visible=not preview and (tier<Rules.SITES[id]["stages"].size() or working) and (id!="mill" or world.background_land.visible)
  var marker_text: Label3D=marker.get_node("Label")
  marker_text.pixel_size=.00245 if working else .0038
  if working:
@@ -205,16 +221,19 @@ func _update_site(id: String,active: String,phase: int) -> void:
   marker_text.text=Rules.SITES[id]["name"]
  var parent: Node3D=spec["variants"]
  parent.visible=id!="mill" or world.background_land.visible
- var current:=str([tier,step])
+ var finish: Dictionary=_try_on.get(id,Farm.yard.finish(id))
+ var current:=str([tier,step,finish,preview])
  if spec["stamp"]!=current:
   spec["stamp"]=current
   for child in parent.get_children():
    parent.remove_child(child)
    child.queue_free()
-  spec["blockers"].clear()
+  var blocks: Array=[] if preview else spec["blockers"]
+  blocks.clear()
   parent.position=Vector3.ZERO if id=="barns" else world.buildings.displacement(building_id(id))
-  _compose(parent,spec["blockers"],id,tier,step)
-  _shift_blocks(spec["blockers"],0,parent.position)
+  _compose(parent,blocks,id,tier,step)
+  YardTrim.new().apply(world,parent,id,finish)
+  if not preview:_shift_blocks(blocks,0,parent.position)
  if parent.visible:obstacles.append_array(spec["blockers"])
 
 func _compose(parent: Node3D,blocks: Array,id: String,tier: int,phase: int) -> void:

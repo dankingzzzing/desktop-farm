@@ -1,7 +1,7 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_lambert_wrap, specular_disabled;
 #include "res://shaders/meadow_common.gdshaderinc"
-uniform vec4 player_decor_clearance[24];
+uniform sampler2D yard_mask : hint_default_black, filter_linear, repeat_disable;
 uniform float wind = 1.0;
 uniform sampler2D contact_field : filter_linear, repeat_disable;
 uniform vec4 contact_bounds = vec4(-8.7,-4.3,17.4,10.9);
@@ -25,7 +25,7 @@ void vertex(){
  float clump_choice=meadow_hash(origin*vec2(37.1,43.7));
  if(clump_choice>seam_weight)edge_fade=0.0;
  cover=vegetation_amount(origin)*edge_fade;
- for(int i=0;i<24;i++){vec4 d=player_decor_clearance[i];if(d.z>.01)cover*=smoothstep(d.z-.05,d.z+.10,distance(origin,d.xy));}
+ cover*=1.0-textureLod(yard_mask,origin/128.0+vec2(.5),0.0).r;
  float growth=.48+(textureLod(painter_field,world.xz*.043+vec2(.17,.29),2.0).a-.5)*.16;
  growth+=(fract(sin(dot(origin,vec2(12.9898,78.233)))*43758.5453)-.5)*.14;
  vec4 habitat=habitat_at(origin);

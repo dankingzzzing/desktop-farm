@@ -6,6 +6,7 @@ uniform float roughness_value = .89;
 uniform float detail_strength = .035;
 uniform bool has_painted_uv=false;
 instance uniform float roof_cutaway=0.0;
+instance uniform vec4 yard_paint=vec4(0.0);
 varying vec3 world;
 varying vec3 object_pos;
 varying vec3 object_normal;
@@ -46,7 +47,7 @@ void fragment(){
   tint=.80+wet*.28;
   relief=wet*.25;
  }
- ALBEDO=base_color.rgb*tint*COLOR.rgb;
+ ALBEDO=mix(base_color.rgb,yard_paint.rgb,yard_paint.a)*tint*COLOR.rgb;
  ROUGHNESS=roughness_value;
  SPECULAR=.20;
  vec3 dp1=dFdx(VERTEX),dp2=dFdy(VERTEX);
