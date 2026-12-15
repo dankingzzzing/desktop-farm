@@ -10,6 +10,10 @@ const FishModel=preload("res://scripts/fishing_fish_model.gd")
 const Lure=preload("res://assets/fishing/lure_cc0.glb")
 const WINDOW:=.192
 const CAST_RAMP:=1.10
+const COUNTER_TIME:=.62
+const ENERGY_GATE:=.22
+const REEL_LIMIT:=.94
+const PUMP_HOLD:=.38
 const MIN_CAST_RANGE:=.64
 enum Stage {IDLE, PREP, CAST, WAIT, BITE, FIGHT, LAND, RESULT}
 
@@ -527,8 +531,17 @@ func nudge_bait() -> void:
  nudge_feedback=.61
  ui.show_stage(Stage.WAIT)
 
+func hook_left() -> float:
+ return maxf(0.,_hook_seconds-elapsed)
+
+func fight_left() -> float:
+ return maxf(0.,36.+_stability*4.-elapsed)
+
+func tension_danger() -> bool:
+ return tension>.90 or (burst>.55 and tension>.78)
+
 func ready_to_pump() -> bool:
- return stage==Stage.FIGHT and _pump_ready_time>.38 and _pump_cd<=0. and pull_direction==Vector2.ZERO
+ return stage==Stage.FIGHT and _pump_ready_time>PUMP_HOLD and _pump_cd<=0. and pull_direction==Vector2.ZERO
 
 func pump_rod() -> void:
  if Farm.paused or not ready_to_pump():return
@@ -577,7 +590,7 @@ func _step_pull(delta: float,steering: Vector2,steady: bool) -> void:
   _pull_grace_until=elapsed+lerpf(1.10,.78,difficulty)+minf(_stability*.12,.18)
   _pull_until=elapsed+lerpf(2.7,2.1,difficulty)
   _next_pull=_pull_until+1.3
- if elapsed>=_pull_until or _counter_for>=.62:pull_direction=Vector2.ZERO
+ if elapsed>=_pull_until or _counter_for>=COUNTER_TIME:pull_direction=Vector2.ZERO
  countering=pull_direction!=Vector2.ZERO and steering==-pull_direction
  _counter_for=_counter_for+delta if countering else 0.
  var desired:=Vector2.ZERO if countering else pull_direction*(.47+_fight_power*.31)
@@ -633,6 +646,10 @@ func step(delta: float) -> void:
  if not game.get_window().has_focus():
   holding=false
   return
+ _step_line(delta)
+
+# Focus/paused guards stay in step(); the active line uses only the elapsed simulation time.
+func _step_line(delta: float) -> void:
  elapsed+=delta
  var water: Vector3=spot["water"]
  var gesture:="fish_wait"
@@ -672,7 +689,7 @@ func step(delta: float) -> void:
    gesture="fish_bite"
    pose=.12+lunge*.19
    _spray(Vector3(bobber.position.x,water.y+.03,bobber.position.z),.53*(1.-smoothstep(.43,1.1,elapsed)))
-   if elapsed>=_hook_seconds:
+   if hook_left()<=0.:
     stop("鱼脱钩了。看到感叹号时，马上左键提竿。")
     return
   Stage.FIGHT:
@@ -698,7 +715,7 @@ func step(delta: float) -> void:
    if matched and target<.55 and not struggling:
     _pump_ready_time=minf(.90,_pump_ready_time+delta)
    else:_pump_ready_time=maxf(0.,_pump_ready_time-delta*1.7)
-   var dangerous:=tension>.90 or (burst>.55 and tension>.78)
+   var dangerous:=tension_danger()
    var wear: float=(.27+_fight_power*.16)*_profile["drag"] if dangerous else -.20
    if missed:wear+=.15+_fight_power*.08
    if countering and not dangerous:wear-=.10
@@ -706,7 +723,7 @@ func step(delta: float) -> void:
    var gain:=_fight_rate*(.68 if burst>.50 else 1.) if matched else -(.021+_fight_power*.013)
    if missed:gain=-.035-_fight_power*.018
    if countering:gain=_fight_rate*1.06 if matched else _fight_rate*.40
-   progress=clampf(progress+delta*gain,0.,.94 if fish_energy>.22 else 1.)
+   progress=clampf(progress+delta*gain,0.,REEL_LIMIT if fish_energy>ENERGY_GATE else 1.)
    strain=lerpf(strain,(.60 if dangerous else .16)*burst+.61*line_wear,1.-exp(-delta*11.))
    chase=lerpf(chase,progress*.65,1.-exp(-delta*4.))
    gesture="fish_reel"
@@ -738,8 +755,11 @@ func step(delta: float) -> void:
    farmer.avatar.reel_brace=farmer.avatar.reel_brace.lerp(brace,1.-exp(-delta*10.))
    var lift:=.33 if countering else .23*jump_power
    farmer.avatar.reel_effort=lerpf(farmer.avatar.reel_effort,.24+tension*.36+lift,1.-exp(-delta*11.))
-   if line_wear>=1. or elapsed>=36.+_stability*4.:
-    stop("鱼脱线了。挣扎时按反方向键，鱼线过紧时按 R 放线。")
+   if line_wear>=1.:
+    stop("鱼线磨断了。松开左键减力，按 R 放线护线。")
+    return
+   if fight_left()<=0.:
+    stop("鱼游远了。保持张力在绿带内，等提示出现按空格提竿。")
     return
    if progress>=1.:_advance(Stage.LAND)
   Stage.LAND:
@@ -771,6 +791,7 @@ func step(delta: float) -> void:
   ripple.position=Vector3(bobber.position.x,water.y-.006,bobber.position.z)
   ripple.scale=Vector3.ONE*(.40+fposmod(elapsed,1.0)*(.93 if stage==Stage.WAIT else 1.35))
  _draw_line()
+ if stage==Stage.WAIT or stage==Stage.BITE:ui.update_signal()
  ui.queue_redraw()
 
 func _draw_line() -> void:

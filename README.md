@@ -98,7 +98,7 @@
 | 钓鱼、划船与收集 | 溪流、池塘和湖泊共 16 种鱼。按 E 查看落点、剩余鱼群和常见鱼讯，自选浮钓、沉底或拟饵。可以从码头划船到湖心寻找湖泊限定鱼。留鱼按鱼种、体长和星级计价，放流同样记入图鉴。 | [选点配饵](docs/screenshots/fishing_tackle.jpg) · [收线搏鱼](docs/screenshots/fishing.jpg) · [鱼类图鉴](docs/screenshots/fish_book.jpg) |
 | 铸剑工坊 | 在全景点击铜锤工坊，或走到铁砧前按 E。低头看坯料，墙上的刻板会更新估价和评级。落锤会迸出火星与金属回响。风箱和翻面控制火候，三档淬火可以侧重韧性、卸力或锋利。巨型作物可以锻成锤、枪和匕首，强化后会演变出双锋、环刃和双锤头。 | [墙上刻板与铁砧](docs/screenshots/forge_workbench.jpg) · [火炉](docs/screenshots/forge_first_person.jpg) · [水桶淬火](docs/screenshots/forge_quench_first_person.jpg) |
 | 实验台 | 从仓库实验台进入。教学引导把样品移到设备槽、托盘和检测槽，读出成分与体积，再按要求操作研磨、萃取、加热、过滤、蒸发等装置。成品可用于钓鱼、种植和繁育，主线另外有一份守护者样本。 | [常规实验台](docs/screenshots/lab.jpg) · [主线分流](docs/screenshots/06_moon_sample.jpg) |
-| 行情与报纸 | 分类查看商品买卖报价和 7、21、60 天走势。每日有小幅波动，报纸事件会进一步影响对应品类。结合仓库决定买入、存货、装车出售，价格随订单锁定并在送达后结算。 | [分类行情](docs/screenshots/market.jpg) · [每日晨报](docs/screenshots/newspaper.jpg) |
+| 行情与报纸 | 分类查看商品买卖报价和 7、21、60 个游戏日的收购价走势。点击图上的日期可看对应报道，从晨报的物产提示可回到该品种；当日交易仍按实际运单报价。 | [分类行情](docs/screenshots/market.jpg) · [每日晨报](docs/screenshots/newspaper.jpg) |
 | 邻里订单与料理委托 | 牧场小日记提供普通、精品和收藏订单。信箱另有带需求和时效的料理委托，接单时可核对奖励，装车后等送达。 | [料理委托](docs/screenshots/commission.jpg) |
 | 溪谷复兴与丰收祭 | 用作物、料理和蜂蜜交单，取得水渠与风车的图纸和建材。设施建成后开始提供对应收益。丰收祭每日可按偏好和料理品质争取名次。 | [溪谷复兴](docs/screenshots/valley.jpg) |
 | 林间探索与桌面模式 | 从农场走过果园、林道、小溪和码头。日夜与天气改变光线、水面和雨景，观景模式可以移动镜头；切换桌面模式可以把牧场放在桌面一角。 | [开场菜单](docs/screenshots/prologue.jpg) · [码头](docs/screenshots/harbor.jpg) |
@@ -176,6 +176,8 @@
 | 蜂蜜牛奶 | 每锤幸存时元素共鸣额外 +5 |
 
 ## 常用操作
+
+[小游戏、行情和晨报的入口与验证说明](docs/experiments/farm-play-market-2026-12-16.md)
 
 | 场景 | 操作 |
 | --- | --- |

@@ -5,6 +5,7 @@ const Icons := preload("res://scripts/forge_art.gd")
 const Craft := preload("res://scripts/craft_icons.gd")
 const Goods := preload("res://scripts/cartoon_art.gd")
 const Ledger := preload("res://scripts/forge_ledger.gd")
+const Rhythm := preload("res://scripts/forge_rhythm.gd")
 const PAPER := Color("faeed5")
 const MUTED := Color("b8c9ba")
 const GOLD := Color("efc482")
@@ -27,6 +28,9 @@ var bench_panel: Control
 var bench_actions: HBoxContainer
 var odds_board: GridContainer
 var odds_labels: Dictionary = {}
+var odds_bars: Dictionary = {}
+var rhythm: Rhythm
+var treatment_note: Label
 var supplies: VBoxContainer
 var giant_picker: OptionButton
 var meal_picker: OptionButton
@@ -172,11 +176,8 @@ func _build() -> void:
  bench_actions.alignment=BoxContainer.ALIGNMENT_CENTER
  bench_actions.add_theme_constant_override("separation",7)
  footer.add_child(bench_actions)
- heat_button=_key(bench_actions,"","ForgeHeat",_heat,Vector2(46,40))
- cool_button=_key(bench_actions,"","ForgeCool",_cool,Vector2(46,40))
- heat_button.icon_alignment=HORIZONTAL_ALIGNMENT_CENTER
- cool_button.icon_alignment=HORIZONTAL_ALIGNMENT_CENTER
- cool_button.tooltip_text="将热坯入水"
+ heat_button=_key(bench_actions,"回炉","ForgeHeat",_heat,Vector2(92,40))
+ cool_button=_key(bench_actions,"淬火","ForgeCool",_cool,Vector2(92,40))
  hammer_button=_key(bench_actions,"锤击","ForgeSwing",_swing,Vector2(110,40))
  hammer_button.button_down.connect(_tool_down)
  hammer_button.button_up.connect(func():_on_button=false)
@@ -220,14 +221,26 @@ func _build_odds(parent: VBoxContainer) -> void:
   frame.content_margin_bottom=6.
   tile.add_theme_stylebox_override("panel",frame)
   odds_board.add_child(tile)
+  var stack:=VBoxContainer.new()
+  stack.add_theme_constant_override("separation",3)
+  tile.add_child(stack)
   var result_row:=HBoxContainer.new()
   result_row.alignment=BoxContainer.ALIGNMENT_CENTER
   result_row.add_theme_constant_override("separation",7)
-  tile.add_child(result_row)
+  stack.add_child(result_row)
   _image(result_row,outcome,21)
   _line(result_row,Rules.OUTCOME_NAMES[outcome],15,MUTED).autowrap_mode=TextServer.AUTOWRAP_OFF
   odds_labels[outcome]=_line(result_row,"—",20,Color(Rules.OUTCOME_COLORS[outcome]))
   odds_labels[outcome].autowrap_mode=TextServer.AUTOWRAP_OFF
+  var meter:=ProgressBar.new()
+  meter.name="ForgeOdds_"+outcome
+  meter.show_percentage=false
+  meter.mouse_filter=Control.MOUSE_FILTER_IGNORE
+  meter.custom_minimum_size.y=4.
+  meter.add_theme_stylebox_override("background",_flat(Color("1d302a"),2))
+  meter.add_theme_stylebox_override("fill",_flat(Color(Rules.OUTCOME_COLORS[outcome]),2))
+  stack.add_child(meter)
+  odds_bars[outcome]=meter
 
 func _build_chain() -> void:
  var panel:=_panel(Vector2(470,24),Vector2(500,78))
@@ -264,6 +277,10 @@ func _build_treatment() -> void:
  var panel:=_panel(Vector2(500,721),Vector2.ZERO)
  treatment_panel=panel.get_parent()
  treatment_panel.name="ForgeTempering"
+ treatment_note=_line(panel,"",17,PAPER)
+ treatment_note.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+ rhythm=Rhythm.new()
+ panel.add_child(rhythm)
  treatment_panel.resized.connect(func():
   treatment_panel.position.x=(DESIGN_SIZE.x-treatment_panel.size.x)*.5
   treatment_panel.position.y=DESIGN_SIZE.y-treatment_panel.size.y-24.
@@ -474,7 +491,9 @@ func _process(delta: float) -> void:
    _held_swing=true
    _notice("虹纹消退 · 下一锤恢复常规概率。")
    _refresh()
- if guild_ledger.visible:return
+ if guild_ledger.visible:
+  if guild_ledger.exam_open and remaining<=0.:guild_ledger.refresh()
+  return
  odds_board.visible=_on_anvil(job)
  workshop.hold_tongs(_dragging or _treatment!="")
  if not get_window().has_focus():
@@ -702,17 +721,26 @@ func _tick_treatment(delta: float) -> void:
  var forge=Farm.smithy
  var heating:=_treatment=="heat"
  if heating and _treatment_time>=0.:forge.fan_fire(_firing,_pump_key or _pump_button,delta)
- var sample: Dictionary
+ var preview: Dictionary=forge.finish_firing(_treatment_source,_firing) if heating else forge.quench(_treatment_source,seconds)
+ var sample: Dictionary=preview["job"]
  if heating:
-  sample=forge.finish_firing(_treatment_source,_firing)["job"]
   var faces: Vector2=_firing["faces"]
   workshop.treatment_frame(_treatment,_treatment_time,sample["heat"],float(_firing["pressure"]),faces[int(_firing["exposed"])])
  else:
-  var attempt: Dictionary=forge.quench(_treatment_source,seconds)
-  sample=attempt["job"]
   workshop.treatment_frame(_treatment,seconds,sample["heat"])
  pull.disabled=_treatment_time<0. or workshop.workpiece_moving()
  turn_face.disabled=pull.disabled
+ rhythm.update_sample(_treatment_time,preview.timing,_firing)
+ var hint: String
+ if _treatment_time<0.:
+  hint="移向火炉 · 两面同在绿带内，等圆环亮满" if heating else "移向水面 · 选一个色带，按空格或 E 提起"
+ elif heating:
+  if pull.disabled:hint="正在翻面"
+  elif preview.good:hint="两面均热 · 可按 E 取回"
+  else:hint="%s · 两面同在绿带内，等圆环亮满"%preview.timing
+ else:
+  hint="选一个色带，按空格或 E 提起" if preview.timing=="early" else ("已过色带 · 即将自动取回" if preview.timing=="late" else "%s · 按空格或 E 提起"%Rules.QUENCH_PROFILES[preview.timing].label)
+ if treatment_note.text!=hint:treatment_note.text=hint
  if not heating and _treatment_time>=Rules.THERMAL_LIMIT:_take_out()
 
 func _flip_face() -> void:
@@ -729,7 +757,11 @@ func _take_out() -> void:
  var finish: String=next.get("finish","")
  var fresh_finish:=not finish.is_empty() and finish!=String(_treatment_source.get("finish",""))
  if Farm.save_game():
-  _notice("淬出%s"%Rules.TEMPER_FINISHES[finish]["name"] if fresh_finish else "坯料已取回。")
+  var effect: String=outcome.timing
+  if not heating:
+   effect="淬火 · "+str(Rules.QUENCH_PROFILES[effect].label) if outcome.good else ("提早取回" if effect=="early" else "错过色带")
+  if fresh_finish:effect+=" · "+str(Rules.TEMPER_FINISHES[finish].name)
+  _notice("%s　火候 %d　应力 %+d　脆化 %+d"%[effect,next.heat,int(next.strain)-int(_treatment_source.strain),int(next.brittle)-int(_treatment_source.brittle)],GOLD if outcome.good else PAPER)
  else:
   forge.state(Farm)["draft"]=_treatment_source
   _notice("处理结果未能写入存档，已把坯料带回铁砧。",RUST)
@@ -897,6 +929,7 @@ func _refresh() -> void:
  var chart: Dictionary=forge.odds(job)
  for outcome in Rules.OUTCOMES:
   odds_labels[outcome].text="%d%%"%int(chart[outcome]) if not chart.is_empty() else "—"
+  odds_bars[outcome].value=chart.get(outcome,0)
  if working:
   _refresh_supplies(job)
   _refresh_material(job)
@@ -908,21 +941,27 @@ func _refresh() -> void:
  if _treatment!="":workshop._rim.hide()
  _chain_status(job)
  action_hint.visible=working or can_story
- action_hint.text="点按铁砧落锤 · 用夹钳向两侧拖动坯料" if working else "选一块坯料开始锻造。"
- if forge.is_frenzy(job):action_hint.text="彩虹期间应力冻结 · 快速点按，倒计时结束即停锤"
+ action_hint.text="点按或按住锤击 · 向左拖回炉，向右拖淬火"
+ if working and not forge.can_strike(job):action_hint.text="本件已碎裂 · 选择回收可清空工位"
+ elif forge.is_frenzy(job):action_hint.text="虹纹期间应力冻结 · 快速点按，倒计时结束即停锤"
  elif int(chart.get("shatter",0))==100:
-  action_hint.text="下一锤必碎 · 收工保留成果，或先回炉缓解应力"
+  action_hint.text="下一锤必碎 · "+("可收工保留成果" if forge.finished(job) else "请先检查应力与火候")
+  if forge.can_treat(job,"quench"):action_hint.text+="，或淬火后再查概率"
  elif int(job.get("quench_left",0))>0:
   var profile: Dictionary=Rules.QUENCH_PROFILES.get(job.get("quench",""),{})
   if not profile.is_empty():action_hint.text="%s · 下 %d 锤生效   %s"%[profile["label"],job["quench_left"],profile["hint"]]
- elif story:action_hint.text="铸成 B 级即可交付。拖动坯料可以调整火候和应力。"
+ elif story:action_hint.text="主线委托 · 强化 +%d 且达到 B 级可交付"%Rules.MIN_HITS
  elif can_story and not working:action_hint.text="主线封印坯已备好。选「守护者的封印坯」开始委托。"
  heat_button.disabled=_busy() or not forge.can_treat(job,"heat") or (not story and Farm.construction.stock("wood")<1)
  heat_button.tooltip_text="送入炉膛 · 消耗 1 份木料" if not story else "送入炉膛"
+ cool_button.tooltip_text="火候至少 38 且已有应力 · 选色带，按空格或 E 提起"
  cool_button.disabled=_busy() or not forge.can_treat(job,"quench")
  hammer_button.disabled=chart.is_empty() or _treatment!=""
  finish_button.disabled=_busy() or not forge.finished(job)
  finish_button.text="交付封印剑" if story else "收工结算"
+ if working and forge.can_strike(job) and int(job.hits)<Rules.MIN_HITS:
+  finish_button.text="还差 %d 锤"%(Rules.MIN_HITS-int(job.hits))
+ elif story and forge.can_strike(job) and not forge.finished(job):finish_button.text="尚需 B 级"
  scrap_button.disabled=_busy() or not working
  scrap_button.text="确认回收" if _scrap_pending else "回收坯料"
  exit_button.disabled=_locked
@@ -934,7 +973,7 @@ func _refresh_material(job: Dictionary) -> void:
  var affinity: String=stock["element"]
  if not fruit.is_empty():affinity+=" / "+String(fruit["prefix"])
  material_note.text="%s · %s"%[Rules.Guild.TYPES[forge.weapon_kind(job)],affinity]
- attribute_note.text="锋利 %d · 韧性 %d · 共鸣 %d\n%s"%[job["sharp"],job["body"],job["tone"],fruit.get("lore",stock["lore"])]
+ attribute_note.text="锋利 %d · 韧性 %d · 共鸣 %d\n火候 %d · 应力 %d · 脆化 %d\n%s"%[job["sharp"],job["body"],job["tone"],job.heat,job.strain,job.brittle,fruit.get("lore",stock["lore"])]
  shape_note.text="%d 次异变 · 下一次 +%d"%[forge.mutations(job),forge.next_morph(job)] if forge.can_strike(job) else "可回收碎料。"
 
 func _refresh_appraisal(job: Dictionary) -> void:
@@ -947,6 +986,8 @@ func _refresh_appraisal(job: Dictionary) -> void:
  var detail: String="落锤 %d 次"%int(job["hits"])
  if not forge.can_strike(job):
   detail="碎料可回收"
+ elif not forge.finished(job):
+  detail="火候 %d · 应力 %d · 脆化 %d"%[job.heat,job.strain,job.brittle]
  elif not story and forge.finished(job):
   var piece: Dictionary=forge.appraisal(job)
   detail="直售 %d · 经验 +%d"%[forge.guild.buyer_quote(Farm,piece),forge.guild.experience_for(piece)]

@@ -98,8 +98,15 @@ func preview(key: String) -> Dictionary:
  if rows.is_empty():return {}
  var row: Dictionary=rows[0]
  var themed:=key==favorite()
- var score:=STAR_SCORE*int(row["stars"])+(THEME_BONUS if themed else 0)+(SPECIAL_BONUS if row["variant"]!="plain" else 0)
- return {"key":key,"score":score,"rank":rank_for(score),"stars":row["stars"],"themed":themed}
+ var star_points:=STAR_SCORE*int(row["stars"])
+ var theme_points:=THEME_BONUS if themed else 0
+ var special_points:=SPECIAL_BONUS if row["variant"]!="plain" else 0
+ var score:=star_points+theme_points+special_points
+ var rank:=rank_for(score)
+ var crown:=FIRST_GOLD_BONUS if rank==1 and int(state()["best_rank"])>1 else 0
+ return {"key":key,"score":score,"rank":rank,"stars":row["stars"],"themed":themed,
+  "star_points":star_points,"theme_points":theme_points,"special_points":special_points,
+  "coins":FESTIVAL_COINS[rank-1]+crown,"first_crown":crown,"xp":FESTIVAL_XP[rank-1]}
 
 func can_enter() -> bool:
  return not farm.paused and chapter()==CHAPTERS.size() and int(state()["festival_day"])!=farm.day
@@ -108,18 +115,29 @@ func enter(key: String) -> bool:
  if not can_enter():return false
  var result:=preview(key)
  if result.is_empty():return false
+ var before_stock: Dictionary=farm.inventory.duplicate(true)
+ var before_lots: Dictionary=farm.inventory_lots.duplicate(true)
+ var before_progress: Dictionary=farm.progress_data.duplicate(true)
+ var before_coins: int=farm.coins
+ var before_seeds: int=farm.seeds
  if farm.lots.take(key,1,1,"",true).is_empty():return false
  var rank:=int(result["rank"])
- var first_gold:=rank==1 and int(state()["best_rank"])>1
- var coins: int=FESTIVAL_COINS[rank-1]+(FIRST_GOLD_BONUS if first_gold else 0)
  state()["festival_day"]=farm.day
  state()["best_rank"]=mini(int(state()["best_rank"]),rank)
- result["coins"]=coins;result["day"]=farm.day
+ result["day"]=farm.day
  state()["last"]=result
- farm.coins+=coins
- farm.journey.award(FESTIVAL_XP[rank-1])
- farm.save_game()
+ farm.coins+=int(result.coins)
+ var level_notice: String=farm.journey.award(int(result.xp),false)
+ if not farm.save_game():
+  farm.inventory=before_stock
+  farm.inventory_lots=before_lots
+  farm.progress_data=before_progress
+  farm.coins=before_coins
+  farm.seeds=before_seeds
+  farm.message.emit("本次参赛未保存，料理仍在仓库，今日仍可参赛。")
+  return false
  farm.changed.emit()
- farm.message.emit("丰收祭 · 第 %d 名 · 奖金 %d 金币"%[rank,coins])
+ if not level_notice.is_empty():farm.message.emit(level_notice)
+ farm.message.emit("丰收祭 · 第 %d 名 · 奖金 %d 金币"%[rank,result.coins])
  return true
 

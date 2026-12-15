@@ -9,6 +9,10 @@ const INK=Color("364d46")
 const PAPER=Color("fff9e8")
 const MOSS=Color("88a780")
 const GOLD=Color("d49d55")
+const DEEP=Color("245950")
+const SEA=Color("2c7870")
+const RUST=Color("a44427")
+const CELADON=Color("dcebd9")
 
 var fishing: Node3D
 var hud: CanvasLayer
@@ -16,6 +20,9 @@ var banner: PanelContainer
 var goal: PanelContainer
 var title: Label
 var hint: Label
+var cue: Control
+var result_origin: Label
+var result_stats: Label
 var book: PanelContainer
 var merchant: PanelContainer
 var shop_rows: VBoxContainer
@@ -65,28 +72,50 @@ func setup(host: Node3D) -> void:
  goal.offset_top=94;goal.offset_bottom=134
  _center(goal,"溪边的第一尾鱼 · 往农场西侧走",18)
  goal.hide()
- banner=hud.panel(self,Vector2(460,94))
+ banner=hud.panel(self,Vector2(442,96))
+ banner.name="FishingCue"
+ banner.add_theme_stylebox_override("panel",hud.style(PAPER,23,Color("a7b693")))
  banner.mouse_filter=MOUSE_FILTER_IGNORE
  banner.set_anchors_and_offsets_preset(PRESET_CENTER_BOTTOM)
- banner.offset_left=-230;banner.offset_right=230
- banner.offset_top=-210;banner.offset_bottom=-116
+ banner.offset_left=-221;banner.offset_right=221
+ banner.offset_top=-134;banner.offset_bottom=-38
+ var row:=HBoxContainer.new()
+ row.mouse_filter=MOUSE_FILTER_IGNORE
+ row.add_theme_constant_override("separation",15)
+ banner.add_child(row)
+ cue=Control.new()
+ cue.name="FloatSignal"
+ cue.custom_minimum_size=Vector2(66,66)
+ cue.mouse_filter=MOUSE_FILTER_IGNORE
+ cue.draw.connect(_draw_cue)
+ row.add_child(cue)
  var copy:=VBoxContainer.new()
  copy.mouse_filter=MOUSE_FILTER_IGNORE
- banner.add_child(copy)
- title=_center(copy,"",25)
- hint=_center(copy,"",17)
+ copy.size_flags_horizontal=SIZE_EXPAND_FILL
+ copy.alignment=BoxContainer.ALIGNMENT_CENTER
+ row.add_child(copy)
+ title=hud.text(copy,"",25,DEEP)
+ hint=hud.text(copy,"",18,INK)
  banner.hide()
  _build_tackle()
- result=hud.panel(self,Vector2(542,382))
+ result=hud.panel(self,Vector2(542,442))
  result.name="FishingSettlement"
  result.add_theme_stylebox_override("panel",hud.style(PAPER,22,Color("cfac71")))
  result.set_anchors_and_offsets_preset(PRESET_CENTER)
- result.offset_left=-271;result.offset_right=271;result.offset_top=-191;result.offset_bottom=191
+ result.offset_left=-271;result.offset_right=271;result.offset_top=-221;result.offset_bottom=221
  var column:=VBoxContainer.new();column.add_theme_constant_override("separation",9);result.add_child(column)
- result_title=_center(column,"",30)
- picture=_image(column,null,Vector2(275,146))
+ result_title=_center(column,"",28)
+ result_origin=_center(column,"",17)
+ result_origin.add_theme_color_override("font_color",SEA)
+ var mat: PanelContainer=hud.panel(column)
+ var wash: StyleBoxFlat=hud.style(Color("e3efe1"),16,Color("c6ddcd"))
+ wash.content_margin_top=5;wash.content_margin_bottom=5;wash.shadow_size=0
+ mat.add_theme_stylebox_override("panel",wash)
+ picture=_image(mat,null,Vector2(275,126))
  picture.size_flags_horizontal=SIZE_SHRINK_CENTER
  result_fish=_center(column,"",29)
+ result_stats=_center(column,"",19)
+ result_stats.add_theme_color_override("font_color",DEEP)
  result_text=_center(column,"",17)
  decisions=HBoxContainer.new();decisions.alignment=BoxContainer.ALIGNMENT_CENTER
  column.add_child(decisions)
@@ -155,9 +184,9 @@ func _build_tackle() -> void:
  tackle.name="FishingTackle"
  tackle.add_theme_stylebox_override("panel",hud.style(PAPER,20,Color("9da989")))
  tackle.set_anchors_and_offsets_preset(PRESET_CENTER_RIGHT)
- tackle.offset_left=-437;tackle.offset_right=-14;tackle.offset_top=-275
+ tackle.offset_left=-437;tackle.offset_right=-14;tackle.offset_top=-250
  var body:=VBoxContainer.new()
- body.add_theme_constant_override("separation",8)
+ body.add_theme_constant_override("separation",7)
  tackle.add_child(body)
  var title_row:=HBoxContainer.new()
  body.add_child(title_row)
@@ -195,7 +224,7 @@ func _build_tackle() -> void:
  power_label=hud.text(body,"",16,INK)
  power_track=ColorRect.new()
  power_track.color=Color("e6dfc8")
- power_track.custom_minimum_size.y=13.
+ power_track.custom_minimum_size.y=17.
  power_track.mouse_filter=MOUSE_FILTER_IGNORE
  body.add_child(power_track)
  power_region=ColorRect.new()
@@ -208,6 +237,7 @@ func _build_tackle() -> void:
  power_track.add_child(power_mark)
  cast_button=hud.button(body,"长按 E 或左键蓄力",func():pass,"fish",Vector2(0,45))
  cast_button.name="ConfirmCast"
+ power_track.resized.connect(update_cast_strength)
  cast_button.button_down.connect(fishing.begin_charge)
  cast_button.button_up.connect(fishing.release_cast)
  cast_button.add_theme_font_size_override("font_size",21)
@@ -225,7 +255,13 @@ func update_cast_strength() -> void:
  power_region.size=Vector2((high-margin)*width,power_track.size.y)
  power_mark.position.x=clampf(fishing.cast_power*width-1.5,0.,maxf(0.,width-3.))
  power_mark.size=Vector2(3.,power_track.size.y)
- power_label.text="力度 %d%% · 目标 %d%%   %s"%[roundi(fishing.cast_power*100.),roundi(ideal*100.),"松手抛竿" if fishing.casting else "绿区对应落点"]
+ var aimed: bool=absf(ideal-fishing.cast_power)<=span
+ var action:="对准绿带松手"
+ if fishing.casting:
+  action="现在松手" if aimed else ("继续蓄力" if fishing.cast_power<ideal else "已越过目标")
+ power_mark.color=DEEP if aimed else Color("874125")
+ power_region.color=Color("a5c986") if aimed else MOSS
+ power_label.text="力度 %d%% · 目标 %d%%　%s"%[roundi(fishing.cast_power*100.),roundi(ideal*100.),action]
 
 func _tackle_picker(parent: Node,caption: String) -> OptionButton:
  var row:=HBoxContainer.new()
@@ -242,8 +278,7 @@ func _tackle_picker(parent: Node,caption: String) -> OptionButton:
  return selector
 
 func update_tackle(message: String="") -> void:
- var water: String=fishing.spot["kind"]
- tackle_title.text=Catalog.WATERS[water]+" · 抛竿准备"
+ tackle_title.text=_water_name()+" · 抛竿准备"
  for child in point_buttons.get_children():
   point_buttons.remove_child(child)
   child.queue_free()
@@ -251,7 +286,7 @@ func update_tackle(message: String="") -> void:
  for target in fishing.cast_points:
   var point: Dictionary=target
   var zone: String=point["zone"]
-  var label: String="船侧" if water=="lake" and zone=="shore" else Catalog.ZONES[zone]
+  var label:=_zone_name(zone)
   var stock:=Creel.available(point)
   var within: bool=fishing.can_reach(point)
   if point.id==fishing.school_id:label+=" · 鱼群"
@@ -376,26 +411,63 @@ func hide_session() -> void:
  _field_hud.clear()
  queue_redraw()
 
+func _water_name() -> String:
+ return "湖上船钓" if fishing.spot.kind=="lake" else Catalog.WATERS[fishing.spot.kind]
+
+func _zone_name(zone: String) -> String:
+ return "船侧" if fishing.spot.kind=="lake" and zone=="shore" else Catalog.ZONES[zone]
+
 func show_stage(stage: int) -> void:
  tackle.visible=stage==Type.Stage.PREP
- banner.visible=stage!=Type.Stage.PREP and stage!=Type.Stage.RESULT
+ banner.visible=stage in [Type.Stage.CAST,Type.Stage.WAIT,Type.Stage.BITE,Type.Stage.LAND]
  match stage:
   Type.Stage.CAST:
-   var at: String=Catalog.WATERS[fishing.spot["kind"]]
-   _copy(at+"抛竿",Gear.METHODS[fishing.method]["name"]+" · "+Gear.BAITS[fishing._bait]["name"])
-  Type.Stage.WAIT:
-   match fishing.method:
-    "bottom":_copy("看住竿尖","饵会沉下去 · 竿尖下弯时准备提竿")
-    "lure":_copy("让亮片游起来","Q 挑动拟饵 · 注意咬钩提示")
-    _:_copy("看住水面的浮漂","已拨过浮漂 · 等待鱼咬钩" if fishing.bait_nudged else "Q 轻拨浮漂 · 出现感叹号时提竿")
-   if fishing.school_hit:title.text="命中鱼群 · "+title.text
-  Type.Stage.BITE:_copy("鱼咬钩了！","现在按左键提竿")
-  Type.Stage.FIGHT:_copy("稳住鱼线","左键加力 · 松手减力 · R 放线")
-  Type.Stage.LAND:_copy("拉上来了！","收紧鱼线，接住渔获")
+   _copy(_water_name()+" · "+_zone_name(fishing.spot.zone),Gear.METHODS[fishing.method].name+" · "+Gear.BAITS[fishing._bait].name)
+  Type.Stage.WAIT,Type.Stage.BITE:update_signal()
+  Type.Stage.LAND:_copy("收竿，接住了！","看看这一尾有多长")
+ cue.queue_redraw()
  queue_redraw()
 
+func update_signal() -> void:
+ cue.queue_redraw()
+ var school: String="命中鱼群 · " if fishing.school_hit else ""
+ if fishing.stage==Type.Stage.BITE:
+  _copy("咬钩了！  左键提竿","还剩 %.1f 秒 · 按住可加力"%(ceilf(fishing.hook_left()*10.)*.1))
+  return
+ match fishing.method:
+  "bottom":_copy(school+"留意竿尖","等竿尖弯下，出现「！」按左键")
+  "lure":
+   var rest: float=fishing._jig_ready-fishing.elapsed
+   var note: String="按 Q 挑动拟饵" if rest<=0. else ("%.1f 秒后可按 Q"%(ceilf(rest*10.)*.1))
+   _copy(school+("亮片划开水面" if fishing.nudge_feedback>0. else "盯住亮片"),note+" · 见「！」按左键")
+  _:_copy(school+"留意浮漂",("已轻拨一次" if fishing.bait_nudged else "Q 轻拨一次")+" · 见「！」按左键")
+
+# A hand-drawn float moves once per bite. The outer arc is the real hook window.
+func _draw_cue() -> void:
+ var c:=cue.size*.5
+ var bite: bool=fishing.stage==Type.Stage.BITE
+ cue.draw_circle(c,31.,Color("fae1ac") if bite else CELADON,true,-1.,true)
+ var dip:=0.
+ if fishing.stage==Type.Stage.WAIT:dip=sin(fishing.elapsed*3.)*2.+fishing.nudge_feedback*6.
+ if bite:
+  dip=5.
+  var ratio: float=fishing.hook_left()/fishing._hook_seconds
+  cue.draw_arc(c,30.,-PI*.5,TAU*ratio-PI*.5,60,RUST,4.,true)
+ var p:=c+Vector2(0,dip-3.)
+ cue.draw_line(p-Vector2(0,16),p+Vector2(0,17),DEEP,3.,true)
+ cue.draw_circle(p-Vector2(0,17),3.,RUST,true,-1.,true)
+ cue.draw_circle(p,10.,DEEP,true,-1.,true)
+ cue.draw_circle(p,8.,PAPER,true,-1.,true)
+ cue.draw_arc(p,4.,PI,TAU,18,Color("dc7649"),8.,true)
+ for i in 2:
+  var edge:=Vector2(17.-i*6.,10.+i*5.)
+  cue.draw_line(c+Vector2(-edge.x,edge.y),c+edge,SEA,2.,true)
+
 func _copy(heading: String,body: String) -> void:
- title.text=heading;hint.text=body
+ if hint.text!=body:hint.text=body
+ if title.text==heading:return
+ title.text=heading
+ title.add_theme_color_override("font_color",RUST if fishing.stage==Type.Stage.BITE else DEEP)
 
 func show_result(catch_data: Dictionary) -> void:
  banner.hide()
@@ -403,8 +475,9 @@ func show_result(catch_data: Dictionary) -> void:
  result_title.add_theme_color_override("font_color",GOLD.darkened(.32) if catch_data["first"] else INK)
  result_fish.text=Catalog.SPECIES[catch_data["species"]]["name"]
  picture.texture=Catalog.art(catch_data["species"])
- result_text.text="%.1f cm · %s · %s · 估售价 %d 金币"%[catch_data["length"],_weight(catch_data["mass"]),"★".repeat(catch_data["stars"]),Farm.lots.unit_value("fish",catch_data)]
- result_text.text+="\n"+Creel.survey_hint(catch_data.species)
+ result_origin.text="%s · %s   /   %s · %s"%[_water_name(),_zone_name(fishing.spot.zone),Gear.METHODS[fishing.method].name,Gear.BAITS[fishing._bait].name]
+ result_stats.text="%.1f cm · %s · %s · 估售价 %d 金币"%[catch_data["length"],_weight(catch_data["mass"]),"★".repeat(catch_data["stars"]),Farm.lots.unit_value("fish",catch_data)]
+ result_text.text=Creel.survey_hint(catch_data.species)+"\n按 E、回车或 Esc 收竿会自动入仓"
  decisions.show()
  done_buttons.hide()
  result.show()
@@ -413,6 +486,7 @@ func show_result(catch_data: Dictionary) -> void:
 
 func show_disposition(kept: bool,xp: int) -> void:
  result_title.text="渔获已入仓" if kept else "已放回水中"
+ result_title.add_theme_color_override("font_color",DEEP)
  result_text.text="%s · 钓鱼经验 +%d"%["落点还剩 %d 尾"%Creel.available(fishing.spot) if kept else "已记入图鉴，鱼群余量保留",xp]
  if not kept:
   var report: String=fishing.catch_data.get("survey_reward","")
@@ -437,51 +511,84 @@ func _draw() -> void:
   draw_circle(local_point,22.,Color("ffe5a5"),true,-1.,true)
   draw_string(FONT,local_point+Vector2(-9.,10.),"！",HORIZONTAL_ALIGNMENT_LEFT,-1,29,INK)
  if fishing.stage!=Type.Stage.FIGHT:return
- var fight_scale:=clampf(minf(size.x/1260.,size.y/719.),.61,1.43)
- var heat: float=clampf(fishing.line_wear*.71+fishing.strain*.87,0.,1.)
- var kick:=Vector2(sin(fishing.elapsed*67.),cos(fishing.elapsed*73.))*smoothstep(.39,.95,heat)*2.6
- draw_set_transform(Vector2(size.x-(358.+23.)*fight_scale,size.y*.5-264.*fight_scale)+kick,0.,Vector2.ONE*fight_scale)
- var origin:=Vector2.ZERO
- _panel(Rect2(origin-Vector2.ONE*2.,Vector2(362,572)),Color("a4ae90").lerp(Color("d07a49"),heat),20.)
- _panel(Rect2(origin,Vector2(358,568)),PAPER,18.)
- draw_line(origin+Vector2(22,54),origin+Vector2(334,54),Color("d7d8ba"),1.25,true)
- draw_string(FONT,origin+Vector2(22,40),("深湖搏鱼" if fishing.spot["kind"]=="lake" else "溪谷搏鱼")+" · 鱼线张力",HORIZONTAL_ALIGNMENT_LEFT,-1,29,INK)
- var rail:=Rect2(origin+Vector2(24,63),Vector2(60,218))
- _panel(rail,Color("e5dfc9"),12.)
- var window: float=fishing.window
- var upper:=minf(1.,fishing.target+window)
- var lower:=maxf(0.,fishing.target-window)
- var band:=Rect2(rail.position+Vector2(4,(1.-upper)*rail.size.y),Vector2(52,(upper-lower)*rail.size.y))
- _panel(band,MOSS,8.)
- var point:=rail.position+Vector2(30,(1.-fishing.tension)*rail.size.y)
- draw_circle(point,12.,Color("87552d"),true,-1.,true)
- draw_circle(point,9.,Color("ffcf71"),true,-1.,true)
- var match_state: bool=absf(fishing.target-fishing.tension)<window
- var phase: String="已拉回" if fishing.countering else ("鱼在挣扎！" if fishing.pull_direction!=Vector2.ZERO else ("拉力匹配" if match_state else "追踪绿色带"))
- var tint:=MOSS.darkened(.40) if fishing.countering else (Color("b75b39") if fishing.burst>.48 or heat>.45 else INK)
- if heat>.63 and not fishing.countering:phase="线绷太紧！"
- draw_string(FONT,origin+Vector2(99,110),phase,HORIZONTAL_ALIGNMENT_LEFT,-1,23,tint)
- var distance: float=fishing.bobber.position.distance_to(fishing.farmer.position)
- var difficulty: String="%s · %.1f 米"%[fishing._profile["name"],distance]
- draw_string(FONT,origin+Vector2(99,151),"鱼势 · "+difficulty,HORIZONTAL_ALIGNMENT_LEFT,-1,18,INK)
- draw_string(FONT,origin+Vector2(99,186),"R 放线" if fishing._release_cd<=0. else "放线恢复中",HORIZONTAL_ALIGNMENT_LEFT,-1,20,INK)
- draw_string(FONT,origin+Vector2(99,218),"磨损  %d%%"%roundi(fishing.line_wear*100.),HORIZONTAL_ALIGNMENT_LEFT,-1,18,tint)
- _meter(Rect2(origin+Vector2(99,227),Vector2(222,9)),fishing.line_wear,Color("c57853"))
- draw_string(FONT,origin+Vector2(99,259),"鱼的体力  %d%%"%roundi(fishing.fish_energy*100.),HORIZONTAL_ALIGNMENT_LEFT,-1,18,INK)
- _meter(Rect2(origin+Vector2(99,268),Vector2(222,9)),fishing.fish_energy,Color("7fa7a1"))
- _draw_steering(origin+Vector2(23,305))
- var pump: bool=fishing.ready_to_pump()
- var pulled: bool=fishing.pump_feedback>0.
- var pump_tint:=Color("dbe7c5") if pump or pulled else Color("ede8d4")
- _panel(Rect2(origin+Vector2(23,448),Vector2(311,42)),pump_tint,9.)
- var prompt: String="提竿成功 · 收线加速" if pulled else ("SPACE  借力提竿" if pump else "稳住绿区，等待提竿时机")
- draw_string(FONT,origin+Vector2(36,476),prompt,HORIZONTAL_ALIGNMENT_LEFT,-1,18,INK)
- draw_string(FONT,origin+Vector2(23,511),"收线进度  %d%%"%roundi(fishing.progress*100.),HORIZONTAL_ALIGNMENT_LEFT,-1,23,INK)
- var progress_track:=Rect2(origin+Vector2(23,526),Vector2(310,19))
- var gold:=GOLD.lerp(Color("d66d35"),heat)
- _meter(progress_track,fishing.progress,gold)
- _progress_fx(progress_track,heat)
+ var bounds:=fight_bounds()
+ draw_set_transform(bounds.position,0.,Vector2.ONE*bounds.size.x/356.)
+ _fight_card()
  draw_set_transform(Vector2.ZERO)
+
+func fight_bounds() -> Rect2:
+ var fit:=minf(1.16,minf(size.x/1120.,(size.y-118.)/562.))
+ var extent:=Vector2(356,562)*fit
+ return Rect2(Vector2(size.x-extent.x-16.,maxf(102.,(size.y-extent.y)*.5)),extent)
+
+func tension_advice() -> String:
+ if fishing.tension_danger():return "过紧 · 松开左键"
+ if fishing.tension<=fishing.target-fishing.window:return "按住左键加力"
+ if fishing.tension>=fishing.target+fishing.window:return "松开左键减力"
+ return "张力合适"
+
+func pump_advice() -> String:
+ if fishing.pump_feedback>0.:return "提竿成功 · 收线加速"
+ if fishing.ready_to_pump():return "空格　借力提竿"
+ if fishing.pull_direction!=Vector2.ZERO:return "稳住方向，等鱼停止挣扎" if fishing.countering else "先按住反方向，稳住鱼势"
+ if fishing._pump_cd>0.:return "提竿歇力中　%.1f 秒"%(ceilf(fishing._pump_cd*10.)*.1)
+ if fishing.target>=.55:return "等绿带降到下半段附近"
+ return "保持在绿带内，蓄力提竿"
+
+func _fight_card() -> void:
+ var hot: bool=fishing.tension_danger()
+ var worn: bool=fishing.line_wear>=.65
+ var struggle: bool=fishing.pull_direction!=Vector2.ZERO
+ var urgent: bool=fishing.fight_left()<=6.
+ _panel(Rect2(0,3,356,562),Color("384f4636"),20.)
+ _panel(Rect2(0,0,356,562),RUST if hot else Color("99ac8c"),20.)
+ _panel(Rect2(2,2,352,558),PAPER,18.)
+ draw_string(FONT,Vector2(22,39),_water_name()+" · 搏鱼",HORIZONTAL_ALIGNMENT_LEFT,-1,26,DEEP)
+ _panel(Rect2(231,14,102,34),Color("f8dbc4") if urgent else CELADON,14.)
+ draw_string(FONT,Vector2(231,37),"余 %d 秒"%ceili(fishing.fight_left()),HORIZONTAL_ALIGNMENT_CENTER,102,18,RUST if urgent else DEEP)
+ draw_line(Vector2(22,60),Vector2(334,60),Color("d7d8ba"),1.25,true)
+ _tension_rail(hot)
+ var ink:=RUST if hot else DEEP
+ draw_string(FONT,Vector2(99,99),tension_advice(),HORIZONTAL_ALIGNMENT_LEFT,-1,25,ink)
+ var distance: float=fishing.bobber.position.distance_to(fishing.farmer.position)
+ draw_string(FONT,Vector2(99,132),"鱼势 · %s   /   %.1f 米"%[fishing._profile.name,distance],HORIZONTAL_ALIGNMENT_LEFT,-1,18,INK)
+ var relief: String="R 放线护线 · 略退进度" if fishing._release_cd<=0. else "放线恢复　%.1f 秒"%(ceilf(fishing._release_cd*10.)*.1)
+ draw_string(FONT,Vector2(99,166),relief,HORIZONTAL_ALIGNMENT_LEFT,-1,18,RUST if hot and fishing._release_cd<=0. else INK)
+ draw_string(FONT,Vector2(99,206),"鱼线磨损   %d%%"%roundi(fishing.line_wear*100.),HORIZONTAL_ALIGNMENT_LEFT,-1,18,RUST if worn else INK)
+ _meter(Rect2(99,215,231,10),fishing.line_wear,RUST if worn else Color("cc875e"))
+ draw_string(FONT,Vector2(99,255),"鱼的体力   %d%%"%roundi(fishing.fish_energy*100.),HORIZONTAL_ALIGNMENT_LEFT,-1,18,INK)
+ _meter(Rect2(99,264,231,10),fishing.fish_energy,SEA)
+ var threshold:=99.+231.*Type.ENERGY_GATE
+ draw_line(Vector2(threshold,261),Vector2(threshold,277),INK,2.,true)
+ if struggle:_draw_steering(Vector2(21,308))
+ else:
+  _panel(Rect2(21,294,314,120),Color("edf1df"),13.)
+  draw_string(FONT,Vector2(37,326),"左键按住加力，松开减力",HORIZONTAL_ALIGNMENT_LEFT,-1,20,DEEP)
+  draw_string(FONT,Vector2(37,355),"让浮漂留在绿色带内",HORIZONTAL_ALIGNMENT_LEFT,-1,18,INK)
+  draw_string(FONT,Vector2(37,389),"鱼一挣扎，按反方向键拉回",HORIZONTAL_ALIGNMENT_LEFT,-1,17,INK)
+ var ready: bool=fishing.ready_to_pump() or fishing.pump_feedback>0.
+ _panel(Rect2(21,432,314,43),DEEP if ready else Color("ede8d4"),11.)
+ draw_string(FONT,Vector2(21,460),pump_advice(),HORIZONTAL_ALIGNMENT_CENTER,314,18,PAPER if ready else INK)
+ var stalled: bool=fishing.fish_energy>Type.ENERGY_GATE and fishing.progress>=Type.REEL_LIMIT
+ var label: String="收线  %d%%"%roundi(fishing.progress*100.)
+ draw_string(FONT,Vector2(22,509),label,HORIZONTAL_ALIGNMENT_LEFT,-1,22,DEEP)
+ if stalled:draw_string(FONT,Vector2(145,508),"体力降至 %d%% 可收完"%roundi(Type.ENERGY_GATE*100.),HORIZONTAL_ALIGNMENT_RIGHT,186,16,RUST)
+ var track:=Rect2(23,523,310,16)
+ _meter(track,fishing.progress,GOLD)
+ _progress_fx(track,clampf(fishing.line_wear*.71+fishing.strain*.87,0.,1.))
+
+func _tension_rail(hot: bool) -> void:
+ var rail:=Rect2(23,76,57,198)
+ _panel(rail,Color("e5dfc9"),13.)
+ var top:=rail.position.y+maxf(0.,1.-fishing.target-fishing.window)*rail.size.y
+ var bottom:=rail.position.y+minf(1.,1.-fishing.target+fishing.window)*rail.size.y
+ _panel(Rect2(27,top,49,bottom-top),Color("9bc492"),8.)
+ for y in [top,bottom]:draw_line(Vector2(31,y),Vector2(72,y),DEEP,2.,true)
+ var p:=Vector2(51,rail.end.y-fishing.tension*rail.size.y)
+ draw_line(p-Vector2(22,0),p+Vector2(22,0),INK,2.,true)
+ draw_circle(p,12.,INK,true,-1.,true)
+ draw_circle(p,9.,Color("ffcf71") if not hot else Color("ff9468"),true,-1.,true)
+ draw_arc(p,5.,0.,PI,20,PAPER,8.,true)
 
 func _progress_fx(track: Rect2,heat: float) -> void:
  var resisting: bool=fishing.countering
@@ -491,7 +598,7 @@ func _progress_fx(track: Rect2,heat: float) -> void:
  var tint:=Color("f3914a") if not resisting else Color("d6ae52")
  for i in 9:
   var time:=fposmod(fishing.elapsed*(1.44+i*.053)+i*.163,1.)
-  var drift:=Vector2(sin(float(i)*2.62)*time*19.,-time*(14.+i*2.3))
+  var drift:=Vector2(sin(float(i)*2.62)*time*14.,-time*(10.+i*.8))
   var p:=head+drift
   var radius: float=(2.+sin(float(i)*7.)*.9)*(1.1-time)
   draw_circle(p,radius,Color(tint,(1.-time)*power),true,-1.,true)
@@ -502,21 +609,20 @@ func _draw_steering(origin: Vector2) -> void:
  var active: Vector2=fishing.pull_direction
  var glyphs:=["↑","→","↓","←"]
  var keys:=["W","D","S","A"]
- var directions:=Type.DIRECTIONS
- var index: int=directions.find(active)
- if index<0:
-  _panel(Rect2(origin-Vector2(0,21),Vector2(311,129)),Color("ebead6"),12.)
-  draw_string(FONT,origin+Vector2(16,20),"稳住张力",HORIZONTAL_ALIGNMENT_LEFT,-1,22,INK)
-  draw_string(FONT,origin+Vector2(16,58),"收线中断后，鱼才会再次挣扎。",HORIZONTAL_ALIGNMENT_LEFT,-1,17,INK)
-  return
- var heading: String="鱼向%s挣扎 · 按 %s"%[glyphs[index],keys[(index+2)%4]]
- draw_string(FONT,origin+Vector2(0,8),heading,HORIZONTAL_ALIGNMENT_LEFT,-1,23,INK)
- for i in directions.size():
-  var p:=origin+Vector2(i*79,31)
-  var opposite: bool=index>=0 and directions[i]==-active
-  _panel(Rect2(p,Vector2(66,60)),MOSS if opposite and fishing.countering else Color("f3cc85") if opposite else Color("eae4cf"),10.)
-  draw_string(FONT,p+Vector2(11,37),glyphs[i]+" "+keys[i],HORIZONTAL_ALIGNMENT_LEFT,-1,23,INK)
- draw_string(FONT,origin+Vector2(0,125),"按住反方向 · 可用方向键",HORIZONTAL_ALIGNMENT_LEFT,-1,18,INK)
+ var index: int=Type.DIRECTIONS.find(active)
+ if index<0:return
+ var opposite: int=(index+2)%4
+ var heading: String="鱼往%s游 · 按住 %s %s"%[["上","右","下","左"][index],keys[opposite],glyphs[opposite]]
+ if fishing.countering:heading="拉回中 · 继续按住 "+keys[opposite]
+ draw_string(FONT,origin+Vector2(0,8),heading,HORIZONTAL_ALIGNMENT_LEFT,-1,22,DEEP)
+ for i in 4:
+  var p:=origin+Vector2(i*80,24)
+  var color:=DEEP if fishing.countering else Color("f3cc85")
+  _panel(Rect2(p,Vector2(73,46)),color if i==opposite else Color("eae4cf"),10.)
+  var ink:=PAPER if i==opposite and fishing.countering else INK
+  draw_string(FONT,p+Vector2(0,31),glyphs[i]+" "+keys[i],HORIZONTAL_ALIGNMENT_CENTER,73,22,ink)
+ _meter(Rect2(origin+Vector2(0,82),Vector2(312,8)),fishing._counter_for/Type.COUNTER_TIME,SEA)
+ draw_string(FONT,origin+Vector2(0,111),"按住反方向直到填满 · 也可用方向键",HORIZONTAL_ALIGNMENT_LEFT,-1,17,INK)
 
 func _meter(track: Rect2,fraction: float,color: Color) -> void:
  _panel(track,Color("e5dfc9"),7.)

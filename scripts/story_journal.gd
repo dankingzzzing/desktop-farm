@@ -59,6 +59,7 @@ func build(host: CanvasLayer) -> void:
  chapter_scroll.add_child(_chapters)
  _detail_scroll=ScrollContainer.new()
  _detail_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+ _detail_scroll.follow_focus=true
  _detail_scroll.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  spread.add_child(_detail_scroll)
  _detail=VBoxContainer.new()
@@ -109,7 +110,7 @@ func refresh(force: bool=false) -> void:
  headline.name="StoryRecordTitle"
  var state:=_text(_detail,STATUS_TEXT[status],15,STATUS_COLOR[status])
  state.name="StoryRecordStatus"
- if index>0:_text(_detail,"完成「%s」后解锁。"%titles[index-1],14,NOTE)
+ if index>0 and (_line!=Line.VALLEY or index!=titles.size()-1 or status==Status.LOCKED):_text(_detail,"完成「%s」后解锁。"%titles[index-1],14,NOTE)
  if _line==Line.MOON:_moon(index,status)
  elif index<titles.size()-1:_valley(index,status)
  else:_festival(status)
@@ -207,39 +208,82 @@ func _valley(index: int,status: int) -> void:
 
 func _festival(status: int) -> void:
  var campaign=Farm.campaign
- var conditions:=_card("参赛条件")
- _text(conditions,"每个游戏日可交一份正式料理。每星 %d 分，符合主题加 %d 分，特制料理加 %d 分。同分时对手领先。"%[
-  campaign.STAR_SCORE,campaign.THEME_BONUS,campaign.SPECIAL_BONUS],16)
- _reward("第 1 至第 4 名依次获得 %s 金币与 %s 经验。首次夺冠额外获得 %d 金币。"%[
-  _rank_values(campaign.FESTIVAL_COINS),_rank_values(campaign.FESTIVAL_XP),campaign.FIRST_GOLD_BONUS])
- if status==Status.LOCKED:return
- var board:=_card("今日赛况")
+ if status==Status.LOCKED:
+  var conditions:=_card("参赛条件")
+  _text(conditions,"完成溪谷复兴后，每个游戏日可交一份正式料理。",16)
+  _festival_rules(campaign)
+  return
+ var board:=_card("丰收祭 · 第 %d 日"%Farm.day,Color("f2e8d4"))
  var favorite: String=campaign.favorite()
- _text(board,"主题料理 · "+Farm.PRODUCTS[favorite].name,17,STATUS_COLOR[Status.DONE])
+ _text(board,"今日主题 · "+Farm.PRODUCTS[favorite].name,23,Color("6b4a2c")).name="FestivalTheme"
+ _text(board,"每天可交 1 份 · 每星 %d 分 · 主题 +%d · 特制 +%d"%[
+  campaign.STAR_SCORE,campaign.THEME_BONUS,campaign.SPECIAL_BONUS],15,NOTE)
  var scores: Array=campaign.rival_scores()
- var rivals:=PackedStringArray()
- for i in scores.size():rivals.append("%s %d 分"%[campaign.RIVALS[i],scores[i]])
- _text(board,"  ·  ".join(rivals),14,NOTE)
+ var rows:=HFlowContainer.new()
+ rows.add_theme_constant_override("h_separation",8)
+ rows.add_theme_constant_override("v_separation",5)
+ board.add_child(rows)
+ for i in range(scores.size()-1,-1,-1):
+  var cell:=_festival_chip(rows,"%s  %d 分"%[campaign.RIVALS[i],scores[i]],Color("fff9ea"))
+  cell.name="FestivalRival%d"%i
+ _text(board,"夺冠至少 %d 分 · 同分时邻居领先"%[int(scores.max())+1],14,NOTE).name="FestivalLeadScore"
  var last: Dictionary=campaign.state().get("last",{})
  if not last.is_empty():
-  _text(board,"上次参赛 · 第 %d 天 · 第 %d 名 · %d 分 · +%d 金币"%[last.day,last.rank,last.score,last.coins],15,STATUS_COLOR[Status.DONE])
- if int(campaign.state().best_rank)==1:_text(board,"首冠奖励已领取。",15,STATUS_COLOR[Status.DONE])
- if status==Status.TODAY_DONE:return
- var available:=false
- for key in Farm.kitchen.RECIPES:
-  var preview: Dictionary=campaign.preview(key)
-  if preview.is_empty():continue
-  available=true
-  var row:=HBoxContainer.new()
-  board.add_child(row)
-  hud.icon(row,key,29)
-  var label:=_text(row,"%s · %d 星 · %d 分 · 预计第 %d 名"%[Farm.PRODUCTS[key].name,preview.stars,preview.score,preview.rank],15)
-  label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-  var submit: Button=hud.button(row,"提交 1 份",campaign.enter.bind(key),"basket",Vector2(143,38))
-  submit.name="FestivalSubmit_"+key
-  submit.disabled=not campaign.can_enter()
- if not available:_text(board,"仓库里暂时没有可参赛的料理。",15,NOTE)
- elif Farm.paused:_text(board,"继续游戏后即可提交料理。",15,NOTE)
+  var caption: String="今日成绩" if int(last.get("day",-1))==Farm.day else "上次参赛 · 第 %d 天"%int(last.get("day",0))
+  var receipt:=_card(caption,Color("e9eedc"))
+  _text(receipt,"第 %d 名  ·  %d 分  ·  +%d 金币"%[last.rank,last.score,last.coins],21,STATUS_COLOR[Status.DONE]).name="FestivalReceipt"
+  if last.has("xp"):_text(receipt,"+%d 经验%s"%[last.xp," · 含首冠奖励" if int(last.get("first_crown",0))>0 else ""],15,NOTE)
+ if status!=Status.TODAY_DONE:
+  var proposals:=_card("从仓库选一道菜")
+  var dishes: Array[Dictionary]=[]
+  for key in Farm.kitchen.RECIPES:
+   var offer: Dictionary=campaign.preview(key)
+   if not offer.is_empty():dishes.append(offer)
+  dishes.sort_custom(func(x: Dictionary,y: Dictionary)->bool:return int(x.score)>int(y.score))
+  for offer in dishes:_festival_entry(proposals,offer,campaign.can_enter())
+  if dishes.is_empty():_text(proposals,"仓库里暂时没有可参赛的料理。可先在厨房做一道，回来看它能拿多少分。",15,NOTE)
+  elif Farm.paused:_text(proposals,"继续游戏后即可提交料理。",15,NOTE)
+ _festival_rules(campaign)
+
+func _festival_rules(campaign: RefCounted) -> void:
+ _reward("第 1 至第 4 名依次获得 %s 金币与 %s 经验。首次夺冠额外获得 %d 金币。"%[
+  _rank_values(campaign.FESTIVAL_COINS),_rank_values(campaign.FESTIVAL_XP),campaign.FIRST_GOLD_BONUS])
+
+func _festival_chip(parent: Container,value: String,color: Color) -> PanelContainer:
+ var plate: PanelContainer=hud.panel(parent)
+ var style: StyleBoxFlat=hud.style(color,10)
+ style.shadow_size=0
+ style.content_margin_left=10;style.content_margin_right=10
+ style.content_margin_top=5;style.content_margin_bottom=5
+ plate.add_theme_stylebox_override("panel",style)
+ var copy:=_text(plate,value,14,Color("584f38"))
+ copy.autowrap_mode=TextServer.AUTOWRAP_OFF
+ return plate
+
+func _festival_entry(parent: VBoxContainer,offer: Dictionary,ready: bool) -> void:
+ var key: String=offer.key
+ var card: PanelContainer=hud.panel(parent)
+ var style: StyleBoxFlat=hud.style(Color("e8eddc") if int(offer.rank)==1 else Color("fffbf1"),10)
+ style.shadow_size=0
+ card.add_theme_stylebox_override("panel",style)
+ var row:=HBoxContainer.new()
+ row.add_theme_constant_override("separation",8)
+ card.add_child(row)
+ hud.icon(row,key,32)
+ var details:=VBoxContainer.new()
+ details.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ row.add_child(details)
+ _text(details,"%s · %d 星"%[Farm.PRODUCTS[key].name,offer.stars],16)
+ var reasons:="星级 %d"%offer.star_points
+ if int(offer.theme_points)>0:reasons+=" + 主题 %d"%offer.theme_points
+ if int(offer.special_points)>0:reasons+=" + 特制 %d"%offer.special_points
+ _text(details,"%d 分 ＝ %s"%[offer.score,reasons],14,NOTE)
+ _text(details,"预计第 %d 名 · %d 金币%s"%[offer.rank,offer.coins,"（含首冠）" if int(offer.first_crown)>0 else ""],15,STATUS_COLOR[Status.DONE])
+ var submit: Button=hud.button(row,"交 1 份",Farm.campaign.enter.bind(key),"basket",Vector2(104,38))
+ submit.name="FestivalSubmit_"+key
+ submit.disabled=not ready
+ submit.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+ submit.tooltip_text="交出仓库中预览对应的一份料理。成功后今天不能再参赛。"
 
 func _rank_values(values: Array) -> String:
  var amounts:=PackedStringArray()

@@ -4,14 +4,62 @@ const Rules:=preload("res://scripts/homestead_buildings.gd")
 const Contact:=preload("res://scripts/model_contact.gd")
 const TOOLS:={"wood":"res://assets/homestead/axe_cc0.glb","stone":"res://assets/homestead/pick_cc0.glb"}
 const PERFECT_SPAN:=.14
+const SWING_DURATION:=.42
+const IDLE_LIMIT:=13.
+
+# Both the moving pointer and the previous strike use coordinates on the same
+# scale as hit(). Brackets remain legible without relying on the green fill.
+class StrikeRail extends Control:
+ var pos:=0.
+ var mark:=0.
+ var span:=0.
+ var recovery:=0.
+ var last_pos:=0.
+ var last_center:=0.
+ var stone:=false
+ var can_score:=false
+ var _track:=StyleBoxFlat.new()
+
+ func _init() -> void:
+  mouse_filter=Control.MOUSE_FILTER_IGNORE
+  custom_minimum_size.y=30.
+  _track.set_corner_radius_all(7)
+
+ func _draw() -> void:
+  var width:=size.x-12.
+  if width<20.:return
+  _track.bg_color=Color("c8d5d5") if stone else Color("e9d9b9")
+  draw_style_box(_track,Rect2(6.,7.,width,14.))
+  var ink:=Color("3e565e") if stone else Color("714929")
+  for i in range(1,20):
+   var x:=6.+width*i/20.
+   draw_line(Vector2(x,9.),Vector2(x,17. if i%5==0 else 13.),Color(ink,.42),1.)
+  var center:=6.+mark*width
+  var half:=span*.5*width
+  var fill:=Color("509564") if can_score else Color("86ad79")
+  draw_rect(Rect2(center-half,7.,half*2.,14.),fill)
+  for side in [-1.,1.]:
+   var edge:=center+float(side)*half
+   var inset:=edge-float(side)*5.
+   draw_polyline(PackedVector2Array([Vector2(inset,5.),Vector2(edge,5.),Vector2(edge,23.),Vector2(inset,23.)]),Color("275b49"),2.,true)
+  draw_line(Vector2(center,10.),Vector2(center,18.),Color("f1f5cc"),2.)
+  if recovery>0.:
+   var hit_x:=6.+last_pos*width
+   var flash:=Color("267353") if absf(last_pos-last_center)<=span*.5 else ink
+   draw_circle(Vector2(hit_x,14.),4.+8.*(1.-recovery),Color(flash,recovery),false,2.,true)
+   draw_line(Vector2(6,28),Vector2(6.+width*(1.-recovery),28),ink,2.)
+  var needle:=6.+pos*width
+  var color:=ink if recovery<=0. else ink.lightened(.35)
+  draw_line(Vector2(needle,5.),Vector2(needle,23.),Color("fff7e6"),7.)
+  draw_line(Vector2(needle,5.),Vector2(needle,23.),color,4.)
+  draw_colored_polygon(PackedVector2Array([Vector2(needle-6.,0.),Vector2(needle+6.,0.),Vector2(needle,8.)]),color)
 
 var field: Node3D
 var panel: PanelContainer
 var title: Label
 var note: Label
-var rail: ColorRect
-var target_band: ColorRect
-var cursor: ColorRect
+var rail: StrikeRail
+var estimate: Label
 var impact: AudioStreamPlayer
 var _tools: Dictionary={}
 var _source: String=""
@@ -26,31 +74,30 @@ var _feedback: String=""
 func setup(player: Node3D) -> void:
  field=player
  var hud: CanvasLayer=player.game.hud
- panel=hud.panel(hud.root,Vector2(407,108))
+ panel=hud.panel(hud.root,Vector2(440,124))
+ panel.name="GatherMeter"
  panel.z_index=82
  panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
- panel.offset_left=-203.;panel.offset_right=204.
- panel.offset_top=-230.;panel.offset_bottom=-121.
+ panel.offset_left=-220.;panel.offset_right=220.
+ # Leave the toast lane free even when an event arrives mid-swing.
+ panel.offset_top=-324.;panel.offset_bottom=-200.
  panel.mouse_filter=Control.MOUSE_FILTER_IGNORE
  var layout:=VBoxContainer.new()
  layout.mouse_filter=Control.MOUSE_FILTER_IGNORE
  panel.add_child(layout)
- title=hud.text(layout,"",21)
+ var header:=HBoxContainer.new()
+ header.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ layout.add_child(header)
+ title=hud.text(header,"",20)
+ title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  title.mouse_filter=Control.MOUSE_FILTER_IGNORE
- rail=ColorRect.new()
- rail.color=Color("e1d8bd")
- rail.custom_minimum_size.y=14.
- rail.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ estimate=hud.text(header,"",16)
+ estimate.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+ estimate.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ rail=StrikeRail.new()
+ rail.span=PERFECT_SPAN
  layout.add_child(rail)
- target_band=ColorRect.new()
- target_band.color=Color("88a67a")
- target_band.mouse_filter=Control.MOUSE_FILTER_IGNORE
- rail.add_child(target_band)
- cursor=ColorRect.new()
- cursor.color=Color("6c4932")
- cursor.mouse_filter=Control.MOUSE_FILTER_IGNORE
- rail.add_child(cursor)
- note=hud.text(layout,"",15)
+ note=hud.text(layout,"",16)
  note.mouse_filter=Control.MOUSE_FILTER_IGNORE
  impact=AudioStreamPlayer.new()
  impact.volume_db=-15.
@@ -74,7 +121,10 @@ func start(source: String) -> void:
  _swing_cooldown=0.
  _mark=.58
  _idle=0.
- _feedback="等游标进入绿色区域，再按 E 或左键。"
+ rail.stone=spec["material"]=="stone"
+ _feedback="指针落在绿框内，精准一次多收一份" if Farm.construction.stock(spec["material"])<9999 else "仓库已满，请先腾出空间"
+ _update_yield()
+ _update_meter()
  field.game.hud.toast.hide()
  panel.show()
 
@@ -89,18 +139,29 @@ func step(delta: float) -> void:
   cancel()
   return
  _idle+=delta
- if _idle>13.:
+ if _idle>IDLE_LIMIT:
   cancel()
   return
  _clock+=delta*float(Rules.GATHER_NODES[_source]["speed"])
  _swing_cooldown=maxf(0.,_swing_cooldown-delta)
- var width:=rail.size.x
- target_band.position=Vector2((_mark-PERFECT_SPAN*.5)*width,0.)
- target_band.size=Vector2(PERFECT_SPAN*width,rail.size.y)
- cursor.position=Vector2(_pulse()*width-2.,0.)
- cursor.size=Vector2(4.,rail.size.y)
- title.text="%s   ·   还需 %d 次 · 精准 %d"%[Rules.GATHER_NODES[_source]["name"],_remaining,_precision]
- note.text=_feedback
+ _update_meter()
+
+func _update_yield() -> void:
+ var spec: Dictionary=Rules.GATHER_NODES[_source]
+ var amount: int=Farm.construction.gather_amount(_source,_precision)
+ title.text="%s  ·  余 %d 击"%[spec["name"],_remaining]
+ estimate.text="精准 %d   预计%s ×%d"%[_precision,Rules.MATERIALS[spec["material"]]["name"],amount]
+ estimate.add_theme_color_override("font_color",Color("33684c") if amount>0 else Color("a84430"))
+
+func _update_meter() -> void:
+ rail.mark=_mark
+ rail.pos=_pulse()
+ rail.recovery=_swing_cooldown/SWING_DURATION
+ rail.can_score=_swing_cooldown<=0. and absf(rail.pos-_mark)<=PERFECT_SPAN*.5
+ rail.queue_redraw()
+ var instruction:="回手中" if _swing_cooldown>0. else "E / 左键"
+ var detail:=_feedback if _idle<IDLE_LIMIT-3. else "再等 %d 秒将退出采集"%maxi(1,ceili(IDLE_LIMIT-_idle))
+ note.text=instruction+"   ·   "+detail
 
 func hit() -> void:
  if not active() or Farm.paused or _swing_cooldown>0.:return
@@ -108,18 +169,20 @@ func hit() -> void:
   cancel()
   return
  _idle=0.
- _swing_cooldown=.42
- var perfect:=absf(_pulse()-_mark)<=PERFECT_SPAN*.5
+ _swing_cooldown=SWING_DURATION
+ rail.last_pos=_pulse()
+ rail.last_center=_mark
+ var perfect:=absf(rail.last_pos-_mark)<=PERFECT_SPAN*.5
  _precision+=int(perfect)
  _remaining-=1
  var spec: Dictionary=Rules.GATHER_NODES[_source]
  var material: String=spec["material"]
- _mark=.49+.15*cos(float(_remaining)*2.1)
- _feedback="精准！额外开出一份。继续找落点。" if perfect else "敲开一层。等游标进入绿色区域可多收一份。"
+ if _remaining>0:_mark=.49+.15*cos(float(_remaining)*2.1)
+ _feedback="精准命中！继续瞄准绿框" if perfect else ("敲开一层，下一击瞄准绿框" if rail.stone else "劈开一截，下一击瞄准绿框")
  field._face(_target())
  var tool:=_held_tool(material)
  if tool:tool.show()
- field._play("resource_"+material,.42)
+ field._play("resource_"+material,SWING_DURATION)
  if not Farm.muted:
   impact.stream=preload("res://assets/audio/forge/chip.wav") if material=="stone" else preload("res://assets/audio/forge/strike.wav")
   impact.pitch_scale=(.78 if material=="wood" else 1.15)+(0.12 if perfect else 0.)
@@ -127,10 +190,12 @@ func hit() -> void:
  if _remaining==0:
   if Farm.construction.finish_gather(_source,_precision):
    cancel(false)
-  else:
-   _remaining=1
-   _precision-=int(perfect)
-   _feedback="材料还在原处。腾出库存后可以继续。"
+   return
+  _remaining=1
+  _precision-=int(perfect)
+  _feedback="仓库已满，请先腾出空间" if Farm.construction.stock(material)>=9999 else "未入库，请重试最后一击"
+ _update_yield()
+ _update_meter()
 
 func _held_tool(material: String) -> Node3D:
  if _tools.has(material):return _tools[material]

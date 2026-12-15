@@ -152,14 +152,27 @@ static func drop(key: String,precise: bool=false) -> String:
  _commit()
  return result
 
+# Shared by the detector, the guidance strip and the actual press. A high
+# percentage alone does not mean the batch can still become a product.
+static func press_gate(sample: Dictionary) -> String:
+ if not sample.get("ground",false):return "grind"
+ if not sample.get("extracted",false):return "extract"
+ if float(sample["active"])<28.:return "lost"
+ if float(sample["protein"])>3.5:return "heat"
+ if absf(float(sample["bias"]))>.51:return "balance"
+ if float(sample["solid"])+float(sample["resin"])>3.5:
+  return "precipitate" if float(sample["resin"])>2. else "filter"
+ if purity(sample)<float(FORMULAS[sample["formula"]]["purity"]):return "concentrate"
+ return "ready"
+
 static func _press(sample: Dictionary) -> String:
  var id: String=sample["formula"]
  var wanted: float=FORMULAS[id]["purity"]
- if not sample["ground"] or purity(sample)<wanted or absf(float(sample["bias"]))>.51:
-  return "压缩未达标。需要纯度 %.0f%%，并把酸碱偏移调到中心。"%[wanted*100.]
- if float(sample["solid"])+float(sample["resin"])>3.5 or float(sample["protein"])>3.5:
-  return "杂质指标超标。请检测后分离剩余颗粒、蛋白与溶解杂质。"
- if float(sample["active"])<28.:return "有效成分损失过多，无法成型。"
+ match press_gate(sample):
+  "ready":pass
+  "lost":return "有效成分损失过多，无法成型。"
+  "heat","precipitate","filter":return "杂质指标超标。请检测后分离剩余颗粒、蛋白与溶解杂质。"
+  _:return "压缩未达标。需要纯度 %.0f%%，并把酸碱偏移调到中心。"%[wanted*100.]
  var amount:=2 if purity(sample)>=wanted+.11 else 1
  var data:=state()
  data["made"][id]=int(data["made"].get(id,0))+amount

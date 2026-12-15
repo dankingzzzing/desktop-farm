@@ -23,6 +23,7 @@ var wait_title: Label
 var wait_time: Label
 var wait_note: Label
 var pot_title: Label
+var batch_buttons: Dictionary={}
 var pot_hint: Label
 var result_text: Label
 var result_art: TextureRect
@@ -83,7 +84,7 @@ func build(owner_hud: CanvasLayer):
   mode_buttons[id]=mode
  var experiment=HBoxContainer.new();experiment.add_theme_constant_override("separation",16);experiment.size_flags_vertical=Control.SIZE_EXPAND_FILL;bench.add_child(experiment)
  var left=VBoxContainer.new();left.size_flags_horizontal=Control.SIZE_EXPAND_FILL;experiment.add_child(left)
- hud.text(left,"选些食材",23);hud.text(left,"至少两种，每份用量由你决定。",16,hud.MUTED)
+ hud.text(left,"备料台",23);hud.text(left,"每份选 2–6 种食材，每种 1–9 个。右边显示整锅用量。",16,hud.MUTED)
  pantry_tabs=HBoxContainer.new();pantry_tabs.add_theme_constant_override("separation",6);left.add_child(pantry_tabs)
  for spec in [["all","全部"],["vegetables","菜与谷"],["dairy","蛋奶蜜"],["meat","肉与鱼"],["fruit","果与菌"]]:
   var id: String=spec[0];var b=hud.button(pantry_tabs,spec[1],func():pantry_group=id;refresh(true),"",Vector2(98,32));b.name="PantryFilter_"+id;b.add_theme_font_size_override("font_size",16)
@@ -105,6 +106,8 @@ func build(owner_hud: CanvasLayer):
  var batch_row=HBoxContainer.new();pot.add_child(batch_row);hud.text(batch_row,"份数",17)
  for n in [1,5,10]:
   var number: int=n;var b=hud.button(batch_row,"%d"%n,func():batch=number;refresh(true),"",Vector2(70,36));b.name="CookBatch%d"%n
+  b.toggle_mode=true
+  batch_buttons[number]=b
  cook_button=hud.button(pot,"开始试做",_experiment,"",Vector2(320,46));cook_button.name="StartExperiment"
  hud.button(pot,"清空这一锅",func():selected.clear();refresh(true),"",Vector2(320,34)).name="ClearCookingPot"
  wait_box=VBoxContainer.new()
@@ -204,7 +207,11 @@ func _select_group(id: String) -> void:
  else:rack.choose(method)
 
 func adjust(key: String,step: int):
- var value=clampi(int(selected.get(key,0))+step,0,mini(9,int(float(int(Farm.inventory.get(key,0)))/batch)))
+ if not Farm.kitchen_data.is_empty():return
+ if step>0 and selected.size()>=6 and not selected.has(key):return
+ # When a larger batch exceeds stock, a minus press still removes exactly one.
+ var value=clampi(int(selected.get(key,0))+step,0,9)
+ if step>0 and value*batch>int(Farm.inventory.get(key,0)):return
  if value>0:selected[key]=value
  else:selected.erase(key)
  refresh(true)
@@ -237,15 +244,24 @@ func refresh(force: bool=false):
  book_tab.text="食谱手账 · %d / %d"%[Farm.recipe_book.size(),Farm.kitchen.RECIPES.size()]
  for b in pantry_tabs.get_children():
   var active=b.name=="PantryFilter_"+pantry_group;var frame=hud.style(Color("dce7d0") if active else Color("f8f3e3"),9,Color("b3c39e") if active else Color("dddcc7"));frame.shadow_size=0;frame.content_margin_top=4;frame.content_margin_bottom=4;b.add_theme_stylebox_override("normal",frame)
+ for n in batch_buttons:batch_buttons[n].set_pressed_no_signal(n==batch)
  _clear(pantry)
  for key in Farm.kitchen.INGREDIENTS:
   if pantry_group!="all" and preload("res://scripts/market_catalog.gd").group_for(key)!=pantry_group:continue
   var card=hud.panel(pantry,Vector2(294,79));var row=HBoxContainer.new();row.add_theme_constant_override("separation",6);card.add_child(row);Art.picture(row,key,Vector2(42,42))
-  var frame=hud.style(Color("f8f4e9"),12,Color("dce0d1"));frame.shadow_size=0;frame.content_margin_left=12;frame.content_margin_right=10;frame.content_margin_top=10;frame.content_margin_bottom=10;card.add_theme_stylebox_override("panel",frame)
-  var label=hud.text(row,"%s\n库存 %d"%[Farm.PRODUCTS[key]["name"],Farm.inventory.get(key,0)],16);label.custom_minimum_size.x=95;label.tooltip_text=Farm.lots.note(key)
+  var active:=selected.has(key)
+  var shortfall: int=int(selected.get(key,0))*batch-int(Farm.inventory.get(key,0))
+  var frame: StyleBoxFlat=hud.style(Color("f8e8d7") if shortfall>0 else Color("e2edd8") if active else Color("f8f4e9"),12,Color("d49767") if shortfall>0 else Color("a4bd90") if active else Color("dce0d1"))
+  frame.shadow_size=0;frame.content_margin_left=12;frame.content_margin_right=10;frame.content_margin_top=10;frame.content_margin_bottom=10;card.add_theme_stylebox_override("panel",frame)
+  var supply: String="还缺 %d"%shortfall if shortfall>0 else "库存 %d"%int(Farm.inventory.get(key,0))
+  var label: Label=hud.text(row,"%s\n%s"%[Farm.PRODUCTS[key]["name"],supply],16,Color("8d4326") if shortfall>0 else hud.INK)
+  label.custom_minimum_size.x=95
+  label.tooltip_text=Farm.lots.note(key)
   var item: String=key;var less=hud.button(row,"−",func():adjust(item,-1),"",Vector2(30,32));less.disabled=busy or not selected.has(key)
   hud.text(row,str(selected.get(key,0)),19)
-  var more=hud.button(row,"+",func():adjust(item,1),"",Vector2(30,32));more.name="AddIngredient_"+key;more.disabled=busy or int(selected.get(key,0))>=9 or int(Farm.inventory.get(key,0))<(int(selected.get(key,0))+1)*batch
+  var more=hud.button(row,"+",func():adjust(item,1),"",Vector2(30,32));more.name="AddIngredient_"+key
+  more.disabled=busy or (not active and selected.size()>=6) or int(selected.get(key,0))>=9 or int(Farm.inventory.get(key,0))<(int(selected.get(key,0))+1)*batch
+  if not active and selected.size()>=6:more.tooltip_text="这一锅已满六种，先减去一种食材。"
  _clear(pot_rows);pot_title.text="%d 种食材 · %d 份"%[selected.size(),batch] if not selected.is_empty() else "今天试什么？"
  for key in selected:
   var row=HBoxContainer.new();pot_rows.add_child(row);row.custom_minimum_size=Vector2(150,34);Art.picture(row,key,Vector2(26,26));hud.text(row,"%s × %d"%[Farm.PRODUCTS[key]["name"],int(selected[key])*batch],16)
@@ -256,9 +272,17 @@ func refresh(force: bool=false):
   mode.visible=Methods.rack_key(id)==Methods.rack_key(method)
   mode.set_pressed_no_signal(id==method)
  pot_hint.text="点台面上的厨具，再选这锅要用的食材。" if method.is_empty() else "%s · %s"%[Methods.TOOLS[method]["tool"],Methods.TOOLS[method]["hint"]]
- var can_cook=not busy and not method.is_empty() and selected.size()>=2 and selected.size()<=6
- for key in selected:can_cook=can_cook and int(Farm.inventory.get(key,0))>=int(selected[key])*batch
- cook_button.disabled=not can_cook;cook_button.text="进入操作台 · %d 份"%batch
+ var missing:=PackedStringArray()
+ for key in selected:
+  var need: int=int(selected[key])*batch-int(Farm.inventory.get(key,0))
+  if need>0:missing.append("%s × %d"%[Farm.PRODUCTS[key]["name"],need])
+ if not missing.is_empty():pot_hint.text="还缺 "+"、".join(missing)+"。可以减少份数。"
+ pot_hint.add_theme_color_override("font_color",Color("8d4326") if not missing.is_empty() else hud.MUTED)
+ cook_button.disabled=busy or method.is_empty() or selected.size()<2 or selected.size()>6 or not missing.is_empty()
+ if not missing.is_empty():cook_button.text="库存不足 · 已选 %d 份"%batch
+ elif method.is_empty():cook_button.text="先选择厨具"
+ elif selected.size()<2:cook_button.text="再选 %d 种食材"%(2-selected.size())
+ else:cook_button.text="进入操作台 · %d 份"%batch
  _clear(cookbook)
  var index=0
  for key in Farm.kitchen.RECIPES:

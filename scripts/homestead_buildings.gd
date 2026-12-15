@@ -216,12 +216,19 @@ func deliver_materials() -> bool:
  farm.message.emit("地基开工了。趁施工可以去取木料和石料。")
  return true
 
+# The field gauge and settlement use the same warehouse bonus and capacity.
+func gather_amount(source: String,precision: int) -> int:
+ if not GATHER_NODES.has(source):return 0
+ var spec: Dictionary=GATHER_NODES[source]
+ var bonus:=clampi(precision,0,int(spec["hits"]))
+ return mini(int(spec["units"])+int(level("warehouse")>0)+bonus,9999-stock(spec["material"]))
+
 func finish_gather(source: String,precision: int) -> bool:
  if not GATHER_NODES.has(source) or farm.paused or ready_in(source)>0.:return false
  var spec: Dictionary=GATHER_NODES[source]
  var material: String=spec["material"]
- var bonus:=clampi(precision,0,int(spec["hits"]))
- var amount:=mini(int(spec["units"])+int(level("warehouse")>0)+bonus,9999-stock(material))
+ var amount:=gather_amount(source,precision)
+ var bonus:=amount-gather_amount(source,0)
  if amount<=0:return false
  var current:=data()
  var before: float=current["ready_at"][source]

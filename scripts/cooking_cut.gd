@@ -30,6 +30,8 @@ var sound: AudioStreamPlayer
 var _hand: Tween
 var _held_piece: MeshInstance3D
 var _hold_offset := Vector3.ZERO
+var _keyboard := false
+var _miss := false
 
 func _ready() -> void:
  custom_minimum_size=Vector2(930,459)
@@ -59,6 +61,7 @@ func _ready() -> void:
  for key in choices:
   var tab:=Button.new()
   tab.text=Farm.PRODUCTS[key]["name"]
+  tab.add_theme_font_size_override("font_size",16)
   tab.icon=Art.texture(key)
   tab.add_theme_constant_override("icon_max_width",22)
   tab.add_theme_constant_override("h_separation",5)
@@ -69,7 +72,8 @@ func _ready() -> void:
   tab.pressed.connect(_show.bind(key))
   picker.add_child(tab)
  done=Button.new()
- done.text="切配完成"
+ done.text="完成 · Enter"
+ done.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
  done.name="FinishFreeCut"
  done.focus_mode=Control.FOCUS_NONE
  add_child(done)
@@ -84,7 +88,12 @@ func _ready() -> void:
 
 func _show(item: String) -> void:
  if busy:return
+ if Farm.paused and not boards.is_empty():
+  for i in choices.size():(picker.get_child(i) as Button).set_pressed_no_signal(choices[i]==ingredient)
+  return
  _held_piece=null
+ pointer=FOOD
+ _miss=false
  if boards.has(ingredient):boards[ingredient].holder.hide()
  stroke=Vector3.INF
  ingredient=item
@@ -103,6 +112,9 @@ func _show(item: String) -> void:
 func _gui_input(event: InputEvent) -> void:
  if Farm.paused or not is_processing():return
  if event is InputEventMouseMotion:
+  if _keyboard:
+   _keyboard=false
+   queue_redraw()
   pointer=_aim(event.position)
   if is_instance_valid(_held_piece):
    _held_piece.position=_on_board(_held_piece,pointer+_hold_offset)
@@ -160,8 +172,32 @@ func _on_board(model: MeshInstance3D,at: Vector3) -> Vector3:
  at.y=model.position.y
  return at
 
+func handle_key(event: InputEventKey) -> void:
+ if Farm.paused or not is_processing() or busy or is_instance_valid(_held_piece) or stroke.is_finite():return
+ match event.keycode:
+  KEY_TAB:
+   var i:=posmod(choices.find(ingredient)+(-1 if event.shift_pressed else 1),choices.size())
+   _show(choices[i])
+   for j in choices.size():(picker.get_child(j) as Button).set_pressed_no_signal(i==j)
+  KEY_ENTER,KEY_KP_ENTER:
+   _finish()
+   return
+  KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN,KEY_SPACE:
+   if not _keyboard and event.keycode!=KEY_SPACE:pointer=FOOD
+   pointer.y=FOOD.y
+   var step:=.035 if event.shift_pressed else .13
+   if event.keycode==KEY_LEFT:pointer.x-=step
+   elif event.keycode==KEY_RIGHT:pointer.x+=step
+   elif event.keycode==KEY_UP:pointer.z-=step
+   elif event.keycode==KEY_DOWN:pointer.z+=step
+   pointer.x=clampf(pointer.x,BOARD.x-BOARD_SIZE.x*.5,BOARD.x+BOARD_SIZE.x*.5)
+   pointer.z=clampf(pointer.z,BOARD.z-BOARD_SIZE.y*.5,BOARD.z+BOARD_SIZE.y*.5)
+  _:return
+ _keyboard=true
+ queue_redraw()
+
 func strike() -> void:
- if is_processing() and not Farm.paused and not busy and not is_instance_valid(_held_piece):
+ if is_processing() and not Farm.paused and not busy and not stroke.is_finite() and not is_instance_valid(_held_piece):
   _cut(pointer+Vector3.FORWARD*.64,pointer+Vector3.BACK*.64)
 
 func _cut(from: Vector3,to: Vector3) -> void:
@@ -179,7 +215,9 @@ func _cut(from: Vector3,to: Vector3) -> void:
   var plane:=Plane(normal,normal.dot(from-center))
   var halves:=Slice.split(piece.shape,plane,from-center,to-center)
   if not halves.is_empty():changes.append({"previous":piece,"center":center,"fragments":halves})
- if changes.is_empty():return
+ _miss=changes.is_empty()
+ queue_redraw()
+ if _miss:return
  busy=true
  for tab: Button in picker.get_children():tab.disabled=true
  count+=changes.size()
@@ -235,7 +273,10 @@ func _finish() -> void:
  stroke=Vector3.INF
  done.hide()
  picker.hide()
- finished.emit(mini(100,60+count*10))
+ finished.emit(_mark())
+
+func _mark() -> int:
+ return mini(100,60+count*10) if count>0 else 0
 
 func _process(_delta: float) -> void:
  if Farm.paused or not get_window().has_focus():
@@ -248,11 +289,27 @@ func _draw() -> void:
  if not is_instance_valid(worktop):return
  var font:=get_theme_default_font()
  var total: int=boards.get(ingredient,{}).get("pieces",[]).size()
- draw_rect(Rect2(12,10,196,37),Color("344738ed"))
- draw_string(font,Vector2(24,35),"%d 块    %d 次分切"%[total,count],HORIZONTAL_ALIGNMENT_LEFT,-1,17,Color("fff1d5"))
- if stroke.is_finite():
-  var start:=worktop.screen(stroke+Vector3.UP*(FOOD.y-Worktop.BOARD_Y))
-  var end:=worktop.screen(pointer+Vector3.UP*(FOOD.y-Worktop.BOARD_Y))
+ var caption:="%s  ·  %d 块"%[Farm.PRODUCTS[ingredient]["name"],total]
+ var banner:=Color("30483efa")
+ draw_rect(Rect2(25,12,169,34),banner)
+ for x in [25,194]:draw_circle(Vector2(x,29),17.,banner,true,-1.,true)
+ draw_string(font,Vector2(23,35),caption,HORIZONTAL_ALIGNMENT_LEFT,168,17,Color("fff1d5"))
+ var y:=size.y-30.
+ draw_rect(Rect2(30,y-20,212,40),banner)
+ for x in [30,242]:draw_circle(Vector2(x,y),20.,banner,true,-1.,true)
+ draw_string(font,Vector2(27,y+6),"刀工  %d 分"%_mark() if count else "试着切一块",HORIZONTAL_ALIGNMENT_LEFT,100,17,Color("fff1d5"))
+ for i in 4:
+  var at:=Vector2(153.+i*27,y)
+  draw_circle(at,8.,Color("74947f"),true,-1.,true)
+  if count>i:
+   draw_circle(at,8.,Color("ffd58a"),true,-1.,true)
+   draw_line(at+Vector2(-3,-2),at+Vector2(2,2),Color("ad763f"),1.5,true)
+ if count>=MAX_PIECES-1 or _miss:
+  draw_rect(Rect2(270,y-18,248,36),Color("603d2ee8"))
+  draw_string(font,Vector2(270,y+6),"砧板装满了，可以开始烹调" if count>=MAX_PIECES-1 else "没切开，换个位置再试试",HORIZONTAL_ALIGNMENT_CENTER,248,17,Color("fff1d5"))
+ if stroke.is_finite() or _keyboard and is_processing():
+  var start:=worktop.screen(stroke+Vector3.UP*(FOOD.y-Worktop.BOARD_Y)) if stroke.is_finite() else worktop.screen(pointer+Vector3.FORWARD*.64)
+  var end:=worktop.screen(pointer+Vector3.UP*(FOOD.y-Worktop.BOARD_Y)) if stroke.is_finite() else worktop.screen(pointer+Vector3.BACK*.64)
   draw_line(start,end,Color("52473eca"),5.,true)
   draw_line(start,end,Color("f4db94"),2.,true)
   for at in [start,end]:draw_circle(at,4.,Color("ffedd2"),true,-1.,true)

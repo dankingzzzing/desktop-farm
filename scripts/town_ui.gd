@@ -3,8 +3,51 @@ extends Node
 const Catalog=preload("res://scripts/market_catalog.gd")
 const Art=preload("res://scripts/cartoon_art.gd")
 const MoonLetter=preload("res://scripts/moon_letter.gd")
-const INK=Color("242424")
-const GREY=Color("5b5b5b")
+const INK := Color("302b24")
+const GREY := Color("655e52")
+const SEAL := Color("9b4935")
+const FOLIO := Color("f9f3df")
+const BOARD := Color("42614f")
+const TITLES := {"daily":"溪谷晨报","weekly":"溪谷经营周刊","extra":"丰收号外"}
+
+# A tiny, two-ink weather engraving. Its sky belongs to the issue, not today's
+# scene, so yesterday's rain doesn't disappear when a player opens the archive.
+class ValleyPrint extends Control:
+ var rainy := false
+ func _draw() -> void:
+  var dark := Color("454536")
+  var pale := Color("989173")
+  if rainy:
+   for i in 6:
+    var p:=Vector2(54.+i*10.,10.+posmod(i,3)*3)
+    draw_line(p,p+Vector2(-6,9),pale,1.6,true)
+  else:
+   draw_circle(Vector2(81,19),11.,Color("b26245"),true,-1.,true)
+   for i in 7:
+    var ray:=Vector2.RIGHT.rotated(-PI*i/6.)
+    draw_line(Vector2(81,19)+ray*14.,Vector2(81,19)+ray*17.,Color("b26245"),1.25,true)
+  draw_polyline(PackedVector2Array([Vector2(1,30),Vector2(19,20),Vector2(43,28),Vector2(69,22),Vector2(90,29),Vector2(116,18),Vector2(139,28)]),dark,1.7,true)
+  draw_colored_polygon(PackedVector2Array([Vector2(16,30),Vector2(32,16),Vector2(47,30),Vector2(47,39),Vector2(16,39)]),FOLIO)
+  draw_polyline(PackedVector2Array([Vector2(16,38),Vector2(16,30),Vector2(32,16),Vector2(47,30),Vector2(47,38)]),dark,2.,true)
+  draw_polyline(PackedVector2Array([Vector2(11,31),Vector2(32,13),Vector2(52,31)]),dark,2.,true)
+  draw_rect(Rect2(29,29,6,9),dark)
+  for x in [59,111,122]:
+   var h:=float(15+x%7)
+   draw_colored_polygon(PackedVector2Array([Vector2(x,38-h),Vector2(x-5,35),Vector2(x+5,35)]),dark)
+   draw_line(Vector2(x,33),Vector2(x,39),dark,1.6,true)
+  draw_line(Vector2(1,39),Vector2(139,39),dark,2.,true)
+  for i in 11:
+   draw_line(Vector2(70.+(i-5)*8.,42),Vector2(70.+(i-5)*13.,54),pale,1.25,true)
+
+var _tabs: Dictionary={}
+var _sections: Dictionary={}
+var _jumpbar: HBoxContainer
+var _zoom_in: Button
+var _zoom_out: Button
+var _selected_day := -1
+var _linked_headline := ""
+var _news_button: Button
+var _item_scroll: ScrollContainer
 var hud: CanvasLayer
 var panel: PanelContainer
 var market_panel: PanelContainer
@@ -34,22 +77,76 @@ func build(owner_hud: CanvasLayer):
  panel=_window("NewspaperReader","溪谷市 · 信箱与报纸")
  var body=panel.get_child(0)
  moon_letter.setup(hud)
- var tabs=HBoxContainer.new();tabs.add_theme_constant_override("separation",10);body.add_child(tabs)
- moon_tab=hud.button(tabs,"月亮来信",func():tab="moon";refresh(true),"",Vector2(188,40))
- moon_tab.name="MoonLetterTab"
- dish_tab=hud.button(tabs,"料理委托",func():tab="dish";dish_id="";refresh(true),"",Vector2(188,40))
- for spec in [["daily","每日晨报"],["weekly","经营周刊"],["archive","往期报纸"]]:
+ var tabs:=HBoxContainer.new()
+ tabs.add_theme_constant_override("separation",9)
+ body.add_child(tabs)
+ for spec in [["moon","月亮来信"],["dish","料理委托"],["daily","每日晨报"],["weekly","经营周刊"],["archive","往期报纸"]]:
   var key: String=spec[0]
-  hud.button(tabs,spec[1],func():tab=key;issue_id="";refresh(true),"",Vector2(178,40))
- newspaper_tools=HBoxContainer.new();body.add_child(newspaper_tools)
- hud.text(newspaper_tools,"黑白手绘 · 慢慢读今天的荒唐事",17,hud.MUTED).size_flags_horizontal=Control.SIZE_EXPAND_FILL
- hud.button(newspaper_tools,"字大一点",func():print_zoom=minf(1.25,print_zoom+.1);refresh(true),"",Vector2(128,32))
- hud.button(newspaper_tools,"字小一点",func():print_zoom=maxf(.95,print_zoom-.1);refresh(true),"",Vector2(128,32))
+  var b:=_button(tabs,spec[1],func():_read_tab(key),165.)
+  b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+  b.name="Read_"+key
+  _tabs[key]=b
+ moon_tab=_tabs.moon
+ moon_tab.name="MoonLetterTab"
+ dish_tab=_tabs.dish
+ newspaper_tools=HBoxContainer.new()
+ body.add_child(newspaper_tools)
+ _jumpbar=HBoxContainer.new()
+ _jumpbar.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ _jumpbar.add_theme_constant_override("separation",7)
+ newspaper_tools.add_child(_jumpbar)
+ _zoom_out=_button(newspaper_tools,"字小一点",func():_zoom(-.1),108.)
+ _zoom_in=_button(newspaper_tools,"字大一点",func():_zoom(.1),108.)
  paper_content=_scroll(body)
  market_panel=_window("CommodityMarket","溪谷市集 · 每日行情")
- market_panel.custom_minimum_size=Vector2(1180,750);market_panel.offset_left=-590;market_panel.offset_right=590;market_panel.offset_top=-375;market_panel.offset_bottom=375
- market_content=_scroll(market_panel.get_child(0));market_content.custom_minimum_size.x=1128
- panel.hide();market_panel.hide();Farm.changed.connect(refresh)
+ market_panel.custom_minimum_size=Vector2(1180,766)
+ market_panel.offset_left=-590
+ market_panel.offset_right=590
+ market_panel.offset_top=-383
+ market_panel.offset_bottom=383
+ market_content=_scroll(market_panel.get_child(0))
+ market_content.custom_minimum_size.x=1116
+ panel.hide()
+ market_panel.hide()
+ Farm.changed.connect(refresh)
+
+func _button(parent: Node,label: String,action: Callable,width: float,active:=false) -> Button:
+ var b: Button=hud.button(parent,label,action,"",Vector2(width,36))
+ b.focus_mode=Control.FOCUS_ALL
+ b.add_theme_font_size_override("font_size",17)
+ _tint(b,active)
+ return b
+
+func _tint(b: Button,active: bool) -> void:
+ for state in ["normal","hover","pressed","focus"]:
+  var fill: Color={"normal":BOARD if active else Color("f8f4e7"),"hover":Color("e3ead7"),"pressed":Color("d6e1cd"),"focus":Color.TRANSPARENT}[state]
+  var frame: StyleBoxFlat=hud.style(fill,8,Color("ab623f") if state=="focus" else (BOARD if active else Color("dbdbc9")))
+  frame.shadow_size=0
+  if state=="focus":frame.set_border_width_all(2)
+  frame.content_margin_left=10
+  frame.content_margin_right=10
+  frame.content_margin_top=6
+  frame.content_margin_bottom=6
+  b.add_theme_stylebox_override(state,frame)
+ b.add_theme_color_override("font_color",FOLIO if active else BOARD)
+ b.add_theme_color_override("font_focus_color",FOLIO if active else BOARD)
+ b.add_theme_color_override("font_hover_color",BOARD)
+ b.add_theme_color_override("font_hover_pressed_color",BOARD)
+
+func _zoom(amount: float) -> void:
+ print_zoom=clampf(print_zoom+amount,.95,1.25)
+ refresh(true)
+
+func _read_tab(which: String,id: String="") -> void:
+ tab=which
+ dish_id=""
+ issue_id=id
+ _reset_scroll(paper_content)
+ refresh(true)
+
+func _reset_scroll(box: Control) -> void:
+ var scroll:=box.get_parent() as ScrollContainer
+ scroll.scroll_vertical=0
 
 func _window(label: String,title: String) -> PanelContainer:
  var p=hud.panel(hud.root,Vector2(1040,720));p.name=label;p.set_anchors_and_offsets_preset(Control.PRESET_CENTER);p.offset_left=-520;p.offset_right=520;p.offset_top=-360;p.offset_bottom=360
@@ -58,7 +155,7 @@ func _window(label: String,title: String) -> PanelContainer:
  return p
 
 func _scroll(parent: Node) -> VBoxContainer:
- var scroll=ScrollContainer.new();scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL;scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;parent.add_child(scroll)
+ var scroll=ScrollContainer.new();scroll.follow_focus=true;scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL;scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;parent.add_child(scroll)
  var box=VBoxContainer.new();box.size_flags_horizontal=Control.SIZE_EXPAND_FILL;box.custom_minimum_size.x=984;box.add_theme_constant_override("separation",12);scroll.add_child(box);return box
 
 func open_mailbox() -> void:
@@ -69,8 +166,11 @@ func open_bulk_order() -> void:
  dish_id=Farm.dish_mail.FEAST_ID if Farm.construction.level("kitchen")>=3 else Farm.dish_mail.BULK_ID
  open("dish")
 
-func open(which: String="daily"):
- hud.close_modals();hud.toast.hide();tab=which;issue_id=""
+func open(which: String="daily",id: String="",date: int=-1,headline: String=""):
+ _linked_headline=headline
+ hud.close_modals();hud.toast.hide();tab=which;issue_id=id
+ _selected_day=date
+ _reset_scroll(market_content if which=="market" else paper_content)
  if which=="market":market_panel.show();hud.present_panel(market_panel)
  else:panel.show();hud.present_panel(panel)
  hud.call_deferred("_fit_layout")
@@ -80,13 +180,20 @@ func refresh(force: bool=false):
  if not panel or not (panel.visible or market_panel.visible) or _rendering:return
  dish_tab.text="料理委托 · 未读" if Farm.dish_mail.unread()>0 else "料理委托"
  moon_tab.text=moon_letter.tab_text()
- newspaper_tools.visible=tab!="moon"
+ newspaper_tools.visible=TITLES.has(tab)
  var stamp: String
  if tab=="moon":
   stamp=JSON.stringify([tab,moon_letter.snapshot()])
  else:
-  stamp=JSON.stringify([dish_id,Farm.dish_mail.data if tab=="dish" else {},Farm.inventory_lots if tab=="dish" else {},Farm.delivery.is_empty(),Farm.day,Farm.coins if market_panel.visible else -1,tab,commodity,category,chart_span,issue_id,Farm.market.unread(),Farm.inventory if market_panel.visible else {},Farm.delivery.is_empty() if market_panel.visible else false,print_zoom])
+  stamp=JSON.stringify([dish_id,Farm.dish_mail.data if tab=="dish" else {},Farm.inventory_lots if tab=="dish" or market_panel.visible else {},Farm.delivery.is_empty(),Farm.day,Farm.coins if market_panel.visible else -1,tab,commodity,category,chart_span,issue_id,Farm.market.unread(),Farm.inventory if market_panel.visible else {},Farm.delivery.is_empty() if market_panel.visible else false,print_zoom])
  if not force and stamp==_stamp:return
+ for key in _tabs:_tint(_tabs[key],tab==key or (key=="archive" and tab=="extra"))
+ _zoom_out.disabled=print_zoom<=.95
+ _zoom_in.disabled=print_zoom>=1.25
+ _sections.clear()
+ for item in _jumpbar.get_children():
+  _jumpbar.remove_child(item)
+  item.queue_free()
  dish_clock=null
  _stamp=stamp;_rendering=true;content=market_content if market_panel.visible else paper_content
  for c in content.get_children():content.remove_child(c);c.queue_free()
@@ -101,71 +208,161 @@ func refresh(force: bool=false):
 func _surface(parent: Node,min_size: Vector2,color: Color=Color("f5f1e5")) -> PanelContainer:
  var p=hud.panel(parent,min_size);var frame=hud.style(color,14,Color("dedfd0"));frame.shadow_size=0;frame.content_margin_left=16;frame.content_margin_right=16;frame.content_margin_top=12;frame.content_margin_bottom=12;p.add_theme_stylebox_override("panel",frame);return p
 
-func _market():
- var tabs=HBoxContainer.new();tabs.add_theme_constant_override("separation",7);content.add_child(tabs)
+func _show_quotes(key: String,date: int,headline: String="") -> void:
+ if not Farm.PRODUCTS.has(key):return
+ category=Catalog.group_for(key)
+ commodity=key
+ var age:=int(Farm.day)-date
+ if age>=int(chart_span):chart_span="21" if age<21 else "60"
+ open("market","",date,headline)
+
+func _set_day(date: int) -> void:
+ _selected_day=date
+ var id:="daily/%d"%date
+ var available: bool=Farm.market_data.issues.any(func(issue):return issue.id==id)
+ _news_button.disabled=not available
+ _news_button.text="翻第 %d 天晨报"%date if available else "这天的报纸未留存"
+
+func _pick_item(key: String) -> void:
+ _linked_headline=""
+ category=Catalog.group_for(key)
+ commodity=key
+ refresh(true)
+
+func _market() -> void:
+ var tabs:=HBoxContainer.new()
+ tabs.add_theme_constant_override("separation",8)
+ content.add_child(tabs)
  for group in Catalog.GROUPS:
-  var id: String=group["id"]
-  var b=hud.button(tabs,group["name"],func():category=id;commodity=Catalog.group(id)["keys"][0];refresh(true),"",Vector2(180,38));b.name="MarketCategory_"+id
-  var bg=Color("dbe6d1") if id==category else Color("f7f3e6");var style=hud.style(bg,10,Color("afc0a0") if id==category else Color("e3e2d4"));style.shadow_size=0;style.content_margin_left=12;style.content_margin_right=12;b.add_theme_stylebox_override("normal",style)
- var layout=HBoxContainer.new();layout.add_theme_constant_override("separation",18);content.add_child(layout)
- var side=_surface(layout,Vector2(214,560),Color("f0eee2"));var list=VBoxContainer.new();list.add_theme_constant_override("separation",8);side.add_child(list)
- hud.text(list,Catalog.group(category)["caption"],17,hud.MUTED)
- var scroll=ScrollContainer.new();scroll.custom_minimum_size=Vector2(180,495);scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL;scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;list.add_child(scroll)
- var entries=VBoxContainer.new();entries.size_flags_horizontal=Control.SIZE_EXPAND_FILL;entries.add_theme_constant_override("separation",6);scroll.add_child(entries)
+  var id: String=group.id
+  var first: String=group["keys"][0]
+  var b:=_button(tabs,group.name,func():_pick_item(first),170.,id==category)
+  b.name="MarketCategory_"+id
+  b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ var layout:=HBoxContainer.new()
+ layout.add_theme_constant_override("separation",18)
+ content.add_child(layout)
+ var side:=_surface(layout,Vector2(228,576),Color("f2eddd"))
+ var list:=VBoxContainer.new()
+ list.add_theme_constant_override("separation",10)
+ side.add_child(list)
+ hud.text(list,Catalog.group(category).caption+"  /  今价",17,BOARD)
+ _item_scroll=ScrollContainer.new()
+ _item_scroll.custom_minimum_size=Vector2(192,475)
+ _item_scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
+ _item_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+ _item_scroll.follow_focus=true
+ list.add_child(_item_scroll)
+ var entries:=VBoxContainer.new()
+ entries.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ entries.add_theme_constant_override("separation",7)
+ _item_scroll.add_child(entries)
  for key in Catalog.group(category)["keys"]:
-  var item: String=key;var button=hud.button(entries,Farm.PRODUCTS[key]["name"],func():commodity=item;refresh(true),"",Vector2(180,43));button.name="MarketItem_"+key;button.alignment=HORIZONTAL_ALIGNMENT_LEFT;button.icon=Art.texture(key);button.add_theme_constant_override("icon_max_width",30);button.add_theme_constant_override("h_separation",10);button.add_theme_font_size_override("font_size",17)
-  var frame=hud.style(Color("e0e7d6") if key==commodity else Color("f7f4e9"),9,Color("b5c5a5") if key==commodity else Color("e6e4d9"));frame.shadow_size=0;frame.content_margin_left=10;frame.content_margin_right=9;frame.content_margin_top=6;frame.content_margin_bottom=6;button.add_theme_stylebox_override("normal",frame)
- var main=VBoxContainer.new();main.size_flags_horizontal=Control.SIZE_EXPAND_FILL;main.add_theme_constant_override("separation",10);layout.add_child(main)
- var bid=Farm.unit_price(commodity);var ask=Farm.market.ask(commodity);var change=Farm.market.change(commodity)
- var top=HBoxContainer.new();top.add_theme_constant_override("separation",16);main.add_child(top);Art.picture(top,commodity,Vector2(64,64))
- var name_column=VBoxContainer.new();name_column.size_flags_horizontal=Control.SIZE_EXPAND_FILL;top.add_child(name_column);hud.text(name_column,Farm.PRODUCTS[commodity]["name"],28);hud.text(name_column,"第 %d 天 · 日结报价"%Farm.day,16,hud.MUTED)
- var quote=VBoxContainer.new();top.add_child(quote)
- hud.text(quote,str(bid)+" 金币",32,Color("415e50")).horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
- hud.text(quote,"较昨日 %s%.1f%%"%["+" if change>=0 else "",change],16,Color("b97965") if change>0 else Color("6d947c")).horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
- var row=HBoxContainer.new();row.add_theme_constant_override("separation",8);main.add_child(row)
+  var item: String=key
+  var label: String=Farm.PRODUCTS[key].name+"   "+str(Farm.unit_price(key))
+  var b:=_button(entries,label,func():_pick_item(item),178.,key==commodity)
+  b.name="MarketItem_"+key
+  b.alignment=HORIZONTAL_ALIGNMENT_LEFT
+  b.icon=Art.texture(key)
+  b.add_theme_constant_override("icon_max_width",29)
+  b.add_theme_constant_override("h_separation",8)
+  if item==commodity:_item_scroll.call_deferred("ensure_control_visible",b)
+ var main:=VBoxContainer.new()
+ main.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ main.add_theme_constant_override("separation",9)
+ layout.add_child(main)
+ var bid:=int(Farm.unit_price(commodity))
+ var ask:=int(Farm.market.ask(commodity))
+ var top:=HBoxContainer.new()
+ top.add_theme_constant_override("separation",14)
+ main.add_child(top)
+ Art.picture(top,commodity,Vector2(60,60))
+ var name_column:=VBoxContainer.new()
+ name_column.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ top.add_child(name_column)
+ hud.text(name_column,Farm.PRODUCTS[commodity].name,26)
+ hud.text(name_column,"第 %d 天    收购 %d 金币 / 份    买入 %d 金币 / 份"%[Farm.day,bid,ask],17,BOARD)
+ var history: Array=Farm.market.history(commodity,2)
+ var daily:="开市首日" if Farm.day==1 else "暂无前价"
+ var tone:=BOARD
+ if history.size()==2 and int(history[0].day)==int(Farm.day)-1:
+  var change:=float(Farm.market.change(commodity))
+  daily="较昨日 %+.1f%%"%change if change!=0 else "较昨日持平"
+  tone=SEAL if change>0 else BOARD
+ hud.text(top,daily,21,tone).size_flags_vertical=Control.SIZE_SHRINK_CENTER
+ var row:=HBoxContainer.new()
+ row.add_theme_constant_override("separation",7)
+ main.add_child(row)
  for count in [7,21,60]:
-  var period=str(count);var b=hud.button(row,"%d 天"%count,func():chart_span=period;refresh(true),"",Vector2(76,30));b.add_theme_font_size_override("font_size",16)
-  var frame=hud.style(Color("dde7d2") if chart_span==period else Color("f9f5e9"),8,Color("d5ddc7"));frame.shadow_size=0;frame.content_margin_top=4;frame.content_margin_bottom=4;b.add_theme_stylebox_override("normal",frame)
- hud.text(row,"每天一个点 · 移动鼠标查看",15,hud.MUTED).size_flags_horizontal=Control.SIZE_EXPAND_FILL
- var chart=preload("res://scripts/market_chart.gd").new();chart.name="DailyPriceChart";main.add_child(chart);chart.set_commodity(commodity,chart_span)
- var trading=_surface(main,Vector2(850,132),Color("f1f1e3"));var controls=VBoxContainer.new();controls.add_theme_constant_override("separation",9);trading.add_child(controls)
- var amounts=HBoxContainer.new();amounts.add_theme_constant_override("separation",9);controls.add_child(amounts);hud.text(amounts,"数量",17)
+  var period:=str(count)
+  var b:=_button(row,"近 %d 天"%count,func():chart_span=period;refresh(true),88.,chart_span==period)
+  b.name="ChartSpan_"+period
+ var hint: Label=hud.text(row,"悬停读价 · 单击锁定 · 方向键逐日翻看",16,BOARD)
+ hint.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ hint.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+ _news_button=_button(row,"翻晨报",func():open("daily","daily/%d"%_selected_day),170.)
+ _news_button.name="ReadQuoteIssue"
+ var chart:=preload("res://scripts/market_chart.gd").new()
+ chart.name="DailyPriceChart"
+ main.add_child(chart)
+ chart.set_commodity(commodity,chart_span,_selected_day,_linked_headline)
+ chart.day_selected.connect(_set_day)
+ if chart.selected>=0:_set_day(int(chart.rows[chart.selected].day))
+ else:_news_button.disabled=true
+ hud.text(main,"实物收购价     红涨 · 绿跌      虚线为均价      三角标记为相关报道，价格也受供需影响。",16,BOARD)
+ _trade(main,bid,ask)
+
+func _trade(main: Control,bid: int,ask: int) -> void:
+ var trading=_surface(main,Vector2(810,132),Color("f1f1e3"));var controls=VBoxContainer.new();controls.add_theme_constant_override("separation",9);trading.add_child(controls)
+ var amounts=HBoxContainer.new();amounts.add_theme_constant_override("separation",9);controls.add_child(amounts);hud.text(amounts,"今日交易 · 数量",17)
  var number=SpinBox.new();number.name="TradeQuantity";number.min_value=1;number.max_value=999;number.step=1;number.value=trade_amount;number.custom_minimum_size=Vector2(100,36);amounts.add_child(number)
  var editor=number.get_line_edit();editor.add_theme_stylebox_override("normal",hud.style(Color("fffbee"),8));editor.add_theme_color_override("font_color",hud.INK);editor.add_theme_font_size_override("font_size",19)
  for n in [1,10,50,100]:
-  var quantity: int=n;hud.button(amounts,str(n),func():number.value=quantity,"",Vector2(48,32))
- var inventory=hud.text(amounts,"仓库 %d 份 · 金币 %d"%[Farm.inventory.get(commodity,0),Farm.coins],16,hud.MUTED);inventory.size_flags_horizontal=Control.SIZE_EXPAND_FILL;inventory.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+  var quantity: int=n;_button(amounts,str(n),func():number.value=quantity,50.)
+ var inventory=hud.text(amounts,"仓库 %d 份 · 金币 %d"%[Farm.inventory.get(commodity,0),Farm.coins],16,BOARD);inventory.size_flags_horizontal=Control.SIZE_EXPAND_FILL;inventory.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
  var actions=HBoxContainer.new();actions.add_theme_constant_override("separation",10);controls.add_child(actions)
- var buy=hud.button(actions,"",func():Farm.market.buy_goods(commodity,trade_amount);refresh(true),"",Vector2(398,42));buy.name="BuyCommodity"
- var sell=hud.button(actions,"",func():Farm.market.sell_goods(commodity,trade_amount);refresh(true),"",Vector2(398,42));sell.name="SellCommodity"
+ var buy=_button(actions,"",func():Farm.market.buy_goods(commodity,trade_amount);refresh(true),365.);buy.name="BuyCommodity"
+ var sell=_button(actions,"",func():Farm.market.sell_goods(commodity,trade_amount);refresh(true),365.);sell.name="SellCommodity"
+ buy.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ sell.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  var update_quote=func():
   buy.text="买入 %d 份 · %d 金币"%[trade_amount,ask*trade_amount];buy.disabled=Farm.coins<ask*trade_amount
   var cap: int=Farm.pickup.capacity()
   var gross: int=Farm.lots.value(commodity,Farm.lots.preview(commodity,trade_amount))
   var net: int=Farm.pickup.net(gross,trade_amount)
   var fuel: int=Farm.pickup.fuel_units(trade_amount)*Farm.pickup.FUEL_PRICE
-  sell.text="每趟最多 %d 份"%cap if trade_amount>cap else "净收 %d 金币 · 油费 %d"%[net,fuel]
+  sell.text="每趟最多 %d 份"%cap if trade_amount>cap else "出售 %d 份 · 净收 %d 金币 · 油费 %d"%[trade_amount,net,fuel]
+  if not Farm.delivery.is_empty():sell.text="皮卡正在送货"
+  elif int(Farm.inventory.get(commodity,0))<trade_amount:sell.text="出售还差 %d 份"%(trade_amount-int(Farm.inventory.get(commodity,0)))
+  elif net<=0:sell.text="货款不足以抵扣油费"
   sell.disabled=not Farm.delivery.is_empty() or trade_amount>cap or net<=0 or int(Farm.inventory.get(commodity,0))<trade_amount
  number.value_changed.connect(func(v):trade_amount=int(v);update_quote.call());update_quote.call()
- hud.text(controls,"基价 %d / 买入 %d · 卖出普通批次优先，品质与异色溢价另计。"%[bid,ask],14,hud.MUTED)
- var quality_note=hud.text(main,Farm.lots.note(commodity),14,hud.GREEN);quality_note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;quality_note.custom_minimum_size.x=830
- var current: Dictionary=Farm.market_data["days"].back()["event"];var relevant=[]
- for story in current.get("stories",[current]):
-  var direct=story.get("effects",{}).has(commodity);var ingredient_effect=false
-  if Farm.kitchen.RECIPES.has(commodity):
-   for ingredient in Farm.kitchen.RECIPES[commodity]["ingredients"]:
-    if story.get("effects",{}).has(ingredient):ingredient_effect=true
-  if direct or ingredient_effect:relevant.append(story["title"]+("（食材成本）" if not direct else ""))
- var reason=hud.text(main,"今日影响 / "+("；".join(relevant) if not relevant.is_empty() else "日常到货与近期供需的小幅调整"),16,hud.INK);reason.custom_minimum_size.x=835;reason.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
- reason.max_lines_visible=2;reason.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS;reason.tooltip_text=reason.text
- hud.text(main,"日常小幅波动，事件改变需求。红涨绿跌；经营存在亏损，买卖有价差。",14,hud.MUTED)
+ hud.text(controls,"按今价交易（收购 %d / 买入 %d），不按选中日成交。卖出普通批次优先，到账已扣油费。"%[bid,ask],16,BOARD)
+ var note:=str(Farm.lots.note(commodity))
+ if not note.is_empty():
+  var quality_note: Label=hud.text(main,note,16,BOARD)
+  quality_note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+  quality_note.custom_minimum_size.x=830
 
-func _archive():
- hud.text(content,"信箱里的旧报纸",27)
- var issues=Farm.market_data["issues"].duplicate();issues.reverse()
+func _archive() -> void:
+ hud.text(content,"往期合订本    /    标注「未读」的各期，还没拆封。",20,BOARD)
+ var issues: Array=Farm.market_data.issues.duplicate()
+ issues.reverse()
  for issue in issues:
-  var label="%s · %s%s"%[Farm.market.calendar(issue["day"]),{"daily":"溪谷晨报","weekly":"经营周刊","extra":"丰收号外"}[issue["kind"]]," · 未读" if not Farm.market_data["read"].get(issue["id"],false) else ""]
-  hud.button(content,label,func():tab=issue["kind"];issue_id=issue["id"];refresh(true),"",Vector2(950,42))
+  var kind:=str(issue.kind)
+  var id:=str(issue.id)
+  var read:=bool(Farm.market_data.read.get(id,false))
+  var headline:=str(issue.event.get("title",""))
+  if kind=="weekly":
+   headline="账房回信 · 过去七日到账 %d 金币"%int(issue.revenue) if int(issue.day)>1 else "账房开张 · 第一页账本"
+  var label:="%s    %s    %s    %s"%["已读" if read else "未读",Farm.market.calendar(issue.day),TITLES.get(kind,"号外"),headline]
+  var b:=_button(content,label,func():_read_tab(kind,id),950.)
+  b.name="BackIssue_"+kind+"_"+str(issue.day)
+  b.clip_text=true
+  b.tooltip_text=label
+  b.alignment=HORIZONTAL_ALIGNMENT_LEFT
+  b.custom_minimum_size.y=44
+  b.add_theme_color_override("font_color",GREY if read else SEAL)
 
 func _print(parent: Node,value: String,size: int=18,color: Color=INK,width: float=0.) -> Label:
  var label: Label=hud.text(parent,value,roundi(size*print_zoom),color);label.add_theme_font_override("font",headline_font if size>=25 else serif)
@@ -176,7 +373,9 @@ func _rule(parent: Node,heavy: bool=false):
  var line=HSeparator.new();var ink=StyleBoxLine.new();ink.color=INK;ink.thickness=3 if heavy else 1;line.add_theme_stylebox_override("separator",ink);parent.add_child(line)
 
 func _drawing(parent: Node,index: int,width: float,height: float):
- var atlas=preload("res://scripts/cartoon_art.gd").news_illustration(index)
+ var atlas:=Art.news_illustration(index) as AtlasTexture
+ # The neighbouring plate protrudes 8 pixels into the jam maker’s margin.
+ if index==7:atlas.region=atlas.region.grow_side(SIDE_LEFT,-9.)
  var art=TextureRect.new();art.name="NewsInkIllustration";art.texture=atlas;art.expand_mode=TextureRect.EXPAND_IGNORE_SIZE;art.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED;art.custom_minimum_size=Vector2(width,height);art.mouse_filter=Control.MOUSE_FILTER_IGNORE
  art.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR
  var ink=ShaderMaterial.new();ink.shader=load("res://shaders/newspaper_ink.gdshader");art.material=ink;parent.add_child(art)
@@ -185,56 +384,171 @@ func fit_paper():
  var height:=650. if tab=="moon" else (880. if get_window().size.y>=900 else 720.)
  panel.custom_minimum_size.y=height;panel.offset_top=-height*.5;panel.offset_bottom=height*.5
 
-func _article(parent: Node,story: Dictionary,number: int):
- _print(parent,"%02d  /  %s"%[number,story.get("tag","街坊奇闻")],17,GREY)
- _print(parent,story["title"],30,INK,914)
- var columns=HBoxContainer.new();columns.add_theme_constant_override("separation",24);parent.add_child(columns)
- var words=VBoxContainer.new();words.custom_minimum_size.x=606;words.add_theme_constant_override("separation",10);columns.add_child(words)
- _print(words,story["body"],20,INK,606)
- var affected=[]
- for key in story.get("effects",{}):
-  if Farm.PRODUCTS.has(key):affected.append(Farm.PRODUCTS[key]["name"]+("需求增" if story["effects"][key]>0 else "供应宽松"))
- if not affected.is_empty():_print(words,"商情笔记 / "+" · ".join(affected)+"。实际日价还会随库存与近期成交缓慢调整。",17,GREY,606)
- var art=VBoxContainer.new();art.custom_minimum_size.x=280;columns.add_child(art);_drawing(art,Art.news_index(story),280,220)
- _print(art,"本报手绘 / 溪谷现场",16,GREY,280);_rule(parent)
+func _jump_to(section: String) -> void:
+ if not _sections.has(section):return
+ var scroll:=paper_content.get_parent() as ScrollContainer
+ var offset: Vector2=paper_content.get_global_transform().affine_inverse()*_sections[section].get_global_transform().origin
+ scroll.scroll_vertical=maxi(0,roundi(offset.y)-8)
 
-func _paper():
- var matches=Farm.market_data["issues"].filter(func(i):return i["id"]==issue_id if issue_id!="" else i["kind"]==tab)
- if matches.is_empty():hud.text(content,"下一期报纸会在发行日送到门口信箱。",20);return
- var issue: Dictionary=matches.back()
- Farm.market.read_issue(issue["id"])
- var paper=hud.panel(content,Vector2(965,490));paper.name="PrintedNewspaper"
- var stock=StyleBoxFlat.new();stock.bg_color=Color("f5f3ed");stock.border_color=INK;stock.set_border_width_all(1);stock.content_margin_left=25;stock.content_margin_right=25;stock.content_margin_top=20;stock.content_margin_bottom=24;paper.add_theme_stylebox_override("panel",stock)
- var page=VBoxContainer.new();page.add_theme_constant_override("separation",14);paper.add_child(page)
- var mast=HBoxContainer.new();page.add_child(mast)
- var newspaper_name={"daily":"溪谷晨报","weekly":"溪谷经营周刊","extra":"丰收号外"}[issue["kind"]]
- _print(mast,newspaper_name,50).size_flags_horizontal=Control.SIZE_EXPAND_FILL
- _print(mast,"田园 · 物产 · 街坊
-一份读得慢的生活报",17,GREY);_rule(page,true)
- _print(page,"%s    第 %d 期    %s    溪谷市新闻编辑部"%[Farm.market.calendar(issue["day"]),issue["day"],"雨天" if issue["weather"]=="rain" else "晴好"],17);_rule(page)
- var stories: Array=issue.get("stories",[issue["event"]])
- for index in stories.size():_article(page,stories[index],index+1)
- _print(page,"市集商情 / 按物产分栏",29);_rule(page,true)
- var tables=HBoxContainer.new();tables.add_theme_constant_override("separation",20);page.add_child(tables)
+func _section(title: String,anchor: Control) -> void:
+ _sections[title]=anchor
+ var b:=_button(_jumpbar,title,func():_jump_to(title),78.)
+ b.name="PaperSection_"+str(_sections.size())
 
+func _mast(page: VBoxContainer,issue: Dictionary) -> void:
+ var mast:=HBoxContainer.new()
+ mast.add_theme_constant_override("separation",12)
+ page.add_child(mast)
+ var engraving:=ValleyPrint.new()
+ engraving.name="ValleyWoodcut"
+ engraving.rainy=issue.weather=="rain"
+ engraving.custom_minimum_size=Vector2(144,56)
+ engraving.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+ engraving.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ mast.add_child(engraving)
+ var nameplate:=_print(mast,TITLES[issue.kind],47)
+ nameplate.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+ nameplate.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ var desk:=_print(mast,"%s\n第 %d 天   /   %s"%[Farm.market.calendar(issue.day),issue.day,"雨" if engraving.rainy else "晴"],16,GREY)
+ desk.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+ desk.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+ _rule(page,true)
+
+func _article(page: VBoxContainer,issue: Dictionary,story: Dictionary,index: int) -> void:
+ var lead:=index==0
+ var section:=_print(page,"%02d    /    %s"%[index+1,story.get("tag","街坊奇闻")],17,SEAL)
+ if not lead or issue.kind!="daily":_section("第%d则"%(index+1),section)
+ _print(page,story.title,31 if lead else 26,INK,880)
+ var spread:=HBoxContainer.new()
+ spread.add_theme_constant_override("separation",22)
+ page.add_child(spread)
+ var words:=VBoxContainer.new()
+ words.add_theme_constant_override("separation",9)
+ words.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ spread.add_child(words)
+ var body:=_print(words,story.body,19,INK,572)
+ body.add_theme_constant_override("line_spacing",4)
+ var art:=VBoxContainer.new()
+ art.custom_minimum_size.x=278
+ art.add_theme_constant_override("separation",7)
+ spread.add_child(art)
+ if index%2==1:spread.move_child(art,0)
+ _drawing(art,Art.news_index(story),278,180)
+ _rule(art)
+ var brief: Dictionary=Farm.market.story_brief(issue,story)
+ var key:=str(brief.get("key",""))
+ var impact:=str(brief.get("impact",""))
+ var cue:=str(brief.get("action",""))
+ var cause:=str(brief.get("cause",""))
+ if not cause.is_empty():_print(art,cause,16,SEAL,278)
+ if not impact.is_empty():_print(art,impact,17,INK,278)
+ if not cue.is_empty():
+  _rule(words)
+  _print(words,"编者按   /   "+cue,17,BOARD,572)
+ if Farm.PRODUCTS.has(key):
+  var b:=_button(art,"看%s走势"%Farm.PRODUCTS[key].name,func():_show_quotes(key,int(issue.day),story.title),260.)
+  b.name="StoryQuote_"+str(index)
+ _rule(page)
+
+func _prices(page: VBoxContainer,issue: Dictionary) -> void:
+ var title:=_print(page,"市集价目表",27)
+ _section("物价表",title)
+ _print(page,"第 %d 天实物收购价，金币 / 份。点品名查走势；涨跌按前一日收购价计算。"%issue.day,17,GREY,880)
+ _rule(page,true)
+ var tables:=GridContainer.new()
+ tables.columns=2
+ tables.add_theme_constant_override("h_separation",24)
+ tables.add_theme_constant_override("v_separation",18)
+ page.add_child(tables)
+ var quotes: Dictionary={}
+ for entry in issue.table:quotes[entry.key]=entry
  for group in Catalog.GROUPS.slice(0,4):
-  var desk=VBoxContainer.new();desk.custom_minimum_size.x=212;desk.add_theme_constant_override("separation",7);tables.add_child(desk);_print(desk,group["name"],22);_rule(desk)
+  var desk:=VBoxContainer.new()
+  desk.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+  desk.add_theme_constant_override("separation",2)
+  tables.add_child(desk)
+  _print(desk,group.name,21,INK)
+  _rule(desk)
   for key in group["keys"]:
-   var found=issue["table"].filter(func(entry):return entry["key"]==key)
-   if found.is_empty():continue
-   var item: Dictionary=found[0];var row=HBoxContainer.new();desk.add_child(row)
-   _print(row,Farm.PRODUCTS[key]["name"],18).size_flags_horizontal=Control.SIZE_EXPAND_FILL
-   _print(row,"%d  %s%.0f%%"%[item["price"],"+" if item["change"]>=0 else "",item["change"]],18)
- _print(page,"本期保存发行当日的实物收购价，单位：金币／份。旧存档新增的报道若标为明日预告，不追溯修改已经锁定的报价。",16,GREY,914);_rule(page,true)
- var lower=HBoxContainer.new();lower.add_theme_constant_override("separation",26);page.add_child(lower)
- var left=VBoxContainer.new();left.custom_minimum_size.x=440;left.add_theme_constant_override("separation",10);lower.add_child(left)
- _print(left,"沿溪观察",26);_print(left,"鸭群今日上岸觅食，领队走了三步才发现大家跟的是乌龟。观察员建议给龟颁发一面交通指挥小旗，乌龟没有表态，只换了个方向晒太阳。",19,INK,440)
- _rule(left);_print(left,"厨房读者来信",24);_print(left,"自由下锅能发现二十八种正式做法，至少搭配两种食材。失败的一锅会变成像素马赛克，但调整线索仍会留在试做记录。蜂箱里的甜，也能改变一道菜。",19,INK,440)
- var right=VBoxContainer.new();right.custom_minimum_size.x=440;right.add_theme_constant_override("separation",10);lower.add_child(right)
- _print(right,"七日经营札记",26)
- _print(right,"前七日已到账货款：%d 金币。累计完成邻里订单：%d 份。收入以皮卡抵达结算为准，尚在路上的货物留到下一期。"%[issue["revenue"],issue["completed"]],19,INK,440)
- for news in issue.get("retrospective",[]).slice(-4):_print(right,"第 %d 天 / %s"%[news["day"],news["title"]],18,INK,440)
- _rule(page,true);_print(page,"本报所载角色奇闻均为游戏中的虚构小镇故事。今天也请按时吃饭，给动物添水，为蜜蜂留出巢门。",16,GREY,914)
+   if not quotes.has(key):continue
+   var item: Dictionary=quotes[key]
+   var product:=str(key)
+   var line:=HBoxContainer.new()
+   line.add_theme_constant_override("separation",8)
+   desk.add_child(line)
+   var b:=_button(line,Farm.PRODUCTS[key].name,func():_show_quotes(product,int(issue.day)),178.)
+   b.name="IssueQuote_"+product
+   b.add_theme_font_size_override("font_size",roundi(17*print_zoom))
+   b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+   b.alignment=HORIZONTAL_ALIGNMENT_LEFT
+   b.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
+   var value:=_print(line,str(item.price),18)
+   value.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+   var delta:=float(item.change)
+   var movement:="开市" if int(issue.day)==1 else ("持平" if is_zero_approx(delta) else "%+.1f%%"%delta)
+   if int(issue.day)>1 and item.get("no_previous",false):movement="暂无前价"
+   var change:=_print(line,movement,17,GREY if int(issue.day)==1 or item.get("no_previous",false) or is_zero_approx(delta) else (SEAL if delta>0 else BOARD))
+   change.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+   change.custom_minimum_size.x=104
+   change.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+ _rule(page,true)
+
+func _ledger(page: VBoxContainer,issue: Dictionary) -> void:
+ var weekly: bool=issue.kind=="weekly"
+ var title:=_print(page,"一周回看   /   账房来信" if weekly else "农场账簿",26)
+ _section("账簿",title)
+ # Legacy dailies included the issue day; current editions close the previous night.
+ var through:=int(issue.day)-(1 if weekly or issue.has("story_quotes") else 0)
+ var period:="第 %d 至 %d 天"%[maxi(1,through-6),through] if through>1 else "第 1 天"
+ var receipt:="%s，截至付印，到账 %d 金币。"%[period,issue.revenue] if through>0 else "今天刚开市，还没有上周账目。"
+ _print(page,receipt+"累计完成邻里订单 %d 份。"%issue.completed,20,BOARD,880).name="PrintedLedger"
+ _print(page,"货款在皮卡抵达时入账。路上的货不算在内，旧报上的数字也不会随仓库变化。",17,GREY,880)
+ var previous: Array=issue.get("retrospective",[]).filter(func(i):return int(i.day)>0)
+ if weekly and not previous.is_empty():
+  _rule(page)
+  for item in previous:
+   var date:=int(item.day)
+   var id:="daily/%d"%date
+   var label:="第 %d 天     %s"%[date,item.title]
+   if Farm.market_data.issues.any(func(other):return other.id==id):
+    var b:=_button(page,label,func():_read_tab("daily",id),850.)
+    b.alignment=HORIZONTAL_ALIGNMENT_LEFT
+    b.clip_text=true
+    b.tooltip_text=label
+    b.name="ReviewDay_"+str(date)
+   else:_print(page,label,17,GREY,880)
+ _rule(page,true)
+
+func _paper() -> void:
+ var matches: Array=Farm.market_data.issues.filter(func(i):return i.id==issue_id if issue_id!="" else i.kind==tab)
+ if matches.is_empty():
+  hud.text(content,"本期未留存。可从往期报纸查阅其他日期。",20)
+  return
+ var issue: Dictionary=matches.back()
+ Farm.market.read_issue(issue.id)
+ var paper: PanelContainer=hud.panel(content,Vector2(957,480))
+ paper.name="PrintedNewspaper"
+ _section("头版",paper)
+ var stock:=StyleBoxFlat.new()
+ stock.bg_color=FOLIO
+ stock.border_color=Color("a89b7b")
+ stock.set_border_width_all(1)
+ stock.content_margin_left=24
+ stock.content_margin_right=24
+ stock.content_margin_top=16
+ stock.content_margin_bottom=17
+ paper.add_theme_stylebox_override("panel",stock)
+ var page:=VBoxContainer.new()
+ page.add_theme_constant_override("separation",10)
+ paper.add_child(page)
+ _mast(page,issue)
+ if issue.kind=="weekly":_ledger(page,issue)
+ if issue.kind=="extra":_prices(page,issue)
+ var stories: Array=issue.get("stories",[issue.event])
+ for index in stories.size():_article(page,issue,stories[index],index)
+ if issue.kind!="extra":_prices(page,issue)
+ if issue.kind!="weekly":_ledger(page,issue)
+ _print(page,"溪谷编辑部   /   故事为小镇逸闻，报道不保证涨跌。旧档中的「明日采购预告」不计入当日报价。",16,GREY,880)
 
 func _dish_mail() -> void:
  var orders: Dictionary=Farm.dish_mail.data.get("orders",{})

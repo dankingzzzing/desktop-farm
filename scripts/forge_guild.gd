@@ -101,6 +101,13 @@ func demand(farm: Node,kind: String) -> float:
 func buyer_quote(farm: Node,weapon: Dictionary) -> int:
  return maxi(1,roundi(mini(MAX_ESTIMATE,int(weapon["value"]))*demand(farm,weapon["kind"])))
 
+# Both the guild receipt and its preview round game coins at the same step.
+static func reserve_bid(quote: int,percent: int) -> int:
+ return ceili(quote*percent*.01)
+
+static func payout(bid: int) -> int:
+ return mini(COIN_LIMIT,roundi(float(bid)*.94))
+
 func listing_fee(value: int) -> int:
  return maxi(5,ceili(value*.075))
 
@@ -188,7 +195,7 @@ func receive(farm: Node,weapon: Dictionary,destination: String,reserve: int) -> 
    var number: int=state.serial
    state.serial=number+1
    state.lots.append({"number":number,"name":weapon.name,"kind":weapon.kind,"family":weapon.get("family",""),"value":quote,"grade":weapon.grade,
-    "day":int(farm.day)+1,"reserve":ceili(quote*reserve*.01),"status":"listed"})
+    "day":int(farm.day)+1,"reserve":reserve_bid(quote,reserve),"status":"listed"})
    earned=-fee
   "contract":
    if not eligible(farm,weapon):return {}
@@ -225,7 +232,7 @@ func close_auctions(farm: Node) -> bool:
   if bid<int(lot.reserve):
    lot.status="unsold"
    continue
-  var net:=mini(COIN_LIMIT,roundi(float(bid)*.94))
+  var net:=payout(bid)
   total=mini(COIN_LIMIT,total+net)
   state.lots.erase(lot)
   _record(state,lot,net,int(lot.day))

@@ -18,26 +18,20 @@ func setup(owner_farm: Node) -> void:
   if not record.has("volumes"):record["volumes"]={}
   for key in farm.PRODUCTS:
    if key=="hodgepodge" and int(record["day"])==farm.day:record["prices"][key]=1;record["factors"][key]=1.
-   # New commodities receive seeded historical quotes, never a row of base prices.
-   if not record["prices"].has(key) or (not record["factors"].has(key) and int(record["day"])!=farm.day):
+   # Keep every recorded price even if its factor was missing. Goods not
+   # yet quoted on a past day leave a gap, not a reconstructed market tick.
+   if not record["prices"].has(key):
+    if int(record["day"])!=farm.day:continue
     var quote=_quote(key,int(record["day"]),float(previous_factors.get(key,1.)),int(previous_prices.get(key,0)),record.get("event",{}))
     record["prices"][key]=quote["price"];record["factors"][key]=quote["factor"]
    if not record["factors"].has(key):record["factors"][key]=float(record["prices"][key])/maxf(1.,float(farm.PRODUCTS[key]["price"]))
    if not record["volumes"].has(key):record["volumes"][key]=40+posmod(key.hash()+int(record["day"])*19,50)
   previous_prices=record["prices"];previous_factors=record["factors"]
+ # Older papers may contain only a lead or an abbreviated table. A newer
+ # edition of the event deck is not evidence about an earlier publication.
  for issue in farm.market_data["issues"]:
   if not issue.has("stories"):
-   issue["stories"]=_legacy_stories(issue["event"],int(issue["day"]))
-  if not issue.get("classified_table",false):
-   var matching=farm.market_data["days"].filter(func(row):return int(row["day"])==int(issue["day"]))
-   if not matching.is_empty():
-    var quote: Dictionary=matching[0];var previous=farm.market_data["days"].filter(func(row):return int(row["day"])==int(issue["day"])-1)
-    var keys=Catalog.group("vegetables")["keys"]+Catalog.group("meat")["keys"]+Catalog.group("dairy")["keys"]+Catalog.group("fruit")["keys"]
-    for key in keys:
-     if issue["table"].any(func(item):return item["key"]==key):continue
-     var bid=int(quote["prices"][key]);var prior=int(previous[0]["prices"].get(key,bid)) if not previous.is_empty() else bid
-     issue["table"].append({"key":key,"price":bid,"change":(float(bid)-prior)/maxf(1.,prior)*100.})
-   issue["classified_table"]=true
+   issue["stories"]=issue["event"].get("stories",[issue["event"]]).duplicate(true)
  farm.market_data.erase("intraday")
  sync()
 
@@ -51,16 +45,6 @@ func _event(day_value: int) -> Dictionary:
    pressure+=float(event["effects"].get(ingredient,0.))*weight
   if cost>0. and absf(pressure/cost)>.035:event["effects"][meal]=pressure/cost*.55
  return event
-
-func _legacy_stories(lead: Dictionary,day_value: int) -> Array:
- var stories=[lead.duplicate(true)]
- var supplemental=Events.bundle(farm.market_seed,day_value)["stories"]
- for item in supplemental:
-  if item["title"]==lead["title"]:continue
-  var report: Dictionary=item.duplicate(true);report["effects"]={};report["tag"]="明日采购预告 · "+report["tag"]
-  report["body"]="以下为次日采购计划，尚未计入本期已锁定的报价。"+report["body"];stories.append(report)
-  if stories.size()>=3:break
- return stories
 
 func _quote(key: String,date: int,previous_factor: float,previous_price: int,event: Dictionary) -> Dictionary:
  var base=float(farm.PRODUCTS[key]["price"])
@@ -118,6 +102,14 @@ func price(key: String,on_day: int=-1) -> int:
   if int(record["day"])==target:return _sale_quote(key,record["prices"])
  return _sale_quote(key,{})
 
+func _has_quote(key: String,prices: Dictionary) -> bool:
+ if not prices.has(key):return false
+ # A recipe's sale floor depends on actual ingredient quotes. A historical
+ # row predating an ingredient cannot be evaluated with today's base price.
+ for ingredient in farm.kitchen.RECIPES.get(key,{}).get("ingredients",{}):
+  if not prices.has(ingredient):return false
+ return true
+
 func _sale_quote(key: String,prices: Dictionary) -> int:
  var quote := int(prices.get(key,farm.PRODUCTS.get(key,{"price":0})["price"]))
  if key=="hodgepodge":return 1
@@ -146,12 +138,156 @@ func ask(key: String) -> int:
  var bid=price(key)
  return maxi(bid+1,ceili(bid*1.12))
 
+# The price is the actual sale quote. The event coefficient is a demand
+# input, NOT the observed percentage change. A meal can have both a direct
+# order and ingredient news; report each headline only once.
+func _headline_context(event: Dictionary,key: String) -> Dictionary:
+ var ingredients: Dictionary=farm.kitchen.RECIPES.get(key,{}).get("ingredients",{})
+ var headlines: Array[String]=[]
+ var food_news: Array[String]=[]
+ var main_tag:=""
+ var strongest:=-1.
+ for story in event.get("stories",[event]):
+  if not story is Dictionary:continue
+  var title:=str(story.get("title",""))
+  if title.is_empty():continue
+  var effects: Dictionary=story.get("effects",{})
+  if effects.has(key):
+   var strength:=absf(float(effects[key]))
+   if strength>strongest:
+    headlines.push_front(title)
+    main_tag=str(story.get("tag",""))
+    strongest=strength
+   else:headlines.append(title)
+  else:
+   for ingredient in ingredients:
+    if effects.has(ingredient):
+     food_news.append(title+"（食材）")
+     break
+ if headlines.is_empty() and not food_news.is_empty():main_tag="食材行情"
+ headlines.append_array(food_news)
+ return {"event":headlines[0] if not headlines.is_empty() else "","events":headlines,
+  "tag":main_tag,"effect":float(event.get("effects",{}).get(key,0.))}
+
 func history(key: String,count: int=21) -> Array:
- var rows=[]
- for d in farm.market_data["days"]:
-  if int(d["day"])<1:continue
-  rows.append({"day":d["day"],"price":_sale_quote(key,d["prices"]),"volume":d["volumes"].get(key,0)})
- return rows.slice(maxi(0,rows.size()-count))
+ var rows: Array=[]
+ var days: Array=farm.market_data["days"]
+ for d in days.slice(maxi(0,days.size()-count)):
+  if int(d["day"])<1 or not _has_quote(key,d["prices"]):continue
+  var row:=_headline_context(d.get("event",{}),key)
+  row.merge({"day":d["day"],"price":_sale_quote(key,d["prices"]),"volume":d["volumes"].get(key,0)})
+  rows.append(row)
+ return rows
+
+# Freeze the actual quote and preceding deliveries at press time. Keep this
+# separate from the four printed commodity groups: a story may concern wool
+# or a prepared meal whose sale price also depends on its ingredients.
+func _story_quotes(stories: Array,date: int,prices: Dictionary,previous: Dictionary) -> Dictionary:
+ var quotes:={}
+ for story in stories:
+  for key in story.get("effects",{}):
+   if quotes.has(key) or not farm.PRODUCTS.has(key):continue
+   var entry:={"price":_sale_quote(key,prices)}
+   if _has_quote(key,previous):entry["previous"]=_sale_quote(key,previous)
+   var sold:=0
+   var bought:=0
+   for d in range(maxi(1,date-3),date):
+    sold+=int(farm.market_data["sold"].get(str(d),{}).get(key,0))
+    bought+=int(farm.market_data["bought"].get(str(d),{}).get(key,0))
+   if sold>0:entry["sold"]=sold
+   if bought>0:entry["bought"]=bought
+   quotes[key]=entry
+ return quotes
+
+func _printed_quote(issue: Dictionary,key: String) -> Dictionary:
+ if issue.get("story_quotes") is Dictionary:
+  var archived: Variant=issue["story_quotes"].get(key)
+  if archived is Dictionary:return archived
+ # For old editions use only the printed table. Never reconstruct a missing
+ # amount from today's recipe, from the base price, or from a percentage.
+ var result:={}
+ for row in issue.get("table",[]):
+  if row.get("key")==key:
+   result["price"]=int(row["price"])
+   break
+ return result
+
+# Prefer the kitchen dish named by the report, then the recipe that uses
+# the most goods in the same order. Keep real quantities in the kitchen data.
+func _cook_note(key: String,story: Dictionary) -> String:
+ var effects: Dictionary=story["effects"]
+ var best:=""
+ var score:=0
+ for meal in farm.kitchen.RECIPES:
+  var ingredients: Dictionary=farm.kitchen.RECIPES[meal]["ingredients"]
+  if not ingredients.has(key):continue
+  var fit:=effects.size() if effects.has(meal) else 0
+  for item in ingredients:
+   if effects.has(item):fit+=1
+  if fit>score:
+   score=fit
+   best=meal
+ if best.is_empty():return ""
+ var n:=int(farm.kitchen.RECIPES[best]["ingredients"][key])
+ return "若打算做%s，先留出 %d 份%s。"%[farm.PRODUCTS[best]["name"],n,farm.PRODUCTS[key]["name"]]
+
+func _farm_note(key: String,entry: Dictionary,story: Dictionary,date: int) -> String:
+ var name:=str(farm.PRODUCTS[key]["name"])
+ var notes: Array[String]=[]
+ var sold:=int(entry.get("sold",0))
+ var bought:=int(entry.get("bought",0))
+ if sold>0:notes.append("送达 %d 份"%sold)
+ if bought>0:notes.append("买入 %d 份"%bought)
+ var prefix:="" if notes.is_empty() else "刊前 %d 天，农场的%s%s。"%[mini(3,date-1),name,"、".join(notes)]
+ if story.get("basketball",false):
+  return prefix+"本期有友谊赛。爱打篮球的成年母鸡可在动物详情查看转会费，出车另计油费。"
+ if key=="honey":return prefix+"去蜂箱看看封盖的蜜，满箱后要先取蜜才会继续积攒。"
+ if key=="wool":return prefix+"去牧场看看绵羊和羊驼，装车前先核对这一趟的净货款。"
+ if key=="fish":return prefix+"看一眼仓库里的溪鱼，给厨房留出做香煎溪鱼的两条。"
+ if key=="truffle":return prefix+"先翻翻厨房的松露煎蛋卷配方，再决定留几份给晚餐。"
+ if farm.kitchen.RECIPES.has(key):return prefix+"翻开厨房的%s配方，对照食材和成品的收购价。"%name
+ if float(story["effects"][key])<0.:return prefix+"若厨房正缺%s，先看买入价；报上刊的是收购价。"%name
+ var recipe:=_cook_note(key,story)
+ return prefix+(recipe if not recipe.is_empty() else "先核对%s的库存和委托，再看装车后的净货款。"%name)
+
+func story_brief(issue: Dictionary,story: Dictionary) -> Dictionary:
+ var brief:={"key":"","cause":"","impact":"","action":""}
+ if str(story.get("tag","")).begins_with("明日采购预告"):
+  brief["cause"]="采购预告"
+  brief["action"]="这则预告没有计入本期报价，实际收购价以当日市集为准。"
+  return brief
+ var effects: Dictionary=story.get("effects",{})
+ var keys: Array=[]
+ for item in effects:
+  if farm.PRODUCTS.has(item) and not is_zero_approx(float(effects[item])):keys.append(item)
+ if keys.is_empty():
+  brief["cause"]="街坊见闻"
+  brief["action"]="这则消息不影响收购价。"
+  return brief
+ keys.sort_custom(func(a,b):return absf(float(effects[a]))>absf(float(effects[b])))
+ var key: String=keys[0]
+ brief["key"]=key
+ var name:=str(farm.PRODUCTS[key]["name"])
+ var cause:=name+("需求增加" if effects[key]>0 else "供货宽松")
+ var related:=false
+ var opposite:=false
+ for other in issue.get("stories",[]):
+  if other.get("title")==story.get("title"):continue
+  var also:=float(other.get("effects",{}).get(key,0.))
+  if is_zero_approx(also):continue
+  related=true
+  if also*effects[key]<0:opposite=true
+ if related:cause+=(" · 另有反向消息" if opposite else " · 同期消息叠加")
+ brief["cause"]=cause
+ var figures: Array[String]=[]
+ for item in keys:
+  var entry:=_printed_quote(issue,item)
+  if item==key:brief["action"]=_farm_note(key,entry,story,int(issue["day"]))
+  if not entry.has("price"):continue
+  var prior:="%d→"%int(entry.previous) if entry.has("previous") else ""
+  figures.append("%s %s%d"%[farm.PRODUCTS[item]["name"],prior,int(entry.price)])
+ brief["impact"]=" · ".join(figures)
+ return brief
 
 func buy_goods(key: String,amount: int) -> bool:
  if not farm.PRODUCTS.has(key) or amount<1 or amount>999:return false
@@ -208,16 +344,36 @@ func _issue(kind: String,day_value: int) -> void:
  var id="%s/%d"%[kind,day_value]
  if farm.market_data["issues"].any(func(i):return i["id"]==id):return
  var record: Dictionary=farm.market_data["days"].back()
- var movers: Array=Catalog.group("vegetables")["keys"].duplicate()+Catalog.group("meat")["keys"]+Catalog.group("dairy")["keys"]+Catalog.group("fruit")["keys"];movers.sort_custom(func(a,b):return absf(change(a))>absf(change(b)))
- var table=[]
- for key in movers:table.append({"key":key,"price":price(key),"change":change(key)})
- var receipts=0
- var through=day_value-1 if kind=="weekly" else day_value
- for d in range(through-6,through+1):receipts+=int(farm.market_data["revenue"].get(str(d),0))
- var retrospective=[]
+ var previous: Dictionary={}
+ var days: Array=farm.market_data["days"]
+ if day_value>1 and days.size()>=2 and int(days[-2]["day"])==day_value-1:
+  previous=days[-2]["prices"]
+ var table:=[]
+ for group in Catalog.GROUPS.slice(0,4):
+  for key in group["keys"]:
+   var bid:=_sale_quote(key,record["prices"])
+   var row:={"key":key,"price":bid,"change":0.}
+   if _has_quote(key,previous):
+    var prior:=_sale_quote(key,previous)
+    row["change"]=(float(bid)-prior)/maxf(1.,prior)*100.
+   else:row["no_previous"]=true
+   table.append(row)
+ table.sort_custom(func(a,b):return absf(a.change)>absf(b.change))
+ var receipts:=0
+ var first_day:=maxi(1,day_value-7)
+ # All three editions are printed at opening, before today's truck arrives.
+ for d in range(first_day,day_value):receipts+=int(farm.market_data["revenue"].get(str(d),0))
+ var retrospective:=[]
  for day_record in farm.market_data["days"]:
-  if int(day_record["day"])>=day_value-7 and int(day_record["day"])<day_value:retrospective.append({"day":day_record["day"],"title":day_record["event"]["title"]})
- farm.market_data["issues"].append({"id":id,"kind":kind,"day":day_value,"minute":0,"event":record["event"].duplicate(true),"stories":record["event"].get("stories",_legacy_stories(record["event"],day_value)).duplicate(true),"retrospective":retrospective,"table":table,"weather":farm.weather,"revenue":receipts,"completed":int(farm.progress_data.get("completed",0))})
+  if first_day<=int(day_record["day"]) and int(day_record["day"])<day_value:
+   retrospective.append({"day":day_record["day"],"title":day_record["event"]["title"]})
+ var event: Dictionary=record["event"]
+ var stories: Array=event.get("stories",[event])
+ farm.market_data["issues"].append({
+  "id":id,"kind":kind,"day":day_value,"minute":0,"event":event.duplicate(true),
+  "stories":stories.duplicate(true),"story_quotes":_story_quotes(stories,day_value,record["prices"],previous),
+  "retrospective":retrospective,"table":table,"classified_table":true,
+  "weather":farm.weather,"revenue":receipts,"completed":int(farm.progress_data.get("completed",0))})
  while farm.market_data["issues"].size()>45:farm.market_data["issues"].pop_front()
 
 func unread() -> int:
@@ -231,4 +387,7 @@ func read_issue(id: String) -> void:
  farm.market_data["read"][id]=true;farm.changed.emit();farm.save_game()
 
 func calendar(day_value: int) -> String:
- return "溪谷历 · %d月%d日"%[4+floori((day_value+13)/28.),posmod(day_value+13,28)+1]
+ var month:=3+floori((day_value+13)/28.)
+ var year:=1+floori(month/12.)
+ var prefix:="溪谷历 · " if year==1 else "溪谷历 · 第%d年 "%year
+ return prefix+"%d月%d日"%[posmod(month,12)+1,posmod(day_value+13,28)+1]

@@ -25,7 +25,7 @@ var water_button: Button
 var plate_button: Button
 var readout: Label
 var egg_note: Label
-var progress: ProgressBar
+var heat_level: Label
 var view_note: Label
 var condiment_buttons: Dictionary={}
 var jars: Dictionary={}
@@ -51,6 +51,7 @@ func _ready() -> void:
  view.clip_contents=true
  view.mouse_filter=Control.MOUSE_FILTER_STOP
  view.gui_input.connect(_use_model)
+ view.draw.connect(_draw_scales)
  station_row.add_child(view)
  worktop=Worktop.new()
  worktop.decorate_counter=false
@@ -79,7 +80,7 @@ func _ready() -> void:
  badge.content_margin_bottom=5.
  view_note.add_theme_stylebox_override("normal",badge)
  _controls(controls)
- hud.text(controls,"调味",17,hud.GREEN)
+ hud.text(controls,"调味 · 已加 / 建议",17,Color("3e5c42"))
  _condiments(controls)
  var space:=Control.new()
  space.size_flags_vertical=Control.SIZE_EXPAND_FILL
@@ -122,11 +123,10 @@ func _condiments(parent: VBoxContainer) -> void:
   b.add_theme_constant_override("h_separation",3)
   b.add_theme_font_size_override("font_size",15)
   b.name="CookingSpice_"+id
-  b.tooltip_text="下料前或刚下料时用油" if id=="oil" else ("接近出锅时加葱花" if id=="scallion" else "每次加一份%s"%spec[0])
+  b.tooltip_text="按 %d · "%(index+1)+("下料前或刚下料时用油" if id=="oil" else ("熟度三成后加葱花" if id=="scallion" else "每次加一份%s"%spec[0]))
   condiment_buttons[id]=b
   index+=1
- var hint: Label=hud.text(parent,"已加 / 建议份量",14,hud.MUTED)
- hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+
 
 func _controls(parent: VBoxContainer) -> void:
  if state.mode!="mix":
@@ -142,8 +142,16 @@ func _controls(parent: VBoxContainer) -> void:
   heating.step=1.
   heating.scrollable=false
   heating.tooltip_text="拖动调节炉火，温度会逐渐变化。"
-  heating.value_changed.connect(func(value: float):state.power=value*.01)
+  heating.value_changed.connect(func(value: float):
+   if Farm.paused:
+    heating.set_value_no_signal(state.power*100.)
+    return
+   state.power=value*.01
+   heat_level.text="%d%%"%roundi(value))
   heat_row.add_child(heating)
+  heat_level=hud.text(heat_row,"0%",16)
+  heat_level.custom_minimum_size.x=48
+  heat_level.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
  var actions:=HBoxContainer.new()
  actions.add_theme_constant_override("separation",5)
  parent.add_child(actions)
@@ -155,23 +163,9 @@ func _controls(parent: VBoxContainer) -> void:
  if state.mode in ["steam","pot"]:
   water_button=hud.button(parent,"补水" if state.mode=="steam" else "补汤",_water,"water",Vector2(55,35))
   water_button.name="CookingRefillWater"
- readout=hud.text(parent,"",15,hud.GREEN)
+ readout=hud.text(parent,"",16,Color("3e5c42"))
  readout.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
- progress=ProgressBar.new()
- progress.name="CookingDoneness"
- progress.max_value=1.25
- progress.step=0.
- progress.show_percentage=false
- progress.custom_minimum_size.y=11
- progress.tooltip_text="熟度接近目标刻度即可出锅。"
- var track:=StyleBoxFlat.new()
- track.bg_color=Color("dfd9c8")
- track.set_corner_radius_all(5)
- progress.add_theme_stylebox_override("background",track)
- var fill:=track.duplicate() as StyleBoxFlat
- fill.bg_color=Color("8aa47a")
- progress.add_theme_stylebox_override("fill",fill)
- parent.add_child(progress)
+ readout.custom_minimum_size.y=50
  egg_note=hud.text(parent,"",15,Color("816039"))
  egg_note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
  egg_note.visible=not tools.eggs.is_empty()
@@ -371,6 +365,7 @@ func _play(sound: AudioStream,pitch: float=1.) -> void:
 
 func _process(delta: float) -> void:
  if Farm.paused or not get_window().has_focus():
+  if Farm.paused:view_note.text="已暂停 · 按 P 继续"
   _return_ingredient()
   _sweeping=false
   if sizzle.playing:sizzle.stop()
@@ -391,15 +386,18 @@ func _refresh() -> void:
  var tool: Dictionary=Rules.TOOLS[method]
  var loaded:=tools.installed.size()
  var total:=tools.ingredients.size()
- var loading_tip:=""
- if state.covered:loading_tip="打开炉门" if method=="oven" else "揭开蒸笼"
- elif state.dipped:loading_tip="提篮沥油"
- elif loaded<total:loading_tip="拖食材入臼" if method=="mortar" else "拖食材到厨具上"
- view_note.text="食材  %d/%d%s"%[loaded,total," · "+loading_tip if loading_tip!="" else ""]
+ view_note.text="食材  %d/%d   ·   %s"%[loaded,total,_cue()]
+ view.queue_redraw()
+ var number:=0
  for id in condiment_buttons:
   var b: Button=condiment_buttons[id]
-  b.text="%s %d / %d"%[Rules.SPICES[id][0],state.doses[id],state.target_spices[id]]
-  b.disabled=_loading_food or not _tool_open()
+  number+=1
+  var dose: int=state.doses[id]
+  var goal: int=state.target_spices[id]
+  b.text="%d  %s %d/%d"%[number,Rules.SPICES[id][0],dose,goal]
+  var ink:=Color("9f472b") if dose>goal else Color("527958") if dose==goal else Color("344638")
+  if b.get_theme_color("font_color")!=ink:b.add_theme_color_override("font_color",ink)
+  b.disabled=dose>=6 or _loading_food or not _tool_open()
  load_button.disabled=loaded>=total or _loading_food or not _tool_open()
  use_button.disabled=_loading_food or tools.is_moving() or _pouring() or (not state.loaded and method not in ["steam","oven"])
  use_button.text=tool["action"]
@@ -407,20 +405,21 @@ func _refresh() -> void:
  if method=="fry" and state.dipped:use_button.text="提篮沥油"
  plate_button.disabled=loaded<total or _loading_food or not _tool_open()
  if water_button:water_button.disabled=state.water>.86
- var band:=state.band
- var parts:=PackedStringArray()
- if state.mode!="mix":parts.append("火候 %d  ·  目标 %d–%d"%[roundi(state.temperature),int(band.x),int(band.y)])
- if state.mode=="pan":parts.append("正面 %d%%  /  反面 %d%%"%[roundi(state.cooked.x*100.),roundi(state.cooked.y*100.)])
- elif method=="mortar":parts.append("细度 %d%%"%roundi(state.completion()*100.))
- elif state.mode=="mix":parts.append("拌匀 %d%%"%roundi(state.completion()*100.))
- else:parts.append("熟度 %d%%"%roundi(state.completion()*100.))
- if state.mode in ["steam","pot"]:parts.append("水位 %d%%"%roundi(state.water*100.))
- if method=="fry" and not state.dipped and state.cooked.x>.50:parts.append("沥油 %d%%"%mini(100,roundi(state.drain/1.15*100.)))
- if method=="mortar":parts.append("捣压 %d 次"%state.moves)
- elif state.mode in ["wok","pot","mix"]:parts.append("翻拌 %d 次"%state.moves)
- if state.scorch>.24:parts.append("焦色开始加深")
- readout.text="\n".join(parts)
- progress.value=state.completion()
+ var advice:="用量合适"
+ var missing:=PackedStringArray()
+ var extra:=PackedStringArray()
+ for id in state.doses:
+  if state.doses[id]<state.target_spices[id]:missing.append(Rules.SPICES[id][0])
+  elif state.doses[id]>state.target_spices[id]:extra.append(Rules.SPICES[id][0])
+ if not missing.is_empty():advice="待加 "+ "、".join(missing)
+ elif not extra.is_empty():advice="偏多 "+ "、".join(extra)
+ var detail:="熟度绿区 %d%%–%d%%"%[roundi(Rules.TARGET.x*100.),roundi(Rules.TARGET.y*100.)]
+ if state.mode in ["steam","pot"]:detail="水位 %d%%"%roundi(state.water*100.)
+ if method=="fry" and not state.dipped and state.cooked.x>.50:detail="沥油 %d%%"%mini(100,roundi(state.drain/1.15*100.))
+ if state.mode=="mix":detail="可以盛出了" if state.completion()>=1. else ("捣至细腻" if method=="mortar" else "拌至均匀")
+ if state.mode in ["wok","pot"]:detail+="  ·  %s %d 次"%["翻炒" if method=="wok" else "搅动",state.moves]
+ if state.scorch>.24:detail="焦色加深 · 留意火候"
+ readout.text=detail+"\n"+advice
  var egg_status:="拖整蛋到锅内敲开"
  for index in tools.eggs:
   var egg=tools.eggs[index]
@@ -429,11 +428,104 @@ func _refresh() -> void:
   break
  egg_note.text=egg_status
 
+func _cue() -> String:
+ var missing:=tools.installed.size()<tools.ingredients.size()
+ var ready:=state.completion()>=Rules.TARGET.x
+ if not is_processing():return "已离火 · 本次成绩已记下"
+ if Farm.paused:return "已暂停 · 按 P 继续"
+ if _loading_food:return "下料中，等食材落稳"
+ if _held>=0:return "移到厨具中央，再松手" if _tool_open() else "先把厨具打开"
+ if missing and state.covered:return "打开炉门再放食材" if method=="oven" else "揭盖再放食材"
+ if missing and state.dipped:return "先提起炸篮，再放入剩余食材"
+ if missing and state.loaded:return "趁早下齐食材，别让后下的夹生"
+ if state.mode in ["pot","steam"] and state.water<.18:return "水位已低 · 按 W 补水"
+ if state.mode=="fry" and not state.dipped and ready:
+  return "沥油完成，可以摆盘" if state.drain>=1.15 else "提篮沥油，等油滴落"
+ if state.mode=="mix":
+  if missing:return "把食材放进石臼" if method=="mortar" else "先把食材放进碗里"
+  if state.completion()>=1.:return "细度刚好，可以盛出" if method=="mortar" else "拌匀了，可以盛出"
+  return "按空格捣细 · 还差 %d 下"%maxi(1,6-state.moves) if method=="mortar" else "沿碗边划动，或按空格搅拌"
+ if ready:
+  if state.covered:return "开门出炉" if method=="oven" else "揭盖出笼"
+  if state.dipped:return "提篮沥油"
+  return "已过最佳熟度，尽快出锅" if maxf(state.cooked.x,state.cooked.y)>Rules.TARGET.y else "熟度刚好，可以出锅"
+ if state.mode=="pan" and state.cooked[state.side]>=Rules.TARGET.x:return "按空格翻面，让另一面上色"
+ if state.temperature>state.band.y:return "偏热了，调小炉火"
+ if state.temperature<state.band.x:return "调节炉火，让温度升进绿区"
+ if missing:
+  if int(state.doses.get("oil",0))<int(state.target_spices.get("oil",0)):return "锅热了，先加油再下料"
+  return "温度正好，拖入食材或按 A 下料"
+ match state.mode:
+  "pan":return ("正面" if state.side==0 else "反面")+"朝下，到了绿区再翻面或出锅"
+  "steam":return "保持蒸汽，熟度到绿区再揭盖" if state.covered else "盖上蒸笼，留住蒸汽"
+  "oven":return "保持炉温，熟度到绿区再开门" if state.covered else "关上炉门，开始烘烤"
+  "fry":return "炸到金黄再提篮" if state.dipped else "放下炸篮，开始油炸"
+  "wok","pot":
+   if state.clock-state.last_move>2.1:return "按空格翻炒，别让菜贴底" if state.mode=="wok" else "按空格搅动，别让汤粘底"
+   if state.completion()>=.30 and int(state.doses.get("scallion",0))<int(state.target_spices.get("scallion",0)):return "这时可以撒葱花了"
+   return "趁热翻炒，留意熟度" if state.mode=="wok" else "保持轻沸，间歇搅动"
+ return ""
+
+# The lower counter is a live set of scales, not a weighted score prediction.
+# Face B must not mask the progress of face A on the pan and griddle.
+func _draw_scales() -> void:
+ var y:=view.size.y-36.
+ var center:=Vector2(44.,y)
+ var background:=Color("263f37f6")
+ view.draw_line(center,Vector2(view.size.x-44.,y),background,55.)
+ for x in [44.,view.size.x-44.]:view.draw_circle(Vector2(x,y),27.5,background,true,-1.,true)
+ var slots:=3 if state.mode=="pan" else 2
+ var width:=(view.size.x-54.)/slots
+ if state.mode=="mix":
+  var goal:=6 if method=="mortar" else 5
+  _scale(0,width,"捣压" if method=="mortar" else "搅拌","%d / %d 次"%[state.moves,goal],minf(1.,float(state.moves)/goal),Vector2(.999,1.))
+  _scale(1,width,"细度" if method=="mortar" else "均匀度","%d%%"%roundi(state.completion()*100.),state.completion(),Vector2(.999,1.))
+  return
+ _scale(0,width,"温度","%d    目标 %d–%d"%[roundi(state.temperature),state.band.x,state.band.y],(state.temperature-20.)/85.,(state.band-Vector2.ONE*20.)/85.)
+ for i in slots-1:
+  var face:="熟度"
+  if state.mode=="pan":face=("正面" if i==0 else "反面")+(" · 朝下" if state.side==i else "")
+  _scale(i+1,width,face,"%d%%"%roundi(state.cooked[i]*100.),state.cooked[i]/1.6,Rules.TARGET/1.6)
+
+func _scale(index: int,width: float,caption: String,reading: String,fraction: float,zone: Vector2) -> void:
+ var x:=44.+index*width
+ var y:=view.size.y-36.
+ var span:=width-34.
+ var font:=get_theme_default_font()
+ var tint:=Color("ffc876") if fraction<zone.x else Color("a2e7af") if fraction<=zone.y else Color("ff9c7a")
+ view.draw_string(font,Vector2(x,y-1.),caption,HORIZONTAL_ALIGNMENT_LEFT,span,16,Color("fff1d5"))
+ view.draw_string(font,Vector2(x,y-1.),reading,HORIZONTAL_ALIGNMENT_RIGHT,span,16,tint)
+ var left:=Vector2(x,y+12.)
+ var head:=left+Vector2.RIGHT*span*fraction
+ view.draw_line(left,left+Vector2.RIGHT*span,Color("607669"),6.)
+ view.draw_line(left,head,tint,4.)
+ if zone.y-zone.x>.01:
+  view.draw_line(left+Vector2.RIGHT*span*zone.x,left+Vector2.RIGHT*span*zone.y,Color("8fc79c"),9.)
+ view.draw_circle(head,6.,Color("203931"),true,-1.,true)
+ view.draw_circle(head,4.,Color("fffae5"),true,-1.,true)
+
+func handle_key(event: InputEventKey) -> void:
+ if not _can_act() or _held>=0:return
+ match event.keycode:
+  KEY_LEFT,KEY_RIGHT:
+   if heating and heating.editable:
+    heating.value+=(-1. if event.keycode==KEY_LEFT else 1.)*(1. if event.shift_pressed else 5.)
+  KEY_A:_load_food()
+  KEY_SPACE:_operate()
+  KEY_W:
+   if water_button:_water()
+  KEY_ENTER,KEY_KP_ENTER:_finish()
+  KEY_1,KEY_2,KEY_3,KEY_4,KEY_5:
+   var index:=event.keycode-KEY_1
+   var order: Array=Rules.TOOLS[method]["spices"]
+   if index<order.size():_season(order[index])
+
 func _finish() -> void:
- if not _can_act() or tools.installed.size()<tools.ingredients.size() or not _tool_open():return
+ if not _can_act() or tools.installed.size()<tools.ingredients.size() or not _tool_open() or _held>=0:return
  _sweeping=false
  sizzle.stop()
  set_process(false)
+ _refresh()
  if heating:heating.editable=false
  for b in condiment_buttons.values():b.disabled=true
  use_button.disabled=true

@@ -37,6 +37,9 @@ var stage_host: Control
 var heading: Label
 var heading_icon: TextureRect
 var progress_label: Label
+var chapters: HBoxContainer
+var shortcuts: Label
+var directions: HBoxContainer
 var result_panel: PanelContainer
 var result_label: Label
 var pause_button: Button
@@ -68,14 +71,27 @@ func setup(host: CanvasLayer) -> void:
  title_stack.add_theme_constant_override("separation",0)
  tools.add_child(title_stack)
  heading=hud.text(title_stack,"",24)
- progress_label=hud.text(title_stack,"",16,hud.GREEN)
- pause_button=hud.button(tools,"暂停",_toggle_pause,"",Vector2(90,34))
+ progress_label=hud.text(title_stack,"",16,Color("55735c"))
+ chapters=HBoxContainer.new()
+ chapters.add_theme_constant_override("separation",5)
+ chapters.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+ tools.add_child(chapters)
+ pause_button=hud.button(tools,"暂停 · P",_toggle_pause,"",Vector2(90,34))
  pause_button.focus_mode=Control.FOCUS_NONE
  var exit_button: Button=hud.button(tools,"退出 · Esc",cancel,"",Vector2(108,34))
  exit_button.focus_mode=Control.FOCUS_NONE
  stage_host=VBoxContainer.new()
  content.add_child(stage_host)
- instructions=hud.text(content,"",16)
+ directions=HBoxContainer.new()
+ directions.add_theme_constant_override("separation",14)
+ content.add_child(directions)
+ instructions=hud.text(directions,"",17)
+ instructions.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ instructions.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ shortcuts=hud.text(directions,"",16,Color("4b614e"))
+ shortcuts.custom_minimum_size.x=380
+ shortcuts.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ shortcuts.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
  result_panel=hud.panel(content,Vector2(0,0))
  result_label=hud.text(result_panel,"",17)
  result_label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
@@ -83,7 +99,31 @@ func setup(host: CanvasLayer) -> void:
  next_button=hud.button(content,"",_next,"",Vector2(240,38))
  next_button.name="CookingNextStage"
  next_button.focus_mode=Control.FOCUS_NONE
+ for state in ["normal","hover","pressed"]:
+  var surface: StyleBoxFlat=hud.style(Color("365d49") if state=="normal" else Color("467558") if state=="hover" else Color("2c4a3b"),11,Color("345440"))
+  surface.shadow_size=0
+  surface.content_margin_top=8.
+  surface.content_margin_bottom=8.
+  next_button.add_theme_stylebox_override(state,surface)
+  next_button.add_theme_color_override("font_color" if state=="normal" else "font_"+state+"_color",Color("fff7e7"))
  hide()
+
+# A route follows the actual ticket: recipes without a cuttable ingredient skip the board.
+func _route() -> void:
+ for old in chapters.get_children():
+  chapters.remove_child(old)
+  old.queue_free()
+ for i in sequence.size():
+  var active:=i==stage and not waiting
+  var complete:=i<stage or (i==stage and waiting)
+  var caption: String={"prep":"切配","stove":"烹调","plate":"摆盘"}[sequence[i].kind]
+  var label: Label=hud.text(chapters,"%02d  %s"%[i+1,caption],16,Color("fff5db") if active else Color("365b43") if complete else Color("676754"))
+  var back: StyleBoxFlat=hud.style(Color("355644") if active else Color("dbe7cd") if complete else Color("f3ecda"),9,Color("355644") if active else Color("dddcc4"))
+  back.shadow_size=0
+  back.set_content_margin_all(8.)
+  back.content_margin_left=13.
+  back.content_margin_right=13.
+  label.add_theme_stylebox_override("normal",back)
 
 func _fit_card() -> void:
  if not card or not visible:return
@@ -144,7 +184,7 @@ func _show_stage() -> void:
  next_button.hide()
  result_panel.hide()
  result_panel.modulate.a=1.
- instructions.show()
+ directions.show()
  var spec: Dictionary=sequence[stage]
  var tool: Dictionary=Rules.TOOLS[method]
  heading_icon.texture=Art.texture(recipe) if _reveal_dish or Farm.kitchen.is_known(Farm,recipe) else Craft.cookware(method)
@@ -152,20 +192,26 @@ func _show_stage() -> void:
  heading.text="%s · %d 份"%[dish,amount]
  var count:=sequence.size()
  var station_name: String=tool["tool"] if spec.kind=="stove" else ("摆入"+String(tool["dish"]) if spec.kind=="plate" else "切配")
- progress_label.text="%s   %d / %d   %s%s%s"%[station_name,stage+1,count,"● ".repeat(stage),"◉ ","○ ".repeat(count-stage-1)]
+ progress_label.text="%s   ·   第 %d / %d 道工序"%[station_name,stage+1,count]
+ _route()
  var script: Script=GAMES[spec.kind]
  game=script.new()
  match spec.kind:
   "prep":
    game.choices=spec.items
    game.ingredient=spec.items[0]
-   instructions.text="左键划线落刀，右键拖动食材。每块都能再切，点右上可换食材。"
+   instructions.text="左键划过食材，右键移动。切开一块即可继续，累计切开四块得满分。"
+   shortcuts.text="方向键移动 · 空格切 · Tab 换料 · 回车完成"
   "stove":
    game.hud=hud
    game.recipe=recipe
    game.method=method
    game.contents=ingredients
    instructions.text=tool["hint"]
+   shortcuts.text="A 下料 · 空格操作 · 1～%d 调味 · 回车出锅"%tool["spices"].size()
+   if Rules.family(method)!="mix":
+    shortcuts.text+="\n← → 调火"+(" · W 补水" if Rules.family(method) in ["pot","steam"] else "")
+   else:shortcuts.text=shortcuts.text.replace("出锅","装盘")
   "plate":
    game.recipe=recipe
    game.method=method
@@ -180,7 +226,8 @@ func _show_stage() -> void:
      game.items.append(item)
      if int(ingredients[item])>1:game.items.append(item)
    game.items.append("leaf")
-   instructions.text="每种主料摆一块，摆盘分就满了。拖动摆放、堆叠或退回备菜板；滚轮旋转，Shift＋滚轮翻面。"
+   instructions.text="每种主料各摆一块就能拿满摆盘分。拖动摆放或退回，滚轮旋转，按住 Shift 翻面。"
+   shortcuts.text="Tab 选料 · 空格拿放 · 方向键移动\nQ / E 旋转 · 退格撤回 · 回车确认"
  stage_host.add_child(game)
  game.modulate.a=.6
  game.create_tween().tween_property(game,"modulate:a",1.,.14)
@@ -191,7 +238,7 @@ func _show_stage() -> void:
   stage_host.add_child(ideas)
   ideas.setup(hud,game,Farm.PRODUCTS)
   game.ready_to_confirm.connect(func(ready: bool):next_button.disabled=not ready)
-  next_button.text="确认摆盘"
+  next_button.text="确认摆盘   ·   Enter"
   next_button.disabled=true
   next_button.show()
  call_deferred("_fit_card")
@@ -208,7 +255,8 @@ func _stage_finished(added: Dictionary) -> void:
  waiting=true
  if ideas:ideas.hide()
  marks.merge(added,true)
- instructions.hide()
+ directions.hide()
+ _route()
  result_panel.show()
  var parts:=PackedStringArray()
  for key in Rules.POINTS:
@@ -221,14 +269,45 @@ func _stage_finished(added: Dictionary) -> void:
   var rating:="完美" if total>=95 else ("优秀" if total>=80 else ("合格" if total>=60 else "制作失败"))
   result_label.text="综合 %d 分 · %s\n%s"%[total,rating,result_label.text]
   result_label.add_theme_color_override("font_color",hud.GREEN if total>=60 else Color("a7583d"))
-  if total<60:result_label.text+="\n"+("本次将得到大杂烩。" if free_cook else "未达菜谱要求，可用原食材重试。")
+  result_label.text+="\n"+_advice()
+  if total<60:result_label.text+=("  ·  会得到大杂烩。" if free_cook else "  ·  未扣食材，可重新试做。")
+  elif free_cook and recipe=="hodgepodge":result_label.text+="  ·  配方未匹配，成品仍是大杂烩。"
   next_button.text="确认出品" if free_cook or total>=60 else "返回重试"
   result_panel.modulate.a=0.
   result_panel.create_tween().tween_property(result_panel,"modulate:a",1.,.28)
  else:
-  next_button.text="下一道工序"
+  next_button.text="开始摆盘" if sequence[stage+1].kind=="plate" else "前往"+String(Rules.TOOLS[method]["tool"])
+ next_button.text+="   ·   Enter"
  next_button.disabled=false
  next_button.show()
+ call_deferred("_fit_card")
+
+func _advice() -> String:
+ # Tell the cook about the real caps before suggesting a lower-weight improvement.
+ if marks.get("done",100)<65:return "熟度未到 65 分，综合最高 59 分。"+_done_hint()
+ if marks.get("flavor",100)<45:return "调味未到 45 分，综合最高 74 分。下次对照每瓶的建议份量。"
+ if marks.get("plate",100)<45:return "摆盘未到 45 分，综合最高 74 分。每种主料至少放一块，绿叶不计分。"
+ var loss:=0.
+ var weakest:=""
+ for key in marks:
+  var delta: float=(100.-float(marks[key]))*Rules.POINTS.get(key,0.)
+  if delta>loss:
+   weakest=key
+   loss=delta
+ match weakest:
+  "prep":return "下次把食材再切细些，累计切开四块就能拿满刀工分。"
+  "heat":return "等温度进入绿色区间再下料，保持稳定。"
+  "done":return _done_hint()
+  "handling":return Rules.TOOLS[method]["hint"]
+  "flavor":return "对照调味瓶的建议份量，留意提示里的调味时机。"
+  "plate":return "同一种主料不重复计分，别忘了备菜板上的其他食材。"
+  _:return "各道工序都拿了满分。"
+
+func _done_hint() -> String:
+ match Rules.family(method):
+  "mix":return "拌匀或捣细到 100% 再盛出。"
+  "pan":return "两面都要煎进绿色区间。"
+  _:return "尽早下齐食材，熟度进入绿色区间时出锅。"
 
 func _next() -> void:
  if not visible or Farm.paused or not Farm.kitchen.manual_active(ticket):return
@@ -253,8 +332,12 @@ func _next() -> void:
  else:hud.show_toast("出品中断，可重新选择食材试做。")
 
 func handle_key(event: InputEventKey) -> void:
- if not event.pressed or event.echo:return
+ if not visible or not event.pressed or event.alt_pressed or event.ctrl_pressed or event.meta_pressed:return
+ if event.echo and event.keycode not in [KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN]:return
  if event.keycode==KEY_ESCAPE:cancel()
+ elif event.keycode==KEY_P:_toggle_pause()
+ elif Farm.paused:return
+ elif waiting and event.keycode in [KEY_ENTER,KEY_KP_ENTER]:_next()
  elif not waiting and game:
   if game.has_method("handle_key"):game.handle_key(event)
   if event.keycode==KEY_SPACE and game.has_method("strike"):game.strike()
@@ -268,13 +351,13 @@ func _toggle_pause() -> void:
   if Farm.paused:return
   Farm.paused=true
   paused_here=true
- pause_button.text="继续" if paused_here else "暂停"
+ pause_button.text="继续 · P" if paused_here else "暂停 · P"
 
 func cancel() -> void:
  if paused_here:
   Farm.paused=false
   paused_here=false
-  pause_button.text="暂停"
+  pause_button.text="暂停 · P"
  waiting=false
  if ticket!=null:Farm.kitchen.cancel_manual(ticket)
  ticket=null

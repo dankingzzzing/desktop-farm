@@ -95,7 +95,28 @@ func run() -> void:
  farm.lots.add("tomato_eggs",1,{"stars":5,"variant":"gold"})
  check(press("StoryChapter_3") and text("StoryRecordReward").contains("190 / 110 / 65 / 22"),"festival rules and payouts are visible")
  coins=farm.coins
+ var fair_offer: Dictionary=farm.campaign.preview("tomato_eggs")
+ check(text("FestivalTheme").contains("今日主题") and text("FestivalLeadScore").contains(str(farm.campaign.rival_scores().max()+1)),"festival shows the actual theme and winning threshold")
+ check(fair_offer.first_crown==230 and fair_offer.coins==420 and int(fair_offer.score)==int(fair_offer.star_points)+int(fair_offer.theme_points)+int(fair_offer.special_points),"the visible prize derives from exact stars, theme and variant")
+ var fair_inventory: Dictionary=farm.inventory.duplicate(true)
+ var fair_lots: Dictionary=farm.inventory_lots.duplicate(true)
+ var fair_progress: Dictionary=farm.progress_data.duplicate(true)
+ var fair_seeds: int=farm.seeds
+ var original_dir: String=farm.save_dir
+ var no_dir:=original_dir.path_join("festival-blocked-dir.fixture")
+ var sentinel:=FileAccess.open(no_dir,FileAccess.WRITE)
+ if not sentinel:
+  push_error("Unable to construct the isolated failed-save case")
+  quit(2)
+  return
+ sentinel.store_string("This file cannot be a save directory.")
+ sentinel.close()
+ farm.save_dir=no_dir
+ var accepted: bool=farm.campaign.enter("tomato_eggs")
+ farm.save_dir=original_dir
+ check(not accepted and farm.coins==coins and farm.seeds==fair_seeds and farm.inventory==fair_inventory and farm.inventory_lots==fair_lots and farm.progress_data==fair_progress and farm.campaign.can_enter(),"failed festival save rolls back food, reward, experience and entry")
  check(press("FestivalSubmit_tomato_eggs") and farm.coins==coins+420 and text("StoryRecordStatus")=="今日已完成","festival submission uses the real prize and daily state")
+ check(text("FestivalReceipt").contains("420 金币") and not farm.campaign.enter("tomato_eggs"),"receipt is visible and cannot be repeated in the same day")
  check(farm.load_game(false),"reload both story records from the saved farm")
  farm.changed.emit()
  check(press("StoryChapter_0") and text("StoryRecordStatus")=="已完成","completed Valley chapters remain readable after loading")

@@ -32,6 +32,8 @@ var landed: Dictionary={}
 var placement_order: Array[int]=[]
 var landing_tweens: Dictionary={}
 var held := -1
+var _focus_piece := -1
+var _key_target := Vector2.ZERO
 var old_pos := Vector3.ZERO
 var old_rotation := Vector3.ZERO
 var old_layer := -1
@@ -152,6 +154,10 @@ func _cancel_drag() -> void:
 
 func _gui_input(event: InputEvent) -> void:
  if _closeup or Farm.paused:return
+ if _focus_piece>=0:
+  if not event is InputEventMouseButton or not event.pressed:return
+  _cancel_drag()
+  _focus_piece=-1
  if event is InputEventMouseButton:
   if held>=0 and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_DOWN,MOUSE_BUTTON_WHEEL_UP]:
    var turn:=.21 if event.button_index==MOUSE_BUTTON_WHEEL_UP else -.21
@@ -189,7 +195,9 @@ func _pick(point: Vector2) -> void:
   if distance>=closest:continue
   closest=distance
   held=i
- if held<0:return
+ if held>=0:_lift(point)
+
+func _lift(point: Vector2) -> void:
  var landing: Tween=landing_tweens.get(held)
  if landing and landing.is_running():landing.kill()
  landing_tweens.erase(held)
@@ -286,6 +294,7 @@ func _animate_to(index: int,surface_point: Vector3) -> void:
  var landing:=create_tween()
  landing_tweens[index]=landing
  landing.tween_property(dishes[index],"position",surface_point,.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+ landing.finished.connect(queue_redraw)
 
 func _footprint(index: int,at: Vector3) -> AABB:
  var shape:=posed_bounds[index]
@@ -315,7 +324,51 @@ func _outline(points: PackedVector3Array,pose: Basis) -> AABB:
  return shape
 
 func handle_key(event: InputEventKey) -> void:
- if event.keycode in [KEY_ENTER,KEY_KP_ENTER]:confirm()
+ if _closeup or Farm.paused or (held>=0 and _focus_piece<0):return
+ match event.keycode:
+  KEY_TAB:
+   if held>=0:return
+   if _focus_piece<0:_focus_piece=items.size()-1 if event.shift_pressed else 0
+   else:_focus_piece=posmod(_focus_piece+(-1 if event.shift_pressed else 1),items.size())
+  KEY_SPACE:
+   if held<0:
+    if _focus_piece<0:_focus_piece=0
+    held=_focus_piece
+    var anchor:=DISH
+    if landed.has(held):anchor=_footprint(held,landed[held]).get_center()
+    _key_target=Vector2(anchor.x,anchor.z)
+    _lift(_key_point())
+   elif aimed.is_finite():_drop(_key_point())
+  KEY_UP,KEY_DOWN,KEY_LEFT,KEY_RIGHT:
+   if held<0:return
+   var step:=.04 if event.shift_pressed else .13
+   match event.keycode:
+    KEY_UP:_key_target.y-=step
+    KEY_DOWN:_key_target.y+=step
+    KEY_LEFT:_key_target.x-=step
+    KEY_RIGHT:_key_target.x+=step
+   var center:=Vector2(DISH.x,DISH.z)
+   _key_target=_key_target.clamp(center-serving_area(),center+serving_area())
+   _hover_drop(_key_point())
+  KEY_Q,KEY_E:
+   if held<0:return
+   var turn:=.21 if event.keycode==KEY_E else -.21
+   if event.shift_pressed:dishes[held].rotation.x+=turn
+   else:dishes[held].rotation.y+=turn
+   _fit_pose(held)
+   _hover_drop(_key_point())
+  KEY_BACKSPACE:
+   if held>=0:_cancel_drag()
+   elif _focus_piece>=0 and landed.has(_focus_piece):
+    held=_focus_piece
+    _lift(spot(held))
+    _drop(worktop.screen(TRAY))
+  KEY_ENTER,KEY_KP_ENTER:confirm()
+  _:return
+ queue_redraw()
+
+func _key_point() -> Vector2:
+ return worktop.screen(Vector3(_key_target.x,_plate_floor(),_key_target.y))
 
 func confirm() -> void:
  if not _closeup and not Farm.paused and held<0 and not landed.is_empty():_finish()
@@ -360,14 +413,30 @@ func _score() -> int:
 func _draw() -> void:
  if not is_instance_valid(worktop) or _closeup:return
  var font:=get_theme_default_font()
- var caption:="已摆放 %d / %d 块"%[landed.size(),items.size()]
+ var caption:="盘中 %d 块   ·   摆盘 %d 分"%[landed.size(),_score()]
+ if _focus_piece>=0 or held>=0:
+  var index:=held if held>=0 else _focus_piece
+  var ingredient: String=Farm.PRODUCTS[items[index]]["name"] if items[index]!="leaf" else "点缀叶"
+  if held>=0:
+   caption=ingredient+("   ·   可以落盘" if aimed.is_finite() else "   ·   往盘心移一点")
+   if old_layer>=0 and not aimed.is_finite() and _focus_piece<0:caption=ingredient+"   ·   拖回备菜板或移向盘心"
+  else:
+   caption="%s  %d/%d   ·   空格拿起"%[ingredient,index+1,items.size()]
+   var ring:=spot(index)
+   draw_arc(ring,29.,0.,TAU,48,Color("2f443a"),5.,true)
+   draw_arc(ring,29.,0.,TAU,48,Color("ffdf89"),2.7,true)
  var width:=ceilf(font.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x)
  var background:=Color("354838")
  draw_rect(Rect2(27,12,width+12.,32),background)
  draw_circle(Vector2(27,28),16,background,true,-1.,true)
  draw_circle(Vector2(39+width,28),16,background,true,-1.,true)
  draw_string(font,Vector2(33,34),caption,HORIZONTAL_ALIGNMENT_LEFT,-1,16,INK)
- if not is_processing() or held<0 or not aimed.is_finite():return
+ if not is_processing() or held<0:return
+ if not aimed.is_finite():
+  var warning:=spot(held)
+  draw_arc(warning,26.,0.,TAU,48,Color("633828"),5.,true)
+  draw_arc(warning,26.,0.,TAU,48,Color("ffd585"),2.5,true)
+  return
  var settled:=_supported(held,aimed,placement_order)
  var footprint:=_footprint(held,settled)
  var center: Vector3=footprint.get_center()

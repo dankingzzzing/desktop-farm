@@ -5,12 +5,14 @@ const Lab=preload("res://scripts/lab_workbench.gd")
 const Instrument=preload("res://scripts/lab_instrument.gd")
 const Slot=preload("res://scripts/lab_sample_slot.gd")
 const Gauge=preload("res://scripts/lab_purity_bar.gd")
+const Trace=preload("res://scripts/lab_moon_trace.gd")
 const Motion=preload("res://scripts/ui_motion.gd")
 const PAPER=Color("e4e5cd")
 const MINT=Color("bde093")
 const MUTED=Color("b7c1ad")
 const AMBER=Color("e9c88b")
 const DIM=Color("8d9a86")
+const SPECTRUM:={"active":MINT,"solvent":Color("90cbd5"),"protein":AMBER,"solid":Color("ce977b"),"resin":Color("b9a7d2")}
 const MACHINES={
  "grind":["搅碎机","将原料研成粉末，移回托盘加入萃取溶剂。","研磨"],
  "heat":["加热板","温和加热让蛋白成为颗粒。强档会损失有效成分。","加热"],
@@ -23,13 +25,6 @@ const DOSE_NOTES={"solvent":"研磨后加入 8 mL，进入液相。","acid":"酸
 const FINE_LABELS={"heat":"强档","filter":"细滤网","evaporate":"快速蒸发"}
 const FINE_MACHINES=["heat","filter","evaporate"]
 const POWER_NAMES=["常规档","加强档"]
-const STAGE_HINTS={
- "grind":"装入样品后先研磨，检测仪才能读出成分。",
- "heat":"先研磨再加热，让蛋白析出成颗粒。",
- "filter":"固体颗粒已高的时候切到细滤网。",
- "evaporate":"浓缩溶剂提升纯度，注意别烧掉目标成分。",
- "press":"纯度达标、偏移居中、杂质合格后才能压缩。"
-}
 
 var hud: CanvasLayer
 var panel: PanelContainer
@@ -71,6 +66,11 @@ var _chip: Label
 
 var _meter_note: Label
 var _readout_idle: String
+var _spectrum: VBoxContainer
+var _comparison: Label
+var _previous_purity:=-1.
+var _values: Dictionary={}
+var _bars: Dictionary={}
 var _slot_busy: bool
 var _slot_occupied: String="?"
 var _power_tag: Label
@@ -87,6 +87,9 @@ var moon_monitor: PanelContainer
 var moon_readout: Label
 var moon_objective: Label
 var moon_actions: Array[Button]=[]
+var _moon_trace: Trace
+var _moon_cards: Array[PanelContainer]=[]
+var _moon_states: Array[Label]=[]
 const Reaction=preload("res://scripts/lab_reaction.gd")
 
 func build(host: CanvasLayer) -> void:
@@ -125,7 +128,7 @@ func build(host: CanvasLayer) -> void:
  body=VBoxContainer.new();body.size_flags_vertical=Control.SIZE_EXPAND_FILL;left_col.add_child(body)
  _build_controls()
  manual=VBoxContainer.new()
- manual.add_theme_constant_override("separation",11)
+ manual.add_theme_constant_override("separation",8)
  left_col.add_child(manual);_build_manual()
  stock_scroll=ScrollContainer.new()
  stock_scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
@@ -156,7 +159,8 @@ func _build_controls() -> void:
  var strip:=_panel(controls,"38483d","778e78",Vector2(0,0),8)
  guide=hud.text(strip,"",17,Color("dfefc0"))
  guide.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
- guide.custom_minimum_size.y=46
+ guide.custom_minimum_size.y=42
+ guide.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
  var loader:=HBoxContainer.new()
  loader.add_theme_constant_override("separation",8)
  controls.add_child(loader)
@@ -222,12 +226,15 @@ func _build_controls() -> void:
  sample_note=hud.text(settings,"",16,MUTED)
  sample_note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
  fine=CheckButton.new();fine.text="加强档";settings.add_child(fine)
+ _style_key(fine)
  fine.toggled.connect(func(on: bool):machine_settings[machine]=int(on);_refresh())
  operation=_key(settings,"启动设备",_run_selected,150)
  operation.name="LabRunMachine"
  progress=ProgressBar.new()
  progress.show_percentage=false;progress.max_value=1.
- progress.custom_minimum_size.y=8
+ progress.custom_minimum_size.y=6
+ progress.add_theme_stylebox_override("background",_bar_style(Color("242f2b")))
+ progress.add_theme_stylebox_override("fill",_bar_style(Color("a4c796")))
  layout.add_child(progress)
  var dosing:=HBoxContainer.new()
  dosing.add_theme_constant_override("separation",7)
@@ -237,6 +244,7 @@ func _build_controls() -> void:
  _dose_keys.append(_make_dose(dosing,"滴加酒精",_dose.bind("alcohol"),124,"LabAlcohol","alcohol"))
  _dose_keys.append(_make_dose(dosing,"萃取溶剂",_dose.bind("solvent"),136,"LabSolvent","solvent"))
  precision=CheckButton.new();precision.text="半档";dosing.add_child(precision)
+ _style_key(precision)
  precision.toggled.connect(func(_on: bool):_refresh())
  stock_line=hud.text(controls,"",16,MUTED)
  reaction=hud.text(controls,"",16,AMBER)
@@ -265,10 +273,15 @@ func _make_dose(parent: Node,label: String,callback: Callable,width: float,node_
 
 func _build_manual() -> void:
  hud.text(manual,"第一课  星露浮漂剂",26,PAPER)
- var steps:=HBoxContainer.new()
- steps.add_theme_constant_override("separation",8)
- manual.add_child(steps)
- for step in ["01  研磨｜装入样品，拖到搅碎机。","02  萃取｜把样品放回托盘，加入 8 mL 萃取溶剂，再移到检测槽读取。","03  调平｜温和加热后移回托盘。偏移为负时加碱，为正时加酸。常规 1 mL，半档 0.5 mL。","04  分离｜偏移居中后加 2 mL 酒精，转成颗粒，再用细滤分离。","05  浓缩｜蒸发器移除多余溶剂。回检测槽读数，观察纯度和杂质。","06  成品｜达标后放入压缩机。钓鱼用品在渔具商人处装备，其余药剂在成品柜使用。"]:
+ for step in [
+  "01  研磨｜装入样品，拖到搅碎机，启动研磨。",
+  "02  萃取｜移回托盘，加 8 mL 萃取溶剂，再移到检测槽读取。",
+  "03  加热｜把瓶子放入加热板，用常规档让蛋白质沉淀。",
+  "04  调平｜回托盘。偏移为负加碱，为正加酸。居中后加 2 mL 酒精。",
+  "05  分离｜启用过滤器的细滤网，分离析出的颗粒。",
+  "06  浓缩｜蒸发多余溶剂，再送检复核。强档会损耗目标成分。",
+  "07  成品｜达标后压制。到渔具商人处装备鱼饵，或在成品柜使用药剂。"
+ ]:
   var card:=_panel(manual,"38423b","667d6b",Vector2.ZERO,7)
   var copy: Label=hud.text(card,step,16,PAPER)
   copy.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
@@ -309,8 +322,36 @@ func _build_sensor(parent: Node) -> void:
  readout.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
  readout.size_flags_vertical=Control.SIZE_EXPAND_FILL
  _readout_idle=readout.text
+ _spectrum=VBoxContainer.new()
+ _spectrum.add_theme_constant_override("separation",8)
+ screen.add_child(_spectrum)
+ for key in Lab.COMPONENTS:
+  var row:=HBoxContainer.new()
+  _spectrum.add_child(row)
+  hud.text(row,Lab.COMPONENTS[key],16,SPECTRUM[key]).size_flags_horizontal=Control.SIZE_EXPAND_FILL
+  _values[key]=hud.text(row,"",16,PAPER)
+  var band:=ProgressBar.new()
+  band.name="LabProportion_"+key
+  band.custom_minimum_size.y=7.
+  band.show_percentage=false
+  band.max_value=100.
+  band.step=.01
+  band.add_theme_stylebox_override("background",_bar_style(Color("41434c")))
+  band.add_theme_stylebox_override("fill",_bar_style(SPECTRUM[key]))
+  _spectrum.add_child(band)
+  _bars[key]=band
+ _comparison=hud.text(screen,"",16,MUTED)
+ _comparison.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ _comparison.size_flags_vertical=Control.SIZE_EXPAND_FILL
+ _comparison.vertical_alignment=VERTICAL_ALIGNMENT_BOTTOM
  scan_key=_key(column,"读取当前样品",_scan,194)
  scan_key.name="LabScan"
+
+func _bar_style(color: Color) -> StyleBoxFlat:
+ var style:=StyleBoxFlat.new()
+ style.bg_color=color
+ style.set_corner_radius_all(3)
+ return style
 
 func _build_moon_sample(left: VBoxContainer,right: Control) -> void:
  moon_sample=VBoxContainer.new()
@@ -327,12 +368,19 @@ func _build_moon_sample(left: VBoxContainer,right: Control) -> void:
   var column:=VBoxContainer.new()
   column.add_theme_constant_override("separation",5)
   card.add_child(column)
-  hud.text(column,headers[index],20,PAPER)
+  _moon_cards.append(card)
+  var heading:=HBoxContainer.new()
+  column.add_child(heading)
+  hud.text(heading,"0%d   %s"%[index+1,headers[index]],20,PAPER).size_flags_horizontal=Control.SIZE_EXPAND_FILL
+  var phase: Label=hud.text(heading,"",16,MINT)
+  phase.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+  _moon_states.append(phase)
   hud.text(column,captions[index],16,MUTED)
   if index<2:
    var action: String=Story.SAMPLE_ACTIONS[index]
    var key:=_key(column,"开始"+headers[index],_operate_moon_sample.bind(action),118)
    key.name=["MoonGrind","MoonFilter"][index]
+   key.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
    moon_actions.append(key)
   else:
    var choices:=HBoxContainer.new()
@@ -353,7 +401,16 @@ func _build_moon_sample(left: VBoxContainer,right: Control) -> void:
  hud.text(display,"能量流向 · 检测仪",23,Color("d5e8e7"))
  var glass:=_panel(display,"222b37","53656d",Vector2(0,300),10)
  glass.size_flags_vertical=Control.SIZE_EXPAND_FILL
- moon_readout=hud.text(glass,"",20,Color("c2e5d6"))
+ var scope:=VBoxContainer.new()
+ scope.add_theme_constant_override("separation",12)
+ glass.add_child(scope)
+ _moon_trace=Trace.new()
+ _moon_trace.name="MoonSignal"
+ _moon_trace.size_flags_vertical=Control.SIZE_EXPAND_FILL
+ scope.add_child(_moon_trace)
+ moon_readout=hud.text(scope,"",18,Color("c2e5d6"))
+ moon_readout.custom_minimum_size.y=116
+ moon_readout.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
  moon_readout.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
  hud.text(display,"实验记录随主线进度保存。",15,MUTED)
 
@@ -368,6 +425,7 @@ func _operate_moon_sample(action: String) -> void:
  if busy>0.:return
  if action=="dark":
   status.text="暗色支路连着饕影。检测仪阻止了分流，请试银亮支路。"
+  _moon_trace.display(2,true)
   Motion.reveal(moon_readout)
   return
  status.text=Farm.moon_story.sample_operation(Farm,action)
@@ -376,18 +434,29 @@ func _operate_moon_sample(action: String) -> void:
 
 func _refresh_moon_sample() -> void:
  var phase: int=Farm.moon_story.stage(Farm)
- var step: int=Farm.moon_story.sample_step(Farm)
+ var step: int=Story.SAMPLE_ACTIONS.size() if phase>Story.Stage.STUDY else Farm.moon_story.sample_step(Farm)
+ _moon_trace.display(step)
+ _chip.text="月亮样本   ·   %d / %d"%[step,Story.SAMPLE_ACTIONS.size()]
  var open_case:=phase==Story.Stage.STUDY and not Farm.paused and busy<=0.
  var carrots:=int(Farm.inventory.get("carrot",0))
  var wheat:=int(Farm.inventory.get("wheat",0))
  moon_objective.text="胡萝卜 %d / 1    小麦 %d / 1    ·    完成分流后结算。"%[mini(carrots,1),mini(wheat,1)]
+ if step>=Story.SAMPLE_ACTIONS.size():moon_objective.text="试样已结算   ·   检测记录已归档"
+ for index in _moon_states.size():
+  var current:=index==step
+  var tag: Label=_moon_states[index]
+  tag.text="已完成" if index<step else ("当前步骤" if current else "待解锁")
+  tag.add_theme_color_override("font_color",MINT if current else MUTED)
+  var border:=_moon_cards[index].get_theme_stylebox("panel") as StyleBoxFlat
+  border.bg_color=Color("384c43") if current else Color("303835")
+  border.border_color=Color("a6c99c") if current else Color("526157")
  for index in moon_actions.size():
   moon_actions[index].disabled=not open_case or step!=mini(index,2) or carrots<1 or wheat<1
  match step:
-  0:moon_readout.text="等待研磨\n\n样本中的颗粒挡住了探头。"
-  1:moon_readout.text="检测到两条支路\n\n银亮支路    ？\n\n暗色支路    ？\n\n过滤后可辨认两条支路的终点。"
-  2:moon_readout.text="分流前读数\n\n银亮支路    月亮\n\n暗色支路    饕影\n\n将晚饭能量接到月亮一侧。"
-  _:moon_readout.text="分流完成\n\n月亮    接通\n\n饕影    已隔离\n\n月牙蜜派的原料已入仓。"
+  0:moon_readout.text="等待研磨\n\n颗粒挡住了探头。\n先把样本研成细粉。"
+  1:moon_readout.text="检测到两条支路\n银亮与暗色，终点尚不清晰。\n\n过滤掉悬浮颗粒，再看流向。"
+  2:moon_readout.text="银亮支路    →    月亮\n暗色支路    →    饕影\n\n让晚饭的能量只流向月亮。"
+  _:moon_readout.text="月亮已接通    ·    饕影已隔离\n\n月牙蜜派的原料已入仓。"
 
 
 func _panel(parent: Node,fill: String,edge: String,minimum: Vector2,corner: int=5) -> PanelContainer:
@@ -431,6 +500,8 @@ func _tab(parent: Node,value: String,callback: Callable,width: float) -> Button:
 
 func _style_key(button: Button) -> void:
  button.add_theme_color_override("font_color",PAPER)
+ button.add_theme_color_override("font_disabled_color",Color("a2ad9f"))
+ button.add_theme_stylebox_override("disabled",_shell("323c36","526156",4,8))
  button.add_theme_color_override("font_hover_color",MINT)
  button.add_theme_color_override("font_pressed_color",MINT)
  button.add_theme_stylebox_override("normal",_shell("515f51","86947f",4,8))
@@ -525,6 +596,7 @@ func _start(callback: Callable) -> void:
  progress.value=0.
  instrument.busy=true
  status.text="设备处理中…"
+ _refresh()
  set_process(true)
 
 func _process(delta: float) -> void:
@@ -561,6 +633,8 @@ func _scan() -> void:
  if sample.is_empty() or not sample.get("extracted",false):
   status.text="先研磨并加入萃取溶剂，才能读取液相。"
   return
+ if not detected.is_empty() and scan_revision!=int(sample["revision"]):
+  _previous_purity=Lab.purity(detected)
  detected=sample.duplicate()
  scan_revision=sample["revision"]
  status.text="检测完成。"
@@ -569,22 +643,21 @@ func _scan() -> void:
 func _hint() -> String:
  var sample:=Lab.batch()
  if sample.is_empty():return "先在左侧装入配方样品，再点设备页签切到工作台。"
- if sample_station=="sensor":return STAGE_HINTS.get(machine,"点击读取当前样品，查看五项成分。")
+ if sample_station=="sensor":return "点击读取当前样品，查看五项成分。"
  return "点击或拖动设备到工作台。装样后可拖动样品瓶。"
 
 func _guide_step(sample: Dictionary) -> String:
  if sample.is_empty():return "1 / 7   装入样品 → 搅碎机。第一份星露样品自带试剂。"
- if not sample.get("ground",false):return "1 / 7   把样品移到搅碎机，启动研磨。"
- if not sample.get("extracted",false):return "2 / 7   把样品放到托盘，滴加 8 mL 萃取溶剂。"
- if not sample.get("heated",false):
-  return "3 / 7   把样品送到检测槽，点读取。" if scan_revision<0 else "3 / 7   把样品送入加热板，用常规档析出蛋白。"
- if absf(float(sample["bias"]))>.51:
-  return "4 / 7   放回托盘，加%s调平。当前偏移 %+.1f。"%["碱" if float(sample["bias"])<0. else "酸",sample["bias"]]
- if float(sample["resin"])>2.:return "4 / 7   在托盘滴加 2 mL 酒精，把溶解性杂质变成颗粒。"
- if float(sample["solid"])+float(sample["resin"])>3.5:return "5 / 7   选过滤器并开启细滤，分离剩余颗粒。"
- var target: float=Lab.FORMULAS[sample["formula"]]["purity"]
- if Lab.purity(sample)<target:return "6 / 7   用蒸发器移除溶剂，目标纯度 %.0f%%。"%[target*100.]
- return "7 / 7   送检复核指标，随后把瓶子移入压缩机成型。"
+ match Lab.press_gate(sample):
+  "grind":return "1 / 7   把样品移到搅碎机，启动研磨。"
+  "extract":return "2 / 7   把样品放到托盘，滴加 8 mL 萃取溶剂。"
+  "lost":return "目标成分损失过多，已无法压制。请清空后重做，尽量使用常规加热。"
+  "heat":return "3 / 7   把样品送到检测槽，点读取。" if scan_revision<0 else "3 / 7   把样品送入加热板，用常规档析出蛋白。"
+  "balance":return "4 / 7   放回托盘，加%s调平。当前偏移 %+.1f。"%["碱" if float(sample["bias"])<0. else "酸",sample["bias"]]
+  "precipitate":return "4 / 7   在托盘滴加 2 mL 酒精，把溶解性杂质变成颗粒。"
+  "filter":return "5 / 7   选过滤器并开启细滤，分离剩余颗粒。"
+  "concentrate":return "6 / 7   用蒸发器移除溶剂，目标纯度 %.0f%%。"%[float(Lab.FORMULAS[sample["formula"]]["purity"])*100.]
+ return "7 / 7   指标已达标。可送检复核，或把瓶子移入压缩机成型。"
 
 func _refresh() -> void:
  var sample:=Lab.batch()
@@ -597,11 +670,11 @@ func _refresh() -> void:
  var ground_ok: bool=sample_ready and bool(sample.get("ground",false))
  var heated_ok: bool=sample_ready and bool(sample.get("heated",false))
  var needed: float=float(Lab.FORMULAS[sample["formula"]]["purity"]) if sample_ready else .0
- sample_note.text=_stage_note(sample,ground_ok,heated_ok,needed)
+ sample_note.text=_stage_note(sample,ground_ok,heated_ok)
  guide.text=_guide_step(sample)
  feedback.show_sample(occupied=="machine",Lab.total(sample),float(sample.get("bias",0.)),ground_ok,bool(sample.get("extracted",false)))
  bottle_feedback.show_sample(sample_ready,Lab.total(sample),float(sample.get("bias",0.)),ground_ok,bool(sample.get("extracted",false)))
- if not sample_ready:reaction.text=""
+ if not sample_ready or occupied!="tray":reaction.text=""
  var spec: Array=MACHINES[machine]
  var power: String=POWER_NAMES[int(machine_settings.get(machine,0))]
  module_title.text=spec[0]
@@ -630,8 +703,9 @@ func _refresh() -> void:
  for id in _machine_tabs:
   _machine_tabs[id].set_pressed_no_signal(id==machine)
  var pipette: int=int(data["stock"].get("pipette",0))
- precision.disabled=pipette<=0
- if precision.disabled:precision.set_pressed_no_signal(false)
+ precision.disabled=pipette<=0 or locked
+ fine.disabled=locked
+ if pipette<=0:precision.set_pressed_no_signal(false)
  precision.text="半档滴管  ×%d"%pipette if pipette>0 else "半档滴管  未购"
  var extracted: bool=sample.get("extracted",false)
  var doses:=["acid","base","alcohol","solvent"]
@@ -654,40 +728,55 @@ func _refresh() -> void:
  if not sample_ready:
   detected={}
   scan_revision=-1
- var stale: bool=sample_ready and not detected.is_empty() and int(sample["revision"])!=scan_revision
+  _previous_purity=-1.
+ _show_readings(sample,needed,int(data["stock"].get("sensor",0))>0)
+
+func _show_readings(sample: Dictionary,needed: float,precision_meter: bool) -> void:
+ var stale: bool=not sample.is_empty() and not detected.is_empty() and int(sample["revision"])!=scan_revision
  var sensing: bool=not detected.is_empty() and not stale
  sensor_head.busy=sensing
  purity_bar.setup(needed)
+ _spectrum.visible=not detected.is_empty()
+ _comparison.visible=_spectrum.visible
+ readout.size_flags_vertical=Control.SIZE_SHRINK_BEGIN if _spectrum.visible else Control.SIZE_EXPAND_FILL
  if detected.is_empty():
+  purity_bar.modulate=Color.WHITE
   purity_line.text="等待读取"
+  purity_line.add_theme_color_override("font_color",MINT)
   purity_bar.set_value(0.,false)
-  _meter_note.text="目标纯度 %.0f%%"%(needed*100.)
+  _meter_note.text="装入样品后显示目标纯度" if sample.is_empty() else "目标纯度 %.0f%%"%(needed*100.)
   balance_line.text="插入已完成萃取的样品"
-  if readout.text!=_readout_idle:readout.text=_readout_idle
- else:
-  var measured: float=100.*Lab.purity(detected)
-  purity_line.text="纯度 %.1f%%"%measured
-  purity_line.add_theme_color_override("font_color",MINT if measured>=needed*100. else AMBER)
-  purity_bar.set_value(measured/100.,true)
-  _meter_note.text="目标纯度 %.0f%% · %s"%[needed*100.,"已达标" if measured>=needed*100. else "还需浓缩"]
-  balance_line.text="酸碱偏移 %+.1f%s"%[detected["bias"]," · 读数待更新" if stale else ""]
-  var rows: PackedStringArray=[]
-  var total:=Lab.total(detected)
-  var precision_meter: bool=int(data["stock"].get("sensor",0))>0
-  for key in Lab.COMPONENTS:
-   var value: float=detected[key]
-   var units: String="   %.1f mL"%value if precision_meter else ""
-   rows.append("%s   %.1f%%%s"%[Lab.COMPONENTS[key],value/maxf(.01,total)*100.,units])
-  readout.text="总量 %.1f mL\n\n"%total+"\n\n".join(rows)
+  readout.text=_readout_idle
+  return
+ var measured:=Lab.purity(detected)
+ if stale:_comparison.text="样品已变化，请移至检测槽重测。"
+ elif _previous_purity<0.:_comparison.text="首次读数已记下，下次可对比纯度。"
+ else:_comparison.text="纯度对照   %.1f%%   →   %.1f%%"%[_previous_purity*100.,measured*100.]
+ purity_line.text=("上次纯度 " if stale else "纯度 ")+"%.1f%%"%(measured*100.)
+ purity_line.add_theme_color_override("font_color",MUTED if stale else (MINT if measured>=needed else AMBER))
+ purity_bar.set_value(measured,true)
+ var gate:=Lab.press_gate(detected)
+ var next: String={"ready":"可以压制","lost":"有效成分不足","heat":"等待蛋白析出","balance":"酸碱待调平","precipitate":"需分离杂质","filter":"需要过滤","concentrate":"还需浓缩"}.get(gate,"待复核")
+ _meter_note.text="目标纯度 %.0f%% · %s"%[needed*100.,"读数待更新" if stale else next]
+ balance_line.text="酸碱偏移 %+.1f"%detected["bias"]
+ var total:=Lab.total(detected)
+ readout.text="总量 %.1f mL"%total
+ _spectrum.modulate=Color("bec4ca") if stale else Color.WHITE
+ purity_bar.modulate=_spectrum.modulate
+ for key in Lab.COMPONENTS:
+  var value: float=detected[key]
+  var percent:=value/maxf(.01,total)*100.
+  _bars[key].value=percent
+  _values[key].text="%.1f%%"%percent+("    %.1f mL"%value if precision_meter else "")
 
-func _stage_note(sample: Dictionary,ground_ok: bool,heated_ok: bool,needed: float) -> String:
+func _stage_note(sample: Dictionary,ground_ok: bool,heated_ok: bool) -> String:
  if sample.is_empty():return "先装入配方样品"
  var purity: float=Lab.purity(sample)
  var parts: PackedStringArray=[]
  parts.append("已研磨" if ground_ok else "未研磨")
  parts.append("已加热" if heated_ok else "未加热")
- parts.append("纯度 %.0f%%"%[purity*100.])
- if purity>=needed:parts.append("可达标")
+ parts.append("纯度 %.1f%%"%[purity*100.])
+ if Lab.press_gate(sample)=="ready":parts.append("可压制")
  return "  ·  ".join(parts)
 
 func _shop() -> void:

@@ -14,6 +14,7 @@ var scroll: ScrollContainer
 var tab := "guild"
 var reserve := 105
 var tabs: HBoxContainer
+var exam_open:=false
 
 func setup(owner: CanvasLayer) -> void:
  station=owner
@@ -76,9 +77,19 @@ func refresh() -> void:
  for child in body.get_children():
   body.remove_child(child)
   child.queue_free()
- tabs.get_node("ForgeGuildTab").disabled=tab=="guild"
- tabs.get_node("ForgeAuctionTab").disabled=tab=="auction"
- tabs.get_node("ForgeSaleTab").disabled=tab=="sale"
+ var current: Dictionary=Farm.smithy.guild.active(Farm)
+ exam_open=int(current.get("exam",-1))>=0
+ var sections:=["guild","auction","sale"]
+ for i in sections.size():
+  var button:=tabs.get_child(i) as Button
+  button.disabled=tab==sections[i]
+  button.add_theme_color_override("font_disabled_color",GOLD)
+  var mark:=StyleBoxFlat.new()
+  mark.bg_color=Color("354e40")
+  mark.border_color=GOLD
+  mark.border_width_bottom=2
+  mark.set_corner_radius_all(7)
+  button.add_theme_stylebox_override("disabled",mark)
  match tab:
   "guild":_guild()
   "sale":_sale()
@@ -131,6 +142,7 @@ func _guild() -> void:
     station._key(body,"查看结算选项","ForgeContractPreviewToSale",_switch.bind("sale"),Vector2(178,39))
   station._key(body,"放弃当前委托","CancelForgeContract",_cancel_contract,Vector2(180,39))
  else:
+  if int(data.contract.get("exam",-1))>=0:_line("本次考核已到期，砧上的作品仍可保留。",16,GOLD)
   _line("今日委托",20,LIGHT)
   for offer in guild.offers(Farm):
    var row:=_item_row(Craft.kind(offer.kind),"%s · %s\n交单加付 %d 金币和 %d 经验"%[Guild.CLIENTS[offer.kind],_rule(offer),offer.reward,mini(8,int(offer.experience))])
@@ -141,6 +153,9 @@ func _guild() -> void:
   var exam_row:=_item_row(Craft.certificate(rank+1),"考取%s    %d / %d 经验\n%s\n报名即开始计时 · %d 秒"%[Guild.CREDENTIALS[rank+1],data.experience,Guild.REQUIREMENTS[rank],_rule(test),test.seconds],18)
   var enroll_button: Button=station._key(exam_row,"报名试铸","ForgeRegisterExam",_enroll,Vector2(145,43))
   enroll_button.disabled=not active.is_empty() or int(data.experience)<Guild.REQUIREMENTS[rank] or not Farm.smithy.draft(Farm).is_empty()
+  if not active.is_empty():_line("完成或放弃当前委托后，才能报名考核。",16)
+  elif not Farm.smithy.draft(Farm).is_empty():_line("考核要求新作，请先结算或回收当前作品。",16)
+  elif enroll_button.disabled:_line("距离报名还差 %d 经验。"%(int(Guild.REQUIREMENTS[rank])-int(data.experience)),16)
 
 func _accept(kind: String) -> void:
  if Farm.smithy.guild.accept(Farm,kind):
@@ -172,6 +187,20 @@ func _contract_preview(active: Dictionary,piece: Dictionary,finished: bool) -> b
  else:summary="交付预检 · 未达标，仍可查看直售和挂牌"
  var heading:=_line("%s · %d/%d 项"%[summary,pass_count,checks.size()],17,GOLD if all_pass and finished else LIGHT)
  heading.name="ForgeContractChecklist"
+ var track:=HBoxContainer.new()
+ track.name="ForgeContractSeals"
+ track.add_theme_constant_override("separation",5)
+ body.add_child(track)
+ for check in checks:
+  var badge:=Panel.new()
+  badge.custom_minimum_size.y=5.
+  badge.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+  badge.mouse_filter=Control.MOUSE_FILTER_IGNORE
+  var seal:=StyleBoxFlat.new()
+  seal.set_corner_radius_all(2)
+  seal.bg_color=Color("91c8ac") if check.ok else Color("566b5c")
+  badge.add_theme_stylebox_override("panel",seal)
+  track.add_child(badge)
  var grid:=GridContainer.new()
  grid.columns=2
  grid.add_theme_constant_override("h_separation",15)
@@ -210,27 +239,40 @@ func _sale() -> void:
   var icon:=Craft.certificate(int(active.exam)+1) if int(active.exam)>=0 else Craft.kind(active.kind)
   _item_row(icon,"%s要求 %s"%[examiner,_rule(active)])
   var ready:=_contract_preview(active,piece,true)
-  var deliver: Button=station._key(body,examiner,"ForgeDeliverContract",station._close_work.bind("contract",105),Vector2(175,43))
+  var reward:=int(active.reward)
+  var deliver: Button=station._key(body,"%s · %d 金币（含奖励 %d）"%[examiner,quote+reward,reward],"ForgeDeliverContract",station._close_work.bind("contract",105),Vector2(175,43))
   deliver.disabled=not ready
+ elif int(forge.guild.data(Farm).contract.get("exam",-1))>=0:
+  _line("考核已到期，仍可直售或挂牌。",16,GOLD)
  body.add_child(HSeparator.new())
  _line("次日拍卖 · 挂牌费 %d 金币 · 成交费 6%%"%fee,20,LIGHT)
  var price_row:=HBoxContainer.new()
  price_row.add_theme_constant_override("separation",9)
  body.add_child(price_row)
  var price_menu:=OptionButton.new()
+ price_menu.name="ForgeAuctionReserve"
  price_menu.custom_minimum_size=Vector2(164,42)
  for value in [90,105,120]:
   price_menu.add_item("采购价的 %d%%"%value,value)
  price_menu.select(price_menu.get_item_index(reserve))
  price_row.add_child(price_menu)
  var reserve_text:=station._line(body,"",17,SOFT) as Label
- reserve_text.text="底价 %s 金币"%station._coins(ceili(quote*reserve*.01))
+ reserve_text.name="ForgeAuctionPreview"
+ reserve_text.text=_reserve_note(quote,fee)
  price_menu.item_selected.connect(func(i: int):
   reserve=price_menu.get_item_id(i)
-  reserve_text.text="底价 %s 金币"%station._coins(ceili(quote*reserve*.01))
+  reserve_text.text=_reserve_note(quote,fee)
  )
  var listing: Button=station._key(price_row,"按底价挂牌","ForgeListAuction",_list_auction,Vector2(185,42))
- listing.disabled=forge.guild.data(Farm).lots.size()>=Guild.CAPACITY or Farm.coins<fee
+ var full: bool=forge.guild.data(Farm).lots.size()>=Guild.CAPACITY
+ listing.disabled=full or Farm.coins<fee
+ if full:_line("寄拍栏已满 · 请在拍卖记录中处理流拍作品。",16,GOLD)
+ elif listing.disabled:_line("支付挂牌费还差 %d 金币。"%(fee-Farm.coins),16,GOLD)
+
+func _reserve_note(quote: int,fee: int) -> String:
+ var minimum:=Guild.reserve_bid(quote,reserve)
+ var net:=Guild.payout(minimum)-fee
+ return "底价 %d · 若按底价成交，扣两项费用后净得 %d 金币 · 可能流拍"%[minimum,net]
 
 func _list_auction() -> void:
  station._close_work("auction",reserve)
