@@ -33,11 +33,12 @@ func run() -> void:
   push_error("Pass --test and an empty --save-dir for the field regression.")
   quit(2)
   return
+ preload("res://tests/established_farm.gd").prepare(farm)
  farm.weather_mode="sun"
  farm.weather="sun"
  var extension: int=farm.fields.EXTENSION
  var breeding: int=farm.fields.BREEDING
- check(farm.plots.size()==12 and farm.fields.level(0)==1,"a fresh farm has only the original twelve plots")
+ check(farm.plots.size()==12 and farm.fields.level(0)==1,"a legacy farm keeps its original twelve plots")
  check(not farm.fields.unlock(extension) and not farm.fields.unlock(breeding),"both expansions are gated on a fresh save")
 
  farm.plots[0].progress=.42

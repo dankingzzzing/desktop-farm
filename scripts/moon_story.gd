@@ -10,7 +10,6 @@ const DAILY_ID := "moon_daily_dinner"
 const RECIPE := "tomato_eggs"
 const SAFE_MEAL := "moon_pie"
 const DAILY_MEALS := ["tomato_eggs","pumpkin_soup","wheat_bread"]
-const DELIVERY_SECONDS := 9.0
 const REWARD := 80
 const DAILY_REWARD := 100
 const SAMPLE_COST := {"carrot":1,"wheat":1}
@@ -156,8 +155,12 @@ func dispatch(farm: Node) -> bool:
  var next := _state(farm).duplicate()
  if daily:next["daily_dispatched"] = farm.day
  elif not safe:next["stage"] = Stage.SHIPPING
- farm.delivery = {"moon_order_id":order_id,"value":value,
-  "seconds":DELIVERY_SECONDS,"cargo":{recipe:1},"quote_day":farm.day}
+ farm.delivery = farm.pickup.manifest(value,{recipe:1},{"moon_order_id":order_id})
+ if farm.delivery.is_empty():
+  farm.inventory=previous_inventory
+  farm.inventory_lots=previous_lots
+  farm.message.emit("这趟油费超过货款，换小车即可送出。")
+  return false
  if not _save_state(farm,next):
   farm.inventory = previous_inventory
   farm.inventory_lots = previous_lots

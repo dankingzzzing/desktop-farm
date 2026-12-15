@@ -1,72 +1,91 @@
 extends RefCounted
 
-const Gear=preload("res://scripts/fishing_progress.gd")
-
-const SPECIES := {
- "minnow":{"name":"银线小鲦","waters":["creek","pond"],"habitat":"溪流、池塘 · 全天","detail":"银色侧线闪一下，就钻进水草里。","mesh":"river_minnow","length":Vector2(7.,16.),"strength":.76},
- "crucian":{"name":"金腹鲫","waters":["pond","lake"],"habitat":"池塘、湖泊 · 白天与黄昏","detail":"喜欢缓水，圆鼓鼓的肚皮泛着金色。","mesh":"river_crucian","length":Vector2(16.,33.),"strength":.92},
- "dace":{"name":"青背溪鲮","waters":["creek","lake"],"habitat":"溪流、湖泊 · 全天","detail":"细长的尾柄适合在急流里逆水而上。","mesh":"river_dace","length":Vector2(13.,29.),"strength":1.07},
- "moon":{"name":"月纹鲫","waters":["creek","pond"],"habitat":"池塘、溪流 · 夜晚或下雨","detail":"细雨与月光下，鳞片边缘透出淡淡紫色。","mesh":"river_crucian","color":Color("a78bb9"),"length":Vector2(21.,41.),"strength":1.22},
- "perch":{"name":"芦丛鳊","waters":["pond"],"habitat":"池塘 · 谷香团或果蜜饵","detail":"沿浅岸找谷物碎屑，受惊时会往芦苇丛里跑。","mesh":"river_crucian","color":Color("c2a66b"),"length":Vector2(18.,36.),"strength":1.13},
- "carp":{"name":"雨溪鲤","waters":["creek","lake"],"habitat":"湖泊全天 · 溪流在雨天或用果蜜饵","detail":"雨后急流里的大鱼，入钩后连续冲刺。","mesh":"river_dace","color":Color("c78a55"),"length":Vector2(30.,57.),"strength":1.55},
- "trout":{"name":"银瀑鳟","waters":["lake"],"habitat":"湖泊限定 · 净沫饵、河光浓缩丸或湖星诱鱼剂可提高机率","detail":"银鳞贴着深水闪动，经常突然跑线。","mesh":"river_minnow","color":Color("92b0bf"),"length":Vector2(32.,61.),"strength":1.74},
- "king":{"name":"夜潮鲤","waters":["lake"],"habitat":"湖泊限定 · 夜晚或下雨 · 湖星诱鱼剂或星露浮漂剂","detail":"游在深湖边缘，体型越大越考验放线时机。","mesh":"river_crucian","color":Color("6b6590"),"length":Vector2(43.,76.),"strength":2.05}
+const WATERS:={"creek":"溪流","pond":"池塘","lake":"湖泊"}
+const ZONES:={"shore":"岸草","open":"水心","deep":"深槽"}
+const PROFILES:={
+ "dart":{"name":"急摆","tempo":1.36,"swing":.91,"run":.79,"drag":.83,"directions":[1,3,1,0]},
+ "run":{"name":"长冲","tempo":.83,"swing":1.1,"run":1.28,"drag":.96,"directions":[1,3,0,3]},
+ "dive":{"name":"下潜","tempo":.66,"swing":1.22,"run":.95,"drag":1.19,"directions":[2,2,1,3]},
+ "roll":{"name":"翻浪","tempo":1.07,"swing":1.12,"run":1.06,"drag":1.08,"directions":[0,1,2,3]}
 }
 
-static func draw_species(rng: RandomNumberGenerator,habitat: String,night: bool,raining: bool,bait: String="none",level: int=1) -> String:
- var weights: Dictionary
- match habitat:
-  "lake":
-   weights={"crucian":7. if night else 25.,"dace":29.,"carp":18.,"trout":6.}
-   if bait in ["lure","clear","focus"]:weights["trout"]=23.
-   if (night or raining) and bait in ["lure","lunar"]:weights["king"]=10.
-  "creek":
-   weights={"minnow":44.,"dace":47.}
-   if night or raining:weights["moon"]=24.
-   if bait=="fruit" or (raining and level>=2):weights["carp"]=22.
-  _:
-   weights={"minnow":48.,"crucian":6. if night else 48.}
-   if night or raining:weights["moon"]=24.
-   if bait in ["dough","fruit"]:weights["perch"]=29.
- var total:=0.
- for weight in weights.values():total+=float(weight)
- var roll:=rng.randf()*total
- for key in weights:
-  roll-=float(weights[key])
-  if roll<=0.:return key
- return weights.keys().back()
+# Existing IDs also identify records in older saves.
+const SPECIES:={
+ "minnow":{"name":"银线小鲦","waters":["creek","pond"],"zones":["shore","open"],"method":"float","baits":["dough","worm"],"weight":48.,"length":Vector2(7,16),"kg":.065,"coins":11,"stars":1,"force":.71,"fight":"dart","model":"tetra","tint":Color("94a89e"),"shape":Vector2(.70,.81)},
+ "crucian":{"name":"金腹鲫","waters":["pond","lake"],"zones":["shore","open"],"method":"float","baits":["dough","worm"],"weight":33.,"length":Vector2(16,33),"kg":.69,"coins":19,"stars":2,"force":.91,"fight":"dart","model":"goldfish","tint":Color("d39d56"),"shape":Vector2(1.02,.82)},
+ "dace":{"name":"青背溪鲮","waters":["creek","lake"],"zones":["open","shore"],"method":"float","baits":["dough","worm"],"weight":38.,"length":Vector2(13,29),"kg":.46,"coins":17,"stars":2,"force":1.04,"fight":"run","model":"tetra","tint":Color("658d82"),"shape":Vector2(.71,.74)},
+ "moon":{"name":"月纹鲫","waters":["creek","pond"],"zones":["shore","deep"],"method":"float","baits":["lunar","fruit"],"condition":"dusk","weight":11.,"length":Vector2(21,41),"kg":1.24,"coins":36,"stars":3,"force":1.17,"fight":"dart","model":"goldfish","tint":Color("9f8ac7"),"shape":Vector2(.93,.88)},
+ "perch":{"name":"芦丛鳊","waters":["pond"],"zones":["shore"],"method":"float","baits":["dough","fruit"],"weight":23.,"length":Vector2(18,36),"kg":.81,"coins":24,"stars":2,"force":1.02,"fight":"roll","model":"piranha","tint":Color("b8a273"),"shape":Vector2(.73,.98)},
+ "carp":{"name":"雨溪鲤","waters":["creek","lake"],"zones":["open","deep"],"method":"bottom","baits":["fruit","mash"],"condition":"creek_rain","weight":16.,"length":Vector2(30,57),"kg":3.95,"coins":43,"stars":3,"force":1.49,"fight":"run","model":"koi","tint":Color("bf774d"),"shape":Vector2(.92,.80)},
+ "trout":{"name":"银瀑鳟","waters":["lake"],"zones":["open","deep"],"method":"lure","baits":["clear","spinner","focus"],"weight":15.,"length":Vector2(32,61),"kg":4.1,"coins":65,"stars":3,"force":1.67,"fight":"run","model":"tetra","tint":Color("a0bac5"),"shape":Vector2(.74,.73)},
+ "king":{"name":"夜潮鲤","waters":["lake"],"zones":["deep"],"method":"bottom","baits":["lure","lunar","mash"],"condition":"dusk","weight":5.,"length":Vector2(43,82),"kg":10.8,"coins":137,"stars":4,"force":2.13,"fight":"dive","model":"koi","tint":Color("655a90"),"shape":Vector2(1.04,.91)},
+ "loach":{"name":"栗背石鳅","waters":["creek","pond"],"zones":["deep","shore"],"method":"bottom","baits":["worm","mash"],"weight":21.,"length":Vector2(10,26),"kg":.20,"coins":23,"stars":2,"force":.99,"fight":"dive","model":"catfish","tint":Color("806447"),"shape":Vector2(.78,.64)},
+ "shiner":{"name":"红鳍灯鱼","waters":["creek","pond"],"zones":["shore"],"method":"float","baits":["dough","fruit"],"weight":16.,"length":Vector2(8,20),"kg":.13,"coins":18,"stars":2,"force":.85,"fight":"dart","model":"tetra","tint":Color("d89269"),"shape":Vector2(.69,1.09)},
+ "chub":{"name":"铜脊马口","waters":["creek"],"zones":["open"],"method":"lure","baits":["spinner","worm"],"weight":19.,"length":Vector2(17,35),"kg":.72,"coins":33,"stars":2,"force":1.25,"fight":"run","model":"tetra","tint":Color("ab804f"),"shape":Vector2(.78,.90)},
+ "pike":{"name":"柳叶梭","waters":["lake"],"zones":["open","deep"],"method":"lure","baits":["spinner","lure"],"weight":12.,"length":Vector2(38,78),"kg":6.4,"coins":88,"stars":4,"force":1.91,"fight":"run","model":"tetra","tint":Color("8c9c4e"),"shape":Vector2(.52,.63)},
+ "catfish":{"name":"铁甲鲇","waters":["lake"],"zones":["deep"],"method":"bottom","baits":["worm","mash"],"weight":13.,"length":Vector2(31,86),"kg":12.5,"coins":98,"stars":4,"force":1.96,"fight":"dive","model":"catfish","tint":Color("485d76"),"shape":Vector2(1.16,.91)},
+ "bass":{"name":"碎石鲈","waters":["pond","lake"],"zones":["open"],"method":"lure","baits":["spinner","clear"],"weight":15.,"length":Vector2(24,49),"kg":2.75,"coins":54,"stars":3,"force":1.51,"fight":"roll","model":"flowerhorn","tint":Color("7d9181"),"shape":Vector2(.83,.84)},
+ "betta":{"name":"霞尾斗鱼","waters":["pond"],"zones":["shore"],"method":"float","baits":["fruit","lunar"],"condition":"dusk","weight":8.,"length":Vector2(9,22),"kg":.20,"coins":48,"stars":3,"force":1.17,"fight":"dart","model":"betta","tint":Color("9363a3"),"shape":Vector2(.80,1.01)},
+ "ember":{"name":"赤鳍岩鲳","waters":["lake"],"zones":["open","deep"],"method":"lure","baits":["spinner","lure","lunar"],"condition":"dusk","weight":5.,"length":Vector2(30,64),"kg":6.1,"coins":118,"stars":4,"force":2.01,"fight":"roll","model":"piranha","tint":Color("b86355"),"shape":Vector2(.90,1.07)}
+}
 
-static func record(key: String, length_cm: float, point: Vector3) -> Dictionary:
- if not SPECIES.has(key):
-  return {}
- var records: Dictionary=Farm.progress_data.get("fish_records",{}) if Farm.progress_data.get("fish_records",{}) is Dictionary else {}
- var row: Dictionary=records.get(key,{}) if records.get(key,{}) is Dictionary else {}
- var count:=maxi(0,int(row.get("count",0)))+1
- var best:=maxf(float(row.get("best",0.)),length_cm)
- records[key]={"count":count,"best":best}
- Farm.progress_data["fish_records"]=records
- var stars:=mini(5,quality(key,length_cm)+int(load("res://scripts/lab_workbench.gd").take_fishing_luck()))
- var xp:=Gear.award(stars,size_ratio(key,length_cm))
- records[key]["stars"]=maxi(stars,int(row.get("stars",1)))
- Farm.lots.add("fish",1,{"stars":stars})
- var item: Dictionary={"product":"fish","source":"fishing","position":point,"amount":1,"stars":stars}
- Farm.journey.harvest(item)
- Farm.harvested.emit(item)
- Farm.changed.emit()
- Farm.save_game()
- return {"key":key,"length":length_cm,"first":count==1,"best":best,"stars":stars,"xp":xp}
+static func weights(water: String,zone: String,method: String,bait: String,night: bool,raining: bool) -> Dictionary:
+ var result: Dictionary={}
+ for key in SPECIES:
+  var spec: Dictionary=SPECIES[key]
+  if water not in spec["waters"]:continue
+  match spec.get("condition",""):
+   "dusk":
+    if not (night or raining):continue
+   "creek_rain":
+    if water=="creek" and not (raining or bait in spec["baits"]):continue
+  var preferred: bool=zone in spec["zones"]
+  var fed: bool=bait in spec["baits"]
+  # Rare fish stay tied to their habitat and technique, even with expensive bait.
+  if int(spec["stars"])>=4 and (not preferred or method!=spec["method"]):continue
+  var weight: float=spec["weight"]
+  weight*=1. if preferred else .24
+  weight*=1. if method==spec["method"] else .34
+  weight*=2.8 if fed else .54 if int(spec["stars"])>=4 else 1.
+  result[key]=weight
+ return result
+
+static func draw_species(rng: RandomNumberGenerator,table: Dictionary) -> String:
+ var total:=0.
+ for weight in table.values():total+=float(weight)
+ var roll:=rng.randf()*total
+ for key in table:
+  roll-=float(table[key])
+  if roll<=0.:return key
+ return String(table.keys().back()) if not table.is_empty() else ""
 
 static func size_ratio(key: String,length_cm: float) -> float:
  var span: Vector2=SPECIES[key]["length"]
  return clampf(inverse_lerp(span.x,span.y,length_cm),0.,1.)
 
 static func quality(key: String,length_cm: float) -> int:
- var base: int={"minnow":1,"dace":2,"crucian":2,"moon":3,"perch":2,"carp":3,"trout":4,"king":4}.get(key,1)
- return mini(5,base+int(size_ratio(key,length_cm)>.77))
+ return mini(5,int(SPECIES[key]["stars"])+int(size_ratio(key,length_cm)>.79))
+
+static func mass(key: String,length_cm: float) -> float:
+ var spec: Dictionary=SPECIES[key]
+ return float(spec["kg"])*pow(length_cm/float(spec["length"].y),3.)
+
+static func base_value(key: String,length_cm: float) -> float:
+ return float(SPECIES[key]["coins"])*lerpf(.74,1.50,size_ratio(key,length_cm))
+
+static func habitat(key: String) -> String:
+ var spec: Dictionary=SPECIES[key]
+ var names:=PackedStringArray()
+ for water in spec["waters"]:names.append(WATERS[water])
+ var places:=PackedStringArray()
+ for zone in spec["zones"]:places.append(ZONES[zone])
+ var time:=String({"dusk":" · 夜晚或雨中","creek_rain":" · 溪流需下雨或果蜜/发酵饵"}.get(spec.get("condition",""),""))
+ return "%s · %s%s"%["、".join(names),"、".join(places),time]
 
 static func art(key: String) -> Texture2D:
  var tile:=AtlasTexture.new()
- tile.atlas=load("res://assets/ui/creek_fish.svg")
- tile.region=Rect2(SPECIES.keys().find(key)*128,0,128,82)
+ tile.atlas=load("res://assets/fishing/fish_portraits.png")
+ var index:=SPECIES.keys().find(key)
+ tile.region=Rect2((index%4)*256,(index/4)*144,256,144)
  tile.filter_clip=true
  return tile

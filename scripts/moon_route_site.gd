@@ -1,6 +1,7 @@
 extends Node3D
 
 const Blade := preload("res://scripts/forge_blade.gd")
+const Landmarks := preload("res://scripts/moon_landmark_art.gd")
 const SURFACE := preload("res://shaders/moon_route_surface.gdshader")
 const MOTIF := preload("res://assets/terrain/water_flow.png")
 const PATH := Color("927a56")
@@ -206,10 +207,9 @@ func _trail(center: Vector2,width: float,length: float) -> void:
    var z: float=center.y+length*(-.44+i*.109)
    _prop("rock_%d"%(i%3),Vector3(x,.008,z),.23+.07*cos(i*1.5),i*.87)
 
-func _pedestal(id: String,point: Vector2,tint: Color) -> void:
+func _pedestal(art: Landmarks,id: String,point: Vector2,tint: Color) -> void:
  landmarks[id]=point
- _cylinder(self,at(point,.14),.52,.28,Color("49636a"))
- box(self,at(point,.38),Vector3(.54,.33,.54),STONE).rotation.y=PI*.25
+ art.pedestal(at(point),tint)
  var gem := box(self,at(point,.79),Vector3(.31,.31,.31),tint,true)
  gem.rotation=Vector3(.55,.78,.31)
  beacons[id]=gem
@@ -219,12 +219,6 @@ func turn_off(id: String) -> void:
  if beacons.has(id):beacons[id].hide()
  if circles.has(id):circles[id].hide()
  if tethers.has(id):tethers[id].hide()
-
-func _tablet(id: String,point: Vector2) -> void:
- _pedestal(id,point,AMBER)
- box(self,at(point+Vector2(0,-.28),.54),Vector3(.63,1.07,.24),Color("627879"))
- for line in 3:
-  box(self,at(point+Vector2(-.09+line*.052,-.151),.80-line*.12),Vector3(.32-line*.052,.022,.012),Color("b5bb9a"))
 
 func _runoff(destination: Vector2,id: String) -> void:
  var origin:=Vector2(0,-2.64)
@@ -244,9 +238,9 @@ func _bridge() -> void:
   var brown:=Color("896641").lerp(Color("ad885a"),.5+.5*sin(i*3.17))
   var board:=box(self,Vector3(0,-.084,-1.59+i*.11),Vector3(5.04,.17,.101),brown)
   _finish(board,brown,brown.darkened(.28),3)
- for side in [-1,1]:
-  for i in 5:box(self,Vector3(side*2.52,.32,-1.59+i*.79),Vector3(.14,.78,.14),Color("715746"))
-  box(self,Vector3(side*2.52,.61,0),Vector3(.10,.11,3.28),Color("947353"))
+ var art:=Landmarks.new()
+ art.bridge()
+ art.mount(self)
  _forest_edges()
  _prop("farm_pickup",Vector3(-4.6,0,5.38),.85,1.48)
  _prop("farm_crate",Vector3(-4.02,0,4.42),.80,-.32)
@@ -266,19 +260,21 @@ func _ruins() -> void:
    var tint:=Color("88958b").lerp(Color("5c7069"),fposmod(row*.223+column*.371,1.))
    var flag:=box(self,point,Vector3(1.56,.035,1.36),tint)
    _finish(flag,tint,tint.darkened(.31),0)
+ var art:=Landmarks.new()
  for x in [-5.,5.]:
   for i in 4:
    var z: float=-6.27+i*3.75
    var height:=1.28+i%3*.44
-   box(self,Vector3(x,height*.5,z),Vector3(.73,height,.73),STONE).rotation.y=i*.37
-   box(self,Vector3(x,height,z),Vector3(.86,.15,.86),Color("83978b"))
+   art.column(Vector3(x,0,z),height,i)
    _prop("rock_1",Vector3(x*1.15,0.,z+.4),.71)
    _outcrops.append(Rect2(x-.41,z-.41,.82,.82))
  _forest_edges()
- _tablet("tablet_0",Vector2(-2.65,2.))
- _tablet("tablet_1",Vector2(2.70,-.7))
- _tablet("tablet_2",Vector2(-2.25,-3.4))
- _pedestal("guardian",Vector2(.55,-5.75),CYAN)
+ var sites: Array[Vector2]=[Vector2(-2.65,2.),Vector2(2.70,-.7),Vector2(-2.25,-3.4)]
+ for i in sites.size():
+  _pedestal(art,"tablet_%d"%i,sites[i],AMBER)
+  art.tablet(at(sites[i]),i)
+ _pedestal(art,"guardian",Vector2(.55,-5.75),CYAN)
+ art.mount(self)
  var guardian:=sphere(self,Vector3(.55,1.46,-5.75),.47,Color("497b80"),true)
  guardian.scale=Vector3(.87,1.32,.81)
  sphere(self,Vector3(.55,2.06,-5.69),.32,Color("90caad"),true)
@@ -291,22 +287,24 @@ func _escort() -> void:
  var parcel: Node3D=load("res://assets/environment/farm_crate.glb").instantiate()
  freight.add_child(parcel)
  parcel.position=Vector3(0,.8,-.62)
- _pedestal("receiver",Vector2(0,-5.70),CYAN)
+ var receiver:=Vector2(0,-5.70)
+ var art:=Landmarks.new()
+ _pedestal(art,"receiver",receiver,CYAN)
+ art.gate(at(receiver))
+ art.mount(self)
  for side in [-1,1]:
-  box(self,Vector3(side*1.14,1.18,-5.70),Vector3(.34,2.36,.49),Color("537280"))
-  box(self,Vector3(side*1.14,2.40,-5.70),Vector3(.34,.18,.49),CYAN,true)
- box(self,Vector3(0,2.48,-5.70),Vector3(2.59,.19,.48),Color("537280"))
+  box(self,at(receiver,2.40)+Vector3.RIGHT*(side*1.19),Vector3(.34,.18,.49),CYAN,true)
  ring(Vector3(0,.04,-5.7),1.27,CYAN)
 
 func _core() -> void:
  _ground(Color("242743"))
  for radius in [2.2,4.45,6.8]:
   ring(Vector3(0,.018,-.3),radius,Color("8473b7"))
+ var art:=Landmarks.new()
  for i in 22:
   var angle:=i*TAU/22.
   var pos:=Vector2.from_angle(angle)*(7.38+.57*sin(i*5.1))
-  var cut:=box(self,at(pos,.18),Vector3(.82,.53,.63),Color("47415b"))
-  cut.rotation.y=angle
+  art.rim_socket(at(pos),angle)
   if i%3!=0:
    var shard:=box(self,at(pos,.49),Vector3(.26,.78,.26),VIOLET,true)
    shard.rotation=Vector3(.24*cos(angle),angle,.32*sin(angle))
@@ -315,10 +313,11 @@ func _core() -> void:
   var pos:=Vector2.from_angle(angle)*10.4
   var spire:=_prop("rock_%d"%(i%3),at(pos,-.23),1.68+.52*sin(i*1.2),angle)
   spire.scale.y*=1.7
- _pedestal("stabilizer",Vector2(0,3.90),CYAN)
- _pedestal("link_0",Vector2(-4.2,-.60),VIOLET)
- _pedestal("link_1",Vector2(4.2,-.60),VIOLET)
- _pedestal("link_2",Vector2(0,-5.55),VIOLET)
+ _pedestal(art,"stabilizer",Vector2(0,3.90),CYAN)
+ _pedestal(art,"link_0",Vector2(-4.2,-.60),VIOLET)
+ _pedestal(art,"link_1",Vector2(4.2,-.60),VIOLET)
+ _pedestal(art,"link_2",Vector2(0,-5.55),VIOLET)
+ art.mount(self)
  var pivot:=Vector3(0,-.05,-2.64)
  _cylinder(self,pivot,1.42,.12,Color("574766"))
  ring(pivot+Vector3.UP*.08,1.25,CYAN)

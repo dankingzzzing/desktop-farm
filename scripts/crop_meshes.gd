@@ -1,14 +1,15 @@
 extends RefCounted
 const Craft=preload("res://scripts/mesh_craft.gd")
 static var _cache: Dictionary={}
-static func parts(key: String,detailed: bool=true,giant: bool=false) -> Array:
- var cache_key=key+str(detailed)+str(giant)
+static func parts(key: String,detailed: bool=true,giant: bool=false,stage: int=3) -> Array:
+ var form:=clampi(stage,1,3) if key=="corn" else 3
+ var cache_key=key+str(detailed)+str(giant)+str(form)
  if _cache.has(cache_key):return _cache[cache_key]
  var craft=Craft.new()
  match key:
   "wheat":_wheat(craft,detailed)
   "tomato":_tomato(craft,detailed,giant)
-  "corn":_corn(craft,detailed,giant)
+  "corn":_corn(craft,detailed,giant,form)
   "pumpkin","moonpumpkin":preload("res://scripts/fruit_forms.gd").pumpkin(craft,detailed,giant,key=="moonpumpkin")
   "strawberry":preload("res://scripts/fruit_forms.gd").strawberry(craft,detailed,giant)
   "milk_tea_tree","bread_tree","starberry":preload("res://scripts/fruit_forms.gd").fantasy(craft,key,detailed)
@@ -85,29 +86,84 @@ static func _tomato(c,detailed: bool,giant: bool=false):
    var tip=Vector3(cos(k*TAU/5.),.1,sin(k*TAU/5.))*.072;var top=q+Vector3.UP*.076
    c.leaf(top,top+tip*.5+Vector3.UP*.018,top+tip,.011,"MAT_Tomato_calyx",green)
 
-static func _corn(c,detailed: bool,giant: bool=false):
- var ear_size=1.40 if giant else 1.
+# Each row reuses a rounded outward-facing cap. Its rim sits inside the
+# tapered cob; the buried back of a sphere would never be visible.
+static func _corn_kernel(row: int) -> ArrayMesh:
+ var st:=SurfaceTool.new()
+ st.begin(Mesh.PRIMITIVE_TRIANGLES)
+ var height:=.012+row*.0196
+ var radius:=lerpf(.054,.042,height/.24)
+ for band in 2:
+  var width:=1.0 if band==0 else .72
+  for corner in 8:
+   var angle:=corner*TAU/8.
+   var uv:=Vector2(cos(angle),sin(angle))
+   var point:=uv*width
+   var arc:=point.x*.272
+   var radial:=radius+(-.0045 if band==0 else .006)
+   st.set_normal(Vector3(uv.x*.85,uv.y+.05,.20 if band==0 else .96).normalized())
+   st.set_uv(point*.5+Vector2(.5,.5))
+   st.add_vertex(Vector3(sin(arc)*radial,height+point.y*.0105,cos(arc)*radial))
+ st.set_normal(Vector3(0,.05,1).normalized())
+ st.set_uv(Vector2(.5,.5))
+ st.add_vertex(Vector3(0,height,radius+.009))
+ for corner in 8:
+  var next:=(corner+1)%8
+  for index in [corner,8+corner,next,next,8+corner,8+next,16,8+next,8+corner]:
+   st.add_index(index)
+ return st.commit()
+
+static func _corn(c,detailed: bool,giant: bool=false,stage: int=3):
+ var ear_size:=1.40 if giant and stage==3 else 1.
  var stem=Color("688848");var green=Color("56834a");var husk=Color("91a750")
- c.rod(Vector3.ZERO,Vector3(0,1.0,0),.019,"MAT_Corn_stem",stem,.009,12)
- for j in 7:
-  var direction=Vector3(-1. if j%2 else 1.,0,sin(j*1.7)*.36).normalized();var a=Vector3(0,.14+j*.12,0)
+ var kernels: Array[ArrayMesh]=[]
+ var gold:=[Color("e9c554"),Color("f0cf64"),Color("dab34a")]
+ if detailed and stage==3:
+  for row in 12:kernels.append(_corn_kernel(row))
+ var stalk_height:=.80 if stage==1 else 1.0
+ c.rod(Vector3.ZERO,Vector3(0,stalk_height,0),.019,"MAT_Corn_stem",stem,.009,12)
+ for j in (5 if stage==1 else 7):
+  # Fan the middle blades away from the ears instead of cutting through them.
+  var sweep:=.84 if j in [2,3] else -.82 if j in [4,5] else .18*sin(j*1.7)
+  var direction:=Vector3(-1. if j%2 else 1.,0,0).rotated(Vector3.UP,sweep)
+  var a:=Vector3(0,.14+j*.12,0)
   c.leaf(a,a+direction*.20+Vector3.UP*.21,a+direction*.37+Vector3.UP*.07,.055 if j<4 else .038,"MAT_Corn_blade",green)
+ # Vegetative plants have leaf silhouettes only. The game still owns its original growth thresholds.
+ if stage==1:return
  for index in 2:
-  var origin=Vector3(-.065 if index else .065,.42+index*.24,0);var lean=Basis(Vector3.FORWARD,.30 if index else -.30)
+  var side:=-1. if index else 1.
+  var origin:=Vector3(side*.077*ear_size,.42+index*.24,0)
+  var lean:=Basis(Vector3.FORWARD,side*.30)
+  var ear:=lean.scaled_local(Vector3.ONE*ear_size)
   c.rod(Vector3(0,origin.y-.08,0),origin,.010,"MAT_Corn_stem",stem,.007)
-  var axis=lean*Vector3.UP
-  c.rod(origin,origin+axis*(.24*ear_size),.052*ear_size,"MAT_Produce_Corn_cob",Color("d7b24b"),.032*ear_size,12)
-  if detailed:
-   for row in 12:
-    for column in 12:
-     var angle=column*TAU/12.;var taper=.98-.20*pow(float(row)/12.,3.)
-     var q=origin+lean*Vector3(cos(angle)*.050*taper*ear_size,(.018+row*.019)*ear_size,sin(angle)*.050*taper*ear_size)
-     c.egg(q,Vector3(.029,.027,.026)*ear_size,"MAT_Produce_Corn_kernels_"+str((column+row)%3),[Color("e9c554"),Color("f0cf64"),Color("dab34a")][(column+row)%3],lean,8)
-  for side in [-1.,1.]:
-   var a=origin-axis*.04;var d=Vector3(side*.10,0,.02)
-   c.leaf(a,origin+d+axis*.11,origin+d*.8+axis*.19,.033,"MAT_Corn_husk",husk)
-  for k in 4:c.rod(origin+axis*.23,origin+axis*(.30+k*.009)+Vector3(sin(k*2.4)*.035,0,cos(k*2.4)*.025),.0015,"MAT_Corn_silk",Color("b29861"),.0006,5)
+  if stage==2:
+   # Silking: a narrow closed green ear, rather than a miniature ripe cob painted green.
+   c.rod(origin,origin+ear*Vector3.UP*.20,.040,"MAT_Corn_closed_ear",Color("719452"),.013,10)
+   for face in [-1.,1.]:
+    var center:=origin+ear*Vector3(side*.018,.098,face*.045)
+    var point:=origin+ear*Vector3(0,.219,face*.013)
+    c.leaf(origin+ear*Vector3(0,.013,face*.019),center,point,.024,"MAT_Corn_young_husk",Color("98ad65"))
+   for k in 3:
+    var crown:=origin+ear*Vector3(sin(2.4*k)*.019,.235+.008*k,cos(k*2.4)*.019)
+    c.rod(origin+ear*Vector3.UP*.191,crown,.0014,"MAT_Corn_fresh_silk",Color("dbc381"),.0007,5)
+   continue
+  # The distant silhouette includes the raised grains, but no individual caps.
+  var shell:=0. if detailed else .007
+  c.rod(origin,origin+ear*Vector3.UP*.24,(.054+shell)*ear_size,"MAT_Produce_Corn_cob",Color("d7b24b"),(.042+shell)*ear_size,12)
+  for row in kernels.size():
+   for column in 12:
+    var angle:=column*TAU/12.
+    var shade:=(column+row)%3
+    c.add(kernels[row],Transform3D(ear*Basis(Vector3.UP,angle),origin),"MAT_Produce_Corn_kernels_"+str(shade),gold[shade])
+  for face in [-1.,1.]:
+   var mid:=origin+ear*Vector3(side*.015,.092,face*.098)
+   var tip:=origin+ear*Vector3(side*.018,.165,face*.084)
+   c.leaf(origin,mid,tip,.034*ear_size,"MAT_Corn_husk",husk)
+  for k in 4:
+   var tip:=origin+ear*Vector3(sin(k*2.4)*.035,.281+k*.008,cos(k*2.4)*.025)
+   c.rod(origin+ear*Vector3.UP*.23,tip,.0015*ear_size,"MAT_Corn_silk",Color("b29861"),.0006*ear_size,5)
  for k in 5:
   var a=Vector3(0,.96,0);var d=Vector3(cos(k*2.4)*.052,.13+sin(k)*.02,sin(k*2.4)*.052)
-  c.rod(a,a+d,.003,"MAT_Corn_tassel",Color("c0ad70"),.001)
-  for j in 4:c.egg(a+d*(.3+j*.15),Vector3(.012,.027,.012),"MAT_Corn_tassel",Color("c0ad70"),Basis.IDENTITY,8)
+  c.rod(a,a+d,.003 if detailed else .005,"MAT_Corn_tassel",Color("c0ad70"),.001)
+  if detailed:
+   for j in 4:c.egg(a+d*(.3+j*.15),Vector3(.012,.027,.012),"MAT_Corn_tassel",Color("c0ad70"),Basis.IDENTITY,8)

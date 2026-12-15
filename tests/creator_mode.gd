@@ -26,6 +26,7 @@ func run() -> void:
   push_error("Pass --test and an empty --save-dir.")
   quit(2)
   return
+ preload("res://tests/established_farm.gd").prepare(farm)
  var draft: Dictionary=farm.save_snapshot()
  draft.coins=4000
  draft.plots[0].progress=.45
@@ -96,7 +97,7 @@ func run() -> void:
  for row in stored.inventory_lots.carrot:total+=int(row.qty)
  check(total==9,"batch totals also match in the stored JSON")
 
- farm.advance(Creator.Moon.DELIVERY_SECONDS)
+ farm.advance(farm.pickup.seconds())
  check(farm.moon_story.stage(farm)==Creator.Moon.Stage.REPLY and farm.coins==4000+Creator.Moon.REWARD,"the created delivery completes through normal gameplay")
  var rewind: Dictionary=farm.save_snapshot()
  rewind.day=2

@@ -14,11 +14,25 @@ const PROFILES := {
  "fish":[[Vector2(-.43,-.10),Vector2(.32,-.23),Vector2(.73,-.20),Vector2(.91,-.08),Vector2(.55,.11),Vector2(.02,.15),Vector2(-.43,.11)],
   [Vector2(-.43,-.08),Vector2(.08,-.18),Vector2(.55,-.34),Vector2(.96,-.24),Vector2(.89,-.04),Vector2(.66,-.12),Vector2(.56,.13),Vector2(.03,.20),Vector2(-.43,.08)],
   [Vector2(-.43,-.09),Vector2(-.03,-.12),Vector2(.26,-.32),Vector2(.58,-.45),Vector2(.95,-.31),Vector2(.71,-.09),Vector2(.98,.22),Vector2(.58,.31),Vector2(.38,.12),Vector2(.19,.28),Vector2(-.43,.09)]],
+ "carrot_rapier":[[Vector2(-.43,-.072),Vector2(-.11,-.119),Vector2(.52,-.077),Vector2(1.18,0),Vector2(.51,.081),Vector2(-.10,.111),Vector2(-.43,.072)],
+  [Vector2(-.43,-.068),Vector2(-.07,-.163),Vector2(.17,-.125),Vector2(.82,-.077),Vector2(1.29,.01),Vector2(.81,.070),Vector2(.19,.111),Vector2(-.09,.148),Vector2(-.43,.068)],
+  [Vector2(-.43,-.069),Vector2(-.17,-.182),Vector2(.12,-.155),Vector2(.53,-.105),Vector2(.91,-.068),Vector2(1.38,.012),Vector2(.93,.059),Vector2(.37,.094),Vector2(-.13,.142),Vector2(-.43,.069)]],
+ "cabbage_blade":[[Vector2(-.43,-.085),Vector2(-.12,-.215),Vector2(.28,-.29),Vector2(.63,-.202),Vector2(.98,0),Vector2(.63,.202),Vector2(.28,.29),Vector2(-.12,.215),Vector2(-.43,.085)],
+  [Vector2(-.43,-.094),Vector2(-.18,-.255),Vector2(.06,-.302),Vector2(.17,-.259),Vector2(.32,-.364),Vector2(.58,-.28),Vector2(.69,-.29),Vector2(1.05,0),Vector2(.69,.27),Vector2(.48,.248),Vector2(.25,.34),Vector2(.07,.289),Vector2(-.16,.25),Vector2(-.43,.094)],
+  [Vector2(-.43,-.104),Vector2(-.19,-.32),Vector2(.02,-.355),Vector2(.11,-.294),Vector2(.27,-.414),Vector2(.54,-.351),Vector2(.61,-.276),Vector2(.74,-.273),Vector2(1.12,0),Vector2(.76,.273),Vector2(.58,.277),Vector2(.42,.382),Vector2(.23,.32),Vector2(.04,.367),Vector2(-.21,.294),Vector2(-.43,.104)]],
+ "starberry_saber":[[Vector2(-.43,-.083),Vector2(.02,-.127),Vector2(.46,-.226),Vector2(.80,-.363),Vector2(1.06,-.39),Vector2(.78,-.19),Vector2(.47,-.065),Vector2(.01,.099),Vector2(-.43,.083)],
+  [Vector2(-.43,-.083),Vector2(-.05,-.174),Vector2(.36,-.245),Vector2(.74,-.413),Vector2(1.09,-.48),Vector2(.92,-.281),Vector2(.71,-.117),Vector2(.48,-.104),Vector2(.32,.063),Vector2(-.06,.141),Vector2(-.43,.083)],
+  [Vector2(-.43,-.090),Vector2(-.07,-.194),Vector2(.31,-.254),Vector2(.71,-.46),Vector2(1.14,-.56),Vector2(1.01,-.317),Vector2(.80,-.20),Vector2(.65,-.071),Vector2(.52,-.105),Vector2(.30,.068),Vector2(-.08,.142),Vector2(-.43,.090)]],
+ "mill_twin":[[Vector2(-.43,-.094),Vector2(.04,-.162),Vector2(.85,-.163),Vector2(1.02,-.10),Vector2(.66,0),Vector2(1.02,.10),Vector2(.85,.163),Vector2(.04,.162),Vector2(-.43,.094)],
+  [Vector2(-.43,-.094),Vector2(-.06,-.218),Vector2(.70,-.228),Vector2(1.13,-.15),Vector2(.86,-.042),Vector2(.35,0),Vector2(.86,.042),Vector2(1.13,.15),Vector2(.70,.228),Vector2(-.06,.218),Vector2(-.43,.094)],
+  [Vector2(-.43,-.095),Vector2(-.07,-.23),Vector2(.30,-.25),Vector2(.72,-.325),Vector2(1.21,-.23),Vector2(.94,-.086),Vector2(.21,0),Vector2(.94,.086),Vector2(1.21,.23),Vector2(.72,.325),Vector2(.30,.25),Vector2(-.07,.23),Vector2(-.43,.095)]],
  "moon":[[Vector2(-.43,-.11),Vector2(.29,-.18),Vector2(.88,-.17),Vector2(.70,.01),Vector2(.33,.13),Vector2(-.43,.11)],
   [Vector2(-.43,-.11),Vector2(.14,-.27),Vector2(.52,-.34),Vector2(.92,-.26),Vector2(.64,-.14),Vector2(.39,.07),Vector2(.30,.24),Vector2(-.43,.11)],
   [Vector2(-.43,-.11),Vector2(-.02,-.25),Vector2(.38,-.40),Vector2(.82,-.41),Vector2(.98,-.25),Vector2(.63,-.23),Vector2(.42,-.10),Vector2(.35,.16),Vector2(.54,.34),Vector2(.20,.34),Vector2(-.43,.11)]]
 }
 const BLANK := [Vector2(-.43,-.09),Vector2(.43,-.10),Vector2(.59,0),Vector2(.43,.10),Vector2(-.43,.09)]
+const FARM_SWORDS := ["carrot_rapier","cabbage_blade","starberry_saber","mill_twin"]
+const GUILD_TOOLS := ["reed_spear","field_shield","mill_hammer"]
 const HARVEST_PROFILES := {
  "tomato":[Vector2(-.43,-.08),Vector2(.13,-.21),Vector2(.54,-.27),Vector2(.89,-.42),Vector2(.77,-.09),Vector2(.40,.15),Vector2(-.11,.22),Vector2(-.43,.10)],
  "strawberry":[Vector2(-.43,0),Vector2(-.24,-.28),Vector2(.10,-.41),Vector2(.40,-.33),Vector2(.73,-.15),Vector2(.92,0),Vector2(.71,.15),Vector2(.39,.34),Vector2(.07,.41),Vector2(-.25,.26)],
@@ -27,14 +41,22 @@ const HARVEST_PROFILES := {
 const GRIPS := {
  "iron":[.39,.057,"633f35","bf9460"], "wheat":[.48,.048,"627440","d3ac50"], "honey":[.45,.058,"874c37","ca813d"],
  "fish":[.48,.054,"244c55","66a3a7"], "moon":[.44,.050,"43486b","8eb8c4"],
+ "carrot_rapier":[.47,.043,"516048","d99b68"], "cabbage_blade":[.42,.070,"3c5a44","b6ca7e"],
+ "starberry_saber":[.53,.056,"493852","c0a5e0"], "mill_twin":[.48,.058,"6b6353","d9cd9f"],
+ "reed_spear":[.96,.054,"62583b","c7b273"], "field_shield":[.35,.075,"6d5339","b3ae7d"], "mill_hammer":[.69,.075,"614b34","b6a382"],
  "pumpkin":[.52,.071,"594630","eb9d38"], "tomato":[.44,.052,"6e3c42","c0795c"],
  "corn":[.64,.045,"746345","dfb653"], "strawberry":[.38,.048,"6e454f","e09aab"], "moonpumpkin":[.57,.054,"594d77","b194cc"],
 }
 const MARKS := 16
+const FOIL := ["ffe6a4","daefa2","cde8ff","ffcc78"]
 const FACE_HEIGHT := .064
 const EDGE_HEIGHT := .008
 const Prism := preload("res://shaders/forge_prism.gdshader")
 const HeatCoat := preload("res://shaders/forge_heat.gdshader")
+const MeshCraft := preload("res://scripts/mesh_craft.gd")
+const Contact := preload("res://scripts/model_contact.gd")
+const IRON_PARTS := "res://assets/homestead/iron_sword_cc0.glb"
+const SHIELD_PARTS := "res://assets/homestead/heater_shield_cc0.glb"
 
 var _key := ""
 var _family := ""
@@ -59,6 +81,8 @@ var _prism_on := false
 var _heat_coat: ShaderMaterial
 var _heat_visible:=false
 var _hot_parts: Array[Node]=[]
+var _finish_amount:=0.
+var _finish_tint:=Color.WHITE
 
 func display(family: String,shape: int,heat: int,tint: Color,cracked: bool=false,level: int=0,infusion: String="",mutation: int=0) -> void:
  var style: String=family if infusion=="" or family=="moon" else infusion
@@ -82,11 +106,15 @@ func display(family: String,shape: int,heat: int,tint: Color,cracked: bool=false
   _reshape()
  set_heat(heat)
 
+func set_finish(tint: Color,strength: float) -> void:
+ _finish_tint=tint
+ _finish_amount=strength
+
 func set_heat(heat: int,facing_heat: float=-1.) -> void:
  if not is_instance_valid(_steel):return
  var warmth:=smoothstep(42.,100.,float(heat))
- var tint_strength:=.16+_grade*.067 if _family=="iron" else .29+_grade*.103
- _steel.albedo_color=Color("a9b3bb").lerp(_tint,tint_strength).lerp(Color("fa6b39"),warmth*.77)
+ var tint_strength:=.06+_grade*.057 if _family=="iron" else .29+_grade*.135
+ _steel.albedo_color=Color("b8c5d2").lerp(_tint,tint_strength).lerp(Color("fa6b39"),warmth*.77)
  _steel.emission=_tint.lerp(Color("ff4a1b"),warmth*.72)
  _steel.emission_energy_multiplier=.014+warmth*.48+_grade*.017
  if _head_material:
@@ -94,13 +122,15 @@ func set_heat(heat: int,facing_heat: float=-1.) -> void:
   _head_material.emission=Color("f45022")
   _head_material.emission_energy_multiplier=warmth*.46
  var reading:=float(heat) if facing_heat<0. else facing_heat
- var glow:=smoothstep(39.,96.,reading)
- var active:=glow>.028
+ var glow:=smoothstep(37.,100.,reading)
+ var active:=glow>.028 or _finish_amount>.01
  if active:
   if _heat_coat==null:
    _heat_coat=ShaderMaterial.new()
    _heat_coat.shader=HeatCoat
   _heat_coat.set_shader_parameter("temperature",glow)
+  _heat_coat.set_shader_parameter("finish_strength",_finish_amount)
+  _heat_coat.set_shader_parameter("finish_tint",_finish_tint)
  if active!=_heat_visible:
   _heat_visible=active
   _coat_parts(self)
@@ -127,8 +157,9 @@ func _rebuild() -> void:
  for child in get_children():
   remove_child(child)
   child.queue_free()
- _steel=_paint(_tint,.39,.46)
+ _steel=_paint(_tint,.53-.046*_grade,.25+.044*_grade)
  _steel.vertex_color_use_as_albedo=true
+ _steel.vertex_color_is_srgb=true
  _steel.cull_mode=BaseMaterial3D.CULL_BACK
  _steel.emission_enabled=true
  _head_material=null
@@ -153,8 +184,11 @@ func _rebuild() -> void:
  if not _cracked:
   if _family=="pumpkin":_pumpkin_crown()
   elif _family=="corn":_corn_crown()
+  elif _family=="field_shield":_shield_fittings()
+  elif _family=="mill_hammer":_hammer_fittings()
+  elif _family=="reed_spear":_spear_fittings()
   else:_edge_details()
-  _mutation_grip()
+  if _family!="field_shield":_mutation_grip()
   if _apex>0:_ascendant_parts()
  _hot_parts=_head.find_children("*","GeometryInstance3D",true,false)
  _hot_parts.append(_blade)
@@ -162,13 +196,20 @@ func _rebuild() -> void:
  _coat_parts(self)
 
 func _ascendant_parts() -> void:
+ if _family in GUILD_TOOLS:return
  var edge_tint:=_tint.lerp(Color("ead8a9"),.33)
  var span:=.73+_apex*.13
+ if _family in FARM_SWORDS:
+  # Start the additional leaves at the metal collar, where every blade profile meets the grip.
+  for side in [-1,1]:
+   _leaf(_head,Vector3(-.37,.032,side*.061),side*(.75+.23*_apex),span,edge_tint)
+   if _apex>=2:_leaf(_head,Vector3(-.38,.035,side*.041),PI+side*.55,span*.87,edge_tint)
+  return
  for side in [-1,1]:
   var side_edge:=Vector3(-.045 if _family=="iron" else .19,.037,side*(.13+.027*_apex))
-  _leaf(_head,side_edge,side*(1.16+.13*_apex),span,edge_tint)
+  _leaf(_head,side_edge,-side*(1.02+.08*_apex),span,edge_tint)
   if _apex>=3:_leaf(_head,Vector3(-.83,.024,.06*side),PI+side*.48,span*.92,_tint.lightened(.18))
-  if _apex>=4:_leaf(_head,Vector3(.55,.061,.25*side),side*.69,1.03,edge_tint.lightened(.16))
+  if _apex>=4:_leaf(_head,Vector3(.55,.061,.25*side),-side*.69,1.03,edge_tint.lightened(.16))
  if _family=="pumpkin" and _apex>=3:
   var counterweight:=_paint(_tint.lightened(.12),.37,.38)
   for i in 6:
@@ -222,7 +263,7 @@ func _orb(parent: Node3D,at: Vector3,radius: float,squash: Vector3,paint: Materi
 func _leaf(parent: Node3D,at: Vector3,facing: float,length: float,tint: Color) -> void:
  var leaf:=_beveled(PackedVector2Array([Vector2(-.08,0),Vector2(0,-.068),Vector2(.22,-.050),Vector2(.34,0),Vector2(.19,.062),Vector2(0,.051)]))
  var paint:=_paint(tint,.56,.21)
- paint.cull_mode=BaseMaterial3D.CULL_DISABLED
+ paint.vertex_color_use_as_albedo=true
  var part:=_mesh(parent,leaf,at,paint)
  part.rotation.y=facing
  part.scale=Vector3(length,.84,length)
@@ -233,6 +274,15 @@ func _build_grip() -> void:
  var grip_tone:=Color(recipe[2])
  var metal:=Color(recipe[3])
  var radius: float=recipe[1]
+ if _family=="iron" and _form<=2 and _mount_iron_grip(length):return
+ if _family=="field_shield":
+  for side in [-1,1]:
+   var brace:=BoxMesh.new()
+   brace.size=Vector3(.105,.057,.47+_grade*.043)
+   _mesh(_grip,brace,Vector3(side*.19,-.100,0.),_paint(grip_tone,.75,.07))
+   for end in [-1,1]:
+    _orb(_grip,Vector3(side*.19,-.081,end*(.201+_grade*.022)),.062,Vector3(.91,.54,1.),_paint(metal,.49,.31))
+  return
  var left:=-.39-length
  _cylinder(_grip,Vector3(-.39-length*.48,0,0),length,radius,grip_tone,12,.12)
  for i in 4+_grade:
@@ -241,6 +291,10 @@ func _build_grip() -> void:
   grip_wrap.rotation.y=sin(i*1.16)*(.11+_mutation*.07)
  _cylinder(_grip,Vector3(left,0,0),.09,radius*1.25,metal,6 if _family=="honey" else 12,.42)
  _cylinder(_grip,Vector3(-.38,0,0),.09,radius*1.42,metal.lightened(.10),12,.37)
+ if _family in GUILD_TOOLS:return
+ if _family in FARM_SWORDS:
+  _farm_guard(left,radius,metal)
+  return
  if _family in ["honey","iron","fish","moon"]:
   var guard:=BoxMesh.new()
   guard.size=Vector3(.094,.073,.31+_grade*.071)
@@ -252,6 +306,69 @@ func _build_grip() -> void:
   for side in [-1,1]:
    _leaf(_grip,Vector3(-.395,.037,.028*side),side*(.88+_grade*.14),.81+_grade*.12,Color("5d9054").lerp(_tint,.17))
  _orb(_grip,Vector3(left-.042,.008,0),radius*1.03,Vector3(1.13,.90,1.02),_paint(_tint,.39,.31))
+
+func _mount_iron_grip(length: float) -> bool:
+ var packed: PackedScene=load(IRON_PARTS)
+ var handle:=packed.instantiate() as Node3D
+ var part:=handle.find_child("Sword",true,false) as MeshInstance3D
+ if not part or not part.mesh:
+  handle.free()
+  return false
+ var retained:=ArrayMesh.new()
+ for index in part.mesh.get_surface_count():
+  var material:=part.mesh.surface_get_material(index)
+  if material and (material.resource_name.contains("Wood") or material.resource_name=="DarkSteel"):
+   var arrays:=part.mesh.surface_get_arrays(index)
+   retained.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+   retained.surface_set_material(retained.get_surface_count()-1,material)
+ if retained.get_surface_count()==0:
+  handle.free()
+  return false
+ handle.name="LicensedWrappedGrip"
+ part.mesh=retained
+ _grip.add_child(handle)
+ handle.rotation.z=-PI*.5
+ var box:=Contact.bounds(_grip)
+ var fit:=(length+.08)/maxf(.1,box.size.x)
+ handle.scale=Vector3.ONE*fit
+ handle.position=Vector3(-.32-(length+.08)*.5,0.,0.)-box.get_center()*fit
+ return true
+
+func _farm_guard(left: float,radius: float,metal: Color) -> void:
+ var fittings:=_paint(metal,.41,.47)
+ match _family:
+  "carrot_rapier":
+   var loop:=TorusMesh.new()
+   loop.inner_radius=.121
+   loop.outer_radius=.153
+   loop.rings=20
+   loop.ring_segments=7
+   var bow:=_mesh(_grip,loop,Vector3(-.57,.017,.072),fittings)
+   bow.scale=Vector3(1.47,1.,.58+_grade*.14)
+   _leaf(_grip,Vector3(-.387,.009,0),1.27,.71+_grade*.13,Color("78a46c"))
+  "cabbage_blade":
+   for side in [-1,1]:
+    _leaf(_grip,Vector3(-.398,.018,.032*side),side*1.67,1.12+_grade*.19,metal)
+    _leaf(_grip,Vector3(-.43,.04,.027*side),side*.95,.69+_grade*.06,Color("6f9b58"))
+  "starberry_saber":
+   var guard:=BoxMesh.new()
+   guard.size=Vector3(.089,.079,.32+_grade*.063)
+   _mesh(_grip,guard,Vector3(-.40,0,0),fittings).rotation.y=-.44
+   _leaf(_grip,Vector3(-.43,.036,.063),-1.9,.93+_grade*.10,metal)
+   for i in 3:
+    var angle:=i*TAU/3.
+    _orb(_grip,Vector3(left-.031,.044*cos(angle),.041*sin(angle)),.053,Vector3(1.03,.90,1.04),_paint(Color("8662b4"),.34,.31))
+  "mill_twin":
+   _cylinder(_grip,Vector3(-.391,0,0),.062,.123+.014*_grade,metal,8,.52)
+   for side in [-1,1]:
+    _leaf(_grip,Vector3(-.387,0,.07*side),side*1.39,.73+_grade*.16,metal)
+   var counterweight:=TorusMesh.new()
+   counterweight.inner_radius=.042
+   counterweight.outer_radius=.074
+   counterweight.rings=16
+   counterweight.ring_segments=7
+   _mesh(_grip,counterweight,Vector3(left-.075,0,0),fittings)
+ _orb(_grip,Vector3(left-.038,0,0),radius*.88,Vector3(1.11,.88,1.04),fittings)
 
 func _mutation_grip() -> void:
  match _mutation:
@@ -278,16 +395,17 @@ func _pumpkin_crown() -> void:
   var angle:=float(i)*TAU/9.
   var at:=Vector3(.51+cos(angle)*radius*.41,.116,sin(angle)*radius*.46)
   _orb(_head,at,radius*.70,Vector3(.93,.72,.93),_head_material)
- var stem:=_cylinder(_head,Vector3(.48,.34,0),.24,.069,Color("616b39"),7)
+ var crown_y:=.116+radius*.50
+ var stem:=_cylinder(_head,Vector3(.48,crown_y+.067,0),.24,.069,Color("616b39"),7)
  stem.rotation=Vector3(.13,0.,-.24)
  for i in 2+_grade:
   var azimuth:=float(i)*TAU/float(2+_grade)+_mutation*.54
-  _leaf(_head,Vector3(.48+.10*cos(azimuth),.247,.10*sin(azimuth)),-azimuth,1.+_grade*.13,Color("74a456").lerp(_tint,.17))
+  _leaf(_head,Vector3(.48+.036*cos(azimuth),crown_y,.036*sin(azimuth)),-azimuth,.71+_grade*.066,Color("4e865c").lightened((i%2)*.18))
  if _grade>=2:
   var metal:=_paint(Color("f6bb64"),.36,.50)
   for i in 7:
    var angle:=float(i)*TAU/7.
-   _orb(_head,Vector3(.51+cos(angle)*radius*.66,.244+.025*cos(angle*3.),sin(angle)*radius*.73),.047,Vector3(.65,1.08,.65),metal)
+   _orb(_head,Vector3(.51+cos(angle)*radius*.66,crown_y-.018+.009*cos(angle*3.),sin(angle)*radius*.73),.047,Vector3(.65,1.08,.65),metal)
 
 func _corn_crown() -> void:
  _head_material=_paint(Color("e7af43"),.43,.22)
@@ -302,6 +420,8 @@ func _corn_crown() -> void:
  var seeds:=MultiMesh.new()
  seeds.transform_format=MultiMesh.TRANSFORM_3D
  seeds.mesh=grain
+ seeds.use_colors=true
+ _head_material.vertex_color_use_as_albedo=true
  seeds.instance_count=(7+_grade+_apex)*6
  for i in seeds.instance_count:
   var column:=i%6
@@ -310,6 +430,7 @@ func _corn_crown() -> void:
   var angle:=TAU*(float(column)/6.+.035*row)
   var spread:=sin(PI*(.20+.65*float(row)/float(6+_grade+_apex)))*.096
   var center:=Vector3(.15+.081*row,.125+cos(angle)*spread,sin(angle)*spread)
+  seeds.set_instance_color(i,Color("ffe6ac") if (row+column)%3==0 else Color.WHITE)
   seeds.set_instance_transform(i,Transform3D(Basis.from_scale(Vector3(.66,.68,.73)),center))
  var kernels:=MultiMeshInstance3D.new()
  kernels.multimesh=seeds
@@ -319,12 +440,6 @@ func _corn_crown() -> void:
  if _grade>0:_leaf(_head,Vector3(.70+_grade*.059,.091,0),-.13,.99,Color("e3c37c"))
 
 func _edge_details() -> void:
- if _infusion!="" or _mutation>0:
-  var seed_tone:=_tint.lightened(.17)
-  for i in mini(11,3+_grade*2+_revisions%3):
-   var left:=-.17+.085*i
-   var wave:=sin(i*2.1+_mutation*.9)
-   _orb(_head,Vector3(left,.067+.009*(i%2),wave*.052),.034+(_mutation%2)*.013,Vector3(1.33,.52,.80),_paint(seed_tone,.42,.30))
  if _family=="strawberry":
   var seed_paint:=_paint(Color("f4d095"),.45,.27)
   for side in [-1,1]:
@@ -335,29 +450,150 @@ func _edge_details() -> void:
   for anchor in [Vector2(.37,-.10),Vector2(.55,0),Vector2(.72,-.10),Vector2(.42,.15),Vector2(.67,.13)]:
    var crystal:=_cylinder(_head,Vector3(anchor.x,.067,anchor.y),.042,.068,Color("dfa565"),6,.37)
    crystal.rotation=Vector3(0.,.49,0.)
- if _grade>=2 and _mutation>0:
-  _leaf(_head,Vector3(-.17,.054,.078),-1.20+.31*_mutation,.71,_tint.lightened(.11))
+
+func _spear_fittings() -> void:
+ var collar:=Color("c7b078")
+ _cylinder(_head,Vector3(-.37,0.,0.),.207,.083,collar,10,.42)
+ for side in [-1,1]:
+  _leaf(_head,Vector3(-.36,.016,side*.031),side*(.96+_grade*.26),.68+_grade*.18+_apex*.17,Color("88935e"))
+
+func _shield_fittings() -> void:
+ if _form==0:
+  var packed: PackedScene=load(SHIELD_PARTS)
+  var trim:=packed.instantiate() as Node3D
+  trim.name="LicensedShieldFace"
+  _head.add_child(trim)
+  trim.rotation.z=-PI*.5
+  var box:=Contact.bounds(_head)
+  var fit:=.53/maxf(.1,maxf(box.size.x,box.size.z))
+  trim.scale=Vector3.ONE*fit
+  trim.position=Vector3(.05,.107,0.)-box.get_center()*fit
+  return
+ var rim:=_paint(_foil_color().lerp(_tint,.38),.41,.47)
+ _orb(_head,Vector3(.07,.071,0.),.18+_grade*.023,Vector3(1.,.40,1.),rim)
+ var hoop:=TorusMesh.new()
+ hoop.inner_radius=.208+_grade*.024
+ hoop.outer_radius=hoop.inner_radius+.027
+ hoop.rings=32
+ hoop.ring_segments=6
+ _mesh(_head,hoop,Vector3(.07,.063,0.),rim)
+ var studs:=_shield_spokes()
+ for i in studs:
+  var angle:=TAU*i/studs
+  var at:=_shield_orbit(angle)
+  _orb(_head,at,.029+_apex*.003,Vector3(1.,.61,1.),rim)
+
+func _shield_spokes() -> int:
+ return 8+_grade*2
+
+func _shield_orbit(angle: float) -> Vector3:
+ var spread:=.46+_grade*.045+_apex*.012
+ return Vector3(.07+cos(angle)*spread*1.14,.066,sin(angle)*spread*.89)
+
+func _hammer_fittings() -> void:
+ _head_material=_paint(_tint,.49,.53)
+ _head_material.emission_enabled=true
+ var width:=.53+_grade*.077+_apex*.028
+ var craft:=MeshCraft.new()
+ var height:=.26+_grade*.040
+ var crown:=Vector3(.20,.01+height*.5,0.)
+ var gilt:=Color("dca358")
+ var slate:=Color("53616a")
+ craft.rounded_box(Vector3(.20,.01,0.),Vector3(.31+_apex*.035,height,width),.044,"MillStone",_tint)
+ for side in [-1,1]:
+  var plate:=Vector3(.33+_grade*.03,.33+_grade*.035,.091+_apex*.020)
+  var center:=Vector3(.20,.015,side*width*.478)
+  craft.rounded_box(center,plate,.03,"Slate",slate)
+  for i in 2+_grade:
+   var rivet:=center+Vector3(lerpf(-.106,.106,float(i)/(1+_grade)),plate.y*.5,0.)
+   craft.rod(rivet-Vector3.UP*.005,rivet+Vector3.UP*.015,.019,"WheatGold",gilt,.014,6)
+ # The mill badge is readable from the fixed bench camera.
+ craft.rod(crown-Vector3.UP*.006,crown+Vector3.UP*.012,.127,"WheatGold",gilt,.123,12)
+ craft.rod(crown+Vector3.UP*.010,crown+Vector3.UP*.018,.101,"Slate",slate,.098,12)
+ for i in 4:
+  var spoke:=Vector3(.061,.021,0.).rotated(Vector3.UP,i*PI*.5+.34)
+  craft.rod(crown+spoke*.40,crown+spoke*1.45,.012,"WheatGold",gilt,.023,5)
+ craft.rod(crown+Vector3.UP*.016,crown+Vector3.UP*.045,.038,"WheatGold",gilt,.027,8)
+ craft.mount(_head,{"MillStone":_head_material,"Slate":_paint(slate,.48,.32),"WheatGold":_paint(gilt,.43,.39)})
+
+func _guild_outline() -> Array:
+ match _key:
+  "reed_spear":
+   var tip:=.67+_grade*.155
+   var width:=.105+_grade*.030
+   return [Vector2(-.43,-.058),Vector2(-.02,-width),Vector2(.28,-width*1.23),Vector2(tip,0.),
+    Vector2(.28,width*1.23),Vector2(-.02,width),Vector2(-.43,.058)]
+  "mill_hammer":
+   return [Vector2(-.43,-.082),Vector2(.14,-.08),Vector2(.14,.08),Vector2(-.43,.082)]
+ var shield: Array=[]
+ var span:=.55+_grade*.071+_apex*.026
+ for i in 22:
+  var angle:=i*TAU/22.
+  var scallop:=1.+cos(angle*6.)*(.018+.006*_grade+.005*_apex)
+  shield.append(Vector2(.07+cos(angle)*span*1.15,sin(angle)*span)*scallop)
+ return shield
+
+func _foil_color() -> Color:
+ return Color(FOIL[clampi(_mutation,0,FOIL.size()-1)])
+
+# One faceted harvest motif per family. Outline, foil and enamel share a
+# single surface; even the mirrored face needs no extra material or draw call.
+func _enamel_mark() -> ArrayMesh:
+ var outline: Array=[Vector2(-1,0),Vector2(0,-1),Vector2(1,0),Vector2(0,1)]
+ match _family:
+  "starberry_saber","moon","moonpumpkin":
+   outline=[Vector2(-1,0),Vector2(-.26,-.32),Vector2(0,-1),Vector2(.26,-.32),
+    Vector2(1,0),Vector2(.26,.32),Vector2(0,1),Vector2(-.26,.32)]
+  "honey","mill_hammer","mill_twin":
+   outline=[Vector2(-1,0),Vector2(-.50,-.86),Vector2(.50,-.86),Vector2(1,0),Vector2(.50,.86),Vector2(-.50,.86)]
+  "wheat","reed_spear","cabbage_blade","field_shield","carrot_rapier","corn":
+   outline=[Vector2(-1,0),Vector2(-.27,-.87),Vector2(.36,-.73),Vector2(1,0),Vector2(.36,.73),Vector2(-.27,.87)]
+  "fish":
+   outline=[Vector2(-1,-.88),Vector2(.26,-.66),Vector2(1,0),Vector2(.26,.66),Vector2(-1,.88),Vector2(-.56,0)]
+ var gem:=_tint.darkened(.24)
+ if _family=="iron":gem=Color("d65735")
+ if _family in ["moon","mill_twin"]:gem=Color("5687ac")
+ var foil:=_foil_color()
+ var surface:=SurfaceTool.new()
+ surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+ for i in outline.size():
+  var a: Vector2=outline[i]
+  var b: Vector2=outline[(i+1)%outline.size()]
+  var outer_a:=Vector3(a.x,0.,a.y)
+  var outer_b:=Vector3(b.x,0.,b.y)
+  var rim_a:=Vector3(a.x*.78,.003,a.y*.78)
+  var rim_b:=Vector3(b.x*.78,.003,b.y*.78)
+  var core_a:=Vector3(a.x*.53,.005,a.y*.53)
+  var core_b:=Vector3(b.x*.53,.005,b.y*.53)
+  _face(surface,outer_a,outer_b,rim_a,Color("51383b"),Vector3.UP)
+  _face(surface,outer_b,rim_b,rim_a,Color("51383b"),Vector3.UP)
+  _face(surface,rim_a,rim_b,core_a,foil,Vector3.UP)
+  _face(surface,rim_b,core_b,core_a,foil,Vector3.UP)
+  _face(surface,core_a,core_b,Vector3.UP*.012,gem.lightened(.45 if a.y<0. else 0.),Vector3.UP)
+ var gilding:=_paint(Color.WHITE,.43,.25)
+ gilding.vertex_color_use_as_albedo=true
+ gilding.vertex_color_is_srgb=true
+ surface.set_material(gilding)
+ return surface.commit()
 
 func _make_etching() -> void:
- var mark:=BoxMesh.new()
- mark.size=Vector3(.025,.007,.054)
- var gilding:=_paint(_tint.lightened(.25),.38,.37)
- gilding.emission_enabled=true
- gilding.emission=_tint
- gilding.emission_energy_multiplier=.18
- mark.material=gilding
  _etching=MultiMesh.new()
  _etching.transform_format=MultiMesh.TRANSFORM_3D
- _etching.mesh=mark
- _etching.instance_count=MARKS
+ _etching.mesh=_enamel_mark()
+ _etching.instance_count=MARKS*2
  var display_marks:=MultiMeshInstance3D.new()
  display_marks.multimesh=_etching
  display_marks.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
- add_child(display_marks)
+ # Keep marks flush as the warm material expands and as the player flips it.
+ _blade.add_child(display_marks)
 
 func _reshape() -> void:
  var tilt:=float(_mutation-1)*.038 if _mutation>0 else 0.
- var old_profile: Array=BLANK if _grade==0 else PROFILES[_key][_grade-1]
+ var old_profile: Array=BLANK
+ if _key in GUILD_TOOLS:old_profile=_guild_outline()
+ elif _grade>0:old_profile=PROFILES[_key][_grade-1]
+ var rough_farm_blade:=_grade==0 and _key in FARM_SWORDS and _infusion==""
+ if rough_farm_blade:old_profile=PROFILES[_key][0]
  var vertices: Array=HARVEST_PROFILES.get(_family,old_profile)
  if _family in ["pumpkin","corn"]:vertices=BLANK
  var gain:=.006*minf(128.,float(_level))+.085*sin(float(_level%5)*.61)
@@ -365,11 +601,13 @@ func _reshape() -> void:
  var points:=PackedVector2Array()
  for vertex_copy in vertices:
   var vertex: Vector2=vertex_copy
+  if rough_farm_blade:vertex.x=lerpf(-.43,vertex.x,.66)
   var edge:=smoothstep(-.40,.72,vertex.x)
   var arc:=sin(clampf((vertex.x+.40)/1.40,0.,1.)*PI)
   vertex.x+=edge*(gain*.36+_grade*.042+_apex*.032)
   vertex.y=vertex.y*(1.+arc*gain)*canopy+edge*(tilt+sin(vertex.x*3.)*_apex*.027)
-  points.append(vertex)
+  # The mill badge already grows with its family, so the inset stays tucked away.
+  points.append(vertex_copy if _family=="mill_hammer" else vertex)
  _head.scale=Vector3(1.+gain*.11,1.+gain*.095,1.+gain*.17)
  _head.rotation.y=.06*sin(float(_level)*.44+_mutation*.73)
  _grip.scale=Vector3(1.+gain*.06,1.+.021*_grade,1.+.021*_grade)
@@ -383,20 +621,67 @@ func _reshape() -> void:
    return
  _blade.mesh=_beveled(points)
 
+# Follow the curved or split silhouette, not a generic row down the middle.
+# A vertical slice can yield several disjoint spans; do not bridge the gaps.
 func _shape_marks(points: PackedVector2Array) -> void:
- var coat_count:=mini(MARKS,_level)
- var visible_marks:=0
- for i in coat_count:
-  if _cracked:break
-  var p:=float(i)/maxf(1.,float(coat_count-1))
-  var lane:=.028*sin(p*PI*2.+_level*.42)+(_mutation-1)*.011
-  var angle:=.42*cos(i*1.7+_mutation)+.18*sin(_level*.50)
-  var x: float=-.28+p*(.75+_grade*.068)
-  if not Geometry2D.is_point_in_polygon(Vector2(x,lane),points):continue
-  var point:=Vector3(x,FACE_HEIGHT+.005,lane)
-  _etching.set_instance_transform(visible_marks,Transform3D(Basis(Vector3.UP,angle),point))
-  visible_marks+=1
- _etching.visible_instance_count=visible_marks
+ _etching.visible_instance_count=0
+ if _cracked or _level<=0:return
+ var extent:=Rect2(points[0],Vector2.ZERO)
+ for point in points:extent=extent.expand(point)
+ if _family=="field_shield":
+  if _grade==0:return
+  var spokes:=_shield_spokes()
+  for i in spokes:
+   var angle:=TAU*(i+.5)/spokes
+   var spot:=_head.transform*_shield_orbit(angle)
+   _stamp(points,Vector2(spot.x,spot.z),angle-_head.rotation.y,Vector2(.098+.009*_apex,.052))
+  return
+ var count:=mini(5,1+ceili(sqrt(float(_level))))
+ var stop:=extent.end.x-extent.size.x*.20
+ if _family in ["pumpkin","mill_hammer","corn"]:
+  stop=-.076
+  count=mini(count,2)
+ if _family=="honey" and _grade>=2:
+  stop=.20
+  count=mini(count,3)
+ var spacing:=(stop+.203)/float(count-1)
+ for i in count:
+  var x:=-.203+spacing*i
+  var crossings:=PackedFloat32Array()
+  for j in points.size():
+   var a:=points[j]
+   var b:=points[(j+1)%points.size()]
+   if (a.x>x)==(b.x>x):continue
+   crossings.append(lerpf(a.y,b.y,(x-a.x)/(b.x-a.x)))
+  crossings.sort()
+  for j in range(0,crossings.size()-1,2):
+   var center:=Vector2(x,(crossings[j]+crossings[j+1])*.5)
+   var size:=minf(spacing*.41,.136 if i==1 else (.046 if i%2==0 else .074))
+   var width:=minf(size*.88,(crossings[j+1]-crossings[j])*.28)
+   if _family in ["wheat","reed_spear","cabbage_blade"] and _grade>0:
+    size=minf(spacing*.43,lerpf(.118,.072,float(i)/count))
+    for side: float in [-1.,1.]:
+     var offset:=minf(size*.87,(crossings[j+1]-crossings[j])*.215)
+     _stamp(points,center+Vector2(0.,offset*side),side*.53,Vector2(size,offset*.63))
+   else:
+    _stamp(points,center,0.,Vector2(size,width))
+
+func _stamp(points: PackedVector2Array,center: Vector2,angle: float,size: Vector2) -> void:
+ var slot:=_etching.visible_instance_count
+ if slot+2>_etching.instance_count or not Geometry2D.is_point_in_polygon(center,points):return
+ var radius:=maxf(size.x,size.y)
+ for i in points.size():
+  var edge:=Geometry2D.get_closest_point_to_segment(center,points[i-1],points[i])
+  radius=minf(radius,center.distance_to(edge)*.96)
+ size*=radius/maxf(size.x,size.y)
+ if minf(size.x,size.y)<.012:return
+ for side in [1.,-1.]:
+  var basis:=Basis(Vector3.UP,-angle).scaled_local(Vector3(size.x,1.,size.y))
+  if side<0.:basis=basis*Basis(Vector3.RIGHT,PI)
+  var origin:=Vector3(center.x,side*(FACE_HEIGHT+.001),center.y)
+  _etching.set_instance_transform(slot,Transform3D(basis,origin))
+  slot+=1
+ _etching.visible_instance_count=slot
 
 func model_bounds() -> AABB:
  var box:=AABB()
@@ -411,56 +696,70 @@ func _beveled(points: PackedVector2Array) -> ArrayMesh:
  if Geometry2D.triangulate_polygon(points).is_empty():
   points=Geometry2D.convex_hull(points)
   points.remove_at(points.size()-1)
+ # The sheet is the cap. Keep the existing outer footprint, but put its
+ # wider ring at the rim rather than on top, where it used to hide the bevel.
  var inset:=points
  var orientation: float=-1. if Geometry2D.is_polygon_clockwise(points) else 1.
  for width in [.023,.010]:
-  var candidate:=_inset_outline(points,orientation,width)
+  var candidate:=_rim_outline(points,orientation,width)
   if Geometry2D.triangulate_polygon(candidate).size()!=(points.size()-2)*3:continue
-  inset=candidate
+  points=candidate
   break
  var surface:=SurfaceTool.new()
  surface.begin(Mesh.PRIMITIVE_TRIANGLES)
- var indices := Geometry2D.triangulate_polygon(inset)
+ var field:=inset
+ if _grade>0 and not _cracked and inset.size()>=6:
+  var lining:=_rim_outline(inset,-orientation,.014)
+  if Geometry2D.triangulate_polygon(lining).size()==(inset.size()-2)*3:
+   field=lining
+ var indices := Geometry2D.triangulate_polygon(field)
  for side in [-1.,1.]:
   for t in range(0,indices.size(),3):
    var cap:=PackedVector3Array()
    for i in 3:
-    var point:=inset[indices[t+i]]
+    var point:=field[indices[t+i]]
     cap.append(Vector3(point.x,side*FACE_HEIGHT,point.y))
-   _face(surface,cap[0],cap[1],cap[2],Color("9caeb7"),Vector3.UP*side)
+   _face(surface,cap[0],cap[1],cap[2],Color("8797aa") if _grade==0 else Color("a4b5c6"),Vector3.UP*side)
  for i in points.size():
   var after := (i+1)%points.size()
   var a:=points[i]
   var b:=points[after]
   var aa:=inset[i]
   var bb:=inset[after]
-  var outward: Vector2=-(b-a).normalized().orthogonal()*orientation
+  var outward: Vector2=(b-a).normalized().orthogonal()*orientation
   var rim_normal:=Vector3(outward.x,0.,outward.y)
   var edge_a:=Vector3(a.x,EDGE_HEIGHT,a.y)
   var edge_b:=Vector3(b.x,EDGE_HEIGHT,b.y)
   var back_a:=edge_a-Vector3.UP*EDGE_HEIGHT*2.
   var back_b:=edge_b-Vector3.UP*EDGE_HEIGHT*2.
-  _face(surface,edge_a,edge_b,back_a,Color("e0ded2"),rim_normal)
-  _face(surface,edge_b,back_b,back_a,Color("e0ded2"),rim_normal)
+  _face(surface,edge_a,edge_b,back_a,Color("798895"),rim_normal)
+  _face(surface,edge_b,back_b,back_a,Color("798895"),rim_normal)
   for side in [-1.,1.]:
    var outer_a:=Vector3(a.x,side*EDGE_HEIGHT,a.y)
    var outer_b:=Vector3(b.x,side*EDGE_HEIGHT,b.y)
    var ridge_a:=Vector3(aa.x,side*FACE_HEIGHT,aa.y)
    var ridge_b:=Vector3(bb.x,side*FACE_HEIGHT,bb.y)
    var normal: Vector3=rim_normal+Vector3.UP*side
-   _face(surface,outer_a,outer_b,ridge_a,Color("e1e9e9"),normal)
-   _face(surface,outer_b,ridge_b,ridge_a,Color("e1e9e9"),normal)
+   var glint:=Color("ffefc4") if _apex>=2 else Color("f2fafb")
+   _face(surface,outer_a,outer_b,ridge_a,glint,normal)
+   _face(surface,outer_b,ridge_b,ridge_a,glint,normal)
+   if field[i]!=aa or field[after]!=bb:
+    var inner_a:=Vector3(field[i].x,side*FACE_HEIGHT,field[i].y)
+    var inner_b:=Vector3(field[after].x,side*FACE_HEIGHT,field[after].y)
+    var thread:=Color("f4db99") if _apex>0 else Color("738999")
+    _face(surface,ridge_a,ridge_b,inner_a,thread,Vector3.UP*side)
+    _face(surface,ridge_b,inner_b,inner_a,thread,Vector3.UP*side)
  return surface.commit()
 
-func _inset_outline(points: PackedVector2Array,orientation: float,width: float) -> PackedVector2Array:
+func _rim_outline(points: PackedVector2Array,orientation: float,width: float) -> PackedVector2Array:
  var rim:=PackedVector2Array()
  for i in points.size():
   var incoming:=points[i]-points[posmod(i-1,points.size())]
   var outgoing:=points[(i+1)%points.size()]-points[i]
-  var inward_a:=incoming.normalized().orthogonal()*orientation
-  var inward_b:=outgoing.normalized().orthogonal()*orientation
-  var direction:=(inward_a+inward_b).normalized()
-  var distance:=minf(width/maxf(.32,direction.dot(inward_b)),minf(incoming.length(),outgoing.length())*.29)
+  var outward_a:=incoming.normalized().orthogonal()*orientation
+  var outward_b:=outgoing.normalized().orthogonal()*orientation
+  var direction:=(outward_a+outward_b).normalized()
+  var distance:=minf(width/maxf(.32,direction.dot(outward_b)),minf(incoming.length(),outgoing.length())*.29)
   rim.append(points[i]+direction*distance)
  return rim
 

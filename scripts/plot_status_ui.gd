@@ -14,7 +14,7 @@ func setup(owner_hud: CanvasLayer) -> void:
 func _process(_delta: float) -> void:
  if not camera:camera=hud.get_parent().world.camera
  var fishing: Node3D=hud.get_parent().fishing
- visible=(not fishing or fishing.stage==fishing.Stage.IDLE) and hud.get_parent().world.visible and camera.size<=19. and not hud._modal_backdrop.visible
+ visible=hud.dashboard.visible and (not fishing or fishing.stage==fishing.Stage.IDLE) and hud.get_parent().world.visible and camera.size<=19. and not hud._modal_backdrop.visible
  if visible:queue_redraw()
  else:targets.clear()
 func _draw() -> void:
@@ -100,7 +100,7 @@ func _pill(color: Color) -> StyleBoxFlat:
  var s=StyleBoxFlat.new();s.bg_color=color;s.set_corner_radius_all(3);return s
 func _input(event: InputEvent) -> void:
  var fishing: Node3D=hud.get_parent().fishing
- if not visible or hud._modal_backdrop.visible or (fishing and fishing.stage!=fishing.Stage.IDLE):return
+ if not is_visible_in_tree() or hud._modal_backdrop.visible or (fishing and fishing.stage!=fishing.Stage.IDLE):return
  if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT:
   var mouse=get_global_transform_with_canvas().affine_inverse()*event.position
   for hit in targets:

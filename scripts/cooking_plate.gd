@@ -1,43 +1,73 @@
 extends Control
 
 signal finished(score: int)
+signal ready_to_confirm(ready: bool)
 
+const ServingArt := preload("res://scripts/cooking_serving_art.gd")
 const Worktop := preload("res://scripts/cooking_worktop.gd")
 const Tools := preload("res://scripts/cooking_tools.gd")
+const Egg := preload("res://scripts/cooking_egg.gd")
 const Contact := preload("res://scripts/model_contact.gd")
-const LIMIT := 32.
+const Slice := preload("res://scripts/cooking_slice_mesh.gd")
+const FoodContact := preload("res://scripts/cooking_food_contact.gd")
+const DISH_SOUND := preload("res://assets/audio/plant_soft.wav")
 const DISH := Vector3(-1.18,.174,.35)
-const SOURCE_Y := .376
+const SOURCE_Y := Worktop.BOARD_Y+.012
+const TRAY := Vector3(2.62,.237,.52)
+const TRAY_SIZE := Vector2(3.11,2.82)
 const INK := Color("fff1d5")
 var items: Array=[]
+var sliced: Dictionary={}
+var cooked_eggs: Dictionary={}
+var browning := 0.
 var recipe := ""
 var method := ""
-var worktop: SubViewportContainer
+var worktop: Worktop
 var dishes: Array[Node3D]=[]
 var bounds: Array[AABB]=[]
-var layout: Array[Vector3]=[]
+var vertices: Array[PackedVector3Array]=[]
+var posed_bounds: Array[AABB]=[]
+var height_fields: Array[PackedVector2Array]=[]
 var landed: Dictionary={}
+var placement_order: Array[int]=[]
 var landing_tweens: Dictionary={}
-var elapsed := 0.
 var held := -1
 var old_pos := Vector3.ZERO
-var old_yaw := 0.
-var done: Button
+var old_rotation := Vector3.ZERO
+var old_layer := -1
+var aimed := Vector3.INF
+var placement_audio: AudioStreamPlayer
+var _closeup := false
+var _view_start: Vector3
+var _aim_start: Vector3
+var _dish_aim: Vector3
+var _dish_zoom: float
+const PRESENTATION_ANGLE := Vector3(1.23,3.06,4.0)
 
 func _ready() -> void:
- custom_minimum_size=Vector2(760,375)
+ custom_minimum_size=Vector2(930,459)
  size_flags_horizontal=Control.SIZE_EXPAND_FILL
  mouse_filter=Control.MOUSE_FILTER_STOP
  clip_contents=true
  worktop=Worktop.new()
  add_child(worktop)
  worktop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
- Tools.serve(worktop,DISH,method)
- worktop.board(Vector3(2.62,.237,.43),Vector2(3.17,2.28))
+ # A short-range contact shade grounds small portions without changing farm lighting.
+ var room:=worktop.camera.get_world_3d().environment
+ if room and RenderingServer.get_current_rendering_method()=="forward_plus":
+  room.ssao_enabled=true
+  room.ssao_radius=.23
+  room.ssao_intensity=2.4
+  room.ssao_power=1.36
+ Tools.serve(worktop,DISH,method,recipe)
+ worktop.board(TRAY,TRAY_SIZE)
  for i in items.size():
-  var angle: float=-PI*.50+TAU*float(i)/float(items.size())
   var model: Node3D
-  if items[i]=="beef" and recipe in ["pepper_steak","roast_beef"]:
+  if sliced.has(i):
+   model=Slice.serve(worktop,sliced[i],items[i],browning)
+  elif cooked_eggs.has(items[i]):
+   model=Egg.serve(worktop,items[i],cooked_eggs[items[i]],method in ["pan","griddle","wok","fry","oven"])
+  elif items[i]=="beef" and recipe in ["pepper_steak","roast_beef"]:
    model=worktop.holder(Vector3.ZERO)
    var steak:=Tools.steak_piece(worktop)
    steak.reparent(model,false)
@@ -45,78 +75,93 @@ func _ready() -> void:
    steak.scale=Vector3.ONE*.82
    steak.position.y=.102
   elif items[i]=="fish" and method in ["steam","fry"]:model=Tools.fish_piece(worktop,method,true)
+  elif recipe=="mortar_jam" and items[i]=="strawberry":model=worktop.garnish("berry_puree",i)
+  elif recipe=="griddle_corn_cake" and items[i] in ["corn","flour"]:model=worktop.garnish("corn_cake",i)
+  elif recipe in ["honey_pancake","corn_pancake"] and items[i]=="wheat":model=worktop.garnish("pancake",i)
+  elif items[i]=="tomato":
+   model=worktop.holder(Vector3.ZERO)
+   var slice:=worktop.cut_segment("tomato",1+i%2,4)
+   slice.reparent(model,false)
+   slice.rotation.z=PI*.5
+   slice.position.y=.183
   else:model=worktop.garnish(items[i],i)
-  var extent:=Contact.bounds(model)
-  var cap:=.45 if items.size()>4 or recipe=="moon_pie" else .62
+  var points:=_mesh_points(model)
+  var extent:=_outline(points,Basis.IDENTITY)
+  var cap:=minf(.74,_slot_size().x*.82)
+  if recipe=="moon_pie":cap=minf(.48,cap)
   var width:=maxf(extent.size.x,extent.size.z)
   model.scale=Vector3.ONE*minf(1.,cap/maxf(.01,width))
   bounds.append(extent)
   dishes.append(model)
-  var guide_radius:=.48 if recipe=="moon_pie" else .74
-  if method=="pot":guide_radius=minf(guide_radius,.66)
-  layout.append(Vector3(DISH.x+guide_radius*cos(angle),_serving_height(i),DISH.z+guide_radius*sin(angle)*_depth()))
+  vertices.append(points)
+  posed_bounds.append(AABB())
+  height_fields.append(PackedVector2Array())
+  _fit_pose(i)
   model.position=tray(i)
-  worktop.vessel(Vector3(model.position.x,.315,model.position.z),.41,Color("a48767"))
  if recipe=="moon_pie":
-  var crust: MeshInstance3D=worktop.cylinder(worktop.world,DISH+Vector3.UP*.102,.69,.77,.11,Color("c38a4c"))
-  crust.scale.z=.79
-  worktop.cylinder(worktop.world,DISH+Vector3.UP*.169,.534,.54,.021,Color("e7b369")).scale.z=.79
+  ServingArt.moon_pie(worktop,DISH,Tools.serving_floor(method),_plate_floor()-DISH.y)
  elif recipe=="tomato_eggs":
-  for i in 6:
-   var angle:=TAU*i/6.
-   var glaze: MeshInstance3D=worktop.orb(worktop.world,DISH+Vector3(.51*cos(angle),.076,.37*sin(angle)),Vector3(.34,.012,.12),Color("d98956"),.31)
-   glaze.rotation.y=-angle
- done=Button.new()
- done.text="确认摆盘"
- done.name="ConfirmCookingPlate"
- add_child(done)
- done.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
- done.offset_left=-139.
- done.offset_right=-15.
- done.offset_top=-50.
- done.offset_bottom=-12.
- done.disabled=true
- done.pressed.connect(_confirm)
- done.focus_mode=Control.FOCUS_NONE
+  ServingArt.tomato_glaze(worktop,DISH,Tools.serving_floor(method))
+ placement_audio=AudioStreamPlayer.new()
+ placement_audio.stream=DISH_SOUND
+ placement_audio.max_polyphony=2
+ add_child(placement_audio)
 
-func _depth() -> float:
- return .77 if method in ["pan","oven","fry"] else 1.
+func _plate_floor() -> float:
+ return DISH.y+(.181 if recipe=="moon_pie" else Tools.serving_floor(method))
 
-func _serving_height(index: int) -> float:
- var bottom:=bounds[index].position.y*dishes[index].scale.y
- var floor_y:=.181 if recipe=="moon_pie" else Tools.serving_floor(method)
- return DISH.y+floor_y-bottom+.004
+func serving_area() -> Vector2:
+ return Vector2(.79,.63) if recipe=="moon_pie" else Tools.serving_area(method)
 
 func tray(index: int) -> Vector3:
+ var columns:=_columns()
  @warning_ignore("integer_division")
- var row:=index/2
- return Vector3(1.96+1.2*(index%2),SOURCE_Y-bounds[index].position.y*dishes[index].scale.y,-.08+row*.84)
+ var row:=index/columns
+ var slot:=_slot_size()
+ return Vector3(TRAY.x-TRAY_SIZE.x*.5+(index%columns+.5)*slot.x,SOURCE_Y-bounds[index].position.y*dishes[index].scale.y,TRAY.z-TRAY_SIZE.y*.5+(row+.5)*slot.y)
 
-func target(index: int) -> Vector2:
- return worktop.screen(layout[index])
+func _columns() -> int:
+ return 2 if items.size()<=6 else (3 if items.size()<=12 else (4 if items.size()<=20 else 5))
+
+func _slot_size() -> Vector2:
+ var columns:=_columns()
+ return TRAY_SIZE/Vector2(columns,maxi(1,ceili(float(items.size())/columns)))
 
 func spot(index: int) -> Vector2:
- return worktop.screen(dishes[index].position+Vector3.UP*.14)
+ return worktop.screen(_footprint(index,dishes[index].position).get_center())
 
-func _process(delta: float) -> void:
+func _process(_delta: float) -> void:
  if Farm.paused or not get_window().has_focus():
   _cancel_drag()
   return
- elapsed+=delta
- if elapsed>=LIMIT:_finish()
- queue_redraw()
 
 func _cancel_drag() -> void:
  if held<0:return
- dishes[held].position=old_pos
- dishes[held].rotation.y=old_yaw
+ var index:=held
  held=-1
+ aimed=Vector3.INF
+ dishes[index].rotation=old_rotation
+ _fit_pose(index)
+ if old_layer>=0:
+  placement_order.insert(old_layer,index)
+  landed[index]=old_pos
+  _resettle()
+ else:_animate_to(index,old_pos)
+ ready_to_confirm.emit(not landed.is_empty())
+ queue_redraw()
 
 func _gui_input(event: InputEvent) -> void:
- if not is_processing() or Farm.paused:return
+ if _closeup or Farm.paused:return
  if event is InputEventMouseButton:
   if held>=0 and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_DOWN,MOUSE_BUTTON_WHEEL_UP]:
-   dishes[held].rotation.y+=.21 if event.button_index==MOUSE_BUTTON_WHEEL_UP else -.21
+   var turn:=.21 if event.button_index==MOUSE_BUTTON_WHEEL_UP else -.21
+   if event.shift_pressed:dishes[held].rotation.x+=turn
+   else:dishes[held].rotation.y+=turn
+   _fit_pose(held)
+   _hover_drop(event.position)
+   accept_event()
+  elif event.pressed and event.button_index==MOUSE_BUTTON_RIGHT and held>=0:
+   _cancel_drag()
    accept_event()
   elif event.button_index==MOUSE_BUTTON_LEFT:
    if event.pressed:
@@ -124,84 +169,218 @@ func _gui_input(event: InputEvent) -> void:
    elif held>=0:_drop(event.position)
    accept_event()
  elif event is InputEventMouseMotion and held>=0:
-  var surface_point: Vector3=worktop.surface(event.position,.62)
-  dishes[held].position=Vector3(clampf(surface_point.x,-3.8,4.),.62,clampf(surface_point.z,-1.4,2.4))
+  _hover_drop(event.position)
   accept_event()
  queue_redraw()
 
 func _pick(point: Vector2) -> void:
- var best:=37.
+ if held>=0:return
+ var pixel:=point*Vector2(worktop.viewport.size)/worktop.size.max(Vector2.ONE)
+ var origin: Vector3=worktop.camera.project_ray_origin(pixel)
+ var ray: Vector3=worktop.camera.project_ray_normal(pixel)
+ var at:=worktop.surface(point,SOURCE_Y)
+ var picking_tray:=at.x>=TRAY.x-TRAY_SIZE.x*.5-.23
+ var closest:=INF
  for i in dishes.size():
-  var distance:=spot(i).distance_to(point)
-  if distance>=best:continue
-  best=distance
+  if picking_tray==landed.has(i):continue
+  var contact: Variant=_footprint(i,dishes[i].position).intersects_ray(origin,ray)
+  if contact==null:continue
+  var distance:=point.distance_squared_to(spot(i)) if picking_tray else origin.distance_squared_to(Vector3(contact))
+  if distance>=closest:continue
+  closest=distance
   held=i
  if held<0:return
  var landing: Tween=landing_tweens.get(held)
  if landing and landing.is_running():landing.kill()
  landing_tweens.erase(held)
  old_pos=landed.get(held,tray(held))
- old_yaw=dishes[held].rotation.y
+ old_rotation=dishes[held].rotation
+ old_layer=placement_order.find(held)
+ if old_layer>=0:
+  placement_order.remove_at(old_layer)
+  landed.erase(held)
+  _resettle()
+ ready_to_confirm.emit(false)
+ _hover_drop(point)
 
-func _drop(point: Vector2) -> void:
- var index:=held
- var on_plate: Vector3=worktop.surface(point,_serving_height(index))
- var shape: AABB=_footprint(index,on_plate)
+func _drop_position(index: int,point: Vector2) -> Vector3:
+ var on_plate: Vector3=worktop.surface(point,_plate_floor())
+ var local_shape:=_footprint(index,Vector3.ZERO)
+ on_plate.x-=local_shape.get_center().x
+ on_plate.z-=local_shape.get_center().z
+ var shape:=_footprint(index,on_plate)
  var center:=shape.get_center()
  var offset:=Vector2(center.x-DISH.x,center.z-DISH.z)
  var half:=Vector2(shape.size.x,shape.size.z)*.5
- var interior:=Vector2(.86,.72) if recipe=="moon_pie" else Tools.serving_area(method)
- var collision:=false
- for other in landed:
-  if other==index:continue
-  var existing:=_footprint(other,landed[other])
-  var existing_rect:=Rect2(Vector2(existing.position.x,existing.position.z),Vector2(existing.size.x,existing.size.z))
-  var candidate:=Rect2(Vector2(shape.position.x,shape.position.z),Vector2(shape.size.x,shape.size.z))
-  if candidate.grow(.017).intersects(existing_rect):collision=true
- if Contact.footprint_fits(offset,half,interior,method in ["oven","fry"] and recipe!="moon_pie") and not collision:
-  landed[index]=on_plate
-  var landing:=create_tween()
-  landing_tweens[index]=landing
-  landing.tween_property(dishes[index],"position",on_plate,.17).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
- else:_cancel_drag()
+ var interior:=serving_area()
+ if not Contact.footprint_fits(offset,half,interior,Tools.rectangular_dish(method) and recipe!="moon_pie"):return Vector3.INF
+ return on_plate
+
+func _hover_drop(point: Vector2) -> void:
+ aimed=_drop_position(held,point)
+ if aimed.is_finite():
+  var landing:=_supported(held,aimed,placement_order)
+  dishes[held].position=landing+Vector3.UP*.24
+ else:
+  var surface_point: Vector3=worktop.surface(point,.60)
+  dishes[held].position=Vector3(clampf(surface_point.x,-3.8,4.),.60,clampf(surface_point.z,-1.45,2.35))
+
+func _drop(point: Vector2) -> void:
+ var index:=held
+ var on_plate:=_drop_position(index,point)
+ if not on_plate.is_finite():
+  var at:=worktop.surface(point,Worktop.BOARD_Y)-TRAY
+  if old_layer>=0 and absf(at.x)<=TRAY_SIZE.x*.5 and absf(at.z)<=TRAY_SIZE.y*.5:
+   held=-1
+   aimed=Vector3.INF
+   dishes[index].rotation=Vector3.ZERO
+   _fit_pose(index)
+   _animate_to(index,tray(index))
+   ready_to_confirm.emit(not landed.is_empty())
+   return
+  _cancel_drag()
+  return
  held=-1
- done.disabled=landed.size()!=items.size()
+ aimed=Vector3.INF
+ placement_order.append(index)
+ landed[index]=on_plate
+ _resettle()
+ ready_to_confirm.emit(true)
+ var arrival: Tween=landing_tweens.get(index)
+ if arrival and arrival.is_running():
+  arrival.finished.connect(_land_sound.bind(index))
+ else:_land_sound(index)
+
+func _land_sound(index: int) -> void:
+ if Farm.muted or not landed.has(index):return
+ var base:=_footprint(index,landed[index]).position.y
+ placement_audio.pitch_scale=1.10 if base<_plate_floor()+.03 else .88
+ placement_audio.volume_db=-15.
+ placement_audio.play()
+
+func _rect(shape: AABB) -> Rect2:
+ return Rect2(Vector2(shape.position.x,shape.position.z),Vector2(shape.size.x,shape.size.z))
+
+func _supported(index: int,at: Vector3,lower_layers: Array[int]) -> Vector3:
+ var base:=_plate_floor()-posed_bounds[index].position.y
+ var footprint:=_rect(_footprint(index,Vector3(at.x,0.,at.z)))
+ for lower in lower_layers:
+  var surface_point: Vector3=landed[lower]
+  var beneath:=_rect(_footprint(lower,surface_point))
+  base=maxf(base,FoodContact.support_height(height_fields[index],footprint,height_fields[lower],beneath,surface_point.y))
+ return Vector3(at.x,base+.004,at.z)
+
+func _resettle() -> void:
+ var below: Array[int]=[]
+ for index in placement_order:
+  var level:=_supported(index,landed[index],below)
+  landed[index]=level
+  _animate_to(index,level)
+  below.append(index)
+
+func _animate_to(index: int,surface_point: Vector3) -> void:
+ var previous: Tween=landing_tweens.get(index)
+ if previous and previous.is_running():previous.kill()
+ landing_tweens.erase(index)
+ if dishes[index].position.is_equal_approx(surface_point):return
+ var landing:=create_tween()
+ landing_tweens[index]=landing
+ landing.tween_property(dishes[index],"position",surface_point,.18).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
 func _footprint(index: int,at: Vector3) -> AABB:
- var item:=dishes[index]
- return Transform3D(Basis(Vector3.UP,item.rotation.y).scaled(item.scale),at)*bounds[index]
+ var shape:=posed_bounds[index]
+ shape.position+=at
+ return shape
+
+func _fit_pose(index: int) -> void:
+ var food:=dishes[index]
+ var pose:=Basis.from_euler(food.rotation).scaled(food.scale)
+ var extent:=_outline(vertices[index],pose)
+ posed_bounds[index]=extent
+ height_fields[index]=FoodContact.height_field(vertices[index],pose,extent)
+
+func _mesh_points(model: Node3D) -> PackedVector3Array:
+ var samples:=PackedVector3Array()
+ var relative:=model.global_transform.affine_inverse()
+ for part: MeshInstance3D in model.find_children("*","MeshInstance3D",true,false):
+  if not part.mesh or not part.visible:continue
+  var pose:=relative*part.global_transform
+  for point in part.mesh.get_faces():samples.append(pose*point)
+ return samples
+
+func _outline(points: PackedVector3Array,pose: Basis) -> AABB:
+ if points.is_empty():return AABB()
+ var shape:=AABB(pose*points[0],Vector3.ZERO)
+ for point in points:shape=shape.expand(pose*point)
+ return shape
 
 func handle_key(event: InputEventKey) -> void:
- if event.keycode in [KEY_ENTER,KEY_KP_ENTER]:_confirm()
+ if event.keycode in [KEY_ENTER,KEY_KP_ENTER]:confirm()
 
-func _confirm() -> void:
- if not Farm.paused and held<0 and not done.disabled:_finish()
+func confirm() -> void:
+ if not _closeup and not Farm.paused and held<0 and not landed.is_empty():_finish()
 
 func _finish() -> void:
- if not is_processing():return
+ if _closeup:return
  _cancel_drag()
- set_process(false)
- done.hide()
- var rating:=0.
- for i in landed:
-  var center: Vector3=landed[i]
-  var nearest:=INF
-  for guide in layout:nearest=minf(nearest,center.distance_to(guide))
-  rating+=100.-minf(28.,nearest*40.)
+ _closeup=true
+ ready_to_confirm.emit(false)
+ _view_start=worktop.camera.position
+ _aim_start=_view_start-worktop.camera.basis.z*_view_start.distance_to(Vector3(0,.24,.12))
+ var visible_food:=AABB(DISH+Vector3(-1.64,-.06,-1.43),Vector3(3.28,.20,2.86))
+ for index in landed:
+  visible_food=visible_food.merge(_footprint(index,landed[index]))
+ _dish_aim=visible_food.get_center()
+ var guide:=Basis.looking_at(-PRESENTATION_ANGLE,Vector3.UP)
+ var screen_box:=Transform3D(guide.transposed(),Vector3.ZERO)*visible_food
+ var aspect:=worktop.size.x/maxf(worktop.size.y,1.)
+ _dish_zoom=maxf(2.34,maxf(screen_box.size.y,screen_box.size.x/aspect)*1.10)
+ var sweep:=create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+ sweep.tween_method(_frame_dish,0.,1.,.86)
+ sweep.tween_callback(func():
+  set_process(false)
+  finished.emit(_score())
+ )
  queue_redraw()
- finished.emit(roundi(rating/maxi(1,items.size())))
+
+func _frame_dish(weight: float) -> void:
+ var camera:=worktop.camera
+ camera.look_at_from_position(_view_start.lerp(_dish_aim+PRESENTATION_ANGLE,weight),_aim_start.lerp(_dish_aim,weight))
+ camera.size=lerpf(4.75,_dish_zoom,weight)
+
+func _score() -> int:
+ var required: Dictionary={}
+ for key in items:
+  if key!="leaf":required[key]=true
+ var plated: Dictionary={}
+ for index in landed:
+  if items[index]!="leaf":plated[items[index]]=true
+ return roundi(100.*plated.size()/maxi(1,required.size()))
 
 func _draw() -> void:
- if not is_instance_valid(worktop):return
+ if not is_instance_valid(worktop) or _closeup:return
  var font:=get_theme_default_font()
- draw_rect(Rect2(12,10,265,37),Color("344738ee"))
- draw_string(font,Vector2(25,35),"已摆放 %d / %d    %.0f 秒"%[landed.size(),items.size(),maxf(0.,LIMIT-elapsed)],HORIZONTAL_ALIGNMENT_LEFT,-1,17,INK)
- if not is_processing():return
- for i in layout.size():
-  var target_pixel: Vector2=worktop.screen(layout[i]+Vector3.UP*.010)
-  var covered:=false
-  for pos in landed.values():
-   if layout[i].distance_to(pos)<.39:covered=true
-  if covered:continue
-  draw_circle(target_pixel,16.,Color("c5d8a971"),true,-1.,true)
-  draw_arc(target_pixel,16.,0.,TAU,32,Color("88a375"),2.,true)
+ var caption:="已摆放 %d / %d 块"%[landed.size(),items.size()]
+ var width:=ceilf(font.get_string_size(caption,HORIZONTAL_ALIGNMENT_LEFT,-1,16).x)
+ var background:=Color("354838")
+ draw_rect(Rect2(27,12,width+12.,32),background)
+ draw_circle(Vector2(27,28),16,background,true,-1.,true)
+ draw_circle(Vector2(39+width,28),16,background,true,-1.,true)
+ draw_string(font,Vector2(33,34),caption,HORIZONTAL_ALIGNMENT_LEFT,-1,16,INK)
+ if not is_processing() or held<0 or not aimed.is_finite():return
+ var settled:=_supported(held,aimed,placement_order)
+ var footprint:=_footprint(held,settled)
+ var center: Vector3=footprint.get_center()
+ center.y=footprint.position.y+.01
+ # Project the actual landing envelope onto the dish, including stack height.
+ # The four corners track the box used by the existing fit test after a turn.
+ var half:=Vector3(footprint.size.x,0.,footprint.size.z)*.5
+ for side in [-1,1]:
+  for edge in [-1,1]:
+   var corner:=center+Vector3(side*half.x,0.,edge*half.z)
+   var a:=worktop.screen(corner-Vector3(side*half.x*.54,0.,0.))
+   var b:=worktop.screen(corner)
+   var c:=worktop.screen(corner-Vector3(0.,0.,edge*half.z*.54))
+   var elbow:=PackedVector2Array([a,b,c])
+   draw_polyline(elbow,Color("36512cce"),4.,true)
+   draw_polyline(elbow,Color("ecf7aa"),1.9,true)

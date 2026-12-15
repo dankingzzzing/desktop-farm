@@ -3,6 +3,8 @@ extends Node
 const Steps=preload("res://scripts/cooking_steps.gd")
 const Methods=preload("res://scripts/cooking_methods.gd")
 const ToolRack=preload("res://scripts/cooking_tool_rack.gd")
+const Icons=preload("res://scripts/craft_icons.gd")
+const PANEL_SIZE:=Vector2(1152,780)
 var steps: Control
 const Gear=preload("res://scripts/fishing_progress.gd")
 const Art=preload("res://scripts/cartoon_art.gd")
@@ -29,6 +31,8 @@ var book_tab: Button
 var batch=1
 var method := ""
 var rack: ToolRack
+var mode_row: HBoxContainer
+var mode_buttons: Dictionary={}
 var pantry_group="all"
 var pantry_tabs: HBoxContainer
 var selected: Dictionary={}
@@ -40,8 +44,8 @@ var _notice := ""
 var _notice_until := 0
 
 func build(owner_hud: CanvasLayer):
- hud=owner_hud;panel=hud.panel(hud.root,Vector2(1080,740));panel.name="GardenKitchen"
- panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER);panel.offset_left=-540;panel.offset_right=540;panel.offset_top=-370;panel.offset_bottom=370
+ hud=owner_hud;panel=hud.panel(hud.root,PANEL_SIZE);panel.name="GardenKitchen"
+ panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER);panel.offset_left=-PANEL_SIZE.x*.5;panel.offset_right=PANEL_SIZE.x*.5;panel.offset_top=-PANEL_SIZE.y*.5;panel.offset_bottom=PANEL_SIZE.y*.5
  panel.minimum_size_changed.connect(func():call_deferred("_center_panel"))
  var box=VBoxContainer.new();box.add_theme_constant_override("separation",12);panel.add_child(box)
  var head=HBoxContainer.new();box.add_child(head)
@@ -62,8 +66,21 @@ func build(owner_hud: CanvasLayer):
  box.add_child(bench)
  pages.append(bench)
  rack=ToolRack.new()
- rack.picked.connect(_select_method)
+ rack.picked.connect(_select_group)
  bench.add_child(rack)
+ mode_row=HBoxContainer.new()
+ mode_row.add_theme_constant_override("separation",8)
+ bench.add_child(mode_row)
+ mode_row.hide()
+ hud.text(mode_row,"做法",17,hud.MUTED)
+ for id in Methods.ORDER:
+  var mode: Button=hud.button(mode_row,Methods.TOOLS[id]["name"],_select_method.bind(id),"",Vector2(117,37))
+  mode.name="CookwareMode_"+id
+  mode.icon=Icons.cookware(id)
+  mode.toggle_mode=true
+  mode.add_theme_constant_override("icon_max_width",25)
+  mode.hide()
+  mode_buttons[id]=mode
  var experiment=HBoxContainer.new();experiment.add_theme_constant_override("separation",16);experiment.size_flags_vertical=Control.SIZE_EXPAND_FILL;bench.add_child(experiment)
  var left=VBoxContainer.new();left.size_flags_horizontal=Control.SIZE_EXPAND_FILL;experiment.add_child(left)
  hud.text(left,"选些食材",23);hud.text(left,"至少两种，每份用量由你决定。",16,hud.MUTED)
@@ -134,12 +151,15 @@ func _page(index: int):
  refresh(true)
 
 func open():
+ if not Farm.construction.built("kitchen"):
+  hud.buildings.open("kitchen")
+  return
  _notice=""
  hud.close_modals();hud.toast.hide();panel.show();hud.present_panel(panel);hud._modal_backdrop.show();refresh(true);hud.call_deferred("_fit_layout")
 
 func _center_panel() -> void:
  if not panel or not panel.visible:return
- var space:=panel.get_combined_minimum_size().max(Vector2(1080.,740.))
+ var space:=panel.get_combined_minimum_size().max(PANEL_SIZE)
  panel.offset_left=-space.x*.5
  panel.offset_right=space.x*.5
  panel.offset_top=-space.y*.5
@@ -153,9 +173,22 @@ func notice(value: String) -> void:
 
 func open_moon_recipe() -> void:
  if not Farm.moon_story.can_cook(Farm):return
+ if not Farm.construction.built("kitchen"):
+  hud.buildings.open("kitchen")
+  return
  open()
  _page(0)
  steps.begin(Farm.moon_story.current_recipe(Farm),1,true)
+
+func open_order_recipe(recipe: String,amount: int) -> void:
+ if not Farm.kitchen.RECIPES.has(recipe):return
+ open()
+ if not panel.visible:return
+ selected=Farm.kitchen.RECIPES[recipe]["ingredients"].duplicate()
+ batch=clampi(amount,1,10)
+ method=Methods.preferred(recipe)
+ _page(0)
+ refresh(true)
 
 func _experiment():
  if not method.is_empty():steps.begin_experiment(selected,batch,method)
@@ -164,6 +197,11 @@ func _experiment():
 func _select_method(id: String) -> void:
  method=id
  refresh(true)
+
+func _select_group(id: String) -> void:
+ if Methods.rack_key(method)!=id:
+  _select_method(Methods.RACK[id]["methods"][0])
+ else:rack.choose(method)
 
 func adjust(key: String,step: int):
  var value=clampi(int(selected.get(key,0))+step,0,mini(9,int(float(int(Farm.inventory.get(key,0)))/batch)))
@@ -212,6 +250,11 @@ func refresh(force: bool=false):
  for key in selected:
   var row=HBoxContainer.new();pot_rows.add_child(row);row.custom_minimum_size=Vector2(150,34);Art.picture(row,key,Vector2(26,26));hud.text(row,"%s × %d"%[Farm.PRODUCTS[key]["name"],int(selected[key])*batch],16)
  rack.choose(method)
+ mode_row.visible=not busy and not method.is_empty()
+ for id in mode_buttons:
+  var mode: Button=mode_buttons[id]
+  mode.visible=Methods.rack_key(id)==Methods.rack_key(method)
+  mode.set_pressed_no_signal(id==method)
  pot_hint.text="点台面上的厨具，再选这锅要用的食材。" if method.is_empty() else "%s · %s"%[Methods.TOOLS[method]["tool"],Methods.TOOLS[method]["hint"]]
  var can_cook=not busy and not method.is_empty() and selected.size()>=2 and selected.size()<=6
  for key in selected:can_cook=can_cook and int(Farm.inventory.get(key,0))>=int(selected[key])*batch
@@ -229,11 +272,17 @@ func refresh(force: bool=false):
   hud.text(head,Farm.PRODUCTS[key]["name"] if known else "未发现 · %02d"%index,21)
   if known:
    hud.text(box,"最好的一锅 "+"★".repeat(int(Farm.recipe_book[key].get("best_stars",1))),14,hud.GREEN)
-   var lines=[];var available=not busy
+   var materials:=GridContainer.new()
+   materials.columns=2
+   materials.add_theme_constant_override("h_separation",9)
+   box.add_child(materials)
+   var available=not busy
    for ingredient in recipe["ingredients"]:
     var want=int(recipe["ingredients"][ingredient])*batch;var have=int(Farm.inventory.get(ingredient,0));available=available and have>=want
-    lines.append("%s × %d"%[Farm.PRODUCTS[ingredient]["name"],want])
-   hud.text(box,"\n".join(lines),17)
+    var item_row:=HBoxContainer.new()
+    materials.add_child(item_row)
+    Art.picture(item_row,ingredient,Vector2(22,22))
+    hud.text(item_row,"%s × %d"%[Farm.PRODUCTS[ingredient]["name"],want],15)
    var estimate: Dictionary=Farm.market.cooking_preview(key,batch)
    var value_label=hud.text(box,"普通品质估算 · %d 份\n原料可卖 %d · 菜品预计 %d\n加工收益 +%d 金币 · 约 %.1f 秒"%[
     batch,estimate["ingredients"],estimate["sale"],estimate["profit"],estimate["seconds"]],15,hud.GREEN)
@@ -297,8 +346,8 @@ func _bait_page() -> void:
  _clear(bait_recipes)
  bait_recipes.add_theme_constant_override("separation",14)
  hud.text(bait_recipes,"手作鱼饵",25)
- hud.text(bait_recipes,"把仓库里的谷物和水果做成鱼饵，再到渔具商人处装备。",17,hud.MUTED)
- for key in ["dough","fruit"]:
+ hud.text(bait_recipes,"用仓库食材做鱼饵。到水边选好钓法，就能从渔具袋换饵。",17,hud.MUTED)
+ for key in ["dough","fruit","mash"]:
   var id: String=key
   var recipe: Dictionary=Gear.BAITS[id]
   var card: PanelContainer=hud.panel(bait_recipes,Vector2(0,91))

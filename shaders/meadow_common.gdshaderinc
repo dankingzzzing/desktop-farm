@@ -5,6 +5,9 @@ uniform sampler2D painter_field : filter_linear_mipmap, repeat_enable;
 uniform sampler2D ground_wear : filter_linear, repeat_disable;
 uniform vec4 wear_bounds = vec4(-22.0,-17.0,44.0,34.0);
 uniform sampler2D road_distance : filter_linear, repeat_disable;
+uniform vec4 forge_path[6];
+uniform float forge_path_half = .60;
+uniform vec4 forge_apron = vec4(7.82,14.45,1.02,1.52);
 uniform float wetness = 0.0;
 uniform vec4 cultivated_beds[36];
 uniform float cultivated_yaws[36];
@@ -111,6 +114,14 @@ float road_edge(vec2 p){
    edge=min(edge,length(p-segment.xy-span*t)-.39);
   }
  }
+ if(p.x<6.42||p.x>9.8||p.y<6.72||p.y>16.24)return edge;
+ for(int i=0;i<6;i++){
+  vec4 segment=forge_path[i];
+  vec2 span=segment.zw-segment.xy;
+  float u=clamp(dot(p-segment.xy,span)/max(.001,dot(span,span)),0.0,1.0);
+  edge=min(edge,length(p-segment.xy-span*u)-forge_path_half);
+ }
+ edge=min(edge,(length((p-forge_apron.xy)/forge_apron.zw)-1.0)*forge_apron.z);
  return edge;
 }
 vec4 meadow_field(vec3 p){return texture(painter_field,p.xz*.043+vec2(.17,.29));}
@@ -208,7 +219,7 @@ vec3 meadow_color(vec3 p){
   if(any(lessThan(p.xz,bounds.xy))||any(greaterThan(p.xz,bounds.zw)))continue;
   float soil_grit=meadow_noise(p.xz*34.);
   float spill=0.0;
-  for(int i=0;i<6;i++)spill=max(spill,turned_soil(p.xz,section*6+i,soil_grit));
+  for(int i=0;i<6 && section*6+i<cultivated_count;i++)spill=max(spill,turned_soil(p.xz,section*6+i,soil_grit));
   ground=mix(ground,vec3(.234,.156,.088)*(.93+soil_grit*.10),spill*.78);
  }
  // Exposed alpine stone is painted into the actual raised terrain. This

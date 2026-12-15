@@ -69,7 +69,7 @@ func open_transfer(id: int) -> void:
  if quote<=0:return
  hud.close_modals();kind="transfer";animal_id=id
  title.text="让篮球鸡加入球队？"
- note.text="%s 将离开牧场，搭皮卡前往球队。当前转会费 %d 金币，9 秒后到账。体育头条当日为高价招募，其他日期按普通转会价。确认后不能撤回。"%[a["name"],quote]
+ note.text="%s 将乘%s前往球队。转会费 %d 金币，扣除油费后净收 %d 金币，%.1f 秒后到账。确认后不能撤回。"%[a["name"],Farm.pickup.vehicle()["name"],quote,Farm.pickup.net(quote,1),Farm.pickup.seconds()]
  name_edit.hide();accept_button.text="确认转会";dialog.show();hud.present_panel(dialog);hud._modal_backdrop.show()
 
 func close() -> void:

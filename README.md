@@ -12,6 +12,53 @@
 
 首次导入完成后，也可以双击「启动桌面农场.cmd」运行。Godot 按 F5 前会保存已打开的脚本。编辑使用单空格缩进的脚本时，可在「编辑器设置」中启用「高级设置」，再到「文本编辑器 → 行为 → 文件」关闭「保存时转换缩进」，以保留原有缩进。
 
+## 从开荒到扩建
+
+新农场从帆布营地、三畦菜田和少量物资起步。收下成熟胡萝卜，按 **B** 打开 **开荒手账**，把一份胡萝卜交给邻居换建材。首次盖农舍时，先在手账备料，再到小屋前的木托盘按 **E**。观景模式也可以点托盘。
+
+首只母鸡会分两次备蛋。用两份自种番茄和两枚鸡蛋做番茄炒蛋，在信箱的月亮信里用单车送出，按运单结算。随后可以扩菜田、建仓库或添运货车。溪谷复兴的农产单给水渠图纸，料理和蜂蜜单给风车图纸。
+
+靠近落枝堆或石脉按 **E**，再把握绿色落点按 **E** 或左键。附近的材料需要三次动作，林缘粗木和溪岸石脉需要四次，产量也更高。精准一次多收一份，采完后各采集点独立恢复。木料可用于建房或给火炉添燃料，施工越到后期工钱越高。开荒手账可以定位当前有材料的地点。 [采料实机](docs/screenshots/material_gathering.jpg) · [Stardew Valley](https://store.steampowered.com/app/413150/Stardew_Valley/) · [My Time at Sandrock](https://store.steampowered.com/app/1084600/My_Time_at_Sandrock/)
+
+| 工地 | 一级建成 | 二级扩建 | 三级设施 |
+| --- | --- | --- | --- |
+| 农舍 | 木屋开放鸡舍、仓库和厨房工地 | 添门廊，后续工程缩短 20% | 带窗工作厢，后续工程缩短 30% |
+| 菜田 | 三畦扩到六畦 | 双渠灌溉十二畦，每闸管六畦 | 蓄水塔联通双渠，开一道闸即可补水十二畦 |
+| 鸡舍 | 迎来第一只母鸡，最多住四只 | 加集蛋柜和通风屋脊，容量增至八只 | 保温育雏厢，鸡蛋可在 4 分 30 秒孵化 |
+| 仓库 | 预留八份货物，开放实验台和买车 | 装卸雨棚，预留二十四份，批量出货加价 10% | 分拣厢，预留四十份，批量出货加价 15% |
+| 畜棚 | 搭起避雨棚，开放牲畜领养 | 粮台集中添料，各棚扩到标准容量 | 连槽饮水系统，集中补水并减缓饥渴 |
+| 厨房 | 开放六类厨具和手动作菜 | 添砖砌烟囱和出餐台，开放两份料理的委托 | 备餐厢，开放四份三星料理的晚宴委托，收尾缩短 30% |
+| 风车 | 两份小麦磨成两份面粉 | 添建侧棚，一批出三份面粉 | 新增粮塔，一批出四份面粉，谷物生长加快 35% |
+
+施工期间可以继续种植和交货，工地会依次出现地基、木架和屋顶。建好的设施可在手账点 **看设备** 定位，走近按 **E** 或在观景中点击模型使用。装货台的预留箱独立于散卖库存，取回后可以交单或烹饪。已有存档保留设施、耕地和已取得的复兴收益，也可以用 **切换到开荒档** 体验独立的新农场。
+
+**查看升级路线。** 按 **B** 打开开荒手账，选工地后点「升级路线」并切换目标等级，可以查看前置工程、预计成本、库存缺口和图纸入口。预览不会扣款或开工。[本轮设计与验证记录](docs/experiments/homestead-growth-avatar-review-2026-12-15.md)
+
+### 走过第一座小桥
+
+从三畦起步，先把菜田扩到六畦。完成溪谷复兴第一章，拿到图纸后再接通双渠，十二畦就都能种了。走过东门的木桥，花 **150 金币** 清整扩建田。接下来试着收获两种不同的三星以上作物，共六畦，解锁育种试验田。再跟着复兴任务和元素种植目标开出露水田与向阳田，最多可种 **36 畦**。
+
+按 **F9** 预览搬迁时，留意门廊和附属厢占用的空间。仓库移走后，地基、规划台、装货台和碰撞范围都会跟着移动，原址留出的空地可以继续规划。
+
+[三级农舍与工作厢](docs/screenshots/growth_porch.jpg) · [联渠与东门木桥](docs/screenshots/canal_crossing.jpg)
+
+开荒与村庄复兴的节奏参考了 [Fields of Mistria](https://store.steampowered.com/app/2142790/Fields_of_Mistria/)。建筑造型参考 [Quaternius 农场建筑包](https://quaternius.com/packs/farmbuildings)（CC0），本次沿用项目内的程序化模型。
+
+### 运货车库
+
+点击农场停放的车或走近按 **E**，也可以从经营手账打开车库。购置下一档会保留已解锁的车，发货前可以切换。
+
+| 车型 | 载量 | 送达时间 | 满载油费 |
+| --- | ---: | ---: | ---: |
+| 载货单车 | 8 份 | 14 秒 | 0 金币 |
+| 箱斗三轮车 | 14 份 | 10.8 秒 | 6 金币 |
+| 溪谷皮卡 | 22–40 份 | 8.6–5.9 秒 | 9–15 金币 |
+| 长箱货车 | 52 份 | 12.5 秒 | 21 金币 |
+
+加油按车型和装货量计费，从该趟货款扣除。小订单适合骑单车，大宗订单可以为载量付油费。皮卡可以分别改装动力和车斗。换漆后，农场里的车和车库预览会同步变化。旧存档已购皮卡、改装、涂装和在途运单均可接续。 [车库实机](docs/screenshots/pickup_garage.jpg) · [Farm Together 2 车库与燃料更新](https://store.steampowered.com/news/posts/?enddate=1709902852&feed=steam_community_announcements)
+
+新开荒档的底栏 **加水** 会补满水槽，再浇最干的一畦。其他菜可以走近单独浇水，双渠建好后也可以分两次给全田补水。联渠完工后可从任一水闸给全田补水。 [三级联渠实机](docs/screenshots/connected_canal.jpg)
+
 ## 主线《月亮饿了》
 
 在「经营手账 → 主线记录」切换《月亮饿了》与「溪谷复兴」。每章都可查看解锁条件、完成条件和奖励。月亮来信和扩建田也有直接入口。
@@ -39,54 +86,75 @@
 | 外围牧场 | 从「经营手账 → 牧场开发」查看仓后牧场、南原牧场和东坡牧场，也可步行到告示牌按 E。整备后可以从主牧场迁入对应的山羊、奶牛或绵羊，每座可住两只，使用共用补给。 | |
 | 建筑搬迁 | 从「经营手账 → 移动建筑」或按 **F9** 进入。蓝色蓝图可放置，红色表示冲突。搬迁会保存建筑与其中的作物、动物、设施和已摆放的装饰。原菜园南北区共用围栏，整体搬迁。 | |
 | 牧场与养蜂 | 给动物添粮加水、摸摸增进亲密、从蛋窝和动物处收取产品。可以开关围栏门、骑乘部分动物、照料幼崽并收集异色。仓库前两座蜂箱成熟后可分别采蜜。 | [异色动物](docs/screenshots/rare_coat.jpg) · [蜂箱](docs/screenshots/apiary.jpg) |
-| 家常料理与探索 | 33 道菜谱。直接点选台面上的七件三维厨具，自定食材比例、入锅顺序和调味时机。煎、蒸或炸同一份溪鱼，可以发现三道不同的菜。食材星级与操作成绩共同影响成品品质。 | [选厨具](docs/screenshots/kitchen_tools.jpg) · [拖动下料](docs/screenshots/kitchen_drag.jpg) · [装盘](docs/screenshots/service_pan.jpg) |
-| 钓鱼、划船与收集 | 溪流、池塘和湖泊共 8 种鱼。可以从码头划船到湖心，挑战只在湖里出现的银瀑鳟和夜潮鲤。以左键控张力，用反方向键化解冲刺，择机抬竿或放线。钓鱼经验、鱼竿和饵料会影响手感与鱼获。 | [收线搏鱼](docs/screenshots/fishing.jpg) · [湖泊图鉴](docs/screenshots/fish_book.jpg) |
-| 铸剑工坊 | 在全景点击铜锤工坊，或走到铁砧前按 E。落锤会迸出火星与金属回响。风箱和翻面控制火候，三档淬火可以侧重韧性、卸力或锋利。巨型作物可以锻成锤、枪和匕首，强化后会演变出双锋、环刃和双锤头。 | [工坊入口](docs/screenshots/forge_exterior.jpg) · [落锤](docs/screenshots/forge_sparks.jpg) · [水槽淬火](docs/screenshots/forge_quench_profiles.jpg) |
+| 家常料理与探索 | 37 道菜谱，六类带标识的三维厨具对应十种做法。自定食材比例、入锅顺序与调味时机。整蛋敲开后能看到蛋白和蛋黄。食材星级与实际操作成绩共同影响成品品质。 | [选厨具](docs/screenshots/kitchen_tools.jpg) · [拖动下料](docs/screenshots/kitchen_drag.jpg) · [自由摆盘](docs/screenshots/service_free_stack.jpg) |
+| 钓鱼、划船与收集 | 溪流、池塘和湖泊共 16 种鱼。按 E 查看落点、剩余鱼群和常见鱼讯，自选浮钓、沉底或拟饵。可以从码头划船到湖心寻找湖泊限定鱼。留鱼按鱼种、体长和星级计价，放流同样记入图鉴。 | [选点配饵](docs/screenshots/fishing_tackle.jpg) · [收线搏鱼](docs/screenshots/fishing.jpg) · [鱼类图鉴](docs/screenshots/fish_book.jpg) |
+| 铸剑工坊 | 在全景点击铜锤工坊，或走到铁砧前按 E。低头看坯料，墙上的刻板会更新估价和评级。落锤会迸出火星与金属回响。风箱和翻面控制火候，三档淬火可以侧重韧性、卸力或锋利。巨型作物可以锻成锤、枪和匕首，强化后会演变出双锋、环刃和双锤头。 | [墙上刻板与铁砧](docs/screenshots/forge_workbench.jpg) · [火炉](docs/screenshots/forge_first_person.jpg) · [水桶淬火](docs/screenshots/forge_quench_first_person.jpg) |
 | 实验台 | 从仓库实验台进入。教学引导把样品移到设备槽、托盘和检测槽，读出成分与体积，再按要求操作研磨、萃取、加热、过滤、蒸发等装置。成品可用于钓鱼、种植和繁育，主线另外有一份守护者样本。 | [常规实验台](docs/screenshots/lab.jpg) · [主线分流](docs/screenshots/06_moon_sample.jpg) |
 | 行情与报纸 | 分类查看商品买卖报价和 7、21、60 天走势。每日有小幅波动，报纸事件会进一步影响对应品类。结合仓库决定买入、存货、装车出售，价格随订单锁定并在送达后结算。 | [分类行情](docs/screenshots/market.jpg) · [每日晨报](docs/screenshots/newspaper.jpg) |
 | 邻里订单与料理委托 | 牧场小日记提供普通、精品和收藏订单。信箱另有带需求和时效的料理委托，接单时可核对奖励，装车后等送达。 | [料理委托](docs/screenshots/commission.jpg) |
-| 溪谷复兴与丰收祭 | 用作物、料理、蜂蜜完成三步复兴，解锁更长的浇水湿润时间、风车缩短烹饪时间和丰收祭。每日可按偏好与料理品质争取名次。照料与交单累积牧场经验，解锁庭院装饰。 | [溪谷复兴](docs/screenshots/valley.jpg) |
+| 溪谷复兴与丰收祭 | 用作物、料理和蜂蜜交单，取得水渠与风车的图纸和建材。设施建成后开始提供对应收益。丰收祭每日可按偏好和料理品质争取名次。 | [溪谷复兴](docs/screenshots/valley.jpg) |
 | 林间探索与桌面模式 | 从农场走过果园、林道、小溪和码头。日夜与天气改变光线、水面和雨景，观景模式可以移动镜头；切换桌面模式可以把牧场放在桌面一角。 | [开场菜单](docs/screenshots/prologue.jpg) · [码头](docs/screenshots/harbor.jpg) |
 
-![溪流甩竿后，观察右侧张力和收线进度](docs/screenshots/fishing.jpg)
+![搏鱼时，观察右侧张力、鱼的体力和收线进度](docs/screenshots/fishing.jpg)
+
+### 钓鱼与渔具
+
+- **看水选点。** 在溪边、池塘栈板或离港的船上按 E，选择岸草、水心或深槽。长按 **E** 或抛竿按钮蓄力，松开时按力度和竿距改变真实落点。轻落会更快等到鱼口，落到岸上可以重新抛。留鱼扣减当地鱼群，次日恢复。 [抛竿实机](docs/screenshots/fishing_tackle.jpg)
+- **找鱼群。** 看水面上连续扩散的三圈波纹。鱼群位置按游戏内的日期和四小时时段选定，抛竿期间保持不变。准确度达到 70% 且命中鱼群时，等鱼时间缩短 28%。钓法和水域也匹配时，二星及以上鱼种的相对抽取权重变为 1.85 倍。 [瞄准水纹](docs/screenshots/fishing_school.jpg)
+- **按目标配装备。** 岸草浮钓适合谷香团，深槽沉底可以带蚯蚓或发酵谷糟，拟饵可以用可重复使用的铜叶亮片。渔具商人按钓鱼等级开放 6 款鱼竿，竿距、耐磨、控线宽容度和擅长钓法各有差异。厨房可制作谷香团、果蜜饵和发酵谷糟。
+- **搏鱼后留鱼。** 绿色张力带中能收线并消耗鱼的体力。线松久了，鱼会恢复体力并可能冲刺。冲刺时往反方向拉，线绷紧时按 R 放线，合适时用空格提竿。鱼累了且收线完成，就能拉上来称重、留鱼或放流。 [水面搏鱼](docs/screenshots/fishing.jpg)
+- **每日护溪。** 结算时点「放回水中」。同一天放流两种不同的鱼，可获得木料和石料各 2 份，每天一次。重复鱼种不会重复计数，放流也会记入鱼类图鉴。 [放流结算](docs/screenshots/release_survey.jpg)
+
+落点和鱼种习性参考可自由探索水域与分钓法装备的设计。销售所得可以购置渔具，逐步解锁更远落点。 [Call of the Wild: The Angler](https://store.steampowered.com/app/1408610/Call_of_the_Wild_The_Angler/) · [Fishing Planet](https://store.steampowered.com/app/380600/Fishing_Planet/) · [DREDGE](https://store.steampowered.com/app/1562430/DREDGE/)
 
 ## 手作厨房
 
-在「自由下锅」直接点一排模型中的厨具，悬停可查看操作方法。选择食材和份量后进入三维操作台，逐件把食材从砧板拖到锅内，也可以点「全部下料」。预热、下料、开盖、翻面和调味的时机由你控制。熟度超过约三分之一后再补食材，出品会计入后下食材的熟度损失。
+在「自由下锅」直接点平底锅、炒锅、炖锅、蒸笼、烤箱或调理碗。厨具下方有名称和图标，选中后再挑铁板、油炸、砂锅炖煮、研磨等做法。选择食材和份量后进入三维操作台，左边拖放食材，右边调火、调味和看熟度。预热、下料、开盖、翻面和调味的时机由你控制。熟度超过约三分之一后再补食材，出品会计入后下食材的熟度损失。
 
-揭盖或打开炉门后才能继续投料，炸篮需要先提起。点调料瓶撒料，拖动炉火调整温度。烤盘跟着开门滑出，炸篮和食材一起升降。台面交互借鉴了公开资料中《Cooking Simulator》的自由取用工具，以及《Chef Life》的专用工位。 [Cooking Simulator](https://store.steampowered.com/app/641320/Cooking_Simulator/) · [Chef Life](https://www.nacongaming.com/en-US/chef-life)
+揭盖或打开炉门后才能继续投料，炸篮需要先提起。点调料瓶撒料，拖动炉火调整温度。煎锅、煎板和炒锅里的油会随倒入的份数铺开，油热下料才会听到明显的滋啦声。食材按入锅时机上色和软化，炒锅翻动时，各块食材会分别抛起并落回锅中。参考了《Cooking Simulator》的切、倒、翻反馈，以及《Chef Life》从备菜到自由摆盘的做法。 [Cooking Simulator](https://store.steampowered.com/app/641320/Cooking_Simulator/) · [Chef Life](https://store.steampowered.com/app/1122340/Chef_Life_A_Restaurant_Simulator/)
+
+鸡蛋和鸭蛋整颗上砧板，下锅时蛋壳分开，蛋白摊开并随火候从透亮变为凝固。用锅铲翻拌时，蛋黄和蛋白会散开，受热凝成小块。盛盘时延续出锅时的形态。
 
 | 做法 | 厨具和餐具 | 操作 | 实机 |
 | --- | --- | --- | --- |
 | 蒸 | 竹蒸笼 → 竹蒸屉 | 补水上屉、盖上蒸熟、揭盖出锅 | [蒸笼](docs/screenshots/kitchen_steam.jpg) · [竹屉](docs/screenshots/service_steam.jpg) |
 | 煎 | 铸铁平底锅 → 椭圆煎盘 | 热锅下料，分别照看两面的熟度和煎痕 | [平底锅](docs/screenshots/kitchen_pan.jpg) · [煎盘](docs/screenshots/service_pan.jpg) |
+| 铁板 | 铸铁煎板 → 铸铁方盘 | 热板摊开后翻面，用玉米、石磨面粉和鸡蛋制作铁板玉米饼 | [厨具架](docs/screenshots/kitchen_tools.jpg) |
 | 烤 | 砖炉烤箱 → 方形烤盘 | 合门预热、入炉复关、看上色出炉 | [烤箱](docs/screenshots/kitchen_oven.jpg) · [烤盘](docs/screenshots/service_oven.jpg) |
 | 煮 | 双耳汤锅 → 深口汤碗 | 保持轻沸，间歇搅动并补汤 | [汤锅](docs/screenshots/kitchen_pot.jpg) · [汤碗](docs/screenshots/service_pot.jpg) |
+| 炖 | 陶制砂锅 → 釉陶汤钵 | 利用砂锅的蓄热慢炖番茄和牛肉，间歇搅动并补汤 | [砂锅菜摆盘](docs/screenshots/service_free_stack.jpg) |
 | 炸 | 提篮炸锅 → 衬纸炸篮 | 热油下篮，金黄后提篮并等沥油 | [提篮](docs/screenshots/kitchen_fry_drain.jpg) · [炸篮](docs/screenshots/service_fry.jpg) |
 | 炒 | 圆底炒锅 → 浅口炒菜盘 | 热锅下料，沿锅面划动或点锅铲翻炒 | [炒锅](docs/screenshots/kitchen_wok.jpg) · [菜盘](docs/screenshots/service_wok.jpg) |
 | 拌 | 搅拌碗 → 手作餐碗 | 放入配菜或奶昔食材，沿碗边划动让食材拌匀 | [搅拌碗](docs/screenshots/kitchen_mix.jpg) · [餐碗](docs/screenshots/service_mix.jpg) |
+| 捣 | 研磨石臼 → 砂岩浅碗 | 点动石杵，把草莓和蜂蜜捣成蜜莓蓉 | [厨具架](docs/screenshots/kitchen_tools.jpg) |
 
 切配、火候、熟度、手法、调味、摆盘分别给分，权重依次为 12%、18%、24%、16%、20%、10%。系统按实际参与的工序折算总分。盐、黑胡椒、蒜末、生抽、米醋等按份加入，过量会扣分，油和葱花还看下料时机。成品星级综合原料与操作。自由试做配法不对，或熟度和成绩未达标时，会得到像素大杂烩。 [评分明细](docs/screenshots/kitchen_grade.jpg)
 
-把菜拖进对应器皿，可用滚轮旋转，按回车确认摆盘。确认出品后短暂收尾，首次完成时弹出菜品图和星级。已收录的菜谱达到熟练度 100 后可自动烹饪。 [黑椒煎牛排](docs/screenshots/kitchen_steak_discovery.jpg) · [月牙蜜派](docs/screenshots/07_moon_pie_plate.jpg)
+切配时在完整食材上按住左键划线，松开后沿这条线分开模型并露出新断面。分开的块可用右键拖动，也可以从其他角度再切。右上可换食材，点「切配完成」进入下一步。
+
+摆盘可直接使用刚切下的不同形状。拖到盘内可以叠放，也可以把已放的食物拖回备菜板。滚轮旋转，**Shift + 滚轮** 翻转，右键取消本次移动。摆盘分按主要食材是否齐全结算，同一种食材可以只选喜欢的几块。按 **回车** 确认后，镜头拉近成品再展示评分。首次发现会弹出菜品图和星级，菜谱熟练度达到 100 后可自动烹饪。 [成品近景与评分](docs/screenshots/kitchen_closeup_score.jpg)
 
 ## 工坊锻造
 
-从「经营手账」选「铸剑工坊」定位。全景点击带铜锤标志的建筑即可进入，实地模式走到铁砧前按 **E**。帧率上限在农场「设置 → 画面与声音」统一选择，30、60、120 FPS 档在工坊同样生效。
+从「经营手账」选「铸剑工坊」定位。全景点击带铜锤标志的建筑即可进入。实地模式从菜园南侧沿土路走上宽坡道，可先在木门廊转身，绕到两侧的备料台、柴架和工具台，也可以沿中间石铺道走到铁砧前按 **E**。角色走进室内时会切换到屋顶剖视，走出后恢复完整外观。 [工坊外观](docs/screenshots/forge_exterior.jpg) · [室内走动](docs/screenshots/forge_walkaround.jpg)
 
-点按铁砧落锤，长按连续锤击。稳铸蓄力 1 点，暴击蓄力 2 点，积满 12 点后的下一锤开启 2.9 秒的「虹纹狂热」。平常每锤间隔至少 0.4 秒，狂热期间至少 0.25 秒，碎裂概率为零。虹纹会流过刃、锤头和柄，狂热结束后重新按下可继续。 [虹纹狂热实机](docs/screenshots/forge_frenzy.jpg)
+木石工坊使用主屋顶、门廊斜顶和贯通炉灶的烟囱，结构参考了开放式铁匠铺。帧率上限在农场「设置 → 画面与声音」统一选择，30、60、120 FPS 档在工坊同样生效。 [开放式铁匠铺参考](https://tevy.dev/models/blacksmith-forge)
 
-拖坯料进 **火炉** 后，按住 **空格** 或「风箱」升温。按 **Q** 会把坯料带出炉口翻面，再送回炉内。让两根指针同时稳定在绿色温度带 60–78，均热达到 100% 后按 **E** 取回。坯料会随升温发红和发亮，过热或温差过大都会增加脆化。 [火炉翻面](docs/screenshots/forge_solid_reverse.jpg)
+常规坯料新增胡萝卜刺剑、卷心菜叶剑、星灯莓弧剑和石磨面粉双叉剑。每种各消耗一份对应的农场原料及金币，拥有独立的刃形、剑柄和进阶名称。巨型作物也可用于改造武器形态。 [云麦并锋 +20](docs/screenshots/forge_farm_blade.jpg)
 
-坯料入水后开始计时，按 **空格** 取回。三种效果持续接下来两锤，反复淬同一锤之前的坯料会减少卸力效果。左侧概率板会按当前火候、应力和淬火效果预报下一锤。 [水槽淬火](docs/screenshots/forge_quench_profiles.jpg)
+工位左侧可筛选剑、长枪、盾牌和锤。穗杆长枪用玉米，青垛盾用卷心菜，磨石锤用石磨面粉。强化和评级越高，成品经验越多。出售价格随强化增加并逐步放缓，当天多次出售同类武器会降低采购报价。点「收工结算」可以选择直售、交付公会或次日拍卖。拍卖需付挂牌费，成交另扣 6%。
 
-| 淬火 | 浸泡时间 | 效果 |
-| --- | --- | --- |
-| 柔韧 | 0.42–0.69 秒 | 降低碎裂率和应力增长，幸存时韧性额外 +3 |
-| 均衡 | 0.69–1.02 秒 | 本次最大卸力，幸存时锋利、韧性、元素共鸣各额外 +1 |
-| 硬锋 | 1.02–1.29 秒 | 锋利额外 +4，暴击概率提高 4 个百分点，坯料更脆 |
+右上角「工匠公会」可接委托或报名试铸。报名后立刻开始计时，三阶分别限时 78、69、62 秒。考核要求新铸指定的武器，并逐级提高强化与评级要求。中、高阶还要求有效淬火。 [工匠公会实机](docs/screenshots/forge_guild.jpg)
 
-每次锻打幸存强化 +1，等级可以继续增长。+3、+7、+10 后每升 5 级仍有异变，在 +20、+25、+35、+50 会额外改变轮廓。高强化和异变会共同放大估价。普通成品强化到 +3 就可按当时估价出售。
+从 +3 起，合格的落锤有小概率点亮虹纹。每次持续约 1.9–3.6 秒，工位顶部显示彩色倒计时。倒计时亮起时可快速点按，应力暂时冻结，碎裂率降为 0%，仍可能出现损伤。时间一到，未落下的连击取消，下一锤恢复常规风险。 [虹纹倒计时](docs/screenshots/rainbow_window.jpg) · [ForgeTax](https://store.steampowered.com/app/5245810/ForgeTax/)
+
+进入工位后从站立第一视角低头看武器。正面墙上的铜边刻板显示武器名、强化等级和估价，成品还会显示当前直售价和锻造经验。需要查看属性和补给时，点左侧的「坯料与补给」。坯料放稳在铁砧后，底边才显示下一锤的四种结果概率。 [估价刻板与铁砧](docs/screenshots/forge_workbench.jpg)
+
+把坯料向左拖入炉膛，接近有效落点时炉火会亮起。常规坯料每次回炉消耗一份木料。按住 **空格** 鼓风，按 **Q** 翻面，观察金属由暗红向橙黄再到亮白变化，按 **E** 取回。 [第一视角炉前](docs/screenshots/forge_first_person.jpg)
+
+把热坯向右拖入水桶，接近水面时桶缘会发亮。观察蒸汽、波纹和金属表面颜色，按 **E** 或 **空格** 提起。入水时机影响随后的锻打，有效淬火还可能留下湖蓝、虹砂或金棱纹路。 [第一视角淬火](docs/screenshots/forge_quench_first_person.jpg)
+
+每次锻打幸存强化 +1。+3、+7、+10 后每升 5 级仍有异变，在 +20、+25、+35、+50 会额外改变轮廓。普通成品强化到 +3 就可按当天采购价出售。
 
 按当前强化等级计算基础碎裂率。+0 到 +3 的基础碎裂率为 0%，+12 为 5%，+25 为 16%，+50 为 32%。火候、应力、脆化、料理和淬火会影响现场显示的概率。铁锤根据坯料实际表面落点，火花从接触处迸出。 [落锤实机](docs/screenshots/forge_sparks.jpg)
 
@@ -103,13 +171,14 @@
 
 | 场景 | 操作 |
 | --- | --- |
-| 牧场 | **WASD** 移动，镜头平滑跟随位置并保持当前朝向。**Shift** 奔跑，**空格** 跳跃，**E** 就近交互。**P** 暂停或继续。观景时也可用 **空格** 暂停或继续。 |
-| 镜头 | 滚轮缩放，右键拖拽转向，观景时中键拖拽平移。**F7** 切换实地与观景，**F8** 切换桌面模式，**F11** 切换全屏，**Tab** 切换 HUD。 |
+| 牧场 | **WASD** 移动，镜头平滑跟随位置并保持当前朝向。起步和刹停有过渡，步幅跟随实际移动距离变化。**Shift** 奔跑，**空格** 跳跃，**E** 就近交互。**P** 暂停或继续。观景时也可用 **空格** 暂停或继续。 |
+| 镜头 | 滚轮缩放，右键拖拽转向，观景时中键拖拽平移。**F7** 切换实地与观景，**F8** 切换桌面模式，**F11** 切换全屏，**Tab** 切换 HUD。按 **V** 进入静赏，保留时刻、天气和补给提醒，**V** 或 **Esc** 返回；静赏不改变农场运行速度。[沉浸感设计与验收](docs/experiments/meadow-immersion-review-2026-12-15.md) |
 | 建筑搬迁 | **长按左键**拖到目标处，松手放置。也可点选建筑，用 **WASD** 每次移动半米，按 **Enter** 放置。**Esc** 取消预览或退出。在红色位置放置会回到原位。 |
 | 远征 | **WASD** 移动，**WASD + Shift** 闪避，**左键 / 空格** 攻击，**E** 收印、读碑或稳定供餐回路。**Esc** 离开。 |
 | 铸剑 | 全景点铜锤工坊，实地到铁砧前按 **E**。**左键** 点按或长按锤击，拖坯料回炉或淬火。回炉时按住 **空格** 鼓风，**Q** 翻面，**E** 取回。淬火时按 **空格** 取回，**Esc** 返回农场。 |
-| 手作料理 | 鼠标点厨具模型，拖食材入锅、点调料瓶撒料、拖炉火控温。按厨具提示操作，拖动食材装盘，滚轮旋转，**回车** 确认摆盘。 |
-| 钓鱼 | 到钓点按 **E**，咬钩时按左键；收线时按住或松开左键维持张力。**Q** 逗饵，**空格** 抬竿，**R** 放线，鱼跑线时用反方向扳回。 |
+| 手作料理 | **左键拖动划切**，点厨具模型，拖食材入锅，点调料瓶，拖炉火控温。装盘时可滚轮转向、**Shift + 滚轮** 翻转、右键取消移动。**回车** 看成品和评分。 |
+| 采料 | 到落枝堆或石脉旁按 **E**，游标进绿区时按 **E** 或左键挥工具。 |
+| 钓鱼 | 到钓点按 **E** 选落点与钓法，再长按 **E** 蓄力、松开抛竿。咬钩时按左键，随后按住或松开左键控张力。**Q** 逗饵，**空格** 抬竿，**R** 放线。鱼挣扎时按反方向键。 |
 | 划船 | 码头旁按 **E** 上船，**WASD** 划船，湖中按 **E** 抛竿，**F** 回港。 |
 
 ## 本地动物素材
@@ -137,5 +206,22 @@
 
 ## 厨具和锻造音效素材
 
-- 厨房的平底锅、汤锅、搅拌碗、刀和餐盘来自 Kay Lousberg 的 KayKit Restaurant Bits 1.0，采用 CC0。项目把模型转为 GLB，并让厨具共用一张原贴图。 [源文件](https://github.com/KayKit-Game-Assets/KayKit-Restaurant-Bits-1.0/tree/153c8a7535b48237854cb54ff6890679f8c574d1/addons/kaykit_restaurant_bits/Assets/gltf) · [许可](https://github.com/KayKit-Game-Assets/KayKit-Restaurant-Bits-1.0/blob/153c8a7535b48237854cb54ff6890679f8c574d1/LICENSE.txt)
+- 厨房的平底锅、汤锅、砂锅、搅拌碗、刀和餐盘采用 Kay Lousberg 的 KayKit Restaurant Bits 1.0 模型，许可证为 CC0。项目把模型转为 GLB，并让厨具共用一张原贴图。 [源文件](https://github.com/KayKit-Game-Assets/KayKit-Restaurant-Bits-1.0/tree/153c8a7535b48237854cb54ff6890679f8c574d1/addons/kaykit_restaurant_bits/Assets/gltf) · [许可](https://github.com/KayKit-Game-Assets/KayKit-Restaurant-Bits-1.0/blob/153c8a7535b48237854cb54ff6890679f8c574d1/LICENSE.txt)
+- 厨房的整颗鸡蛋和鸭蛋以 Kenney 的 Egg 模型为基础，采用 CC0。蛋壳裂面、蛋白、蛋黄和受热后的小块由游戏生成，煎蛋蛋白轮廓参考 Quaternius 的 CC0 模型。 [整蛋与许可](https://poly.pizza/m/7AertTbq90) · [煎蛋参考](https://poly.pizza/m/NVrB2yd66v)
+- 台式铁板保留了 3DAssets.dev 原模型的台面、油槽和控制件，并转成 Godot 可导入的网格。石臼使用 Pixor 的臼体与可移动石杵。两个来源均采用 CC0。 [铁板](https://3dassets.dev/assets/restaurant-kitchen-and-dining-flat-top-griddle-31d78603) · [石臼与石杵](https://pixor.art/library/lab/mortar-pestle/)
+- 新剑的握柄和护手比例参考了 Quaternius 的武器模型，刃形随强化变化，由游戏生成。 [Modular Weapons Pack](https://quaternius.com/packs/medievalweapons.html)
 - 两条金属回响混入了 rubberduck 发布的 `hammer_02`、`hammer_03`、`metal_hit_02` 和 `metal_hit_05` 样本。源样本采用 CC0。 [OpenGameArt 音效包](https://opengameart.org/content/100-cc0-metal-and-wood-sfx)
+- 油锅的滋啦声使用 magnuswaker 的 CC0 录音，按入锅食材和温度调节音量。新盾、锤和长枪借鉴免费模型的轮廓，强化模型由游戏实时生成。 [Sizzler](https://freesound.org/people/magnuswaker/sounds/540080/) · [Quaternius](https://quaternius.com/packs/medievalweapons.html) · [Mint 中世纪模型参考](https://mint.gg/free-3d-models/category/medieval-fantasy)
+
+## 扩建设施的素材
+
+- 磨坊、粮台和仓库所用的粮袋来自 Innerscene，采用 CC0。仓库的托箱复用项目已有木箱。 [粮袋原始模型和许可](https://www.innerscene.com/tools/library/3d-parts/low-poly-farm-feed-sack-d24b1254)
+- 联渠蓄水塔和风车粮塔采用 Quaternius 发布的 CC0 模型，并按游戏地形调整尺度与基座。皮卡复用项目的原车型，追加车漆和可见的改装件。 [Water Tank](https://poly.pizza/m/XVB8vUbnZb) · [Silo House](https://poly.pizza/m/ZgstejsAcN)
+- 采集斧来自 Quaternius，矿镐来自 CreativeTrio，均采用 CC0，并按角色握点调整尺寸。铁剑使用 Quaternius 模型的护手与缠柄，盾坯使用其盾面网格。 [斧](https://poly.pizza/m/W0UYZPYSXf) · [镐](https://poly.pizza/m/cJp88qPPLc) · [剑](https://poly.pizza/m/9lLmH8Et4K) · [盾](https://poly.pizza/m/srN1KGAO7f)
+- 长箱货车取自 Kenney 的 CC0 Car Kit，并把原调色贴图打入 GLB。单车和三轮按货台、转向柱、车架与轮组分别建模。 [Kenney Car Kit](https://kenney.nl/assets/car-kit) · [货运单车参考](https://tevy.dev/models/cargo-bicycle)
+
+## 钓鱼素材
+
+- 鱼获的 GLB 网格和游动、离水动作来自 Quaternius 的 CC0 模型。项目按鱼种调整配色、轮廓比例与尺寸，图鉴使用这些游戏内模型渲染。 [Tetra](https://poly.pizza/m/l6AhogdZHe) · [Goldfish](https://poly.pizza/m/qS6CgsWFAh) · [Koi](https://poly.pizza/m/qyGtRmhgzl) · [Armored Catfish](https://poly.pizza/m/mtd9QK5yCe) · [Flower Horn](https://poly.pizza/m/ExfO0SGWmf) · [Betta](https://poly.pizza/m/Vg8IlYjdZi) · [Piranha](https://poly.pizza/m/F7bCnF1BFf)
+- 拟饵使用 Quaternius 的 CC0 模型，铜叶亮片使用单独配色。鱼竿的导环和轮座参考同一作者的素材，竿身分节、弯曲和鱼线连接由角色动画驱动。 [拟饵](https://poly.pizza/m/3PCaOuRgtU) · [鱼竿参考](https://poly.pizza/m/0YAR0Lg58p)
+- 磨坊的料斗、上下磨盘和出粉槽参考 Mount Vernon 的磨坊实物资料，模型尺寸按溪谷地形和交互点适配。 [磨坊实物资料](https://www.mountvernon.org/education/wheat-farming-at-mount-vernon/focus-question-3)

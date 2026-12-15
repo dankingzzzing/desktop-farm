@@ -73,6 +73,7 @@ func run() -> void:
   push_error("Pass --test and an empty --save-dir.")
   quit(2)
   return
+ preload("res://tests/established_farm.gd").prepare(farm)
  var old: Dictionary=farm.save_snapshot()
  old.progress_data.erase("building_offsets")
  check(farm._write_save(old,"farm.json") and farm.load_game(false),"load a save created before building positions existed")
@@ -194,4 +195,5 @@ func run() -> void:
  check(layout.displacement(OUTPOST).is_equal_approx(outpost_shift) and farm.outposts.habitat(farm.get_animal(goat_id))==OUTPOST,"the outpost and resident assignment survive a scene rebuild")
  check(game.field_control.lab_hatch.position.is_equal_approx(expected_hatch),"the warehouse hatch follows its building after reopening")
  print("BUILDING MOVES checks=",checks," failures=",failures)
+ await create_timer(.35).timeout
  quit(0 if failures==0 else 1)

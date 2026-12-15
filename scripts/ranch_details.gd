@@ -235,7 +235,8 @@ func _dry_bank(p: Vector2) -> Vector2:
 func _water_distance(p: Vector2) -> float:return minf(minf(Layout.pond_distance(p),Stream.sample(p).x),Stream.inlet_distance(p))
 
 func tick(daylight: float,time: float,delta: float=0.0) -> void:
- for node in background_dynamic:node.visible=world.background_land.visible
+ for node in background_dynamic:
+  node.visible=world.background_land.visible and (node.name!="Windmill" or Farm.construction.built("mill"))
  var residents: Node=world.get_parent().get("residents")
  if residents:
   for actor in residents.get_children():

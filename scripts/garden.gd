@@ -86,8 +86,9 @@ func _build_field_markers() -> void:
    world.model("rock_%d"%(index%3),world.ground_position(centre+Vector2(.32,-.11))-Vector3.UP*.075,.35,index*.39,brush)
 
 func _refresh_fields() -> void:
- if _shown_plots!=Farm.plots.size():
-  _shown_plots=Farm.plots.size()
+ var accessible: int=Farm.construction.field_count()+Farm.plots.size()-Layout.STARTING_PLOTS
+ if _shown_plots!=accessible:
+  _shown_plots=accessible
   world.set_cultivated_count(_shown_plots)
   for i in _soil_beds.size():
    _soil_beds[i].visible=i<_shown_plots
@@ -140,7 +141,8 @@ func _instances(path: String,points: Array,progress: float,scale_factor: float,p
     var result=_instances(path,points,progress,scale_factor,group,fixed_growth,mode)
     if mode==1:bounds=result
    return bounds
-  parts=preload("res://scripts/crop_meshes.gd").parts(crop,detail_mode==1,_growing_form)
+  var stage:=1 if progress<.50 else (2 if progress<.75 else 3)
+  parts=preload("res://scripts/crop_meshes.gd").parts(crop,detail_mode==1,_growing_form,stage)
  else:
   scene=load("res://assets/environment/"+path+".glb").instantiate();parts=_template_meshes(scene)
  var boxes: Array[AABB] = []
@@ -191,6 +193,10 @@ func care_hit(origin: Vector3,direction: Vector3) -> Dictionary:
 func refresh() -> void:
  _refresh_fields()
  for i in mini(beds.size(),Farm.plots.size()):
+  var open: bool=Farm.construction.plot_open(i)
+  _soil_beds[i].visible=world.homestead.plot_visible(i)
+  beds[i].visible=open
+  if not open:continue
   var p: Dictionary = Farm.plots[i];var crop: String = p["crop"]
   var growth: float = p["progress"]
   var weed_mask := Farm.plot_care_mask(i,"weed")

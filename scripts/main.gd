@@ -133,13 +133,8 @@ func _ready() -> void:
  action_feedback=preload("res://scripts/farm_action_feedback.gd").new();add_child(action_feedback);action_feedback.setup(self)
  Farm.farm_action.connect(action_feedback.launch)
  Farm.changed.connect(_state_changed)
- music = AudioStreamPlayer.new()
- music.stream = load("res://assets/audio/meadow.ogg")
- music.stream.loop = true
- music.volume_db = -15.0
+ music = preload("res://scripts/meadow_music.gd").new()
  add_child(music)
- music.play()
- _audio()
  _apply_quality()
  preload("res://combat/topdown_prototype/expedition_hub/farm_meal_service.gd").recover(Farm)
  _world_ready=true
@@ -148,11 +143,13 @@ func _ready() -> void:
  if _loading:_loading.queue_free()
  if creator_reload:
   if resume_desktop:toggle_desktop()
- elif not Farm.test_mode or "--intro-test" in OS.get_cmdline_user_args():
+ elif not Farm.skip_next_intro and (not Farm.test_mode or "--intro-test" in OS.get_cmdline_user_args()):
   play_prologue()
+ Farm.skip_next_intro=false
  await get_tree().process_frame
  if creator_reload:hud.show_toast("创建者数据已保存并加载。")
  elif Farm.offline_report != "":hud.show_toast(Farm.offline_report)
+ elif not Farm.construction.built("house"):hud.show_toast("从三畦小田开荒。按 B 打开建造手账。")
  elif Farm.moon_story.stage(Farm)==Farm.moon_story.Stage.LETTER:hud.show_toast("信箱里有一封月亮寄来的信。")
  elif not Farm.tasks["reward"]:hud.show_toast("欢迎回家。先添点牧草，再收下今天的小礼物吧")
 
@@ -205,6 +202,7 @@ func _show_loading() -> void:
 func _state_changed() -> void:
  _sync_animals()
  world.update_state()
+ field_control.refresh_homestead_bounds()
 
 func play_prologue():
  if intro and intro.active:return
@@ -264,8 +262,8 @@ func _sync_animals() -> void:
 func locate_forge() -> void:
  hud.close_modals()
  if field_control.active:toggle_field_mode()
- _camera_target=world.forge_workshop.global_position+Vector3.UP*.8
- _camera_size=9.5
+ _camera_target=world.forge_workshop.to_global(Vector3(0,1.10,.73))
+ _camera_size=11.9
  _camera_pitch=35.
  _camera_yaw=-68.
  _pan=Vector3.ZERO
@@ -285,6 +283,48 @@ func locate_outpost(id: String) -> void:
  _update_camera()
  hud.show_toast("点击「%s」的告示牌打开管理。"%spec.name)
 
+func locate_homestead_site(id: String) -> void:
+ var place: Vector3=world.homestead.point(id)
+ if not place.is_finite():return
+ hud.close_modals()
+ if field_control.active:toggle_field_mode()
+ _camera_target=place+Vector3.UP*.40
+ _camera_size=9.2
+ _camera_pitch=42.
+ _camera_yaw=0.
+ if id=="house":
+  _camera_target=world.ground_position(WorldScript.Layout.HOUSE+Vector2(0,.58))+world.buildings.displacement("farmhouse")+Vector3.UP*1.8
+  _camera_size=10.8
+  if Farm.construction.level("house")>=3:_camera_yaw=-32.
+ elif id=="fields" and Farm.construction.level("fields")>=2:
+  _camera_target=world.ground_position(WorldScript.Layout.FARM_RECT.get_center())+world.buildings.displacement("farm")+Vector3(.72,.44,0.)
+  _camera_size=12.2
+  _camera_yaw=-16.
+ elif id=="mill":
+  _camera_target=world.ground_position(WorldScript.Layout.MILL)+Vector3.UP*2.35
+  _camera_size=12.3
+ elif world.homestead.workstations.STATIONS.has(id):
+  _camera_target=place+Vector3.UP*.67
+  _camera_size=7.6
+  if id=="packing":_camera_yaw=-14.
+  if id=="egg_cabinet":_camera_yaw=144.
+ _pan=Vector3.ZERO
+ _camera_dirty=true
+
+func use_farm_work(id: String) -> void:
+ if Farm.paused or world.homestead.interaction(id).is_empty():return
+ var work=Farm.construction.operations
+ match id:
+  "foundation_delivery":Farm.construction.deliver_materials()
+  "sluice_north":work.irrigate("north")
+  "sluice_south":work.irrigate("south")
+  "packing":hud.buildings.open_packing()
+  "egg_cabinet":
+   if Farm.collect_nest("chicken")==0:hud.show_toast("集蛋柜暂时是空的。")
+  "feed_counter":work.refill_barns()
+  "serving":hud.town_ui.open_bulk_order()
+  "grist":work.start_mill()
+
 func toggle_field_mode() -> void:
  if not _world_ready or not is_instance_valid(field_control):return
  if intro and intro.active:return
@@ -296,7 +336,7 @@ func toggle_field_mode() -> void:
  hud.show_toast("实地操作 · WASD 移动 · 空格跳跃 · 左键互动" if field_control.active else "回到观景视角")
 
 func _audio() -> void:
- if music:music.volume_db = -80.0 if Farm.muted else -15.0
+ if music:music.sync_audio()
 
 func _apply_quality() -> void:
  var viewport:=get_viewport()
@@ -372,6 +412,10 @@ func _apply_frame_limit() -> void:
  var cap: int=10 if get_window().mode==Window.MODE_MINIMIZED else Farm.frame_limit
  if Engine.max_fps!=cap:Engine.max_fps=cap
 
+func _exit_tree() -> void:
+ if is_instance_valid(music):music.stop()
+ if is_instance_valid(weather_fx):weather_fx.shutdown()
+
 func _notification(what: int) -> void:
  if what == NOTIFICATION_WM_CLOSE_REQUEST:
   Farm.save_game()
@@ -425,17 +469,25 @@ func _input(event: InputEvent) -> void:
  if intro and intro.active:return
  if get_viewport().gui_get_focus_owner() is LineEdit:return
  if fishing.stage!=fishing.Stage.IDLE:
+  if event is InputEventKey and fishing.stage==fishing.Stage.PREP and event.keycode in [KEY_E,KEY_ENTER] and not event.echo:
+   if event.pressed:fishing.begin_charge()
+   else:fishing.release_cast()
+   get_viewport().set_input_as_handled()
+   return
   if event is InputEventKey and event.pressed and not event.echo:
    match event.keycode:
-    KEY_ESCAPE,KEY_E,KEY_ENTER:
-     if event.keycode==KEY_ESCAPE or fishing.stage==fishing.Stage.RESULT:fishing.stop()
-    KEY_F7:toggle_field_mode()
+    KEY_ESCAPE:fishing.stop()
+    KEY_E,KEY_ENTER:
+     if fishing.stage==fishing.Stage.RESULT:fishing.stop()
+    KEY_F7:
+     fishing.stop()
+     if fishing.stage==fishing.Stage.IDLE:toggle_field_mode()
     KEY_F11:toggle_fullscreen()
     KEY_R:fishing.pay_out()
     KEY_Q:fishing.nudge_bait()
     KEY_SPACE:fishing.pump_rod()
    get_viewport().set_input_as_handled()
-  elif event is InputEventMouseButton and fishing.stage!=fishing.Stage.RESULT:
+  elif event is InputEventMouseButton and fishing.stage not in [fishing.Stage.PREP,fishing.Stage.RESULT]:
    if event.button_index==MOUSE_BUTTON_LEFT:fishing.handle_mouse(event.pressed)
    elif event.button_index==MOUSE_BUTTON_RIGHT and event.pressed:fishing.stop()
    get_viewport().set_input_as_handled()
@@ -450,8 +502,10 @@ func _input(event: InputEvent) -> void:
    KEY_F8:toggle_desktop();get_viewport().set_input_as_handled()
    KEY_F9:building_editor.open();get_viewport().set_input_as_handled()
    KEY_ESCAPE:
-    if not hud.root.visible:hud.root.show()
+    if field_control.active and field_control.resource_work.active():field_control.resource_work.cancel()
+    elif not hud.root.visible:hud.root.show()
     elif hud.modal_open() or hud.management_scroll.visible:hud.close_modals()
+    elif hud.watching():hud.toggle_watch()
     elif desktop_mode:toggle_desktop()
     else:_select(null)
    KEY_SPACE,KEY_P:
@@ -467,10 +521,23 @@ func _input(event: InputEvent) -> void:
    KEY_F2:set_view(1)
    KEY_F3:set_view(2)
    KEY_F4:hud.field_ui.open_book()
+   KEY_B:
+    if not hud.modal_open() or hud.buildings.panel.visible:hud.buildings.open()
+    get_viewport().set_input_as_handled()
    KEY_F5:set_view(3)
    KEY_F6:set_view(4)
    KEY_F11:toggle_fullscreen()
-   KEY_TAB:hud.root.visible = not hud.root.visible
+   KEY_V:
+    if event.ctrl_pressed or event.meta_pressed or event.alt_pressed or get_viewport().gui_get_focus_owner() is TextEdit:return
+    if not hud.root.visible or hud.modal_open() or decorating.active:return
+    hud.toggle_watch()
+    get_viewport().set_input_as_handled()
+   KEY_TAB:
+    if not hud.root.visible:hud.root.show()
+    elif hud.modal_open():return
+    elif hud.watching():hud.toggle_watch()
+    else:hud.root.hide()
+    get_viewport().set_input_as_handled()
    KEY_X:field_control.toggle_knife()
    KEY_F:
     if field_control.active and world.lake_harbor.field==field_control:
@@ -556,6 +623,16 @@ func _pick_observation(screen: Vector2) -> void:
  var egg: Dictionary=world.nests.hit(origin,direction)
  if not egg.is_empty() and float(egg["distance"])<nearest:
   Farm.collect_nest(egg["type"]);_select(null);return
+ var build_target: Dictionary=world.homestead.hit(origin,direction,nearest)
+ if not build_target.is_empty():
+  _select(null)
+  match build_target["kind"]:
+   "material":
+    locate_homestead_site(build_target["id"])
+    hud.show_toast("切到实地视角，到材料旁按 E 开始采集。")
+   "farm_work":use_farm_work(build_target["id"])
+   "construction":hud.buildings.open(build_target["id"])
+  return
  # Intersect actual building/vehicle geometry bounds: a closed roof projects
  # outside its floor rectangle when viewed from a low camera angle.
  var picked_prop="";var prop_distance=nearest
@@ -574,6 +651,7 @@ func _pick_observation(screen: Vector2) -> void:
   if picked_prop=="WarehouseLabHatch":hud.lab_ui.open();return
   if picked_prop=="GardenKitchenModel":hud.kitchen_ui.open();return
   if picked_prop=="EntranceMailbox":hud.town_ui.open_mailbox();return
+  if picked_prop=="DeliveryPickup":hud.garage.open();return
   hud._shop_tab=2;hud.toggle_shop();return
  var care: Dictionary = world.garden.care_hit(origin,direction)
  if not care.is_empty() and float(care["distance"])<nearest:
@@ -587,7 +665,7 @@ func _pick_observation(screen: Vector2) -> void:
  if world.buildings.footprint("warehouse").has_point(Vector2(point.x,point.z)):
   _select(null);hud._shop_tab=2;hud.toggle_shop();return
  if Farm.delivery.is_empty() and point.is_finite() and Rect2(WorldScript.Layout.PICKUP-Vector2(.95,1.65),Vector2(1.9,3.3)).has_point(Vector2(point.x,point.z)):
-  _select(null);hud._shop_tab=2;hud.toggle_shop();return
+  _select(null);hud.garage.open();return
  if world.gates and world.gates.pick(origin,direction):return
  var section: int=world.garden.field_sign_hit(origin,direction)
  if section>=0:_select(null);hud.field_ui.open_fields(section);return
@@ -598,6 +676,7 @@ func _pick_observation(screen: Vector2) -> void:
   var local: Vector2=Vector2(point.x-plot.x,point.z-plot.z).rotated(WorldScript.Layout.plot_yaw(i))/WorldScript.Layout.plot_scale(i)
   if absf(local.x) < .95 and absf(local.y) < 1.0:
    _select(null)
+   if not Farm.construction.plot_open(i):hud.buildings.open("fields");return
    if Farm.plots[i]["crop"]!="" and float(Farm.plots[i]["progress"])>=1.:Farm.tend_plot(i,"harvest")
    elif Farm.plots[i]["crop"]=="":hud.field_ui.open_plot(i)
    return

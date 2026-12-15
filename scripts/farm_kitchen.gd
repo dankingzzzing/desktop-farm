@@ -24,6 +24,10 @@ const RECIPES={
  "corn_chowder":{"ingredients": {"corn": 2, "milk": 2}, "seconds": 14.0, "note": "留下完整玉米粒，浓汤带着温柔奶香。"},
  "egg_custard":{"ingredients": {"egg": 2, "milk": 1}, "seconds": 14.0, "note": "火候轻一点，表面才会像布丁一样滑。"},
  "wheat_bread":{"ingredients": {"wheat": 3, "milk": 1}, "seconds": 20.0, "note": "麦香藏在柔软面包里，留一块明早吃。"},
+ "mill_bread":{"ingredients":{"flour":2,"milk":1},"seconds":19.,"note":"把新磨的面粉和奶拌匀，烤到外壳泛金。"},
+ "griddle_corn_cake":{"ingredients":{"corn":1,"flour":1,"egg":1},"seconds":14.,"note":"把玉米面糊摊薄，两边在铁板上煎出焦边。"},
+ "claypot_beef":{"ingredients":{"beef":1,"tomato":2,"cabbage":1},"seconds":20.,"note":"番茄化进汤里，卷心菜最后煨软。"},
+ "mortar_jam":{"ingredients":{"strawberry":2,"honey":1},"seconds":10.,"note":"把莓果一点点捣开，用蜂蜜带出果香。"},
  "strawberry_tart":{"ingredients": {"strawberry": 2, "wheat": 2, "egg": 1}, "seconds": 22.0, "note": "酥底托着红果，像一座小小果园。"},
  "honey_milk":{"ingredients": {"honey": 1, "milk": 2}, "seconds": 10.0, "note": "不烫嘴的时候，甜味刚刚好。"},
  "honey_pancake":{"ingredients": {"honey": 1, "wheat": 2, "egg": 1}, "seconds": 18.0, "note": "叠成小山，再慢慢浇上蜂蜜。"},
@@ -39,7 +43,7 @@ const RECIPES={
  "crispy_fish":{"ingredients":{"fish":2,"carrot":1},"seconds":17.,"note":"金黄色时抬篮，沥掉多余的油。"},
  "garden_stir_fry":{"ingredients":{"carrot":2,"cabbage":1,"tomato":1},"seconds":14.,"note":"猛火炒得脆嫩，添一点生抽和米醋。"},
 }
-const INGREDIENTS=["carrot","pumpkin","wheat","corn","tomato","cabbage","strawberry","milk","egg","duck_egg","fish","pork","chicken_meat","duck_meat","rabbit_meat","truffle","honey","beef","milk_tea_tree","bread_tree","starberry","moonpumpkin"]
+const INGREDIENTS=["carrot","pumpkin","wheat","flour","corn","tomato","cabbage","strawberry","milk","egg","duck_egg","fish","pork","chicken_meat","duck_meat","rabbit_meat","truffle","honey","beef","milk_tea_tree","bread_tree","starberry","moonpumpkin"]
 const CLUES={"beef_stew":"双份牛肉，配胡萝卜与番茄。","star_milk":"双份星灯莓，一份奶香。","moon_pie":"弯月一份，双份小麦与蜂蜜。","bread_pudding":"树生面包双份，奶与蛋各一份。","veg_soup":"三种菜园蔬菜，橙色根茎要多一点。","pumpkin_soup":"两块金色果肉，配一份奶香。","strawberry_milk":"三颗红色小浆果，遇见一瓶奶。","corn_pancake":"金黄谷物多一点，再找鸡蛋和面粉的原料。","pan_fish":"两份溪里的收获，配一份橙色蔬菜。","pork_stew":"乡村肉香，配双份根茎和金色果肉。","chicken_pie":"鸡舍的两种收获，与麦田相遇。","duck_stew":"鸭肉、金色果肉与橙色根茎。","rabbit_pot":"兔肉、双份胡萝卜和一颗叶球。",
  "tomato_eggs":"两颗番茄，配双份鸡蛋。",
  "baked_pumpkin":"双份金色果肉，刷一层蜂箱的甜。",
@@ -47,6 +51,10 @@ const CLUES={"beef_stew":"双份牛肉，配胡萝卜与番茄。","star_milk":"
  "corn_chowder":"玉米与奶香都要双份。",
  "egg_custard":"两颗鸡舍的收获，配一瓶奶。",
  "wheat_bread":"三份麦田原料，一份奶香。",
+ "mill_bread":"两份磨坊面粉和一份牛奶，用烤箱烤成。",
+ "griddle_corn_cake":"玉米、石磨面粉和鸡蛋各一份，用铁板煎熟。",
+ "claypot_beef":"用砂锅炖牛肉、两份番茄和一份卷心菜。",
+ "mortar_jam":"把双份草莓与一份蜂蜜放入石臼。",
  "strawberry_tart":"草莓和小麦各双份，添一颗鸡蛋。",
  "honey_milk":"两瓶鲜奶遇见一勺蜂蜜。",
  "honey_pancake":"小麦要双份，蛋与蜂蜜各一份。",
@@ -105,6 +113,7 @@ func begin_experiment(farm: Node,selection: Dictionary,amount: int,method: Strin
  return _begin(farm,match_recipe(selection,method),selection,amount,method,true)
 
 func _begin(farm: Node,key: String,selection: Dictionary,amount: int,method: String,free_cook: bool) -> RefCounted:
+ if not farm.construction.built("kitchen"):return null
  if _manual_ticket!=null or not farm.kitchen_data.is_empty():return null
  if amount<1 or amount>10:return null
  for ingredient in selection:
@@ -164,7 +173,7 @@ func is_known(farm: Node,key: String) -> bool:return farm.recipe_book.has(key)
 
 func match_recipe(selection: Dictionary,method: String="") -> String:
  for key in RECIPES:
-  if not method.is_empty() and Methods.preferred(key)!=method:continue
+  if not method.is_empty() and not Methods.can_cook_on(key,method):continue
   var wanted: Dictionary=RECIPES[key]["ingredients"]
   if wanted.size()!=selection.size():continue
   var exact=true
@@ -202,6 +211,7 @@ func start(farm: Node,key: String,amount: int) -> bool:
  return _reserve(farm,key,RECIPES[key]["ingredients"],amount,false)
 
 func _reserve(farm: Node,key: String,selection: Dictionary,amount: int,trial: bool,mastery_reward: int=0,manual_score: int=-1,details: Dictionary={}) -> bool:
+ if not farm.construction.built("kitchen"):return false
  if amount<1 or amount>10:return false
  if _manual_ticket!=null or not farm.kitchen_data.is_empty():farm.message.emit("锅里正忙着，做好这一锅再来吧");return false
  for item in selection:
@@ -226,6 +236,7 @@ func _reserve(farm: Node,key: String,selection: Dictionary,amount: int,trial: bo
    var cap:=3 if manual_score<72 else (4 if manual_score<88 else 5)
    stars=clampi(roundi(quality),1,cap)
  var duration=base_seconds*sqrt(float(amount))*farm.campaign.cook_time()
+ duration*=[1.,1.,.85,.70][farm.construction.level("kitchen")]
  farm.kitchen_data={"recipe":key,"amount":amount,"remaining":duration,"duration":duration,"ingredients":selection.duplicate(true),"trial":trial,"stars":stars,"rare":rare,"ingredient_lots":used,"mastery_reward":mastery_reward,"manual_score":manual_score}
  farm.kitchen_data.merge(details)
  if not farm.save_game():

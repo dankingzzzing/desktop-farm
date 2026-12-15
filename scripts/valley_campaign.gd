@@ -1,8 +1,8 @@
 extends RefCounted
 
 const CHAPTERS=[
- {"title":"一封迟来的信","story":"外婆在手账里留了一张灌渠图。把第一篮收成交给邻居，大家就能一起修通水路。","choices":[{"carrot":4,"wheat":3},{"cabbage":3,"tomato":3}],"stars":1,"coins":120,"xp":25,"perk":"修通水渠 · 每次浇水的湿润时间延长 25%"},
- {"title":"把炊烟请回来","story":"水渠修好后，邻居想尝尝你家的第一道菜。交一份料理和一罐蜂蜜，石匠就来修风车。","choices":[{"egg_custard":1,"honey":1},{"tomato_eggs":1,"honey":1},{"pumpkin_soup":1,"honey":1}],"stars":1,"coins":170,"xp":35,"perk":"风车工坊 · 新下锅的料理缩短 20% 烹饪时间"},
+ {"title":"一封迟来的信","story":"把一篮蔬菜交给邻居，她会带来外婆留下的灌渠图和一车建材。","choices":[{"carrot":4,"wheat":3},{"cabbage":3,"tomato":3}],"stars":1,"coins":120,"xp":25,"wood":6,"stone":4,"perk":"水渠图纸 · 菜田可扩到十二畦，建成后可以开闸浇水"},
+ {"title":"把炊烟请回来","story":"送一份热菜和一罐蜂蜜。石匠回来帮忙，溪谷的风车就能重新磨面。","choices":[{"egg_custard":1,"honey":1},{"tomato_eggs":1,"honey":1},{"pumpkin_soup":1,"honey":1},{"veg_soup":1,"honey":1}],"stars":1,"coins":170,"xp":35,"wood":5,"stone":5,"perk":"风车图纸 · 建成后可以磨面粉，并缩短烹饪收尾"},
  {"title":"溪谷的第一面旗","story":"春天的丰收祭有一个空席位。带一篮三星作物与两罐蜂蜜，手账就会为你留出一页参赛席位。","choices":[{"pumpkin":2,"honey":2},{"strawberry":3,"honey":2},{"corn":3,"honey":2}],"stars":3,"coins":230,"xp":45,"perk":"开启丰收祭 · 用料理和三位邻居争取每日名次"}
 ]
 const FAVORITES=["egg_custard","pumpkin_soup","tomato_eggs","corn_pancake","honey_milk","pan_fish","wheat_bread"]
@@ -34,10 +34,12 @@ func chapter() -> int:
  return int(state()["chapter"])
 
 func irrigation() -> float:
- return 1.25 if chapter()>=1 else 1.0
+ var legacy: int=farm.construction.operations.state()["legacy_restoration"]
+ return 1.25 if legacy>=1 or chapter()>=1 and farm.construction.level("fields")>=2 else (1.20 if farm.construction.level("fields")>=2 else 1.0)
 
 func cook_time() -> float:
- return .80 if chapter()>=2 else 1.0
+ var legacy: int=farm.construction.operations.state()["legacy_restoration"]
+ return .80 if legacy>=2 or chapter()>=2 and farm.construction.built("mill") else 1.0
 
 func minimum(key: String,index: int) -> int:
  return 1 if key=="honey" else int(CHAPTERS[index]["stars"])
@@ -54,12 +56,26 @@ func finish(index: int,route: int) -> bool:
  if not can_finish(index,route):return false
  var spec: Dictionary=CHAPTERS[index]
  var cargo: Dictionary=spec["choices"][route]
+ var counts: Dictionary=farm.inventory.duplicate(true)
+ var lots: Dictionary=farm.inventory_lots.duplicate(true)
+ var progress: Dictionary=farm.progress_data.duplicate(true)
+ var coins: int=farm.coins
+ var seeds: int=farm.seeds
  for key in cargo:farm.lots.take(key,int(cargo[key]),minimum(key,index))
  state()["chapter"]=index+1
  farm.coins+=int(spec["coins"])
- farm.journey.award(int(spec["xp"]))
- farm.save_game()
+ farm.construction.operations.grant_materials(int(spec.get("wood",0)),int(spec.get("stone",0)))
+ var level_notice: String=farm.journey.award(int(spec["xp"]),false)
+ if not farm.save_game():
+  farm.inventory=counts
+  farm.inventory_lots=lots
+  farm.progress_data=progress
+  farm.coins=coins
+  farm.seeds=seeds
+  farm.message.emit("篮子仍在仓库，保存后可以重新交付。")
+  return false
  farm.changed.emit()
+ if not level_notice.is_empty():farm.message.emit(level_notice)
  farm.message.emit("溪谷复兴 · "+String(spec["perk"]))
  return true
 

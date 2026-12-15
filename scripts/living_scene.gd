@@ -9,7 +9,7 @@ func setup(land: Node3D,paced: bool=false) -> void:
   _bedding(zone)
   if paced:await world.get_tree().process_frame
  if paced:await world.get_tree().process_frame
- _pickup()
+ world.dressing_clearance.append(Rect2(Layout.PICKUP-Vector2(1.25,2.03),Vector2(2.5,4.06)))
  if paced:await world.get_tree().process_frame
  _flowers()
 func _bedding(zone: String) -> void:
@@ -101,24 +101,7 @@ func _bedding_top(zone: String,x: float,z: float,width: float,depth: float,top: 
  var worn=1.-smoothstep(depth*.76,depth+.10,z)
  return top+.014+bank*worn+.003*sin(x*9.+z*12.)*worn
 
-func _pickup() -> void:
- var truck: Node3D=world.get_node("DeliveryPickup")
- var old=truck.get_children()
- if StartupCache.restore(truck,"pickup"):
-  for child in old:
-   if child.name!="Cargo":truck.remove_child(child);child.queue_free()
-  world.dressing_clearance.append(Rect2(Layout.PICKUP-Vector2(1.25,1.95),Vector2(2.5,3.9)))
-  return
- _build_pickup()
- var cargo: Array=[]
- for child in truck.get_children():
-  if child.name=="Cargo":cargo.append(child)
- StartupCache.store(truck,cargo,"pickup")
-func _build_pickup() -> void:
- var truck: Node3D=world.get_node("DeliveryPickup")
- for child in truck.get_children():
-  if child.name=="Cargo":continue
-  truck.remove_child(child);child.queue_free()
+static func build_pickup(truck: Node3D) -> void:
  var c=Craft.new();var teal=Color("5f9693");var cream=Color("e4e1ce");var chrome=Color("b4beb1");var rubber=Color("34403b");var glass=Color("476a72")
  c.rounded_box(Vector3(0,.40,0),Vector3(1.48,.22,2.99),.07,"PickupChassis",Color("435852"))
  c.rounded_box(Vector3(0,.77,.50),Vector3(1.48,.73,1.18),.10,"PickupPaint",teal)
@@ -159,8 +142,6 @@ func _build_pickup() -> void:
  for mesh in c.mount(truck):
   if mesh.material_override is StandardMaterial3D:
    mesh.material_override.roughness=.70;mesh.material_override.metallic_specular=.25
- truck.set_meta("rounded_pickup",true)
- world.dressing_clearance.append(Rect2(Layout.PICKUP-Vector2(1.25,1.95),Vector2(2.5,3.9)))
 
 func _flowers() -> void:
  var rocks: Array[Rect2]=[]

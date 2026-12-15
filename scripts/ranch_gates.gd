@@ -125,7 +125,9 @@ func _field_fence(id: String,r: Rect2,west_gate: float,east_entry: bool=false) -
 func _process(delta: float) -> void:
  if Farm.paused:return
  for entry in entries:
-  entry["open"] = move_toward(entry["open"],1.0 if not _locked(entry) and Farm.gates.get(entry["zone"],false) else 0.0,delta*1.6)
+  var target:=1.0 if Farm.gates.get(entry["zone"],false) and not _locked(entry) else 0.0
+  if entry["open"]==target:continue
+  entry["open"]=move_toward(entry["open"],target,delta*1.6)
   for i in entry["hinges"].size():entry["hinges"][i].rotation.y = entry["angles"][i]+entry["offsets"][i]*smoothstep(0.0,1.0,entry["open"])
 
 func _locked(entry: Dictionary) -> bool:

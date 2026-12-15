@@ -94,8 +94,10 @@ func _orders() -> void:
   hud.text(info,order["name"],19)
   if int(order.get("minimum_stars",1))>1 or order.get("feature","")!="":hud.text(info,"要求："+("至少三星" if int(order.get("minimum_stars",1))>1 else "异色或巨果")+" · 仅统计符合要求的库存",14,hud.GREEN)
   hud.text(info,"%s  %d / %d · 仓库 / 所需"%[Farm.PRODUCTS[key]["name"],Farm.lots.eligible(key,int(order.get("minimum_stars",1)),order.get("feature","")),order["cargo"][key]],15)
-  hud.text(info,"+%d 金币（溢价 %d%%） · +%d 经验"%[order.get("locked_value",Farm.journey.order_value(order)),order["premium"],order["xp"]],14,hud.GREEN)
-  var label: String="装车送给邻居" if Farm.journey.can_deliver(i) else ("已完成，明天再来" if order["status"]=="done" else "皮卡正在运送" if order["status"]=="shipping" or not Farm.delivery.is_empty() else "等收获备齐")
+  var volume: int=Farm.pickup.cargo_units(order["cargo"])
+  var net: int=Farm.pickup.net(Farm.journey.order_value(order),volume)
+  hud.text(info,"净收 %d 金币（溢价 %d%%） · +%d 经验"%[order.get("locked_value",net),order["premium"],order["xp"]],14,hud.GREEN)
+  var label: String="装车送给邻居" if Farm.journey.can_deliver(i) else ("已完成，明天再来" if order["status"]=="done" else "运货车在路上" if order["status"]=="shipping" or not Farm.delivery.is_empty() else "换载量更大的车" if volume>Farm.pickup.capacity() else "等收获备齐")
   var action =hud.button(row,label,func():Farm.journey.deliver(i);refresh(true),"basket",Vector2(180,46));action.disabled=not Farm.journey.can_deliver(i)
 
 func _growth() -> void:

@@ -38,15 +38,15 @@ func _ready() -> void:
   add_child(ring)
   _rings.append(ring)
  for index in 3:
-  var flash:=_emitter(38,.48,.043)
+  var flash:=_emitter(38,.41,.032)
   flash.direction=Vector3(.22,.68,1.).normalized()
   flash.initial_velocity_min=1.35
-  flash.initial_velocity_max=3.72
-  var streak:=_emitter(22,.65,.072)
+  flash.initial_velocity_max=2.72
+  var streak:=_emitter(22,.53,.043)
   streak.direction=Vector3(-.57,.65,1.).normalized()
-  streak.spread=71.
-  streak.initial_velocity_min=2.1
-  streak.initial_velocity_max=4.50
+  streak.spread=54.
+  streak.initial_velocity_min=1.44
+  streak.initial_velocity_max=3.08
   add_child(flash)
   add_child(streak)
   _fans.append({"flash":flash,"streak":streak})
@@ -91,16 +91,22 @@ func _emitter(amount: int,seconds: float,width: float) -> CPUParticles3D:
  sparks.initial_velocity_min=.93
  sparks.initial_velocity_max=2.00
  sparks.scale_amount_min=.52
- sparks.scale_amount_max=1.35
+ sparks.scale_amount_max=1.1
+ # Shorten trails as they approach the first-person camera and the appraisal plaque.
+ var taper:=Curve.new()
+ taper.add_point(Vector2(0.,1.))
+ taper.add_point(Vector2(.38,.66))
+ taper.add_point(Vector2(1.,.06))
+ sparks.scale_amount_curve=taper
  sparks.particle_flag_align_y=true
  sparks.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
  var fade:=Gradient.new()
  fade.offsets=PackedFloat32Array([0.,.25,.70,1.])
- fade.colors=PackedColorArray([Color(1.45,1.34,1.10),Color.WHITE,Color(1.,.54,.23,.63),Color(1,.31,.07,0)])
+ fade.colors=PackedColorArray([Color(1.45,1.34,1.10),Color(1.,.86,.62,.92),Color(1.,.54,.23,.51),Color(1,.31,.07,0)])
  sparks.color_ramp=fade
  var spark:=CylinderMesh.new()
  spark.top_radius=width*.035
- spark.bottom_radius=width*.29
+ spark.bottom_radius=width*.16
  spark.height=width*2.35
  spark.radial_segments=3
  spark.rings=0

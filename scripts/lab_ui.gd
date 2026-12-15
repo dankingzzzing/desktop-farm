@@ -358,6 +358,9 @@ func _build_moon_sample(left: VBoxContainer,right: Control) -> void:
  hud.text(display,"实验记录随主线进度保存。",15,MUTED)
 
 func open_moon_sample() -> void:
+ if not Farm.construction.built("warehouse"):
+  hud.buildings.open("warehouse")
+  return
  open()
  _page(4)
 
@@ -436,6 +439,9 @@ func _style_key(button: Button) -> void:
  if button.toggle_mode:button.add_theme_stylebox_override("hover_pressed",_shell("364438","94a581",4,8))
 
 func open() -> void:
+ if not Farm.construction.built("warehouse"):
+  hud.buildings.open("warehouse")
+  return
  hud.close_modals()
  hud.toast.hide()
  panel.show()
@@ -518,8 +524,6 @@ func _start(callback: Callable) -> void:
  busy=.66
  progress.value=0.
  instrument.busy=true
- instrument.set_process(true)
- instrument.queue_redraw()
  status.text="设备处理中…"
  set_process(true)
 
@@ -529,8 +533,6 @@ func _process(delta: float) -> void:
  progress.value=1.-busy/.66
  if busy>0.:return
  instrument.busy=false
- instrument.set_process(false)
- instrument.queue_redraw()
  status.text=pending.call()
  pending=Callable()
  _refresh()
@@ -597,8 +599,8 @@ func _refresh() -> void:
  var needed: float=float(Lab.FORMULAS[sample["formula"]]["purity"]) if sample_ready else .0
  sample_note.text=_stage_note(sample,ground_ok,heated_ok,needed)
  guide.text=_guide_step(sample)
- feedback.show_sample(occupied=="machine",Lab.total(sample),float(sample.get("bias",0.)))
- bottle_feedback.show_sample(sample_ready,Lab.total(sample),float(sample.get("bias",0.)))
+ feedback.show_sample(occupied=="machine",Lab.total(sample),float(sample.get("bias",0.)),ground_ok,bool(sample.get("extracted",false)))
+ bottle_feedback.show_sample(sample_ready,Lab.total(sample),float(sample.get("bias",0.)),ground_ok,bool(sample.get("extracted",false)))
  if not sample_ready:reaction.text=""
  var spec: Array=MACHINES[machine]
  var power: String=POWER_NAMES[int(machine_settings.get(machine,0))]
@@ -645,7 +647,7 @@ func _refresh() -> void:
   amounts.append("%s ×%d"%[labels[i],available])
  stock_line.text="   ".join(amounts)+("   ·   累计加入 %.1f mL"%float(sample.get("dosed_ml",0.)) if sample_ready else "")
  if instrument.machine!=machine:instrument.machine=machine
- if instrument.busy!=instrument.is_processing():instrument.set_process(instrument.busy)
+ instrument.docked=occupied=="machine"
  var running: bool=busy>0.
  _chip.text=("收集中 · %s" if running else "待机 · %s")%STATIONS.get(sample_station,"托盘")
  _chip.add_theme_color_override("font_color",MINT if running else MUTED)
@@ -655,8 +657,6 @@ func _refresh() -> void:
  var stale: bool=sample_ready and not detected.is_empty() and int(sample["revision"])!=scan_revision
  var sensing: bool=not detected.is_empty() and not stale
  sensor_head.busy=sensing
- sensor_head.set_process(sensing)
- sensor_head.queue_redraw()
  purity_bar.setup(needed)
  if detected.is_empty():
   purity_line.text="等待读取"
