@@ -3,6 +3,7 @@ extends Node3D
 const Layout=preload("res://scripts/ranch_layout.gd")
 const Land=preload("res://scripts/compact_land.gd")
 const Stream=preload("res://scripts/valley_stream.gd")
+const Wilds=preload("res://scripts/wilds_terrain.gd")
 var world: Node3D
 var counts: Dictionary={}
 var background_props: Array[Node3D]=[]
@@ -67,30 +68,51 @@ func _field_corner() -> void:
  # Leave crop rows open; tools and the scarecrow already identify the garden.
 
 func _forest_layers() -> void:
- # Large rear crowns overlap, with mid-height saplings on the forest's inward edge.
+ # A spreading old oak above the brook, then two fir peaks either side of
+ # the lake view. The last birch grows away from its twin by the rabbit yard.
  var trees: Array=[
-  [Vector2(-13.3,-19.9),Vector3(.95,1.08,.94)],
-  [Vector2(-6.4,-22.2),Vector3(.92,1.02,.88)],
-  [Vector2(1.5,-22.1),Vector3(.88,1.08,.82)],
-  [Vector2(11.7,-20.7),Vector3(.94,1.04,.93)],
-  [Vector2(-13.7,-18.7),Vector3(.43,.62,.48)],
-  [Vector2(-6.1,-17.9),Vector3(.45,.58,.49)],
-  [Vector2(7.2,-18.2),Vector3(.49,.66,.51)],
-  [Vector2(13.3,-18.8),Vector3(.54,.69,.49)]]
- for i in trees.size():
-  var p: Vector2=trees[i][0];var t:=_place("oak_%d"%[0,2,0,2,0,1,0,0][i],p,1.0,_rng.randf()*TAU)
+  [Vector2(-13.3,-19.9),Vector3(.95,1.08,.94),0,1.09,1.11,Vector2(-.06,.015)],
+  [Vector2(-6.4,-22.2),Vector3(.92,1.02,.88),2,1.08,.92,Vector2(.035,-.03)],
+  [Vector2(1.5,-22.1),Vector3(.88,1.08,.82),2,1.15,.93,Vector2(-.06,-.02)],
+  [Vector2(11.7,-20.7),Vector3(.94,1.04,.93),2,1.07,.98,Vector2(.04,.03)],
+  [Vector2(-13.7,-18.7),Vector3(.43,.62,.48),1,.81,.91,Vector2(-.12,.06)],
+  [Vector2(-6.1,-17.9),Vector3(.45,.58,.49),1,.95,.84,Vector2(.05,.04)],
+  [Vector2(7.2,-18.2),Vector3(.49,.66,.51),0,.70,.86,Vector2(-.09,.015)],
+  [Vector2(13.3,-18.8),Vector3(.54,.69,.49),1,.79,.80,Vector2(.14,.08)]]
+ for row in trees:
+  var p: Vector2=row[0]
+  var t:=_place("oak_%d"%row[2],p,1.0,_rng.randf()*TAU)
   if not t:continue
-  t.scale=trees[i][1];blockers.append(Vector3(p.x,p.y,.43*maxf(t.scale.x,t.scale.z)))
+  t.scale=row[1]
+  Wilds.tree_habit(t,row[3],row[4],row[5])
+  blockers.append(Vector3(p.x,p.y,.43*maxf(t.scale.x,t.scale.z)))
  for centre in [Vector2(-13.6,-19.6),Vector2(-6.6,-21.7),Vector2(1.8,-21.5),Vector2(11.1,-20.4),Vector2(14.6,-18.7)]:
   for j in 1+posmod(roundi(centre.x*3.),4):
    var p: Vector2=centre+Vector2.from_angle(j*2.399)*_rng.randf_range(1.0,1.7)
    if not Land.contains(p) or Stream.sample(p).x<1.0:continue
    var shrub:=_place(["forest_berry_bush","forest_berry_blue","forest_berry_black","forest_berry_amber"][posmod(j+roundi(centre.x),4)],p,_rng.randf_range(.78,1.15),_rng.randf()*TAU)
    blockers.append(Vector3(p.x,p.y,.40*shrub.scale.x))
-   _place("woodland_fern",p+Vector2(.52,.35),1.25,_rng.randf()*TAU)
-   _place("leaf_litter",p+Vector2(-.35,.4),1.6,_rng.randf()*TAU)
+   # Ferns follow the outer edge of each berry thicket; leaf fall drifts
+   # inward. Equal RNG consumption keeps all registered shrub centres fixed.
+   var edge: Vector2=centre.direction_to(p)
+   var size:=.70+.52*absf(edge.x)
+   _place("woodland_fern",p+edge.rotated(.64)*(.42+size*.20),size,_rng.randf()*TAU)
+   _place("leaf_litter",p-edge.rotated(-.44)*.53,1.12+size*.39,_rng.randf()*TAU)
    var rock:=_place("rock_%d"%(j%3),p+Vector2(.3,-.4),.35,_rng.randf()*TAU)
    if rock:rock.position.y-=.055
+
+ # Small mats of fern at the old roots, honey caps at the fallen trunk.
+ # A long empty patch between them keeps the view to the water open.
+ for row in [
+  [Vector2(-14.82,-13.28),1.21,1.6],[Vector2(-15.06,-13.20),.75,-.3],
+  [Vector2(-13.91,-18.43),.95,.4],[Vector2(-13.72,-18.22),.57,-1.1],
+  [Vector2(2.22,-17.95),1.32,.63],[Vector2(2.03,-17.81),.85,-.38],
+  [Vector2(2.12,-18.35),.54,2.1],[Vector2(3.02,-18.34),.74,1.5],
+  [Vector2(5.84,-17.52),.89,.32],[Vector2(5.95,-17.79),.56,-1.3]]:
+  _place("woodland_fern",row[0],row[1],row[2])
+ _place("forest_mushrooms",Vector2(4.72,-17.59),.78,1.2)
+ _place("forest_mushrooms",Vector2(4.56,-17.51),.46,-.6)
+ _place("leaf_litter",Vector2(4.51,-17.76),1.32,-.72)
 
 func _stream() -> void:
  var rows: Array=Stream.data()["samples"]

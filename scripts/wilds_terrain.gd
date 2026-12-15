@@ -300,12 +300,55 @@ static func _lake_shore(world: Node3D) -> void:
    rock.scale.y *= .72
    rock.name = "LakeStone%d" % i
 
+# Bend the GLB at its root as a single silhouette. The trunk and the two leaf
+# meshes must agree; the gameplay parent retains its exact position and radius.
+# A world-space lean points to the light even on a randomly rotated tree.
+static func tree_habit(tree: Node3D, height: float, spread: float, lean: Vector2) -> void:
+ var profile := Basis(Vector3.RIGHT*spread,Vector3(lean.x,height,lean.y),Vector3.BACK*spread)
+ var shape := Transform3D(tree.basis.inverse()*profile*tree.basis,Vector3.ZERO)
+ for part in tree.get_children():
+  if part is Node3D:part.transform=shape*part.transform
+
+# Each stand has a sheltered high side, an open shoulder and one low scallop
+# facing the meadow. Suppress the second crown when two roots grow very close.
+static func _woodline(tree: Node3D,p: Vector2,centre: Vector2,edge: Vector2,roots: Array[Vector2]) -> void:
+ var delta:=p-centre
+ var shelter:=1.-smoothstep(1.2,7.7,delta.length()+delta.dot(edge)*.42)
+ var gap:=smoothstep(1.1,3.6,absf(delta.dot(edge.orthogonal())-1.6))
+ var light:=delta.normalized()
+ var separation:=2.0
+ for other in roots:
+  var distance:=other.distance_to(p)
+  if distance>=separation:continue
+  separation=distance
+  light=other.direction_to(p)
+ var room:=smoothstep(.22,1.85,separation)
+ var age:=(.26+.74*shelter)*(.62+.38*gap)*(.26+.74*room)
+ tree_habit(tree,.59+.65*age,.57+.50*age,(light*.073+edge*.022)*(1.1-age*.50))
+ roots.append(p)
+
+# Only loose, low relief gravel below large outcrops. The parent boulder
+# remains the sole solid object. Gravity gives the chips a direction.
+static func _scree(world: Node3D,p: Vector2,radius: float,route: PackedVector2Array) -> void:
+ var downhill:=Vector2(world.height_at(p.x-.5,p.y)-world.height_at(p.x+.5,p.y),
+  world.height_at(p.x,p.y-.5)-world.height_at(p.x,p.y+.5)).normalized()
+ var across:=downhill.orthogonal()
+ for chip: Vector3 in [Vector3(.83,.30,1.18),Vector3(.94,.06,.78),Vector3(1.30,.38,.53)]:
+  var at:=p+(downhill*chip.x+across*chip.y)*radius
+  if not contains(at) or Land.contains(at) or in_lake_margin(at,.9) or STREAM.sample(at).x<.5:continue
+  if world.Layout.FIELD_LAND.grow(.45).has_point(at) or world.Layout.outpost_reserved(at):continue
+  if harbor_route_distance(at,route)<1.3 or _slope(world,at)>.55:continue
+  var pebble: Node3D=world.model("verge_pebble_1",world.ground_position(at)-Vector3.UP*.05,
+   chip.z,downhill.angle()+chip.x)
+  pebble.set_meta("batchable",true)
+
 static func dress(world: Node3D, rng: RandomNumberGenerator) -> void:
  var island := coast()
  var fields: Rect2=world.Layout.FIELD_LAND.grow(.45)
  var trees := 0
  var rocks := 0
  var limit := 144
+ var harbor_path:=harbor_route()
  var centres: Array[Vector2] = []
  for attempt in 1400:
   if centres.size() >= 11:break
@@ -323,6 +366,8 @@ static func dress(world: Node3D, rng: RandomNumberGenerator) -> void:
   if spaced:centres.append(p)
  for centre in centres:
   if trees >= limit:break
+  var roots: Array[Vector2]=[]
+  var edge:=centre.direction_to(CENTRE)
   for j in 52:
    if trees >= limit:break
    var p: Vector2 = centre + Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * 7.5
@@ -338,6 +383,17 @@ static func dress(world: Node3D, rng: RandomNumberGenerator) -> void:
    var tree: Node3D = world.model("oak_%d" % (rng.randi() % 3),
     world.ground_position(p), size, rng.randf() * TAU)
    tree.name = "WildsTree%d" % trees
+   _woodline(tree,p,centre,edge,roots)
+   # Local fern colonies, not another uniform carpet. Their feet follow the
+   # slope and steer clear of the cultivated land, path and shoreline.
+   if roots.size() in [2,7,14,24]:
+    var fan:=centre.direction_to(p)
+    for offset in [Vector2(.39,.16),Vector2(.69,-.06),Vector2(.42,-.29)]:
+     var toe: Vector2=p+fan*offset.x+fan.orthogonal()*offset.y
+     if not contains(toe) or fields.has_point(toe) or world.Layout.outpost_reserved(toe):continue
+     if Land.contains(toe) or in_lake_margin(toe,1.) or STREAM.sample(toe).x<.65:continue
+     if _slope(world,toe)>.45 or harbor_route_distance(toe,harbor_path)<1.25:continue
+     world.model("woodland_fern",world.ground_position(toe),1.36-offset.x+offset.y,fan.angle()+offset.y*4.)
    for mesh in tree.find_children("*","MeshInstance3D",true,false):
     mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
    trees += 1
@@ -355,12 +411,12 @@ static func dress(world: Node3D, rng: RandomNumberGenerator) -> void:
   var rock: Node3D = world.model("rock_%d" % (rng.randi() % 3),
    world.ground_position(p) - Vector3(0, .06, 0), rng.randf_range(.55, 1.5), rng.randf() * TAU)
   rock.name = "WildsRock%d" % rocks
+  if rock.scale.x>.94:_scree(world,p,rock.scale.x,harbor_path)
   rocks += 1
  print("[wilds] forest patches %d trees %d rocks %d" % [centres.size(), trees, rocks])
 
  # Sparse woodland sward. The farm keeps its own denser meadow; the far slopes
  # only need enough tufts to stop the ground reading as bare paint.
- var harbor_path:=harbor_route()
  var blade: Mesh = world._short_grass_mesh(8)
  var chunk_size := 16.0
  for cz in 6:

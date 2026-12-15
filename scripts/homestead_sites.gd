@@ -299,7 +299,7 @@ func _barn(parent: Node3D,blocks: Array,zone: String,tier: int,phase: int) -> vo
   else:_frame(parent,blocks,at,size,float(data["clearance"])*.82,SAGE,phase)
  elif tier>=2 or phase>0:
   var roof: AABB=world._geometry_bounds(world.shelter_nodes[zone])
-  _roof_vent(parent,Vector3(at.x,roof.end.y-parent.position.y,at.y-.12),minf(1.88,size.x*.48),phase if tier<2 else 3)
+  _barn_vent(parent,Vector3(at.x,roof.end.y-parent.position.y,at.y-.12),zone,phase if tier<2 else 3)
   if tier>=3 or tier==2 and phase>0:
    var corner:=Vector2(data["position"])+Vector2(size.x*.40,.40)
    _barn_water(parent,blocks,corner,3 if tier>=3 else phase)
@@ -505,6 +505,80 @@ func _expansion(id: String,parent: Node3D,blocks: Array,phase: int) -> void:
    var box: AABB=world._geometry_bounds(world.shelter_nodes["poultry"])
    var at: Vector2=Layout.SHELTERS["poultry"]["position"]
    _roof_vent(parent,Vector3(at.x,box.end.y-parent.position.y,at.y+1.06),1.23,phase)
+
+# Match the ventilation upgrade to the shell beneath it. The same three build
+# phases expose a curb, a breathable frame, then a weather cap in every case.
+func _barn_vent(parent: Node3D,at: Vector3,zone: String,phase: int) -> void:
+ var ridge:=Node3D.new()
+ ridge.name="RaisedRoofVent"
+ parent.add_child(ridge)
+ ridge.position=at
+ var c:=Craft.new()
+ match zone:
+  "cattle":
+   # A long clerestory ventilates the centre aisle, parallel to the ridge.
+   c.box(Vector3(0,-.101,0),Vector3(.816,.253,2.477),"Curb",WOOD)
+   if phase>=2:
+    for s in [-1.,1.]:
+     for z in [-1.175,-.381,.399,1.175]:
+      c.box(Vector3(s*.347,.197,z),Vector3(.085,.381,.081),"Frame",PALE)
+     for i in 4:
+      c.box(Vector3(s*.35,.069+i*.081,0),Vector3(.06,.047,2.296),"Grille",BLUE)
+     c.box(Vector3(0,.2,s*1.176),Vector3(.615,.352,.069),"LoftDoor",CLAY)
+     c.rod(Vector3(-.30,.05,s*1.228),Vector3(.30,.355,s*1.228),.039,"Frame",PALE,-1.,4)
+   if phase>=3:_roof(c,Vector3(0,.598,0),1.13,2.668,.444,CLAY.darkened(.20),.079)
+  "sheep":
+   # Cap the hipped thatch with an octagonal wicker lantern.
+   c.rod(Vector3.DOWN*.258,Vector3.UP*.048,.517,"Curb",WOOD,.46)
+   if phase>=2:
+    for i in 8:
+     var post:=Vector3(.409,0,0).rotated(Vector3.UP,TAU*i/8.)
+     c.rod(post,post+Vector3.UP*.31,.039,"Frame",PALE,-1.,5)
+    for i in 3:
+     var base:=Vector3.UP*(.072+i*.082)
+     c.rod(base,base+Vector3.UP*.046,.426,"Weave",Color("9c6234"))
+   if phase>=3:
+    c.rod(Vector3.UP*.295,Vector3.UP*.601,.612,"CombedThatch",Color("bc904a"),.097)
+    c.rod(Vector3.UP*.533,Vector3.UP*.695,.228,"TiedReeds",WOOD,.048)
+  "pigs":
+   # Two short glazed cowls follow the barrel vault; no flat bar across it.
+   for s in [-1.,1.]:
+    var foot:=Vector3(0,0,s*.614)
+    c.rod(foot-Vector3.UP*.135,foot+Vector3.UP*.084,.31,"Fireclay",CLAY,.263,10)
+    if phase>=2:
+     c.rod(foot+Vector3.UP*.08,foot+Vector3.UP*.191,.271,"Coping",PALE,.221,10)
+     for i in 4:
+      var p:=foot+Vector3(.177,.171,0).rotated(Vector3.UP,TAU*i/4.)
+      c.rod(p,p+Vector3.UP*.173,.038,"Fireclay",CLAY,-1.,5)
+    if phase>=3:
+     c.rod(foot+Vector3.UP*.329,foot+Vector3.UP*.439,.331,"GlazedCap",CLAY.darkened(.29),.109,10)
+  "rabbits":
+   # A low, asymmetric shed light keeps the hutch ridge visually quiet.
+   c.box(Vector3(0,-.102,0),Vector3(2.28,.269,.675),"Curb",WOOD)
+   if phase>=2:
+    for x in [-1.076,-.524,.021,.598,1.076]:
+     c.box(Vector3(x,.122,.284),Vector3(.062,.216,.063),"Frame",PALE)
+     c.box(Vector3(x,.067,-.278),Vector3(.062,.137,.063),"Frame",PALE)
+    for i in 2:
+     c.box(Vector3(0,.067+.088*i,.254),Vector3(2.19,.035,.042),"Slats",BLUE)
+   if phase>=3:
+    var lid:=BoxMesh.new()
+    lid.size=Vector3(2.519,.067,.862)
+    var slope:=Transform3D(Basis(Vector3.RIGHT,-.179),Vector3(0,.194,0))
+    c.add(lid,slope,"Shade",SAGE.darkened(.16))
+    for x in [-1.156,-.518,.593,1.153]:
+     var edge:=BoxMesh.new()
+     edge.size=Vector3(.041,.045,.861)
+     c.add(edge,slope.translated_local(Vector3(x,.043,0)),"Binding",SAGE.lightened(.37))
+  "meadow":
+   c.box(Vector3(0,-.108,0),Vector3(.702,.278,.87),"Curb",WOOD)
+   if phase>=2:
+    for s in [-1.,1.]:
+     c.box(Vector3(s*.286,.173,0),Vector3(.075,.323,.837),"Frame",PALE)
+     for i in 3:
+      c.box(Vector3(0,.078+i*.088,s*.354),Vector3(.628,.038,.073),"Slats",WOOD.darkened(.3))
+   if phase>=3:_roof(c,Vector3(0,.588,0),.956,1.046,.655,SAGE,.064)
+ Trim._mount(ridge,c,"RidgeCraft_"+zone)
 
 func _roof_vent(parent: Node3D,at: Vector3,width: float,phase: int) -> void:
  var ridge:=Node3D.new()

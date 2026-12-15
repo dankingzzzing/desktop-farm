@@ -753,13 +753,31 @@ func _paths() -> void:
  path_material = ground_material
  for section in Layout.road_sections():_ribbon(section[0],section[1],path_material)
 
-func _road_verges() -> void:
- var image: Image = load("res://assets/terrain/road_distance.png").get_image()
+# Loose gravel settles in short runs by gates, bends and the doorstep. It
+# should not read as a perfectly maintained border tracing both road edges.
+const VERGE_POCKETS: Array[Vector3]=[
+ Vector3(-1.42,10.68,1.03),Vector3(.31,4.43,1.29),
+ Vector3(-.95,1.51,.84),Vector3(-4.68,1.46,.93),
+ Vector3(-.13,-5.73,1.11),Vector3(2.36,-7.02,1.23),
+ Vector3(4.68,-.51,.90),Vector3(8.43,-1.23,.77),
+ Vector3(10.51,.94,.54),Vector3(13.56,4.35,.66),
+ Vector3(15.54,2.14,.47)
+]
+
+static func _verge_pocket(point: Vector2) -> float:
+ var cluster:=0.
+ for pocket in VERGE_POCKETS:
+  var d:=point.distance_to(Vector2(pocket.x,pocket.y))/pocket.z
+  cluster=maxf(cluster,1.-smoothstep(.18,1.,d))
+ return cluster
+
+func _road_verge_instances(image: Image) -> Array:
  var groups: Array = [[],[],[]]
  var garden_groups: Array = [[],[],[]]
  var seen := {}
  var rng := RandomNumberGenerator.new()
  rng.seed = 48116
+ var style_rng:=RandomNumberGenerator.new()
  # Only follow the exposed perimeter of the union of roads. Junctions remain open.
  for section in Layout.road_sections(false):
   var points: Array = section[0]
@@ -795,12 +813,25 @@ func _road_verges() -> void:
      var cell := Vector2i(roundi(p.x/.18),roundi(p.y/.18))
      if seen.has(cell):continue
      seen[cell] = true
-     p += Vector2(rng.randf_range(-.027,.027),rng.randf_range(-.027,.027))
-     if float(section[1])<.7 and rng.randf()<.38:continue
-     var scale_value := rng.randf_range(.48,1.02) if float(section[1])>.7 else rng.randf_range(.43,.72)
-     var tree_basis := Basis(Vector3.UP,rng.randf_range(-PI,PI))*Basis.from_scale(Vector3(scale_value,rng.randf_range(.55,.82),scale_value*rng.randf_range(.78,1.05)))
-     var group: Array=garden_groups if Layout.FARM_RECT.has_point(p) else groups
-     group[rng.randi_range(0,2)].append(Transform3D(tree_basis,ground_position(p)-Vector3(0,.014,0)))
+     var farm_edge:=Layout.FARM_RECT.has_point(p)
+     var pocket:=_verge_pocket(p)
+     # Stable at each site: styling one pocket cannot resample the next road.
+     style_rng.seed=hash(cell)^425091
+     if style_rng.randf()>lerpf(.053 if farm_edge else .085,.92,pocket):continue
+     p+=outward*style_rng.randf_range(-.016,.074)
+     var scale_value:=lerpf(.32,.87,pow(style_rng.randf(),1.52))*lerpf(.82,1.10,pocket)
+     if farm_edge:scale_value*=.82
+     var tilt:=style_rng.randf_range(-.19,.19)
+     var rock_basis:=Basis(Vector3.UP,style_rng.randf_range(-PI,PI))*Basis(Vector3.RIGHT,tilt)*Basis.from_scale(Vector3(scale_value,scale_value*style_rng.randf_range(.47,.89),scale_value*style_rng.randf_range(.64,1.09)))
+     var group: Array=garden_groups if farm_edge else groups
+     group[style_rng.randi_range(0,2)].append(Transform3D(rock_basis,ground_position(p)-Vector3(0,.012,0)))
+ return [groups,garden_groups]
+
+func _road_verges() -> void:
+ var image: Image=load("res://assets/terrain/road_distance.png").get_image()
+ var batches:=_road_verge_instances(image)
+ var groups: Array=batches[0]
+ var garden_groups: Array=batches[1]
  for i in 3:
   var template: Node3D = load("res://assets/environment/verge_pebble_%d.glb"%i).instantiate()
   _verge_meshes(template,Transform3D.IDENTITY,groups[i],i)

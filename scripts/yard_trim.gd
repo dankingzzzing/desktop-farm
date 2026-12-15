@@ -81,7 +81,9 @@ func apply(world: Node3D,parent: Node3D,id: String,finish: Dictionary) -> void:
     for side in [-1.,1.]:
      var foot:=Vector3(side*(span*.5-.04),0,.06)
      c.rod(foot-Vector3.UP*.05,foot+Vector3.UP*(y+.07),.055,"Oak",OAK)
-     _planter(foot+Vector3(0,.67,.12),.50)
+     # A single planter marks the service side on the small animal sheds.
+     if zone in ["poultry","cattle"] or side==(-1. if zone=="rabbits" else 1.):
+      _planter(foot+Vector3(0,.67,.12),.50)
     if zone=="poultry":_scallops(span,y)
     else:_timber_gable(span,y,zone)
     if fancy:_garland(Vector3(0,y-.025,.37),span,zone=="poultry")
@@ -168,26 +170,55 @@ func _scallops(span: float,y: float,front: float=.33) -> void:
  c.box(Vector3(0,y+.028,front-.06),Vector3(span,.074,.125),"Linen",CREAM)
 
 func _timber_gable(span: float,y: float,zone: String) -> void:
- # Braced beam, a coloured tie and a different animal emblem for each shelter.
- c.box(Vector3(0,y,.19),Vector3(span+.21,.14,.205),"Oak",OAK)
- c.box(Vector3(0,y+.035,.304),Vector3(span+.17,.049,.027),"Linen",CREAM)
+ # Keep the purchased palette and follow the real opening instead
+ # of placing the same horizontal fascia in front of every animal shed.
+ var half:=span*.5-.04
+ match zone:
+  "pigs":
+   var previous:=Vector3(-half,y,.226)
+   for i in range(1,17):
+    var u:=i/8.-1.
+    var point:=Vector3(u*half,y+.371*(1.-u*u),.226)
+    c.rod(previous,point,.074,"Canvas",cloth,-1.,6)
+    previous=point
+  "rabbits":
+   # Short rain hood opposite the rolled reed shade.
+   c.box(Vector3(0,y,.174),Vector3(span,.087,.137),"Oak",OAK)
+   for i in 8:
+    var board:=BoxMesh.new()
+    board.size=Vector3(.301,.044,.496)
+    var at:=Vector3(.299+.309*i,y+.036,.289)
+    c.add(board,Transform3D(Basis(Vector3.RIGHT,.22),at),"Canvas" if i%3 else "Linen",cloth if i%3 else CREAM)
+  "sheep":
+   # A folded cloth under the thatch.
+   c.box(Vector3(0,y,.181),Vector3(span,.071,.117),"Oak",OAK)
+   for i in 9:
+    var x: float=(i-4)*span/9.
+    c.egg(Vector3(x,y-.076,.205),Vector3(span/9.+.017,.24,.059),"Canvas" if i%4 else "Linen",cloth if i%4 else CREAM,Basis.IDENTITY,8)
+  "meadow":
+   for s in [-1.,1.]:
+    c.rod(Vector3(s*half,y,.19),Vector3(0,y+.486,.19),.075,"Canvas",cloth,-1.,4)
+  "cattle":
+   c.box(Vector3(0,y,.19),Vector3(span+.21,.14,.205),"Oak",OAK)
+   c.box(Vector3(0,y+.035,.304),Vector3(span+.17,.049,.027),"Linen",CREAM)
  for s in [-1.,1.]:
-  var edge:=Vector3(s*(span*.5-.04),y,.10)
-  c.rod(edge-Vector3.UP*.43,edge-Vector3.RIGHT*s*.48,.049,"Oak",OAK,-1.,4)
-  c.box(edge+Vector3(0,-.03,.184),Vector3(.21,.28,.153),"Canvas",cloth)
+  var edge:=Vector3(s*half,y,.10)
+  if zone in ["cattle","meadow"]:
+   c.rod(edge-Vector3.UP*.43,edge-Vector3.RIGHT*s*.48,.049,"Oak",OAK,-1.,4)
+  c.box(edge+Vector3(0,-.03,.166),Vector3(.21,.28,.173),"Canvas",cloth)
   c.rod(edge+Vector3.BACK*.24,edge+Vector3.BACK*.29,.044,"Brass",BRASS)
+ # Only the large barn carries the original enamel crest. The other shelters
+ # read from their own construction, not a row of interchangeable emblems.
+ if zone!="cattle":return
  var p:=Vector3(0,y+.18,.33)
+ c.box(p-Vector3(0,.074,.078),Vector3(.102,.217,.178),"Oak",OAK)
  c.rod(p,p+Vector3.BACK*.068,.288,"Brass",BRASS,.266,10)
  c.rod(p+Vector3.BACK*.065,p+Vector3.BACK*.09,.242,"Canvas",cloth,.238,10)
  p.z+=.10
  c.egg(p,Vector3(.234,.247,.062),"Linen",CREAM,Basis.IDENTITY,8)
  for s in [-1.,1.]:
   var ear:=p+Vector3(s*.108,.073,0)
-  if zone=="cattle":
-   c.rod(ear,ear+Vector3(s*.093,.094,0),.060,"Linen",CREAM,.006)
-  else:
-   var height:=.165 if zone=="rabbits" else .081
-   c.egg(ear,Vector3(.079,height,.046),"Linen",CREAM,Basis(Vector3.BACK,-s*.47),8)
+  c.rod(ear,ear+Vector3(s*.093,.094,0),.060,"Linen",CREAM,.006)
   c.egg(p+Vector3(s*.055,.03,.035),Vector3.ONE*.028,"Oak",OAK,Basis.IDENTITY,6)
  c.egg(p+Vector3(0,-.045,.04),Vector3(.133,.079,.056),"Petals",petal,Basis.IDENTITY,8)
 

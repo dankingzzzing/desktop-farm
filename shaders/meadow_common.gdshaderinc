@@ -205,14 +205,25 @@ vec3 meadow_color(vec3 p){
  float silt=(1.-smoothstep(.02,.20,stream_edge))*smoothstep(-.24,-.10,stream_edge);
  ground=mix(ground,vec3(.35,.31,.22),silt*.30*river_presence);
  float distance=road_edge(p.xz);
- float travelled=1.0-smoothstep(-.025,.045,distance);
- float grit=meadow_noise(p.xz*48.0);
- float stones=pow(meadow_noise(p.xz*20.0),6.0);
- float rut=craft.r*(.65+meadow_noise(p.xz*4.)*.35);
- vec3 soil=vec3(.385,.306,.204)*(.90+grit*.18)+vec3(.09,.075,.05)*stones;
- soil*=1.0-rut*.18;
- soil*=mix(1.0,.66,wetness);
- ground=mix(ground,soil,travelled*.97);
+ if(distance<.19){
+  // Only change the visual edge; grass exclusion, navigation and the road's
+  // shared distance map still use the exact original alignment.
+  float wash=meadow_noise(p.xz*vec2(2.15,1.45)+vec2(24.7,18.4));
+  float crumbs=meadow_noise(p.xz*8.9+vec2(7.1,-2.6));
+  float fray=(wash-.5)*.166+(crumbs-.5)*.085;
+  float edge=distance+fray*smoothstep(-.30,-.055,distance);
+  float travelled=1.-smoothstep(-.084,.118,edge);
+  float firm=(1.-smoothstep(-.28,-.047,edge))*(.64+.36*wash);
+  float grit=meadow_noise(p.xz*vec2(47.,33.));
+  float stones=pow(meadow_noise(p.xz*20.),6.);
+  float rut=craft.r*(.65+wash*.35);
+  vec3 loam=mix(vec3(.342,.270,.174),vec3(.418,.335,.226),smoothstep(.17,.83,wash));
+  vec3 shoulder=mix(ground,loam,.60);
+  vec3 soil=mix(shoulder,loam,.57+.43*firm)*(.93+grit*.14)+vec3(.075,.063,.041)*stones;
+  soil*=1.-rut*.18;
+  soil*=mix(1.,.68,wetness*(.68+.32*crumbs));
+  ground=mix(ground,soil,travelled*.98);
+ }
  ground*=1.0-craft.g*.18-craft.a*.09;
  for(int section=0;section*6<cultivated_count;section++){
   vec4 bounds=cultivated_regions[section];

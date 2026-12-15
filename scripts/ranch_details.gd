@@ -2,6 +2,7 @@ extends Node3D
 
 const Layout=preload("res://scripts/ranch_layout.gd")
 const Stream=preload("res://scripts/valley_stream.gd")
+const Wilds=preload("res://scripts/wilds_terrain.gd")
 var world: Node3D
 var lanterns: Array[Dictionary]=[]
 var stream_material: ShaderMaterial
@@ -93,6 +94,39 @@ func _move_trail_plants() -> void:
   for row in world.placements:
    if row["asset"]==asset and row["point"].distance_squared_to(old)<.002:row["point"]=moved
 
+# Lenticels stay on the imported trunk facets, even on a leaning birch.
+# Build one small shared mesh; the thin tapered marks never wrap the whole stem.
+func _birch_marks(bark: Mesh) -> ArrayMesh:
+ var st:=SurfaceTool.new()
+ st.begin(Mesh.PRIMITIVE_TRIANGLES)
+ var faces:=bark.get_faces()
+ var count:=0
+ for i in range(0,faces.size(),3):
+  var a:=faces[i]
+  var b:=faces[i+1]
+  var c:=faces[i+2]
+  # The straight lower bole is the band between the 0.6 and 1.8 m rings.
+  var low:=minf(a.y,minf(b.y,c.y))
+  var high:=maxf(a.y,maxf(b.y,c.y))
+  if low<.55 or high>1.86 or high-low<1.08:continue
+  if absf(a.y-b.y)>.1:
+   if absf(a.y-c.y)<.1:
+    var swap:=b;b=c;c=swap
+   else:
+    var swap:=a;a=c;c=swap
+  var normal:=(b-a).cross(c-a).normalized()
+  if normal.dot(a)<0.:normal=-normal
+  var edge:=(a+b)*.5
+  var level:=.26+.16*sin(count*2.17)
+  var mid:=edge.lerp(c,level)+normal*.0025
+  var span:=(b-a)*(.19+.11*cos(count*1.73))
+  var lip:=(c-edge)*(.008 if count%4 else .018)
+  for v: Vector3 in [mid-span,mid+lip,mid+span,mid+span,mid-lip*.7-span*.3,mid-span]:
+   st.set_normal(normal)
+   st.add_vertex(v)
+  count+=1
+ return st.commit() if count else null
+
 func _batch_background() -> void:
  var kept: Array[Node3D]=[]
  for prop in background_props:
@@ -108,9 +142,22 @@ func _batch_background() -> void:
   if (node.position.x< -16.5 or node.position.x>16.5 or node.position.z< -13.2 or node.position.z>13.2) and not background_props.has(node):background_props.append(node)
  background_layer=Node3D.new();background_layer.name="ValleyBackgroundLandscape";add_child(background_layer)
  var groups: Dictionary={}
+ var marks: ArrayMesh
  for prop in background_props:
   var asset: String=prop.get_meta("source_asset","")
   var tree_group: String="ValleyTree_" if asset.begins_with("oak_") else ""
+  if asset=="oak_1":
+   var bark:=prop.find_child("*Birch_bark*",true,false) as MeshInstance3D
+   if bark:
+    if not marks:marks=_birch_marks(bark.mesh)
+    if marks:
+     var scar:=MeshInstance3D.new()
+     scar.mesh=marks
+     var pigment: StandardMaterial3D=world.material("BirchLenticels",Color("745c45"))
+     pigment.cull_mode=BaseMaterial3D.CULL_DISABLED
+     scar.material_override=pigment
+     scar.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+     bark.add_child(scar)
   prop.set_meta("batchable",false)
   world._collect_static(prop,groups,tree_group)
  for key in groups:
@@ -165,12 +212,22 @@ func _landscape() -> void:
     p+=bank*side*rng.randf_range(.34,.70)
     var shrub: Node3D=world.model("bush",world.ground_position(p)-Vector3(0,.035,0),rng.randf_range(.46,.90),rng.randf()*TAU)
     if p.x< -16.5 or p.y< -13.2:background_props.append(shrub)
- # Larger upstream silhouettes, then low shrubs near the pond; leave the mouth open.
- for row in [[Vector2(-25.2,-21.8),.47,1],[Vector2(-13.7,-21.6),.48,0],[Vector2(-22.0,-11.0),.69,2],[Vector2(-14.5,-13.5),.71,1]]:
+ # Birch at the stream, a low window through the meadow, then a forked
+ # coppice by the rabbit yard. Keep this order for the shared bank seed.
+ # Root, original footprint, species, height, spread, direction of growth.
+ var grove: Array=[
+  [Vector2(-25.2,-21.8),.47,1,1.20,.94,Vector2(.10,.02)],
+  [Vector2(-13.7,-21.6),.48,1,.90,.82,Vector2(-.09,-.03)],
+  [Vector2(-22.0,-11.0),.69,2,1.18,.86,Vector2(.035,-.04)],
+  [Vector2(-14.5,-13.5),.71,1,1.17,1.06,Vector2(-.09,.015)],
+  [Vector2(-12.2,-17.8),.72,1,.88,.83,Vector2(.09,.02)],
+  [Vector2(-8.6,-19.2),.83,1,1.04,.89,Vector2(.065,-.03)],
+  [Vector2(4.3,-18.6),.75,1,.78,.76,Vector2(.125,.025)],
+  [Vector2(9.5,-18.0),.83,2,.76,.81,Vector2(-.07,.045)],
+  [Vector2(13.2,-15.25),.74,1,1.22,.91,Vector2(-.135,-.05)]]
+ for row in grove:
   var tree: Node3D=world.model("oak_%d"%row[2],world.ground_position(row[0]),row[1],rng.randf()*TAU)
-  background_props.append(tree)
- for row in [[Vector2(-12.2,-17.8),.72,0],[Vector2(-8.6,-19.2),.83,1],[Vector2(4.3,-18.6),.75,0],[Vector2(9.5,-18.0),.83,2],[Vector2(13.2,-15.25),.74,0]]:
-  var tree: Node3D=world.model("oak_%d"%row[2],world.ground_position(row[0]),row[1],rng.randf()*TAU)
+  Wilds.tree_habit(tree,row[3],row[4],row[5])
   background_props.append(tree)
  for p in [Vector2(-16.0,1.05),Vector2(-15.65,3.15),Vector2(-16.7,-.9),Vector2(-15.6,-2.8)]:
   p=_dry_bank(p)

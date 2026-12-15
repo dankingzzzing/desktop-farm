@@ -4,6 +4,7 @@ const Craft=preload("res://scripts/mesh_craft.gd")
 var world: Node3D
 func setup(land: Node3D,blockers: Array[Vector3]):
  world=land;_cattle_wall();_cattle_plinth();_house_chimney();_pet_cushions();_mill_forecourt(blockers)
+ preload("res://scripts/shelter_joinery.gd").apply(world)
 
 func _cattle_plinth():
  var barn: Node3D=world.shelter_nodes["cattle"]
