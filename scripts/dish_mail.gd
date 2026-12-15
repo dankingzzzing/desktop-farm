@@ -1,6 +1,8 @@
 extends RefCounted
 
 const PERIOD := 3
+const BULK_ID := "kitchen-batch"
+const FEAST_ID := "kitchen-feast"
 const LEVELS := [
  {"name":"普通委托","min_qty":1,"max_qty":3,"stars":1,"bonus":20,"xp":12},
  {"name":"精品委托","min_qty":2,"max_qty":5,"stars":3,"bonus":30,"xp":24},
@@ -23,7 +25,7 @@ func sync(farm: Node) -> bool:
  if cycle<PERIOD or cycle<=int(data.get("cycle",0)):return false
  var orders: Dictionary=data.get("orders",{})
  for order in orders.values():
-  if order.state in ["unread","pending","accepted"]:order.state="expired"
+  if not is_serving_order(order.get("id","")) and order.state in ["unread","pending","accepted"]:order.state="expired"
  var rng:=RandomNumberGenerator.new()
  rng.seed=hash([farm.market_seed,cycle])
  var tier:=mini(2,int(farm.recipe_book.size()/8))
@@ -75,13 +77,35 @@ func _can_prepare(farm: Node,key: String,quantity: int,stars: int) -> bool:
 func order(id: String) -> Dictionary:
  return data.get("orders",{}).get(id,{})
 
+func is_serving_order(id: String) -> bool:
+ return id in [BULK_ID,FEAST_ID]
+
+func open_bulk(farm: Node) -> bool:
+ if farm.construction.level("kitchen")<2 or farm.paused:return false
+ var feast: bool=farm.construction.level("kitchen")>=3
+ var id:=FEAST_ID if feast else BULK_ID
+ if not order(id).is_empty():return true
+ var previous:=data.duplicate(true)
+ if not data.has("orders"):data["orders"]={}
+ data["orders"][id]={"id":id,"mail_id":id,"recipe":"veg_soup","tier":1 if feast else 0,
+  "quantity":4 if feast else 2,"stars":3 if feast else 1,"bonus":55 if feast else 35,"xp":35 if feast else 20,
+  "issued":farm.day,"deadline":farm.day+3,"state":"pending"}
+ if not farm.save_game():
+  data=previous
+  farm.message.emit("委托没有存好，可以再次检查出餐台。")
+  return false
+ farm.changed.emit()
+ return true
+
 func unread() -> int:
  return data.get("orders",{}).values().filter(func(row):return row.state=="unread").size()
 
 func minutes_left(farm: Node,row: Dictionary) -> int:
+ if is_serving_order(row.get("id","")):return 1440
  return maxi(0,ceili((int(row.deadline)-farm.day)*1440.-farm.minute))
 
 func time_left_text(farm: Node,row: Dictionary) -> String:
+ if row.get("id")==BULK_ID:return "等你备好两份"
  var left:=minutes_left(farm,row)
  return "%d 天 %d 小时 %d 分钟"%[left/1440,left%1440/60,left%60]
 
@@ -118,12 +142,18 @@ func submit(farm: Node,id: String) -> bool:
   return false
  var base: int=farm.lots.value(row.recipe,batches)
  var value:=roundi(base*(100+int(row.bonus))/100.)
+ var shipment: Dictionary=farm.pickup.manifest(value,{row.recipe:row.quantity},{"dish_order_id":id})
+ if shipment.is_empty():
+  farm.inventory=inventory
+  farm.inventory_lots=lots
+  farm.message.emit("当前车型不适合这笔订单。可以到车库换车。")
+  return false
  row.state="shipping"
  row.batches=batches
  row.locked_quantity=int(row.quantity)
- row.locked_value=value
+ row.locked_value=shipment["value"]
  row.settled=false
- farm.delivery={"dish_order_id":id,"value":value,"seconds":9.,"cargo":{row.recipe:row.quantity},"quote_day":farm.day}
+ farm.delivery=shipment
  if not farm.save_game():
   farm.inventory=inventory
   farm.inventory_lots=lots
@@ -132,7 +162,7 @@ func submit(farm: Node,id: String) -> bool:
   farm.message.emit("存档失败，菜品仍在仓库，可以重试提交")
   return false
  farm.changed.emit()
- farm.message.emit("料理委托已装车 · 锁定 %d 金币"%value)
+ farm.message.emit("料理委托已装车 · 锁定净货款 %d 金币"%shipment["value"])
  return true
 
 func settle(farm: Node,payload: Dictionary) -> bool:

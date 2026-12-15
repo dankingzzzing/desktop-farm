@@ -1,37 +1,54 @@
 extends Node3D
 
 const Blade := preload("res://scripts/forge_blade.gd")
+const Smithing := preload("res://scripts/forge_progress.gd")
 const Impact := preload("res://scripts/forge_impact_fx.gd")
 const Layout := preload("res://scripts/ranch_layout.gd")
+const MeshCraft := preload("res://scripts/mesh_craft.gd")
+const INSCRIPTION_FONT := preload("res://assets/ui/fonts/LXGWWenKaiScreen.ttf")
 const ROOF := Color("526660")
 const FRAME := Color("684731")
 const CEDAR := Color("a87954")
 const STONE := Color("777975")
-const DECK := Rect2(-2.36,-1.86,4.72,4.05)
+const DECK := Layout.FORGE_DECK
+const FLOOR_Y := .09
+const RAMP_HALF := Layout.FORGE_RAMP_HALF
+const RAMP_END := Layout.FORGE_RAMP_END
+const SIDE_POST := 3.16
+const BACK_WALL := -1.86
+const PORCH_JOIN := 1.66
+const PORCH_POST := 3.24
+const PREP_BENCH := Rect2(-3.09,-.31,.79,1.40)
+const WOOD_RACK := Rect2(-3.09,1.79,.81,.86)
+const DISPLAY_RACK := Rect2(2.43,-.72,.67,1.51)
+const TOOL_STAND := Rect2(2.41,1.41,.67,1.05)
 const BENCH := Vector3(0,.92,-.50)
 const ANVIL_SURFACE := .921
 const HEARTH_SURFACE := .705
 const FURNACE_AXIS := -1.59
 const FURNACE_TIP := -1.345
 const FURNACE_APPROACH := .55
-const SIGHT := Vector3(.0,.94,-.65)
-const CLOSE_VIEW := Vector3(.0,2.83,2.70)
-const FIRE_VIEW := Vector3(-1.41,2.33,2.17)
-const FIRE_SIGHT := Vector3(-1.25,.78,-.71)
-const QUENCH_VIEW := Vector3(1.32,2.38,2.14)
-const QUENCH_SIGHT := Vector3(1.38,.82,-.89)
+const SIGHT := Vector3(0,1.057,-.60)
+const CLOSE_VIEW := Vector3(0,1.89,.72)
+const FIRE_VIEW := Vector3(-1.18,1.65,.16)
+const FIRE_SIGHT := Vector3(-1.53,.77,-.96)
+const QUENCH_VIEW := Vector3(1.24,1.65,.19)
+const QUENCH_SIGHT := Vector3(1.56,.74,-1.10)
 const HAMMER_REST := Vector3(.96,.82,.09)
-const OVEN := Vector3(-1.59,.64,-1.02)
-const TRANSFER_HEIGHT := 1.54
+const FIRE_OPENING := AABB(Vector3(-1.87,.67,-1.19),Vector3(.56,.35,.86))
+const TRANSFER_HEIGHT := 1.19
 const HAMMER_FACE := Vector3(-.22,.49,0)
 const SWING_PERIOD := .40
-const FRENZY_PERIOD := .25
-const WATER := Vector3(1.59,.67,-1.17)
-const PICK_AREA := AABB(Vector3(-2.62,.04,-2.21),Vector3(5.24,3.61,4.39))
+const FRENZY_PERIOD := .17
+const WATER := Vector3(1.59,.657,-1.17)
+const WATER_RADIUS := .394
+const PLAQUE_PIXEL_SIZE := .00225
+const PICK_AREA := AABB(Vector3(-3.58,.015,-2.29),Vector3(7.16,4.12,6.35))
 const Picker := preload("res://scripts/prop_picker.gd")
-const WALLS := [
- Rect2(-2.33,-1.99,4.66,.17),Rect2(-2.36,-1.78,.17,3.80),Rect2(2.19,-1.78,.17,3.80),
- Rect2(-2.19,1.91,1.16,.19),Rect2(1.03,1.91,1.16,.19),
+const FIXTURES := [
+ Rect2(-3.30,-1.98,6.60,.25),Rect2(-3.29,-1.78,.25,3.60),Rect2(3.04,-1.78,.25,3.60),
+ Rect2(-3.29,3.10,.28,.28),Rect2(3.02,3.10,.28,.28),
+ PREP_BENCH,WOOD_RACK,DISPLAY_RACK,TOOL_STAND,
  Rect2(-.91,-.83,1.82,.68),Rect2(-2.12,-1.70,1.04,1.25),Rect2(1.19,-1.61,.85,.88),
  Rect2(.65,-.05,.44,.27),Rect2(-1.61,-.34,.69,.43)
 ]
@@ -39,7 +56,8 @@ const WALLS := [
 var camera: Camera3D
 var _roof: Node3D
 var _emblem: Node3D
-var _entry_beam: MeshInstance3D
+var _walking_inside := false
+var _focused := false
 var _blade: Node3D
 var _hammer: Node3D
 var _rim: Node3D
@@ -55,7 +73,14 @@ var _embers_light: OmniLight3D
 var _steam: CPUParticles3D
 var _steam_sound: AudioStreamPlayer3D
 var _water_ring: MeshInstance3D
+var _water_edge: MeshInstance3D
 var _bellows: Node3D
+var _tongs: Node3D
+var _sleeve: MeshInstance3D
+var _cuff: MeshInstance3D
+var _appraisal_value: Label3D
+var _appraisal_name: Label3D
+var _appraisal_detail: Label3D
 var _turn: Tween
 var _shape_bounds := AABB()
 var _workpiece_mode := ""
@@ -67,29 +92,86 @@ func build(land: Node3D) -> void:
  position=land.ground_position(Layout.FORGE_CENTER)
  rotation.y=-PI*.5
  _carpentry()
+ _build_roof()
+ _fit_wings(land)
+ _build_appraisal()
  _hearth()
  _anvil()
- _path(land)
+ _build_tongs()
+ _build_entry_ramp(land)
  _landmark()
  camera=Camera3D.new()
  camera.name="AnvilCamera"
- camera.near=.09
+ camera.projection=Camera3D.PROJECTION_PERSPECTIVE
+ camera.keep_aspect=Camera3D.KEEP_HEIGHT
+ camera.near=.065
  camera.far=29.
- camera.fov=49.
  add_child(camera)
+ get_viewport().size_changed.connect(_fit_lens)
+ _fit_lens()
  _look_from(CLOSE_VIEW)
+
+func _build_tongs() -> void:
+ _tongs=Node3D.new()
+ _tongs.name="FirstPersonTongs"
+ add_child(_tongs)
+ for x in [-.029,.029]:
+  _box(_tongs,Vector3(x,0,-.107),Vector3(.021,.027,.34),Color("383e43"),0.,.61)
+  _box(_tongs,Vector3(x*.66,-.01,-.29),Vector3(.024,.032,.067),Color("b7aaa0"),0.,.57)
+  _box(_tongs,Vector3(x,0,.049),Vector3(.033,.036,.153),Color("745344"))
+ _round(_tongs,Vector3(0,.017,-.14),.035,.038,Color("bda889"),0.,.5)
+ var mitt:=SphereMesh.new()
+ mitt.radial_segments=12
+ mitt.rings=8
+ var fingers:=_mesh(_tongs,mitt,Vector3(0,-.048,.075),Color("ba8858"))
+ fingers.scale=Vector3(.132,.131,.177)
+ _sleeve=_round(_tongs,Vector3.ZERO,.069,1.,Color("657b68"))
+ _cuff=_round(_tongs,Vector3.ZERO,.073,.042,Color("a8ad89"))
+ _tongs.hide()
+
+func hold_tongs(enabled: bool) -> void:
+ _tongs.visible=enabled and _blade.visible
+ if not _tongs.visible:return
+ var edge:=Vector3(_shape_bounds.position.x+.075,0.,_shape_bounds.get_center().z)
+ var contact: Vector3=_blade.to_global(edge)
+ var shoulder: Vector3=camera.to_global(Vector3(-.30,-.56,.07))
+ var reach: Vector3=(shoulder-contact).normalized()
+ var up:=camera.global_basis.y
+ if absf(up.dot(reach))>.98:up=camera.global_basis.x
+ _tongs.look_at_from_position(contact+reach*.31,contact,up)
+ var wrist:=_tongs.to_global(Vector3(.011,-.047,.135))
+ var arm:=shoulder-wrist
+ var cuff_axis:=Basis(Quaternion(Vector3.UP,arm.normalized()))
+ _sleeve.global_transform=Transform3D(cuff_axis.scaled_local(Vector3(1.,arm.length(),1.)),wrist.lerp(shoulder,.5))
+ _cuff.global_transform=Transform3D(cuff_axis,wrist)
 
 func floor_at(point: Vector2,terrain: float) -> float:
  var local:=to_local(Vector3(point.x,global_position.y,point.y))
- var floor:=global_position.y+.09
+ var floor:=global_position.y+FLOOR_Y
  if DECK.has_point(Vector2(local.x,local.z)):return maxf(terrain,floor)
- if absf(local.x)<1.03 and local.z>=DECK.end.y and local.z<2.57:
-  return maxf(terrain,lerpf(floor,terrain,smoothstep(DECK.end.y,2.57,local.z)))
+ if local.z>=DECK.end.y-.004 and local.z<RAMP_END and absf(local.x)<_ramp_half_width(local.z)+.004:
+  return _ramp_height(local.z,terrain)
  return terrain
+
+func _ramp_half_width(z: float) -> float:
+ return lerpf(RAMP_HALF,RAMP_HALF-.22,smoothstep(DECK.end.y,RAMP_END,z))
+
+func _ramp_height(z: float,terrain: float) -> float:
+ return maxf(terrain,lerpf(global_position.y+FLOOR_Y,terrain,smoothstep(DECK.end.y,RAMP_END,z)))
 
 func can_use_from(at: Vector3) -> bool:
  var point:=to_local(at)
  return absf(point.x)<1.06 and point.z>.08 and point.z<1.27 and point.y>-.22 and point.y<.53
+
+func update_walk_view(at: Vector3,walking: bool) -> void:
+ var inside:=false
+ if walking and Layout.FORGE_FLOOR_BOUNDS.has_point(Vector2(at.x,at.z)):
+  var point:=to_local(at)
+  var margin:=.04 if _walking_inside else .18
+  inside=DECK.grow(-margin).has_point(Vector2(point.x,point.z))
+ if inside==_walking_inside:return
+ _walking_inside=inside
+ _roof.visible=not (_focused or _walking_inside)
 
 func interaction_point() -> Vector3:
  return to_global(BENCH+Vector3.UP*.33)
@@ -100,12 +182,13 @@ func selection_distance(origin: Vector3,direction: Vector3,nearest: float) -> fl
  var distance:=Picker.distance(_roof,origin,direction,nearest)
  distance=Picker.distance(_emblem,origin,direction,distance)
  if distance<nearest:return distance
- var body: Variant=AABB(Vector3(-2.30,.10,-1.93),Vector3(4.60,2.13,3.96)).intersects_ray(inverse*origin,inverse.basis*direction)
- return minf(nearest,origin.distance_to(to_global(body))) if body!=null else nearest
+ var body:=AABB(Vector3(DECK.position.x,.07,DECK.position.y),Vector3(DECK.size.x,2.33,DECK.size.y))
+ var impact: Variant=body.intersects_ray(inverse*origin,inverse.basis*direction)
+ return minf(nearest,origin.distance_to(to_global(impact))) if impact!=null else nearest
 
 func solid_rects(radius: float) -> Array[Rect2]:
  var blocks: Array[Rect2] = []
- for rect in WALLS:
+ for rect in FIXTURES:
   var center: Vector2=rect.get_center()
   var place:=to_global(Vector3(center.x,0,center.y))
   var extent:=Vector2(rect.size.y,rect.size.x)
@@ -148,53 +231,251 @@ func _round(parent: Node3D,at: Vector3,radius: float,height: float,tint: Color,g
  return _mesh(parent,shape,at,tint,glow,metallic)
 
 func _carpentry() -> void:
- _box(self,Vector3(0,-.11,.10),Vector3(4.73,.29,4.08),Color("74716a"))
- for row in 9:
-  for column in 6:
-   var tint:=Color("b5a183").lerp(Color("817d70"),.5+.39*sin(row*1.7+column*2.3))
-   _box(self,Vector3(-1.95+column*.78,.067,-1.61+row*.43),Vector3(.77,.046,.42),tint)
- for x in [-2.29,2.29]:
-  for z in [-1.86,1.89]:
-   _box(self,Vector3(x,1.20,z),Vector3(.20,2.40,.24),FRAME)
-   _box(self,Vector3(x,.17,z),Vector3(.31,.28,.32),STONE)
-  _box(self,Vector3(x,.36,.01),Vector3(.17,.60,3.70),STONE)
-  for z in [-1.37,-.76,-.15,.46,1.06]:
-   _box(self,Vector3(x,.94,z),Vector3(.12,.71,.11),CEDAR)
-  _box(self,Vector3(x,1.31,.02),Vector3(.16,.085,3.86),FRAME)
-  _box(self,Vector3(x,2.26,.02),Vector3(.22,.21,4.12),FRAME)
+ var craft:=MeshCraft.new()
+ var rubble:=Color("746f64")
+ var oak:=Color("8c6245")
+ var deck_center:=DECK.get_center()
+ craft.box(Vector3(0,-.089,deck_center.y),Vector3(DECK.size.x,.262,DECK.size.y),"Footing",rubble)
+ var bay_depth:=PORCH_JOIN-DECK.position.y
+ var tile_depth:=bay_depth/8.
+ for row in 8:
+  for column in 11:
+   var mix:=(row*13+column*7)%5
+   var tint:=Color("b4a083").lerp(Color("8c8879"),float(mix)*.19)
+   var x:=DECK.position.x+(column+.5)*.60
+   var z:=DECK.position.y+(row+.5)*tile_depth
+   craft.box(Vector3(x,FLOOR_Y-.024,z),Vector3(.593,.048,tile_depth-.007),"Paving%d"%mix,tint)
+ var porch_depth:=DECK.end.y-PORCH_JOIN
+ for board in 15:
+  var tint:=CEDAR.lerp(FRAME,.24+(board%3)*.135)
+  var x:=DECK.position.x+(board+.5)*.44
+  craft.box(Vector3(x,FLOOR_Y-.024,PORCH_JOIN+porch_depth*.5),Vector3(.432,.048,porch_depth-.02),"Porch%d"%(board%3),tint)
+ craft.box(Vector3(0,.066,PORCH_JOIN),Vector3(DECK.size.x,.042,.094),"Sill",oak)
+ craft.box(Vector3(0,.062,DECK.end.y-.048),Vector3(DECK.size.x,.055,.097),"Sill",oak)
+ for side: float in [-1.,1.]:
+  var x:=side*SIDE_POST
+  for z: float in [BACK_WALL,PORCH_JOIN,PORCH_POST]:
+   var top:=2.19 if z==PORCH_POST else 2.51
+   craft.box(Vector3(x,(top+FLOOR_Y)*.5,z),Vector3(.205,top-FLOOR_Y,.212),"Oak",FRAME)
+   craft.box(Vector3(x,.18,z),Vector3(.28,.19,.28),"Footing",rubble)
+  var side_middle:=(BACK_WALL+PORCH_JOIN)*.5
+  craft.box(Vector3(x,.294,side_middle),Vector3(.20,.408,3.50),"WallCap",STONE)
+  craft.box(Vector3(x,.513,side_middle),Vector3(.235,.052,3.57),"Sill",oak)
+  craft.box(Vector3(x,1.178,side_middle),Vector3(.139,.081,3.59),"Oak",FRAME)
+  for z in [-1.43,-.83,-.23,.37,.97]:
+   craft.box(Vector3(x,.83,z),Vector3(.101,.64,.101),"Rail",CEDAR)
+  _tilted_box(craft,Vector3(x,1.898,PORCH_POST-.16),Vector3(.13,.66,.145),
+   Basis(Vector3.RIGHT,-.53),"Rail",CEDAR)
+  _tilted_box(craft,Vector3(side*(SIDE_POST-.21),1.977,PORCH_POST),Vector3(.13,.66,.145),
+   Basis(Vector3.BACK,side*.69),"Rail",CEDAR)
  for row in 4:
-  for i in 8:
-   var tone:=STONE.lerp(Color("a19a86"),.24+.22*cos(i*1.1+row*2.))
-   _box(self,Vector3(-1.99+i*.568,.19+row*.257,-1.88),Vector3(.556,.249,.18),tone)
- for i in 10:
-  var board_tint:=CEDAR.lerp(FRAME,.22+.13*cos(i*1.1))
-  _box(self,Vector3(-2.02+i*.445,1.55,-1.86),Vector3(.436,.78,.12),board_tint)
- _box(self,Vector3(0,1.92,-1.77),Vector3(4.50,.075,.16),FRAME)
- _box(self,Vector3(.20,1.65,-1.69),Vector3(1.67,.075,.19),FRAME)
- for i in 4:
-  var tool:=_round(self,Vector3(-.35+i*.37,1.44,-1.59),.027,.36,Color("5a4234"))
+  for i in 12:
+   var tone:=(i+row*3)%5
+   var tint:=STONE.lerp(Color("a19a86"),.12+.085*tone)
+   craft.box(Vector3(-3.025+i*.55,.19+row*.257,-1.88),Vector3(.542,.249,.18),"Stone%d"%tone,tint)
+ craft.box(Vector3(0,.581,-1.934),Vector3(6.60,1.02,.028),"Mortar",Color("686760"))
+ craft.box(Vector3(0,1.72,-1.925),Vector3(6.60,1.36,.032),"Oak",FRAME)
+ for i in 15:
+  var wood:=(i*7)%4
+  var tint:=CEDAR.lerp(FRAME,.11+wood*.082)
+  craft.box(Vector3(-3.08+i*.44,1.73,-1.86),Vector3(.430,1.32,.12),"Cedar%d"%wood,tint)
+ craft.box(Vector3(0,1.07,-1.78),Vector3(6.57,.068,.145),"Sill",oak)
+ craft.box(Vector3(-1.59,1.46,-1.34),Vector3(.85,.28,.56),"HearthLintel",Color("807264"))
+ craft.box(Vector3(-1.59,2.065,-1.34),Vector3(.65,1.04,.57),"HearthLintel",Color("807264"))
+ craft.mount(self)
+ _box(self,Vector3(1.56,1.63,-1.76),Vector3(.65,.075,.10),FRAME)
+ for i in 2:
+  var tool:=_round(self,Vector3(1.40+i*.30,1.47,-1.69),.027,.29,Color("5a4234"))
   tool.rotation.z=.11*sin(i*2.3)
-  _box(self,Vector3(-.35+i*.37,1.31,-1.59),Vector3(.132,.078,.055),Color("54615b"),0.,.36)
- _box(self,Vector3(0,2.27,-1.86),Vector3(4.63,.20,.21),FRAME)
- _entry_beam=_box(self,Vector3(0,2.29,1.92),Vector3(4.81,.20,.23),FRAME)
- for x in [-1.67,1.67]:
-  _box(self,Vector3(x,.30,1.93),Vector3(1.17,.49,.15),STONE)
- _box(self,Vector3(0,.049,2.31),Vector3(1.98,.13,.51),Color("b2a187")).rotation.x=.14
+  _box(self,Vector3(1.40+i*.30,1.34,-1.69),Vector3(.132,.078,.055),Color("54615b"),0.,.36)
+
+func _tilted_box(craft: RefCounted,at: Vector3,size: Vector3,basis: Basis,part: String,tint: Color) -> void:
+ var tile:=BoxMesh.new()
+ tile.size=size
+ craft.add(tile,Transform3D(basis,at),part,tint)
+
+func _build_roof() -> void:
  _roof=Node3D.new()
  _roof.name="WorkshopRoof"
  add_child(_roof)
- for side in [-1,1]:
-  var sheet:=_box(_roof,Vector3(side*1.28,2.58,.02),Vector3(2.68,.145,4.50),ROOF)
-  sheet.rotation.z=-side*.235
-  for j in 9:
-   var trim:=_box(_roof,Vector3(side*1.28,2.67,-2.13+j*.53),Vector3(2.70,.035,.031),Color("7e8471"))
-   trim.rotation.z=sheet.rotation.z
- _box(_roof,Vector3(0,2.93,.02),Vector3(.17,.13,4.57),FRAME)
- for sign_value in [-1,1]:
-  _box(_roof,Vector3(-1.50+sign_value*.24,2.90,-1.39),Vector3(.12,1.04,.58),Color("6f5445"))
-  _box(_roof,Vector3(-1.50,2.90,-1.39+sign_value*.23),Vector3(.367,1.04,.12),Color("80604e"))
-  _box(_roof,Vector3(-1.50+sign_value*.295,3.47,-1.39),Vector3(.18,.14,.74),Color("45433e"))
-  _box(_roof,Vector3(-1.50,3.47,-1.39+sign_value*.295),Vector3(.413,.14,.15),Color("45433e"))
+ var craft:=MeshCraft.new()
+ var pitch:=.252
+ var peak:=3.36
+ var eave:=3.50
+ var roof_depth:=4.31
+ var roof_center:=-.045
+ var underlay:=Color("384d48")
+ for side: float in [-1.,1.]:
+  var pitch_basis:=Basis(Vector3.BACK,-side*pitch)
+  var half_rise:=eave*.5*tan(pitch)
+  _tilted_box(craft,Vector3(side*eave*.5,peak-half_rise,roof_center),Vector3(eave/cos(pitch),.109,roof_depth),
+   pitch_basis,"Sheathing",underlay)
+  for course in 5:
+   var x:=(course+.5)*eave/5.
+   for column in 11:
+    var tint:=(course*17+column*7+(1 if side>0 else 0))%4
+    var z:=-2.002+column*.392
+    _tilted_box(craft,Vector3(side*x,peak-x*tan(pitch)+.071,z),Vector3(.724,.036,.381),
+     pitch_basis,"Shingles%d"%tint,ROOF.lerp(Color("7f9180"),tint*.13))
+  for z in [-2.21,2.11]:
+   _tilted_box(craft,Vector3(side*eave*.5,peak-half_rise-.007,z),Vector3(3.66,.109,.115),
+    pitch_basis,"Fascia",Color("946950"))
+  craft.box(Vector3(side*SIDE_POST,2.443,-.10),Vector3(.23,.174,3.99),"Oak",FRAME)
+ craft.box(Vector3(0,peak+.069,roof_center),Vector3(.17,.104,roof_depth+.13),"Fascia",Color("946950"))
+ for z in [BACK_WALL,PORCH_JOIN]:
+  craft.box(Vector3(0,2.443,z),Vector3(6.57,.20,.22),"Oak",FRAME)
+  for plank in 21:
+   var x:=-3.20+plank*.32
+   var height:=peak-absf(x)*tan(pitch)-2.49
+   if height<.045:continue
+   craft.box(Vector3(x,2.49+height*.50,z),Vector3(.318,height,.117),"Gable%d"%(plank%3),CEDAR.lerp(FRAME,.33+(plank%3)*.095))
+  craft.box(Vector3(0,2.89,z+.052),Vector3(.14,.83,.076),"Oak",FRAME)
+ _porch_roof(craft)
+ _chimney(craft)
+ craft.mount(_roof)
+
+func _porch_roof(craft: RefCounted) -> void:
+ var angle:=.176
+ var pitch_basis:=Basis(Vector3.RIGHT,angle)
+ var z_mid:=2.70
+ var y_mid:=2.366
+ _tilted_box(craft,Vector3(0,y_mid,z_mid),Vector3(7.08,.102,2.15),pitch_basis,"Sheathing",Color("384d48"))
+ for row in 4:
+  var z:=1.92+row*.52
+  var y:=y_mid-(z-z_mid)*tan(angle)+.070
+  for i in 13:
+   var tint:=(i*3+row*7)%4
+   var x:=-3.27+i*.545
+   _tilted_box(craft,Vector3(x,y,z),Vector3(.530,.038,.522),pitch_basis,"Shingles%d"%tint,ROOF.lerp(Color("7f9180"),tint*.13))
+ craft.box(Vector3(0,2.173,PORCH_POST),Vector3(6.54,.157,.19),"Oak",FRAME)
+ craft.box(Vector3(0,2.173,3.772),Vector3(7.10,.117,.125),"Fascia",Color("946950"))
+ for x in [-2.77,-1.84,-.92,0.,.92,1.84,2.77]:
+  _tilted_box(craft,Vector3(x,y_mid-.085,z_mid),Vector3(.08,.093,2.08),pitch_basis,"Oak",FRAME)
+
+func _chimney(craft: RefCounted) -> void:
+ var center:=Vector3(-1.59,3.27,-1.31)
+ var mortar:=Color("75645a")
+ var coping:=Color("484c45")
+ for side in [-1.,1.]:
+  craft.box(center+Vector3(side*.29,0.,0.),Vector3(.14,1.44,.68),"Chimney",mortar)
+  craft.box(center+Vector3(0.,0.,side*.27),Vector3(.45,1.44,.14),"Chimney",mortar)
+  craft.box(center+Vector3(side*.338,.70,0.),Vector3(.16,.108,.80),"Coping",coping)
+  craft.box(center+Vector3(0.,.70,side*.322),Vector3(.53,.108,.156),"Coping",coping)
+ for band: float in [-.12,.12,.36,.57]:
+  var band_center:=center+Vector3.UP*band
+  for side in [-1.,1.]:
+   craft.box(band_center+Vector3(side*.363,0.,0.),Vector3(.011,.013,.68),"MortarLine",Color("554a43"))
+   craft.box(band_center+Vector3(0.,0.,side*.347),Vector3(.715,.013,.012),"MortarLine",Color("554a43"))
+ craft.box(center-Vector3.UP*.42,Vector3(.50,.065,.47),"Soot",Color("312b26"))
+
+func _fit_wings(land: Node3D) -> void:
+ var fittings:=Node3D.new()
+ fittings.name="WorkshopStorage"
+ add_child(fittings)
+ var craft:=MeshCraft.new()
+ var prep:=PREP_BENCH.get_center()
+ var display:=DISPLAY_RACK.get_center()
+ var wood:=WOOD_RACK.get_center()
+ var tools:=TOOL_STAND.get_center()
+ _stock_table(craft,PREP_BENCH,.76)
+ _stock_table(craft,DISPLAY_RACK,.74)
+ _stock_table(craft,TOOL_STAND,.65)
+ craft.box(Vector3(wood.x,.115,wood.y),Vector3(WOOD_RACK.size.x,.05,WOOD_RACK.size.y),"StockOak",FRAME)
+ for i in 3:
+  var x:=prep.x+.16*(i%2)
+  var z:=prep.y-.48+.138*i
+  var metal:=Color("7f8d89").lerp(Color("be966a"),float(i)*.26)
+  craft.rounded_box(Vector3(x,.796,z),Vector3(.37,.072,.119),.025,"Ingot%d"%i,metal)
+ var board:=Vector3(prep.x,.780,prep.y+.34)
+ craft.box(board,Vector3(.56,.037,.40),"Worktop",CEDAR)
+ _tilted_box(craft,board+Vector3(-.07,.043,0.),Vector3(.031,.032,.29),
+  Basis(Vector3.UP,-.24),"DisplayIron",Color("424e4a"))
+ _tilted_box(craft,board+Vector3(.034,.043,.032),Vector3(.026,.033,.28),
+  Basis(Vector3.UP,-.19),"DisplayIron",Color("424e4a"))
+ craft.box(Vector3(display.x+.22,.992,display.y),Vector3(.07,.07,1.34),"StockOak",FRAME)
+ for z in [-.55,.57]:
+  craft.box(Vector3(display.x+.22,.919,display.y+z),Vector3(.085,.42,.080),"StockOak",FRAME)
+ for i in 3:
+  var z:=display.y-.42+i*.36
+  craft.box(Vector3(display.x+.17,.856,z),Vector3(.038,.29,.040),"Worktop",CEDAR)
+  craft.box(Vector3(display.x+.17,.959,z+.04),Vector3(.071,.108,.152),"DisplayIron",Color("424e4a"))
+ for x in [-.206,.206]:
+  craft.box(Vector3(tools.x+x,.807,tools.y),Vector3(.10,.34,.135),"StockOak",FRAME)
+ var bearing:=Vector3(tools.x,.923,tools.y)
+ craft.rod(bearing-Vector3.RIGHT*.236,bearing+Vector3.RIGHT*.236,.041,"DisplayIron",Color("424e4a"))
+ craft.rod(bearing-Vector3.RIGHT*.078,bearing+Vector3.RIGHT*.078,.236,"GrindingStone",Color("828780"),.226,20)
+ craft.rod(bearing-Vector3.RIGHT*.243,bearing-Vector3.RIGHT*.243+Vector3.UP*.127,.025,"DisplayIron",Color("424e4a"))
+ craft.rod(bearing-Vector3.RIGHT*.360+Vector3.UP*.127,bearing-Vector3.RIGHT*.232+Vector3.UP*.127,.028,"Worktop",CEDAR)
+ craft.mount(fittings)
+ _mount_stock(land,fittings,preload("res://assets/environment/firewood_stack.glb"),Vector3(wood.x,.141,wood.y),.91,PI*.5)
+ _mount_stock(land,fittings,preload("res://assets/environment/farm_crate.glb"),Vector3(display.x,.132,display.y+.15),.87,PI*.5)
+ _mount_stock(land,fittings,preload("res://assets/environment/ranch_barrel.glb"),Vector3(prep.x,FLOOR_Y,prep.y+.31),.68,0.)
+
+func _mount_stock(land: Node3D,parent: Node3D,scene: PackedScene,at: Vector3,size: float,yaw: float) -> void:
+ var prop: Node3D=scene.instantiate()
+ prop.position=at
+ prop.scale=Vector3.ONE*size
+ prop.rotation.y=yaw
+ parent.add_child(prop)
+ land._adapt_materials(prop)
+
+func _stock_table(craft: RefCounted,area: Rect2,top: float) -> void:
+ var middle:=area.get_center()
+ craft.box(Vector3(middle.x,top-.041,middle.y),Vector3(area.size.x,.082,area.size.y),"Worktop",CEDAR)
+ craft.box(Vector3(middle.x,.140,middle.y),Vector3(area.size.x-.07,.036,area.size.y-.07),"StockOak",FRAME)
+ var inset:=area.grow(-.078)
+ for x: float in [inset.position.x,inset.end.x]:
+  for z: float in [inset.position.y,inset.end.y]:
+   craft.box(Vector3(x,(top+FLOOR_Y)*.5,z),Vector3(.082,top-FLOOR_Y,.082),"StockOak",FRAME)
+
+func _build_appraisal() -> void:
+ var plaque:=Node3D.new()
+ plaque.name="ForgeWallAppraisal"
+ plaque.position=Vector3(.01,1.33,-1.789)
+ add_child(plaque)
+ var craft:=MeshCraft.new()
+ var steel:=Color("504743")
+ var bronze:=Color("aa7948")
+ var enamel:=Color("2c3433")
+ craft.rounded_box(Vector3(0,0,.024),Vector3(1.99,.69,.078),.035,"Backing",steel)
+ craft.rounded_box(Vector3(0,0,.063),Vector3(1.93,.63,.057),.023,"CastBronze",bronze)
+ craft.rounded_box(Vector3(0,0,.087),Vector3(1.82,.54,.026),.012,"Inlay",enamel)
+ for x in [-.915,.915]:
+  for y in [-.258,.258]:
+   craft.rod(Vector3(x,y,.083),Vector3(x,y,.103),.021,"Rivets",steel)
+   craft.box(Vector3(x,y,.103),Vector3(.020,.004,.003),"RivetSlots",enamel)
+ for x in [-.59,.59]:
+  craft.box(Vector3(x,.188,.103),Vector3(.37,.005,.004),"Rules",bronze)
+ craft.box(Vector3(0,-.083,.103),Vector3(1.53,.005,.004),"Rules",bronze)
+ craft.mount(plaque,{"Backing":_mat(steel,0.,.27),"CastBronze":_mat(bronze,0.,.45),"Inlay":_mat(enamel,0.,.12),
+  "Rivets":_mat(steel,0.,.43),"RivetSlots":_mat(enamel),"Rules":_mat(bronze,.06,.32)})
+ _inscription(plaque,"Heading","工坊估价",.191,30,Color("d8b686"))
+ _appraisal_value=_inscription(plaque,"Estimate","—",.051,66,Color("ffe3a7"))
+ _appraisal_name=_inscription(plaque,"Workpiece","铁砧空闲",-.132,35,Color("f2dbc0"))
+ _appraisal_detail=_inscription(plaque,"Quote","",-.217,28,Color("d4b898"))
+
+func _inscription(plaque: Node3D,title: String,copy: String,y: float,points: int,tint: Color) -> Label3D:
+ var engraving:=Label3D.new()
+ engraving.name=title
+ engraving.position=Vector3(0,y,.108)
+ engraving.font=INSCRIPTION_FONT
+ engraving.font_size=points
+ engraving.pixel_size=PLAQUE_PIXEL_SIZE
+ engraving.modulate=tint
+ engraving.outline_size=3
+ engraving.outline_modulate=Color("241b16")
+ engraving.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+ engraving.text=copy
+ plaque.add_child(engraving)
+ return engraving
+
+func set_appraisal(estimate: String,workpiece: String,quote: String) -> void:
+ _appraisal_value.text=estimate
+ _appraisal_detail.text=quote
+ if _appraisal_name.text!=workpiece:
+  _appraisal_name.text=workpiece
+  var width:=INSCRIPTION_FONT.get_string_size(workpiece,HORIZONTAL_ALIGNMENT_LEFT,-1,_appraisal_name.font_size).x
+  _appraisal_name.pixel_size=minf(PLAQUE_PIXEL_SIZE,1.68/maxf(1.,width))
 
 func _hearth() -> void:
  for level in 5:
@@ -248,15 +529,28 @@ func _hearth() -> void:
   hoop.rings=30
   hoop.ring_segments=6
   _mesh(self,hoop,Vector3(1.59,height,-1.17),Color("495e53"),0.,.32)
- var surface:=_round(self,Vector3(1.59,.647,-1.17),.394,.019,Color("599f9b"),.16,.14)
+ var surface:=_round(self,WATER-Vector3.UP*.0095,WATER_RADIUS,.019,Color("599f9b"),.16,.14)
+ var rim:=TorusMesh.new()
+ rim.inner_radius=WATER_RADIUS-.014
+ rim.outer_radius=WATER_RADIUS
+ rim.rings=32
+ rim.ring_segments=5
+ _water_edge=_mesh(self,rim,Vector3(WATER.x,.66,WATER.z),Color("7dcab3"),.67,.14)
+ _water_edge.hide()
  var water_paint:=surface.material_override.duplicate() as StandardMaterial3D
  water_paint.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
  water_paint.albedo_color=Color(.32,.60,.57,.70)
  surface.material_override=water_paint
- for i in 5:
-  var x:=1.52+.14*(i%2)
-  var z:=-1.61+.19*i
-  _round(self,Vector3(x,.17,z),.066,.43,FRAME).rotation.z=.68
+ var handle:=TorusMesh.new()
+ handle.inner_radius=.052
+ handle.outer_radius=.068
+ handle.rings=16
+ handle.ring_segments=5
+ for side in [-1.,1.]:
+  var lug:=Vector3(WATER.x+side*.428,.545,WATER.z)
+  _box(self,lug,Vector3(.051,.083,.073),iron,0.,.45)
+  var loop:=_mesh(self,handle,lug+Vector3(side*.035,-.055,0.),iron,0.,.52)
+  loop.rotation.z=PI*.5-side*.18
  _work_light=_light(Vector3(.14,2.31,.39),Color("ffe8c3"),1.15,3.6)
  _work_light.hide()
  _build_steam()
@@ -277,10 +571,10 @@ func _build_bellows() -> void:
 
 func _build_steam() -> void:
  var mist:=SphereMesh.new()
- mist.radius=.076
- mist.height=.117
- mist.radial_segments=6
- mist.rings=3
+ mist.radius=.057
+ mist.height=.147
+ mist.radial_segments=8
+ mist.rings=5
  var vapor:=StandardMaterial3D.new()
  vapor.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
  vapor.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -288,7 +582,7 @@ func _build_steam() -> void:
  mist.material=vapor
  _steam=CPUParticles3D.new()
  _steam.position=WATER+Vector3.UP*.020
- _steam.amount=32
+ _steam.amount=27
  _steam.lifetime=.87
  _steam.emitting=false
  _steam.direction=Vector3.UP
@@ -300,7 +594,8 @@ func _build_steam() -> void:
  _steam.emission_sphere_radius=.19
  _steam.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
  var fade:=Gradient.new()
- fade.colors=PackedColorArray([Color(.89,.97,.92,.64),Color(.95,1.,.97,0.)])
+ fade.offsets=PackedFloat32Array([0.,.15,.58,1.])
+ fade.colors=PackedColorArray([Color(.89,.97,.92,.19),Color(.89,.97,.92,.45),Color(.94,.98,.97,.20),Color(.95,1.,.97,0.)])
  _steam.color_ramp=fade
  _steam.mesh=mist
  add_child(_steam)
@@ -365,52 +660,86 @@ func _anvil() -> void:
 func _landmark() -> void:
  _emblem=Node3D.new()
  _emblem.name="CopperHammerLandmark"
- add_child(_emblem)
- var disk:=_round(_emblem,Vector3(0,2.24,2.078),.294,.12,Color("345954"),0.,.28)
+ _emblem.position=Vector3(0,2.138,3.816)
+ _roof.add_child(_emblem)
+ _box(_emblem,Vector3(0,.11,.029),Vector3(.16,.191,.112),FRAME)
+ var disk:=_round(_emblem,Vector3(0,0,.071),.269,.075,Color("345954"),0.,.28)
  disk.rotation.x=PI*.50
  var bronze:=Color("f3b970")
- var handle:=_box(_emblem,Vector3(-.023,2.19,2.158),Vector3(.064,.31,.041),bronze,.17,.27)
+ var handle:=_box(_emblem,Vector3(-.023,-.032,.125),Vector3(.055,.278,.033),bronze,.17,.27)
  handle.rotation.z=-.38
- var head:=_box(_emblem,Vector3(.043,2.32,2.158),Vector3(.264,.084,.048),bronze,.27,.38)
+ var head:=_box(_emblem,Vector3(.035,.091,.126),Vector3(.237,.074,.040),bronze,.27,.38)
  head.rotation.z=-.38
  for side in [-1,1]:
-  var twig:=_box(_emblem,Vector3(side*.131,2.134,2.151),Vector3(.075,.086,.032),Color("84af76"),.10)
+  var twig:=_box(_emblem,Vector3(side*.114,-.094,.120),Vector3(.061,.077,.029),Color("84af76"),.10)
   twig.rotation.z=side*.52
  for side in [-1,1]:
-  _mount_lantern(side*2.29)
+  _mount_lantern(side*SIDE_POST)
 
 func _mount_lantern(x: float) -> void:
  var metal:=Color("42463b")
- var bracket:=_box(self,Vector3(x,1.69,1.986),Vector3(.147,.22,.084),metal,0.,.32)
+ var post:=Node3D.new()
+ post.position=Vector3(x,0,PORCH_POST)
+ add_child(post)
+ var bracket:=_box(post,Vector3(0,1.69,.121),Vector3(.147,.22,.084),metal,0.,.32)
  bracket.name="ForgeLanternBracketLeft" if x<0. else "ForgeLanternBracketRight"
- _box(self,Vector3(x,1.73,2.12),Vector3(.062,.058,.33),metal,0.,.40)
- _box(self,Vector3(x,1.65,2.109),Vector3(.043,.24,.044),metal).rotation.x=-.58
- _round(self,Vector3(x,1.645,2.255),.026,.16,metal,0.,.49)
- _box(self,Vector3(x,1.43,2.255),Vector3(.154,.197,.154),Color("f2bf76"),.50)
+ _box(post,Vector3(0,1.73,.247),Vector3(.062,.058,.33),metal,0.,.40)
+ _box(post,Vector3(0,1.65,.236),Vector3(.043,.24,.044),metal).rotation.x=-.58
+ _round(post,Vector3(0,1.645,.382),.026,.16,metal,0.,.49)
+ _box(post,Vector3(0,1.43,.382),Vector3(.154,.197,.154),Color("f2bf76"),.50)
  for dx in [-.084,.084]:
   for dz in [-.084,.084]:
-   _box(self,Vector3(x+dx,1.427,2.255+dz),Vector3(.027,.22,.027),metal)
- _box(self,Vector3(x,1.314,2.255),Vector3(.187,.043,.186),metal)
- _box(self,Vector3(x,1.554,2.255),Vector3(.215,.055,.205),metal)
+   _box(post,Vector3(dx,1.427,.382+dz),Vector3(.027,.22,.027),metal)
+ _box(post,Vector3(0,1.314,.382),Vector3(.187,.043,.186),metal)
+ _box(post,Vector3(0,1.554,.382),Vector3(.215,.055,.205),metal)
 
-func _path(land: Node3D) -> void:
- var places: Array=Layout.FORGE_TRAIL
- for i in places.size():
-  var point: Vector2=places[i]
-  var at:=to_local(land.ground_position(point))
-  var slab:=_box(self,at+Vector3.UP*.044,Vector3(.88,.14,.57),STONE.lerp(Color("b1a893"),.65+.21*cos(i*1.2)))
-  if i<places.size()-1:
-   var heading: Vector2=places[i+1]-point
-   slab.rotation.y=atan2(heading.x,heading.y)-rotation.y
-  else:slab.rotation.y=.5*PI-rotation.y
+func _build_entry_ramp(land: Node3D) -> void:
+ var ramp:=SurfaceTool.new()
+ ramp.begin(Mesh.PRIMITIVE_TRIANGLES)
+ for row in 10:
+  var z0:=lerpf(DECK.end.y,RAMP_END,row/10.)
+  var z1:=lerpf(DECK.end.y,RAMP_END,(row+1)/10.)
+  for column in 6:
+   var x0:=float(column)/3.-1.
+   var x1:=float(column+1)/3.-1.
+   var tone:=Color("a89981").lerp(Color("84796b"),.27+.16*cos(column*1.8+row*.7))
+   if column==0 or column==5:tone=tone.darkened(.15)
+   ramp.set_color(tone)
+   for sample in [Vector2(x0,z0),Vector2(x1,z0),Vector2(x1,z1),Vector2(x0,z0),Vector2(x1,z1),Vector2(x0,z1)]:
+    ramp.add_vertex(_ramp_vertex(land,sample))
+ ramp.generate_normals()
+ var threshold:=_mesh(self,ramp.commit(),Vector3.ZERO,Color.WHITE)
+ threshold.name="ForgeEntryRamp"
+ var stone:=threshold.material_override.duplicate() as StandardMaterial3D
+ stone.vertex_color_use_as_albedo=true
+ stone.vertex_color_is_srgb=true
+ threshold.material_override=stone
+ var sides:=SurfaceTool.new()
+ sides.begin(Mesh.PRIMITIVE_TRIANGLES)
+ for sign_value in [-1.,1.]:
+  for row in 10:
+   var start:=_ramp_vertex(land,Vector2(sign_value,lerpf(DECK.end.y,RAMP_END,row/10.)))
+   var end:=_ramp_vertex(land,Vector2(sign_value,lerpf(DECK.end.y,RAMP_END,(row+1)/10.)))
+   var foot:=start-Vector3.UP*.18
+   var tail:=end-Vector3.UP*.18
+   var face: Array=[start,end,foot,end,tail,foot] if sign_value>0. else [start,foot,end,end,foot,tail]
+   for vertex in face:sides.add_vertex(vertex)
+ sides.generate_normals()
+ _mesh(self,sides.commit(),Vector3.ZERO,Color("968673")).name="ForgeEntryRampSides"
+
+func _ramp_vertex(land: Node3D,sample: Vector2) -> Vector3:
+ var x:=sample.x*_ramp_half_width(sample.y)
+ var world:=to_global(Vector3(x,0.,sample.y))
+ var terrain: float=land.height_at(world.x,world.z)
+ return Vector3(x,_ramp_height(sample.y,terrain)-global_position.y+.006,sample.y)
 
 func focus(enabled: bool) -> void:
  if _camera_tween:_camera_tween.kill()
- _roof.visible=not enabled
- _emblem.visible=not enabled
- _entry_beam.visible=not enabled
+ _focused=enabled
+ _roof.visible=not (_focused or _walking_inside)
  _work_light.visible=enabled
  _hammer.visible=enabled
+ set_drop_hover("")
  if not enabled:
   if _transfer:_transfer.kill()
   if _turn:_turn.kill()
@@ -426,6 +755,12 @@ func focus(enabled: bool) -> void:
  _look_from(CLOSE_VIEW+Vector3(0,.12,.12),SIGHT)
  _frame_view(CLOSE_VIEW,SIGHT)
 
+func _fit_lens() -> void:
+ var extent:=get_viewport().get_visible_rect().size
+ var aspect:=extent.x/maxf(1.,extent.y)
+ var half_angle:=tan(deg_to_rad(34.5))
+ camera.fov=rad_to_deg(2.*atan(half_angle*maxf(1.,1.72/maxf(1.,aspect))))
+
 func _look_from(at: Vector3,aim: Vector3=SIGHT) -> void:
  _camera_aim=aim
  camera.look_at_from_position(to_global(at),to_global(aim))
@@ -437,10 +772,19 @@ func _frame_view(at: Vector3,aim: Vector3) -> void:
  _camera_tween=create_tween()
  _camera_tween.tween_method(func(ratio: float):_look_from(before.lerp(at,ratio),old_aim.lerp(aim,ratio)),0.,1.,.35).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 
+func frame_finished_work() -> Tween:
+ _frame_view(Vector3(.17,1.58,.38),BENCH+Vector3.UP*.11)
+ return _camera_tween
+
+func frame_workbench() -> void:
+ _frame_view(CLOSE_VIEW,SIGHT)
+
 func show_blade(job: Dictionary,form: int,tint: Color) -> void:
  _blade.visible=not job.is_empty()
  _rim.visible=_blade.visible
  if _blade.visible:
+  var finish: Dictionary=Smithing.TEMPER_FINISHES.get(job.get("finish",""),{})
+  _blade.set_finish(Color(finish.get("color","a6b8c0")),.52 if not finish.is_empty() else 0.)
   _blade.display(job["id"],form,int(job["heat"]),tint,int(job["strain"])>=100,int(job["hits"]),job.get("giant",""),int(job.get("mutation",0)))
   _shape_bounds=_blade.model_bounds()
   if _workpiece_mode.is_empty() and not _carrying and (not _transfer or not _transfer.is_running()):
@@ -451,20 +795,26 @@ func show_blade(job: Dictionary,form: int,tint: Color) -> void:
 func workpiece_prism(active: bool,phase: float=0.) -> void:
  _blade.prism(active,phase)
 
-func device_screen(mode: String) -> Vector2:
- var pin:=OVEN if mode=="heat" else WATER
- return camera.unproject_position(to_global(pin))
-
 func device_at(screen: Vector2) -> String:
- var radius:=get_viewport().get_visible_rect().size.y*.094
- if screen.distance_to(device_screen("heat"))<=radius:return "heat"
- return "quench" if screen.distance_to(device_screen("quench"))<=radius else ""
+ var local:=global_transform.affine_inverse()
+ var origin:=local*camera.project_ray_origin(screen)
+ var ray:=local.basis*camera.project_ray_normal(screen)
+ if FIRE_OPENING.intersects_ray(origin,ray)!=null:return "heat"
+ if ray.y>=-.001:return ""
+ var depth:=(WATER.y-origin.y)/ray.y
+ if depth<=0.:return ""
+ var offset:=origin+ray*depth-WATER
+ return "quench" if Vector2(offset.x,offset.z).length_squared()<=WATER_RADIUS*WATER_RADIUS else ""
+
+func set_drop_hover(mode: String) -> void:
+ _embers_light.light_energy=1.36 if mode=="heat" else .81
+ _water_edge.visible=mode=="quench"
 
 func drag_workpiece(screen: Vector2) -> void:
  if _transfer and _transfer.is_valid():_transfer.kill()
  var origin:=camera.project_ray_origin(screen)
  var ray:=camera.project_ray_normal(screen)
- if absf(ray.y)<.0001:return
+ if ray.y>=-.018:return
  var height:=TRANSFER_HEIGHT
  var point:=to_local(origin+ray*((to_global(Vector3(0,height,0)).y-origin.y)/ray.y))
  _carrying=true
@@ -555,19 +905,24 @@ func turn_workpiece() -> bool:
  return true
 
 func treatment_frame(mode: String,elapsed: float,heat: int,pressure: float=0.,surface: float=-1.) -> void:
- _blade.set_heat(heat,surface)
  if mode=="quench":
+  var color:=Color("74a6bb").lerp(Color("bf8cc1"),smoothstep(.22,.87,elapsed))
+  color=color.lerp(Color("cfaa76"),smoothstep(.87,1.43,elapsed))
+  _blade.set_finish(color,smoothstep(.12,.72,elapsed)*.77)
   var radius:=.79+.96*fposmod(elapsed*2.4,1.)
   _water_ring.scale=Vector3(radius,1.,radius)
+  _steam.emitting=elapsed<1.44 and not workpiece_moving()
  else:
   _bellows.rotation.z=.27-pressure*(.14+.12*sin(elapsed*16.))
   _embers_light.light_energy=.68+pressure*(1.05+.20*sin(elapsed*31.))
   for i in _flames.size():
    _flames[i].scale.y=.78+pressure*(1.08+.28*sin(elapsed*18.+i*1.9))
+ _blade.set_heat(heat,surface)
 
 func stop_treatment(return_to_bench: bool=true) -> void:
  if return_to_bench:_frame_view(CLOSE_VIEW,SIGHT)
  _steam.emitting=false
+ _tongs.hide()
  _water_ring.hide()
  _steam_sound.stop()
  _embers_light.light_energy=.81
@@ -577,6 +932,9 @@ func stop_treatment(return_to_bench: bool=true) -> void:
 func hit_test(screen: Vector2) -> bool:
  var origin:=camera.project_ray_origin(screen)
  var normal:=camera.project_ray_normal(screen)
+ if _blade.visible:
+  var local:=_blade.global_transform.affine_inverse()
+  if _shape_bounds.grow(.055).intersects_ray(local*origin,local.basis*normal)!=null:return true
  if absf(normal.y)<.0001:return false
  var depth:=(to_global(BENCH).y-origin.y)/normal.y
  if depth<=0.:return false

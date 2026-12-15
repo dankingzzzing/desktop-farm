@@ -1,9 +1,12 @@
 extends RefCounted
 
+const Guild := preload("res://scripts/forge_guild.gd")
 const SAVE_KEY := "smithy"
 const STORY_BLANK := "moon"
-const FRENZY_CHARGE := 12
-const FRENZY_SECONDS := 2.90
+const FRENZY_SECONDS := 3.60
+const FRENZY_MIN_SECONDS := 1.85
+const FRENZY_CHANCE := 5
+const FRENZY_COOLDOWN := 7
 const FIRING_ZONE := Vector2(60.,78.)
 const FIRING_HOLD := .42
 const FORM_LEVELS := [3,7,10,20,25,35,50]
@@ -18,11 +21,23 @@ const RISK_LEVELS := [Vector2(3,0),Vector2(7,2),Vector2(12,5),Vector2(18,10),Vec
 const THERMAL_LIMIT := 2.15
 const COIN_LIMIT := 9007199254740991
 const MUTATION_NAMES := ["","藤络","霜晶","蜜纹"]
+const TEMPER_FINISHES := {
+ "spring":{"name":"湖蓝回火纹","color":"679da8"},
+ "balance":{"name":"虹砂水纹","color":"b48ab7"},
+ "edge":{"name":"金棱淬色","color":"b68d58"}
+}
 const HIGH_FORMS := {
  "iron":["焰脊双锋","熔岩环刃","断火双极","炉心巨翼"],
  "wheat":["风芒双翎","麦冠环刃","金穗双极","万穗风翼"],
  "honey":["蜂巢王刃","蜜琥双环","蜜珀双极","金巢王座"],
  "fish":["涌潮双鳍","潮汐环刃","双鱼潮极","回海巨翼"],
+ "carrot_rapier":["红芯双刺","缠根环剑","丹根连锋","赤萝天梭"],
+ "cabbage_blade":["青脉双叶","裹叶环锋","冠心阔剑","卷叶巨翼"],
+ "starberry_saber":["星莓叠弧","流萤环刃","双弦星芒","莓光长夜"],
+ "mill_twin":["云麦并锋","粉月环剑","双梢破云","苍麦双冠"],
+ "reed_spear":["谷浪双芒","风轮穗枪","谷潮连锋","长风冠枪"],
+ "field_shield":["田纹环盾","麦垛护盾","金谷塔盾","四季护阵"],
+ "mill_hammer":["磨坊双响","月轮砧锤","石磨回声","万谷雷锤"],
  "moon":["望月双锋","皎轮封印剑","双月封印剑","环月封印剑"],
  "pumpkin":["裂瓜斧锤","藤环堡锤","双瓜重锤","金田巨锤"],
  "tomato":["赤萼双弯","熟霞环刀","双果赤锋","霞冠巨刃"],
@@ -53,7 +68,7 @@ const MEALS := {
  "honey_milk":{"note":"每个未碎裂的落锤共鸣额外 +5","boost":Vector3i(0,0,5)},
 }
 const STOCK := {
- "iron":{"name":"山炉铁坯","cost":18,"item":"","element":"余烬","tint":"e49362","base":Vector3i(21,27,12),"bias":Vector3i(1,1,0),
+ "iron":{"name":"山炉铁坯","cost":24,"item":"","element":"余烬","tint":"e49362","base":Vector3i(21,27,12),"bias":Vector3i(1,1,0),
   "forms":["山炉铁坯","炭枝短锋","炉鲸翘尾","火山鹿角"],"lore":"暗红脉纹从护手流向刃尖，金属边缘像将熄的炭。"},
  "wheat":{"name":"金麦风钢","cost":23,"item":"wheat","element":"穗风","tint":"e5c56c","base":Vector3i(25,19,21),"bias":Vector3i(2,0,1),
   "forms":["金麦风钢","飞穗细锋","麦芒双叉","金穗风帆"],"lore":"刃脊分出纤细麦芒，移动时会从薄翼边滑出金色气旋。"},
@@ -61,13 +76,29 @@ const STOCK := {
   "forms":["蜜珀合金","凝蜜刃","琥珀菌伞","六棱蜂冠"],"lore":"六角琥珀里封着光点，晶棱在炉火下透出温润的蜜色。"},
  "fish":{"name":"溪鳞钢坯","cost":23,"item":"fish","element":"溪潮","tint":"66c1c8","base":Vector3i(23,21,26),"bias":Vector3i(1,0,2),
   "forms":["溪鳞钢坯","溪梭弯刃","青鲤钩锋","双鳍潮羽"],"lore":"像鱼尾的刃梢微微翘起，青光一层层沿着鳞纹退去。"},
+ "carrot_rapier":{"name":"赤萝钢坯","cost":21,"item":"carrot","element":"暖土","tint":"ef8553","base":Vector3i(27,18,19),"bias":Vector3i(2,0,1),
+  "forms":["赤萝钢坯","赤芯刺剑","萝缨长锋","丹根细剑"],"lore":"细红剑脊像切开的萝卜芯，弧形护手从嫩缨向柄尾合拢。"},
+ "cabbage_blade":{"name":"青叶合钢","cost":24,"item":"cabbage","element":"青生","tint":"89b467","base":Vector3i(19,30,20),"bias":Vector3i(0,2,1),
+  "forms":["青叶合钢","青脉叶剑","卷叶阔刃","翠心冠锋"],"lore":"层层卷叶包住铸坯，锤打后长出宽厚叶刃，保留一条发亮的叶脉。"},
+ "starberry_saber":{"name":"星莓晶坯","cost":41,"item":"starberry","element":"星露","tint":"a980da","base":Vector3i(23,21,30),"bias":Vector3i(1,0,2),
+  "forms":["星莓晶坯","星莓弧剑","暮露弯锋","流萤牙剑"],"lore":"莓晶在弯刃内侧聚成一弧紫光，熟透的星莓凝在柄首。"},
+ "mill_twin":{"name":"石磨霜钢","cost":28,"item":"flour","element":"谷霜","tint":"e7dabc","base":Vector3i(23,26,20),"bias":Vector3i(1,1,1),
+  "forms":["石磨霜钢","麦霜双叉剑","面穗并刃","云麦双尖"],"lore":"石磨细粉在钢里凝成乳白纹。坯首沿中缝分出同柄双锋，磨石环压住剑尾。"},
+ "reed_spear":{"name":"穗杆枪坯","cost":25,"item":"corn","element":"风谷","tint":"d9c275","base":Vector3i(26,20,21),"bias":Vector3i(2,1,0),
+  "forms":["穗杆枪坯","金穗长枪","披叶穗枪","三芒谷枪"],"lore":"木杆上绕一圈细藤，枪头沿谷穗的形状拉长，强化后长出侧芒。"},
+ "field_shield":{"name":"青垛盾胚","cost":27,"item":"cabbage","element":"田守","tint":"83a87a","base":Vector3i(15,32,24),"bias":Vector3i(0,3,1),
+  "forms":["青垛盾胚","田脊圆盾","叶沿护盾","垄纹金盾"],"lore":"盾沿层层叠合，背面有两条握带。铆钉沿田垄一样的轮廓排开。"},
+ "mill_hammer":{"name":"磨石锤胚","cost":29,"item":"flour","element":"磨霜","tint":"c7ba9e","base":Vector3i(20,29,20),"bias":Vector3i(0,3,1),
+  "forms":["磨石锤胚","双箍工锤","厚脊磨锤","石纹重锤"],"lore":"双面锤头压着石磨的细白纹，横向铁箍随强化逐渐加厚。"},
  STORY_BLANK:{"name":"守护者的封印坯","cost":0,"item":"","element":"月辉","tint":"a9dfed","base":Vector3i(23,24,27),"bias":Vector3i(1,1,2),
   "forms":["守护者的封印坯","月印短刃","月核封印剑","弦月封印剑"],"lore":"月辉会在剑尖汇合，亮起紫线时能沿着寄生连接切入月心。"}
 }
 
 var rng := RandomNumberGenerator.new()
+var guild := Guild.new()
 
 func setup(farm: Node) -> void:
+ rng.randomize()
  var raw: Variant=farm.progress_data.get(SAVE_KEY)
  var saved: Dictionary=raw if raw is Dictionary else {}
  var draft: Dictionary={}
@@ -76,18 +107,17 @@ func setup(farm: Node) -> void:
   var id:=_known(source,"id",STOCK)
   if id!="" and (id!=STORY_BLANK or story_available(farm)):
    draft=_new_job(id)
-   for key in STATS+["heat","strain","brittle","soaks","charge","mutation","meal_left","quench_left"]:
-    var limit: int={"brittle":60,"soaks":5,"charge":FRENZY_CHARGE,"mutation":3,"meal_left":BUFF_HITS,"quench_left":2}.get(key,100)
+   for key in STATS+["heat","strain","brittle","soaks","mutation","meal_left","quench_left","rainbow_lock","quenches"]:
+    var limit: int={"brittle":60,"soaks":5,"rainbow_lock":FRENZY_COOLDOWN,"mutation":3,"meal_left":BUFF_HITS,"quench_left":2}.get(key,100)
     draft[key]=clampi(_number(source,key,draft[key]),0,limit)
    draft["hits"]=_number(source,"hits")
-   draft["quote"]=mini(_number(source,"quote"),COIN_LIMIT)
+   draft["begun"]=_number(source,"begun")
    draft["giant"]=_known(source,"giant",GIANTS)
    draft["meal"]=_known(source,"meal",MEALS)
    draft["quench"]=_known(source,"quench",QUENCH_PROFILES)
+   draft["finish"]=_known(source,"finish",TEMPER_FINISHES)
+   draft["quench_checked"]=bool(source.get("quench_checked",false))
    if draft["meal"]=="":draft["meal_left"]=0
-   var remaining: Variant=source.get("frenzy",0.)
-   if (remaining is int or remaining is float) and is_finite(float(remaining)):
-    draft["frenzy"]=clampf(float(remaining),0.,FRENZY_SECONDS)
    var last: String=String(source.get("last",""))
    draft["last"]=last if last in OUTCOMES else ""
  var saved_book: Variant=saved.get("book")
@@ -101,12 +131,13 @@ func setup(farm: Node) -> void:
     if stock_id=="":stock_id=id if STOCK.has(id) else "iron"
     var fallback_hits: int=FORM_LEVELS[shape-1] if shape>0 else 0
     var record: Dictionary={"id":stock_id,"hits":_number(entry,"hits",fallback_hits),
-     "grade":clampi(_number(entry,"grade"),0,4),"value":mini(_number(entry,"value"),COIN_LIMIT),
-     "giant":id if GIANTS.has(id) else _known(entry,"giant",GIANTS),"mutation":clampi(_number(entry,"mutation"),0,3)}
+     "grade":clampi(_number(entry,"grade"),0,4),"value":mini(_number(entry,"value"),Guild.MAX_ESTIMATE),
+     "giant":id if GIANTS.has(id) else _known(entry,"giant",GIANTS),"mutation":clampi(_number(entry,"mutation"),0,3),"finish":_known(entry,"finish",TEMPER_FINISHES)}
     record["form"]=form(record)
     var family_id:=family(record)
     if not book.has(family_id) or int(record["value"])>int(book[family_id]["value"]):book[family_id]=record
  farm.progress_data[SAVE_KEY]={"draft":draft,"book":book}
+ guild.setup(farm)
 
 func _known(data: Dictionary,key: String,catalog: Dictionary) -> String:
  var id:=str(data.get(key,""))
@@ -121,7 +152,8 @@ func _number(data: Dictionary,key: String,fallback: int=0) -> int:
 func _new_job(id: String) -> Dictionary:
  var base: Vector3i=STOCK[id]["base"]
  return {"id":id,"heat":74,"strain":0,"brittle":0,"soaks":0,"hits":0,"sharp":base.x,"body":base.y,"tone":base.z,
-  "giant":"","meal":"","meal_left":0,"quench":"","quench_left":0,"quote":0,"last":"","charge":0,"frenzy":0.,"mutation":0}
+  "giant":"","meal":"","meal_left":0,"quench":"","quench_left":0,"last":"","rainbow_lock":0,"frenzy":0.,"mutation":0,
+  "quenches":0,"finish":"","quench_checked":false,"begun":0}
 
 func story_available(farm: Node) -> bool:
  return farm.moon_story.stage(farm)==farm.moon_story.Stage.FORGE
@@ -148,6 +180,7 @@ func begin(farm: Node,id: String) -> bool:
  var data:=state(farm)
  farm.coins-=cost
  data["draft"]=_new_job(id)
+ data["draft"]["begun"]=int(Time.get_unix_time_from_system()*1000.)
  if not farm.save_game():
   farm.coins+=cost
   farm.inventory=old_inventory
@@ -181,6 +214,17 @@ func family(job: Dictionary) -> String:
  var fruit: String=job.get("giant","")
  return fruit if fruit!="" and job["id"]!=STORY_BLANK else job["id"]
 
+func weapon_kind(job: Dictionary) -> String:
+ match family(job):
+  "corn","reed_spear":return "spear"
+  "field_shield":return "shield"
+  "pumpkin","mill_hammer":return "hammer"
+  _:return "sword"
+
+func appraisal(job: Dictionary) -> Dictionary:
+ return {"name":title(job),"kind":weapon_kind(job),"family":family(job),"hits":job["hits"],"grade":grade(job),"value":price(job),
+  "begun":job.get("begun",0),"quenches":job.get("quenches",0)}
+
 func title(job: Dictionary) -> String:
  var shape: int=job.get("form",form(job))
  var line: String=family(job)
@@ -188,6 +232,8 @@ func title(job: Dictionary) -> String:
  var name_copy: String=names[shape] if shape<4 else HIGH_FORMS[line][shape-4]
  var style: int=job.get("mutation",0)
  var adornment: String=MUTATION_NAMES[style]+" · " if style>0 else ""
+ var finish: Dictionary=TEMPER_FINISHES.get(job.get("finish",""),{})
+ if not finish.is_empty():adornment+=finish["name"]+" · "
  return "%s%s +%d"%[adornment,name_copy,int(job["hits"])]
 
 func tint(job: Dictionary) -> Color:
@@ -206,24 +252,21 @@ func quality(job: Dictionary) -> float:
  return .42*int(job["sharp"])+.30*int(job["body"])+.28*int(job["tone"])-maxf(0.,int(job["strain"])-62)*.32
 
 func multiplier(job: Dictionary) -> float:
- var count:=float(mutations(job))
- var proven:=maxf(0.,float(job["hits"])-13.)
- return (1.+count*.22+count*count*.035)*(1.+proven*.12+proven*proven*.023)
+ return 1.+.36*(1.-exp(-float(mutations(job))/5.))
 
 func price(job: Dictionary) -> int:
  if job["id"]==STORY_BLANK:return 0
  if int(job["strain"])>=100:return 4
- var base: float=(10.+quality(job)*.67+float(job["hits"])*2.8)*(1.+grade(job)*.09)
- return maxi(int(job.get("quote",0)),roundi(minf(COIN_LIMIT,base*multiplier(job))))
+ var refinement:=67.*(1.-exp(-float(job["hits"])/18.))
+ var finish:=8. if TEMPER_FINISHES.has(job.get("finish","")) else 0.
+ var base:=9.+clampf(quality(job),0.,100.)*.60+float(grade(job))*7.+refinement+finish
+ return mini(Guild.MAX_ESTIMATE,roundi(base*multiplier(job)))
 
 func finished(job: Dictionary) -> bool:
  return can_strike(job) and int(job["hits"])>=MIN_HITS and (job["id"]!=STORY_BLANK or grade(job)>=2)
 
 func can_strike(job: Dictionary) -> bool:
  return not job.is_empty() and int(job["strain"])<100
-
-func frenzy_ready(job: Dictionary) -> bool:
- return int(job.get("charge",0))>=FRENZY_CHARGE
 
 func is_frenzy(job: Dictionary) -> bool:
  return float(job.get("frenzy",0.))>0.
@@ -243,30 +286,28 @@ func level_risk(level: int) -> int:
   return roundi(lerpf(lower.y,upper.y,inverse_lerp(lower.x,upper.x,float(level))))
  return roundi(54.+13.*(1.-exp(-(float(level)-110.)/75.)))
 
-func odds(job: Dictionary,protected: bool=false) -> Dictionary:
+func odds(job: Dictionary) -> Dictionary:
  if not can_strike(job):return {}
  var meal:=active_meal(job)
  var treatment:=active_quench(job)
  var focus_bonus:=int(meal.get("crit",0))+int(treatment.get("crit",0))
- if protected or is_frenzy(job) or frenzy_ready(job):
-  var critical:=mini(66,37+focus_bonus)
-  return {"steady":100-critical,"crit":critical,"chip":0,"shatter":0}
+ var rainbow:=is_frenzy(job)
  var heat: int=job["heat"]
  var hits: int=job["hits"]
  var ideal:=heat>=60 and heat<=78
  var workable:=heat>=48 and heat<=87
  var unstable:=0 if ideal else (2 if workable else (11 if heat<35 else 7))
  var shatter:=0
- if hits>=3:
+ if hits>=3 and not rainbow:
   shatter=clampi(level_risk(hits)+floori(maxi(0,int(job["strain"])-61)*.29)+unstable+
    roundi(int(job["brittle"])*.24)+int(meal.get("shatter",0))+int(treatment.get("shatter",0)),0,83)
  var chip:=clampi(4+mini(12,hits)+unstable+int(treatment.get("chip",0)),0,25)
  chip=mini(100-shatter,chip)
- var crit:=mini(100-shatter-chip,(16 if ideal else (10 if workable else 5))+focus_bonus)
+ var crit:=mini(100-shatter-chip,(16 if ideal else (10 if workable else 5))+focus_bonus+(17 if rainbow else 0))
  var chart:={"steady":100-shatter-chip-crit,"crit":crit,"chip":chip,"shatter":shatter}
  # The same roll shown on the board includes outcomes that would exhaust the metal.
  for outcome in ["steady","crit","chip"]:
-  if int(job["strain"])+_shock(job,outcome,meal)>=100:
+  if not rainbow and int(job["strain"])+_shock(job,outcome,meal)>=100:
    chart["shatter"]+=chart[outcome]
    chart[outcome]=0
  return chart
@@ -286,11 +327,10 @@ func choose_outcome(chart: Dictionary,roll: int) -> String:
   if cursor<=0:return outcome
  return "shatter"
 
-func preview(job: Dictionary,outcome: String="steady",variant_roll: int=0,protected: bool=false) -> Dictionary:
+func preview(job: Dictionary,outcome: String="steady",variant_roll: int=0) -> Dictionary:
  if not can_strike(job):return {}
  var next:=job.duplicate()
- var started:=not is_frenzy(job) and frenzy_ready(job)
- var fast:=started or is_frenzy(job) or protected
+ var fast:=is_frenzy(job)
  var heat: int=job["heat"]
  var meal:=active_meal(job)
  var treatment:=active_quench(job)
@@ -298,16 +338,16 @@ func preview(job: Dictionary,outcome: String="steady",variant_roll: int=0,protec
  next["soaks"]=0
  next["meal_left"]=maxi(0,int(job.get("meal_left",0))-1)
  next["quench_left"]=maxi(0,int(job.get("quench_left",0))-1)
- next["heat"]=maxi(9,heat-(3 if fast else (10 if outcome=="crit" else 8)))
+ next["heat"]=maxi(9,heat-(5 if fast else (10 if outcome=="crit" else 8)))
  var shock:=_shock(job,outcome,meal)
- next["strain"]=100 if outcome=="shatter" else mini(96 if fast else 100,int(job["strain"])+(mini(4,shock) if fast else shock))
+ # An accepted rainbow strike freezes fatigue, even at 99. The next normal roll is still risky.
+ if fast:shock=0
+ next["strain"]=100 if outcome=="shatter" else mini(100,int(job["strain"])+shock)
  next["last"]="shatter" if next["strain"]>=100 else outcome
  if next["last"]=="shatter":
   next["frenzy"]=0.
   return next
- if started:next["frenzy"]=FRENZY_SECONDS
- if fast:next["charge"]=0
- else:next["charge"]=mini(FRENZY_CHARGE,int(job["charge"])+(2 if outcome=="crit" else (0 if outcome=="chip" else 1)))
+ if not fast:next["rainbow_lock"]=maxi(0,int(job.get("rainbow_lock",0))-1)
  if mutations(next)>mutations(job):
   var before: int=job["mutation"]
   next["mutation"]=1+variant_roll%3 if before==0 else 1+(before+variant_roll%2)%3
@@ -323,19 +363,21 @@ func preview(job: Dictionary,outcome: String="steady",variant_roll: int=0,protec
  for i in STATS.size():
   var key: String=STATS[i]
   next[key]=clampi(int(job[key])+boost[i],0,100)
- if job["id"]!=STORY_BLANK:
-  var rise:=9 if outcome=="crit" else (1 if outcome=="chip" else 4)
-  var increase:=roundi(minf(COIN_LIMIT,rise*multiplier(next)))
-  next["quote"]=maxi(price(next),mini(COIN_LIMIT,price(job)+increase))
  return next
 
-func strike(farm: Node,protected: bool=false) -> bool:
+func strike(farm: Node) -> bool:
  var job:=draft(farm)
- var chart:=odds(job,protected)
+ var chart:=odds(job)
  if chart.is_empty():return false
  var outcome:=choose_outcome(chart,rng.randi_range(1,100))
  var roll:=rng.randi_range(0,179) if int(job["hits"])+1==next_morph(job) else 0
- state(farm)["draft"]=preview(job,outcome,roll,protected)
+ var next:=preview(job,outcome,roll)
+ if next["last"] in ["steady","crit"] and int(next["hits"])>=3 and not is_frenzy(job) and int(next["rainbow_lock"])==0:
+  if rng.randi_range(1,100)<=FRENZY_CHANCE:
+   next["frenzy"]=rng.randf_range(FRENZY_MIN_SECONDS,FRENZY_SECONDS)
+   next["frenzy_total"]=next["frenzy"]
+   next["rainbow_lock"]=FRENZY_COOLDOWN
+ state(farm)["draft"]=next
  return true
 
 func can_apply(job: Dictionary,kind: String) -> bool:
@@ -375,6 +417,15 @@ func can_treat(job: Dictionary,mode: String) -> bool:
 
 func start_firing(job: Dictionary) -> Dictionary:
  return {"faces":Vector2.ONE*float(job["heat"]),"pressure":.0,"exposed":0,"hold":.0,"peak":float(job["heat"])}
+
+func stoke(farm: Node) -> bool:
+ if draft(farm).get("id")==STORY_BLANK:return true
+ var stocks: Dictionary=farm.construction.data()["materials"]
+ if int(stocks["wood"])<1:return false
+ stocks["wood"]-=1
+ if farm.save_game():return true
+ stocks["wood"]+=1
+ return false
 
 func fan_fire(firing: Dictionary,pump: bool,delta: float) -> void:
  var pressure:=lerpf(float(firing["pressure"]),1. if pump else 0.,1.-exp(-delta*(8. if pump else 4.9)))
@@ -424,19 +475,37 @@ func quench(job: Dictionary,elapsed: float) -> Dictionary:
  next["quench_left"]=2 if not profile.is_empty() else 0
  return {"job":next,"timing":timing,"good":not profile.is_empty()}
 
-func settle(farm: Node,scrap: bool=false) -> bool:
+func resolve_quench(job: Dictionary,elapsed: float) -> Dictionary:
+ var attempt:=quench(job,elapsed)
+ if not attempt["good"]:return attempt
+ var next: Dictionary=attempt["job"]
+ next["quenches"]=mini(100,int(job.get("quenches",0))+1)
+ if not bool(job.get("quench_checked",false)) and int(job["heat"])>=56 and int(job["hits"])>=3:
+  next["quench_checked"]=true
+  if rng.randi_range(1,100)<=24:next["finish"]=attempt["timing"]
+ return attempt
+
+func settle(farm: Node,scrap: bool=false,destination: String="sell",reserve: int=105) -> bool:
  var job:=draft(farm)
  if job.is_empty() or (not scrap and not finished(job)):return false
  var story: bool=job["id"]==STORY_BLANK
  if story and not story_available(farm):return false
+ if (story or scrap) and destination!="sell":return false
  var data:=state(farm)
  var old_book: Dictionary=data["book"].duplicate(true)
  var award: int=(0 if story else 4) if scrap else price(job)
+ var old_guild: Dictionary={}
+ if not story and not scrap:
+  old_guild=guild.data(farm).duplicate(true)
+  var transfer:=guild.receive(farm,appraisal(job),destination,reserve)
+  if transfer.is_empty():return false
+  award=transfer["coins"]
  if not scrap:
   var id: String=family(job)
   var existing: Dictionary=data["book"].get(id,{})
-  var record:={"id":job["id"],"form":form(job),"hits":job["hits"],"giant":job["giant"],"mutation":job["mutation"],"grade":grade(job),"value":award}
-  if story or record["hits"]>int(existing.get("hits",-1)) or award>int(existing.get("value",-1)):
+  var value:=price(job)
+  var record:={"id":job["id"],"form":form(job),"hits":job["hits"],"giant":job["giant"],"mutation":job["mutation"],"grade":grade(job),"value":value,"finish":job.get("finish","")}
+  if story or record["hits"]>int(existing.get("hits",-1)) or value>int(existing.get("value",-1)):
    data["book"][id]=record
  data["draft"]={}
  farm.coins+=award
@@ -445,6 +514,7 @@ func settle(farm: Node,scrap: bool=false) -> bool:
   farm.coins-=award
   data["draft"]=job
   data["book"]=old_book
+  if not old_guild.is_empty():farm.progress_data[Guild.SAVE_KEY]=old_guild
   return false
  if not (story and not scrap):farm.changed.emit()
  return true

@@ -4,120 +4,255 @@ signal finished(score: int)
 
 const Worktop := preload("res://scripts/cooking_worktop.gd")
 const Contact := preload("res://scripts/model_contact.gd")
+const Slice := preload("res://scripts/cooking_slice_mesh.gd")
+const Art := preload("res://scripts/cartoon_art.gd")
 const CUT_SOUND := preload("res://assets/audio/harvest_soft.wav")
-const LIMIT := 22.
-const COUNT := 4
-const ORIGIN := Vector3(-.65,.74,.05)
-const SPACING := .347
-const RECEIVE := Vector3(2.91,.23,.36)
+const CRUNCH_SOUND := preload("res://assets/audio/plant_soft.wav")
+const BOARD := Vector3(-.64,.238,.22)
+const FOOD := BOARD+Vector3.UP*.53
+const BOARD_SIZE := Vector2(4.84,2.58)
+const MAX_PIECES := 20
+const SOFT := ["tomato","strawberry","starberry","fish","pork","beef","chicken_meat","duck_meat","rabbit_meat"]
 
 var ingredient := ""
-var cuts := 0
-var seconds := 0.
-var last_points := 0
-var busy := false
-var aim := ORIGIN.x
-var feedback := ""
-var worktop: SubViewportContainer
+var choices: Array[String]=[]
+var worktop: Worktop
 var knife: Node3D
-var guide: MeshInstance3D
-var gathered: Array[Node3D]=[]
+var knife_edge := 0.
+var stroke := Vector3.INF
+var pointer := FOOD
+var boards: Dictionary={}
+var count := 0
+var busy := false
+var done: Button
+var picker: HBoxContainer
 var sound: AudioStreamPlayer
-var total := 0
+var _hand: Tween
+var _held_piece: MeshInstance3D
+var _hold_offset := Vector3.ZERO
 
 func _ready() -> void:
- custom_minimum_size=Vector2(760,375)
+ custom_minimum_size=Vector2(930,459)
  size_flags_horizontal=Control.SIZE_EXPAND_FILL
  mouse_filter=Control.MOUSE_FILTER_STOP
  clip_contents=true
  worktop=Worktop.new()
  add_child(worktop)
  worktop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
- worktop.board(Vector3(-.58,.235,.02),Vector2(4.94,2.55))
- worktop.vessel(RECEIVE,1.08,Color("718971"),true)
- for i in COUNT:
-  var piece: Node3D=worktop.cut_segment(ingredient,i,COUNT)
-  piece.position=ORIGIN+Vector3((float(i)-(COUNT-1)*.5)*SPACING,0,0)
-  gathered.append(piece)
+ worktop.camera.look_at_from_position(Vector3(1.7,5.1,6.46),Vector3(0,.22,.19))
+ worktop.board(BOARD,BOARD_SIZE)
  knife=worktop.blade_tool()
- knife.position=Vector3(aim,.94,.17)
- guide=worktop.box(worktop.world,Vector3(target_x(),.322,.03),Vector3(.186,.008,2.09),Color("b9cc8e"))
+ knife_edge=Contact.bounds(knife).position.y
+ knife.position=Vector3(1.35,.71-knife_edge,.84)
  sound=AudioStreamPlayer.new()
- sound.stream=CUT_SOUND
- sound.volume_db=-8.
+ sound.max_polyphony=2
  add_child(sound)
+ picker=HBoxContainer.new()
+ picker.alignment=BoxContainer.ALIGNMENT_END
+ add_child(picker)
+ picker.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
+ picker.offset_left=246
+ picker.offset_top=11
+ picker.offset_right=-14
+ picker.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ var selection:=ButtonGroup.new()
+ for key in choices:
+  var tab:=Button.new()
+  tab.text=Farm.PRODUCTS[key]["name"]
+  tab.icon=Art.texture(key)
+  tab.add_theme_constant_override("icon_max_width",22)
+  tab.add_theme_constant_override("h_separation",5)
+  tab.toggle_mode=true
+  tab.button_group=selection
+  tab.button_pressed=key==ingredient
+  tab.focus_mode=Control.FOCUS_NONE
+  tab.pressed.connect(_show.bind(key))
+  picker.add_child(tab)
+ done=Button.new()
+ done.text="切配完成"
+ done.name="FinishFreeCut"
+ done.focus_mode=Control.FOCUS_NONE
+ add_child(done)
+ done.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+ done.offset_left=-138
+ done.offset_right=-14
+ done.offset_top=-49
+ done.offset_bottom=-12
+ done.disabled=true
+ done.pressed.connect(_finish)
+ _show(ingredient)
 
-func target_x() -> float:
- var index:=maxi(0,COUNT-1-cuts)
- return ORIGIN.x+(float(index)-(COUNT-1)*.5)*SPACING-.17
-
-func target() -> Vector2:
- return worktop.screen(Vector3(target_x(),Worktop.BOARD_Y,.62))
-
-func _process(delta: float) -> void:
- if Farm.paused or not get_window().has_focus():return
- seconds+=delta
- if seconds>=LIMIT and not busy:_finish()
+func _show(item: String) -> void:
+ if busy:return
+ _held_piece=null
+ if boards.has(ingredient):boards[ingredient].holder.hide()
+ stroke=Vector3.INF
+ ingredient=item
+ if not boards.has(item):
+  var holder:=worktop.holder(Vector3.ZERO)
+  var faces:=Slice.whole(item)
+  var model:=Slice.model(worktop,faces,item)
+  model.reparent(holder,false)
+  model.name="WholeIngredient"
+  model.position=FOOD
+  model.position.y=Worktop.BOARD_Y-model.get_aabb().position.y+.004
+  boards[item]={"holder":holder,"pieces":[{"mesh":model,"shape":faces}],"cuts":0}
+ boards[item].holder.show()
  queue_redraw()
 
 func _gui_input(event: InputEvent) -> void:
- if Farm.paused or busy or not is_processing():return
- if event is InputEventMouseMotion or event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and event.pressed:
-  var tip: Vector3=worktop.surface(event.position,Worktop.BOARD_Y)
-  if tip.x< -2.7 or tip.x>1.7 or absf(tip.z)>.99:return
-  aim=tip.x
-  knife.position.x=aim
-  if event is InputEventMouseButton:strike()
+ if Farm.paused or not is_processing():return
+ if event is InputEventMouseMotion:
+  pointer=_aim(event.position)
+  if is_instance_valid(_held_piece):
+   _held_piece.position=_on_board(_held_piece,pointer+_hold_offset)
+   accept_event()
+  if stroke.is_finite():queue_redraw()
+  return
+ if not event is InputEventMouseButton:return
+ if event.button_index==MOUSE_BUTTON_RIGHT:
+  if event.pressed and not busy and not stroke.is_finite():_pick_piece(event.position)
+  else:_held_piece=null
+  stroke=Vector3.INF
   accept_event()
+  queue_redraw()
+  return
+ if event.button_index!=MOUSE_BUTTON_LEFT:return
+ pointer=_aim(event.position)
+ if event.pressed and not busy and not is_instance_valid(_held_piece):
+  var offset:=pointer-BOARD
+  if absf(offset.x)<=BOARD_SIZE.x*.5 and absf(offset.z)<=BOARD_SIZE.y*.5:stroke=pointer
+ elif not event.pressed and stroke.is_finite():
+  var from:=stroke
+  stroke=Vector3.INF
+  if pointer.distance_to(from)<.105:
+   from=pointer+Vector3.FORWARD*.48
+   _cut(from,pointer+Vector3.BACK*.48)
+  else:_cut(from,pointer)
+ accept_event()
+ queue_redraw()
+
+func _aim(at: Vector2) -> Vector3:
+ var target:=worktop.surface(at,FOOD.y)
+ target.y=Worktop.BOARD_Y
+ return target
+
+func _pick_piece(at: Vector2) -> void:
+ var pixel:=at*Vector2(worktop.viewport.size)/worktop.size.max(Vector2.ONE)
+ var eye:=worktop.camera.project_ray_origin(pixel)
+ var direction:=worktop.camera.project_ray_normal(pixel)
+ var best:=INF
+ for piece in boards[ingredient].pieces:
+  var model: MeshInstance3D=piece.mesh
+  var box:=model.transform*model.get_aabb()
+  var contact: Variant=box.intersects_ray(eye,direction)
+  if contact==null:continue
+  var rank:=eye.distance_squared_to(Vector3(contact))
+  if rank>=best:continue
+  _held_piece=model
+  best=rank
+ if is_instance_valid(_held_piece):_hold_offset=_held_piece.position-_aim(at)
+
+func _on_board(model: MeshInstance3D,at: Vector3) -> Vector3:
+ var shell:=model.get_aabb()
+ at.x=clampf(at.x,BOARD.x-BOARD_SIZE.x*.5-shell.position.x,BOARD.x+BOARD_SIZE.x*.5-shell.end.x)
+ at.z=clampf(at.z,BOARD.z-BOARD_SIZE.y*.5-shell.position.z,BOARD.z+BOARD_SIZE.y*.5-shell.end.z)
+ at.y=model.position.y
+ return at
 
 func strike() -> void:
- if Farm.paused or busy or not is_processing() or cuts>=COUNT:return
- var distance:=absf(target_x()-aim)
- last_points=100 if distance<=.11 else (82 if distance<=.24 else (62 if distance<=.47 else 34))
+ if is_processing() and not Farm.paused and not busy and not is_instance_valid(_held_piece):
+  _cut(pointer+Vector3.FORWARD*.64,pointer+Vector3.BACK*.64)
+
+func _cut(from: Vector3,to: Vector3) -> void:
+ if busy or count>=MAX_PIECES-1:return
+ var lane: Vector3=(to-from).normalized()
+ var normal:=lane.cross(Vector3.UP)
+ if normal.length_squared()<.9:return
+ var board: Dictionary=boards[ingredient]
+ var controller:=board.holder as Node3D
+ var current: Array=board.pieces
+ var changes: Array=[]
+ for piece in current:
+  if count+changes.size()>=MAX_PIECES-1:break
+  var center: Vector3=piece.mesh.position
+  var plane:=Plane(normal,normal.dot(from-center))
+  var halves:=Slice.split(piece.shape,plane,from-center,to-center)
+  if not halves.is_empty():changes.append({"previous":piece,"center":center,"fragments":halves})
+ if changes.is_empty():return
  busy=true
- var chop:=create_tween()
- chop.tween_property(knife,"position:y",.315,.105).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
- chop.tween_callback(_slice_landed)
- chop.tween_property(knife,"position:y",.94,.17).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
- chop.tween_interval(.20)
- chop.tween_callback(func():
+ for tab: Button in picker.get_children():tab.disabled=true
+ count+=changes.size()
+ board.cuts+=1
+ knife.position=(from+to)*.5+Vector3.UP*(.84-knife_edge)
+ knife.rotation.y=atan2(lane.x,lane.z)
+ if _hand and _hand.is_running():_hand.kill()
+ _hand=create_tween()
+ _hand.tween_property(knife,"position:y",Worktop.BOARD_Y+.022-knife_edge,.092).set_trans(Tween.TRANS_QUAD)
+ _hand.tween_callback(_separate.bind(controller,current,changes,normal))
+ _hand.tween_property(knife,"position:y",Worktop.BOARD_Y+.84-knife_edge,.15)
+ _hand.tween_callback(func():
   busy=false
-  if cuts==COUNT:_finish()
+  done.disabled=false
+  for tab: Button in picker.get_children():tab.disabled=false
  )
 
-func _slice_landed() -> void:
- var piece:=gathered[COUNT-1-cuts]
- var angle:=float(cuts)*1.8
- var turn:=Vector3(.02*sin(angle),angle,PI*.50)
- var edge: AABB=Transform3D(Basis.from_euler(turn)*Basis.from_scale(Vector3.ONE*.81),Vector3.ZERO)*Contact.bounds(piece)
- var plate:=RECEIVE+Vector3(.31*cos(angle),.066+.042*cuts-edge.position.y,.32*sin(angle))
- cuts+=1
- total+=last_points
- feedback="切得整齐" if last_points==100 else ("已切开" if last_points>=62 else "偏离标线")
- if not Farm.muted:sound.play()
- guide.visible=cuts<COUNT
- guide.position.x=target_x()
- var settle:=create_tween()
- settle.tween_property(piece,"position",piece.position+Vector3(.20,.24,0),.12).set_trans(Tween.TRANS_CUBIC)
- settle.tween_property(piece,"position",Vector3(plate.x,1.03,plate.z),.16).set_trans(Tween.TRANS_SINE)
- settle.parallel().tween_property(piece,"rotation",turn,.16)
- settle.parallel().tween_property(piece,"scale",Vector3.ONE*.81,.16)
- settle.tween_property(piece,"position",plate,.13).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+func _separate(holder: Node3D,pieces: Array,changes: Array,normal: Vector3) -> void:
+ for change in changes:
+  var previous: MeshInstance3D=change.previous.mesh
+  var center: Vector3=change.center
+  pieces.erase(change.previous)
+  previous.hide()
+  previous.queue_free()
+  for side in 2:
+   var faces: Array=change.fragments[side]
+   var piece:=Slice.model(worktop,faces,ingredient)
+   piece.reparent(holder,false)
+   piece.position=center
+   var nudge:=normal*(.108 if side==0 else -.108)
+   var drift:=create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+   drift.tween_property(piece,"position",_on_board(piece,piece.position+nudge),.19)
+   pieces.append({"mesh":piece,"shape":faces})
+ if not Farm.muted:
+  sound.stream=CUT_SOUND if ingredient in SOFT else CRUNCH_SOUND
+  sound.pitch_scale=randf_range(.86,1.12)
+  sound.volume_db=-10. if ingredient in SOFT else -7.
+  sound.play()
  queue_redraw()
+
+func prepared_portions() -> Dictionary:
+ var result: Dictionary={}
+ for key in boards:
+  if boards[key].cuts<=0:continue
+  var portions: Array=[]
+  for piece in boards[key].pieces:portions.append(piece.shape)
+  result[key]=portions
+ return result
 
 func _finish() -> void:
- if not is_processing():return
+ if Farm.paused or busy or not is_processing() or count==0:return
  set_process(false)
- guide.hide()
- queue_redraw()
- finished.emit(roundi(float(total)/COUNT))
+ stroke=Vector3.INF
+ done.hide()
+ picker.hide()
+ finished.emit(mini(100,60+count*10))
+
+func _process(_delta: float) -> void:
+ if Farm.paused or not get_window().has_focus():
+  _held_piece=null
+  if stroke.is_finite():
+   stroke=Vector3.INF
+   queue_redraw()
 
 func _draw() -> void:
+ if not is_instance_valid(worktop):return
  var font:=get_theme_default_font()
- draw_rect(Rect2(12,10,332,37),Color("344738ee"))
- var caption:="%d / %d 片    %.0f 秒    %s"%[cuts,COUNT,maxf(0.,LIMIT-seconds),feedback]
- draw_string(font,Vector2(24,35),caption,HORIZONTAL_ALIGNMENT_LEFT,-1,17,Color("fff3db"))
- if not is_instance_valid(worktop) or cuts>=COUNT:return
- var aiming_at:=target()
- draw_circle(aiming_at,8,Color("587c4b"),true,-1.,true)
- draw_arc(aiming_at,11,0.,TAU,24,Color("ecf4bf"),2.,true)
+ var total: int=boards.get(ingredient,{}).get("pieces",[]).size()
+ draw_rect(Rect2(12,10,196,37),Color("344738ed"))
+ draw_string(font,Vector2(24,35),"%d 块    %d 次分切"%[total,count],HORIZONTAL_ALIGNMENT_LEFT,-1,17,Color("fff1d5"))
+ if stroke.is_finite():
+  var start:=worktop.screen(stroke+Vector3.UP*(FOOD.y-Worktop.BOARD_Y))
+  var end:=worktop.screen(pointer+Vector3.UP*(FOOD.y-Worktop.BOARD_Y))
+  draw_line(start,end,Color("52473eca"),5.,true)
+  draw_line(start,end,Color("f4db94"),2.,true)
+  for at in [start,end]:draw_circle(at,4.,Color("ffedd2"),true,-1.,true)

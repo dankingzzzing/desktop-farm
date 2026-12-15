@@ -14,11 +14,25 @@ const PROFILES := {
  "fish":[[Vector2(-.43,-.10),Vector2(.32,-.23),Vector2(.73,-.20),Vector2(.91,-.08),Vector2(.55,.11),Vector2(.02,.15),Vector2(-.43,.11)],
   [Vector2(-.43,-.08),Vector2(.08,-.18),Vector2(.55,-.34),Vector2(.96,-.24),Vector2(.89,-.04),Vector2(.66,-.12),Vector2(.56,.13),Vector2(.03,.20),Vector2(-.43,.08)],
   [Vector2(-.43,-.09),Vector2(-.03,-.12),Vector2(.26,-.32),Vector2(.58,-.45),Vector2(.95,-.31),Vector2(.71,-.09),Vector2(.98,.22),Vector2(.58,.31),Vector2(.38,.12),Vector2(.19,.28),Vector2(-.43,.09)]],
+ "carrot_rapier":[[Vector2(-.43,-.072),Vector2(-.11,-.119),Vector2(.52,-.077),Vector2(1.18,0),Vector2(.51,.081),Vector2(-.10,.111),Vector2(-.43,.072)],
+  [Vector2(-.43,-.068),Vector2(-.07,-.163),Vector2(.17,-.125),Vector2(.82,-.077),Vector2(1.29,.01),Vector2(.81,.070),Vector2(.19,.111),Vector2(-.09,.148),Vector2(-.43,.068)],
+  [Vector2(-.43,-.069),Vector2(-.17,-.182),Vector2(.12,-.155),Vector2(.53,-.105),Vector2(.91,-.068),Vector2(1.38,.012),Vector2(.93,.059),Vector2(.37,.094),Vector2(-.13,.142),Vector2(-.43,.069)]],
+ "cabbage_blade":[[Vector2(-.43,-.085),Vector2(-.12,-.215),Vector2(.28,-.29),Vector2(.63,-.202),Vector2(.98,0),Vector2(.63,.202),Vector2(.28,.29),Vector2(-.12,.215),Vector2(-.43,.085)],
+  [Vector2(-.43,-.094),Vector2(-.18,-.255),Vector2(.06,-.302),Vector2(.17,-.259),Vector2(.32,-.364),Vector2(.58,-.28),Vector2(.69,-.29),Vector2(1.05,0),Vector2(.69,.27),Vector2(.48,.248),Vector2(.25,.34),Vector2(.07,.289),Vector2(-.16,.25),Vector2(-.43,.094)],
+  [Vector2(-.43,-.104),Vector2(-.19,-.32),Vector2(.02,-.355),Vector2(.11,-.294),Vector2(.27,-.414),Vector2(.54,-.351),Vector2(.61,-.276),Vector2(.74,-.273),Vector2(1.12,0),Vector2(.76,.273),Vector2(.58,.277),Vector2(.42,.382),Vector2(.23,.32),Vector2(.04,.367),Vector2(-.21,.294),Vector2(-.43,.104)]],
+ "starberry_saber":[[Vector2(-.43,-.083),Vector2(.02,-.127),Vector2(.46,-.226),Vector2(.80,-.363),Vector2(1.06,-.39),Vector2(.78,-.19),Vector2(.47,-.065),Vector2(.01,.099),Vector2(-.43,.083)],
+  [Vector2(-.43,-.083),Vector2(-.05,-.174),Vector2(.36,-.245),Vector2(.74,-.413),Vector2(1.09,-.48),Vector2(.92,-.281),Vector2(.71,-.117),Vector2(.48,-.104),Vector2(.32,.063),Vector2(-.06,.141),Vector2(-.43,.083)],
+  [Vector2(-.43,-.090),Vector2(-.07,-.194),Vector2(.31,-.254),Vector2(.71,-.46),Vector2(1.14,-.56),Vector2(1.01,-.317),Vector2(.80,-.20),Vector2(.65,-.071),Vector2(.52,-.105),Vector2(.30,.068),Vector2(-.08,.142),Vector2(-.43,.090)]],
+ "mill_twin":[[Vector2(-.43,-.094),Vector2(.04,-.162),Vector2(.85,-.163),Vector2(1.02,-.10),Vector2(.66,0),Vector2(1.02,.10),Vector2(.85,.163),Vector2(.04,.162),Vector2(-.43,.094)],
+  [Vector2(-.43,-.094),Vector2(-.06,-.218),Vector2(.70,-.228),Vector2(1.13,-.15),Vector2(.86,-.042),Vector2(.35,0),Vector2(.86,.042),Vector2(1.13,.15),Vector2(.70,.228),Vector2(-.06,.218),Vector2(-.43,.094)],
+  [Vector2(-.43,-.095),Vector2(-.07,-.23),Vector2(.30,-.25),Vector2(.72,-.325),Vector2(1.21,-.23),Vector2(.94,-.086),Vector2(.21,0),Vector2(.94,.086),Vector2(1.21,.23),Vector2(.72,.325),Vector2(.30,.25),Vector2(-.07,.23),Vector2(-.43,.095)]],
  "moon":[[Vector2(-.43,-.11),Vector2(.29,-.18),Vector2(.88,-.17),Vector2(.70,.01),Vector2(.33,.13),Vector2(-.43,.11)],
   [Vector2(-.43,-.11),Vector2(.14,-.27),Vector2(.52,-.34),Vector2(.92,-.26),Vector2(.64,-.14),Vector2(.39,.07),Vector2(.30,.24),Vector2(-.43,.11)],
   [Vector2(-.43,-.11),Vector2(-.02,-.25),Vector2(.38,-.40),Vector2(.82,-.41),Vector2(.98,-.25),Vector2(.63,-.23),Vector2(.42,-.10),Vector2(.35,.16),Vector2(.54,.34),Vector2(.20,.34),Vector2(-.43,.11)]]
 }
 const BLANK := [Vector2(-.43,-.09),Vector2(.43,-.10),Vector2(.59,0),Vector2(.43,.10),Vector2(-.43,.09)]
+const FARM_SWORDS := ["carrot_rapier","cabbage_blade","starberry_saber","mill_twin"]
+const GUILD_TOOLS := ["reed_spear","field_shield","mill_hammer"]
 const HARVEST_PROFILES := {
  "tomato":[Vector2(-.43,-.08),Vector2(.13,-.21),Vector2(.54,-.27),Vector2(.89,-.42),Vector2(.77,-.09),Vector2(.40,.15),Vector2(-.11,.22),Vector2(-.43,.10)],
  "strawberry":[Vector2(-.43,0),Vector2(-.24,-.28),Vector2(.10,-.41),Vector2(.40,-.33),Vector2(.73,-.15),Vector2(.92,0),Vector2(.71,.15),Vector2(.39,.34),Vector2(.07,.41),Vector2(-.25,.26)],
@@ -27,6 +41,9 @@ const HARVEST_PROFILES := {
 const GRIPS := {
  "iron":[.39,.057,"633f35","bf9460"], "wheat":[.48,.048,"627440","d3ac50"], "honey":[.45,.058,"874c37","ca813d"],
  "fish":[.48,.054,"244c55","66a3a7"], "moon":[.44,.050,"43486b","8eb8c4"],
+ "carrot_rapier":[.47,.043,"516048","d99b68"], "cabbage_blade":[.42,.070,"3c5a44","b6ca7e"],
+ "starberry_saber":[.53,.056,"493852","c0a5e0"], "mill_twin":[.48,.058,"6b6353","d9cd9f"],
+ "reed_spear":[.96,.054,"62583b","c7b273"], "field_shield":[.35,.075,"6d5339","b3ae7d"], "mill_hammer":[.69,.075,"614b34","b6a382"],
  "pumpkin":[.52,.071,"594630","eb9d38"], "tomato":[.44,.052,"6e3c42","c0795c"],
  "corn":[.64,.045,"746345","dfb653"], "strawberry":[.38,.048,"6e454f","e09aab"], "moonpumpkin":[.57,.054,"594d77","b194cc"],
 }
@@ -35,6 +52,9 @@ const FACE_HEIGHT := .064
 const EDGE_HEIGHT := .008
 const Prism := preload("res://shaders/forge_prism.gdshader")
 const HeatCoat := preload("res://shaders/forge_heat.gdshader")
+const Contact := preload("res://scripts/model_contact.gd")
+const IRON_PARTS := "res://assets/homestead/iron_sword_cc0.glb"
+const SHIELD_PARTS := "res://assets/homestead/heater_shield_cc0.glb"
 
 var _key := ""
 var _family := ""
@@ -59,6 +79,8 @@ var _prism_on := false
 var _heat_coat: ShaderMaterial
 var _heat_visible:=false
 var _hot_parts: Array[Node]=[]
+var _finish_amount:=0.
+var _finish_tint:=Color.WHITE
 
 func display(family: String,shape: int,heat: int,tint: Color,cracked: bool=false,level: int=0,infusion: String="",mutation: int=0) -> void:
  var style: String=family if infusion=="" or family=="moon" else infusion
@@ -82,6 +104,10 @@ func display(family: String,shape: int,heat: int,tint: Color,cracked: bool=false
   _reshape()
  set_heat(heat)
 
+func set_finish(tint: Color,strength: float) -> void:
+ _finish_tint=tint
+ _finish_amount=strength
+
 func set_heat(heat: int,facing_heat: float=-1.) -> void:
  if not is_instance_valid(_steel):return
  var warmth:=smoothstep(42.,100.,float(heat))
@@ -94,13 +120,15 @@ func set_heat(heat: int,facing_heat: float=-1.) -> void:
   _head_material.emission=Color("f45022")
   _head_material.emission_energy_multiplier=warmth*.46
  var reading:=float(heat) if facing_heat<0. else facing_heat
- var glow:=smoothstep(39.,96.,reading)
- var active:=glow>.028
+ var glow:=smoothstep(37.,100.,reading)
+ var active:=glow>.028 or _finish_amount>.01
  if active:
   if _heat_coat==null:
    _heat_coat=ShaderMaterial.new()
    _heat_coat.shader=HeatCoat
   _heat_coat.set_shader_parameter("temperature",glow)
+  _heat_coat.set_shader_parameter("finish_strength",_finish_amount)
+  _heat_coat.set_shader_parameter("finish_tint",_finish_tint)
  if active!=_heat_visible:
   _heat_visible=active
   _coat_parts(self)
@@ -153,6 +181,9 @@ func _rebuild() -> void:
  if not _cracked:
   if _family=="pumpkin":_pumpkin_crown()
   elif _family=="corn":_corn_crown()
+  elif _family=="field_shield":_shield_fittings()
+  elif _family=="mill_hammer":_hammer_fittings()
+  elif _family=="reed_spear":_spear_fittings()
   else:_edge_details()
   _mutation_grip()
   if _apex>0:_ascendant_parts()
@@ -162,8 +193,15 @@ func _rebuild() -> void:
  _coat_parts(self)
 
 func _ascendant_parts() -> void:
+ if _family in GUILD_TOOLS:return
  var edge_tint:=_tint.lerp(Color("ead8a9"),.33)
  var span:=.73+_apex*.13
+ if _family in FARM_SWORDS:
+  # Start the additional leaves at the metal collar, where every blade profile meets the grip.
+  for side in [-1,1]:
+   _leaf(_head,Vector3(-.37,.032,side*.061),side*(.75+.23*_apex),span,edge_tint)
+   if _apex>=2:_leaf(_head,Vector3(-.38,.035,side*.041),PI+side*.55,span*.87,edge_tint)
+  return
  for side in [-1,1]:
   var side_edge:=Vector3(-.045 if _family=="iron" else .19,.037,side*(.13+.027*_apex))
   _leaf(_head,side_edge,side*(1.16+.13*_apex),span,edge_tint)
@@ -233,6 +271,15 @@ func _build_grip() -> void:
  var grip_tone:=Color(recipe[2])
  var metal:=Color(recipe[3])
  var radius: float=recipe[1]
+ if _family=="iron" and _form<=2 and _mount_iron_grip(length):return
+ if _family=="field_shield":
+  for side in [-1,1]:
+   var brace:=BoxMesh.new()
+   brace.size=Vector3(.105,.057,.47+_grade*.043)
+   _mesh(_grip,brace,Vector3(side*.19,-.100,0.),_paint(grip_tone,.75,.07))
+   for end in [-1,1]:
+    _orb(_grip,Vector3(side*.19,-.081,end*(.201+_grade*.022)),.062,Vector3(.91,.54,1.),_paint(metal,.49,.31))
+  return
  var left:=-.39-length
  _cylinder(_grip,Vector3(-.39-length*.48,0,0),length,radius,grip_tone,12,.12)
  for i in 4+_grade:
@@ -241,6 +288,10 @@ func _build_grip() -> void:
   wrap.rotation.y=sin(i*1.16)*(.11+_mutation*.07)
  _cylinder(_grip,Vector3(left,0,0),.09,radius*1.25,metal,6 if _family=="honey" else 12,.42)
  _cylinder(_grip,Vector3(-.38,0,0),.09,radius*1.42,metal.lightened(.10),12,.37)
+ if _family in GUILD_TOOLS:return
+ if _family in FARM_SWORDS:
+  _farm_guard(left,radius,metal)
+  return
  if _family in ["honey","iron","fish","moon"]:
   var guard:=BoxMesh.new()
   guard.size=Vector3(.094,.073,.31+_grade*.071)
@@ -252,6 +303,69 @@ func _build_grip() -> void:
   for side in [-1,1]:
    _leaf(_grip,Vector3(-.395,.037,.028*side),side*(.88+_grade*.14),.81+_grade*.12,Color("5d9054").lerp(_tint,.17))
  _orb(_grip,Vector3(left-.042,.008,0),radius*1.03,Vector3(1.13,.90,1.02),_paint(_tint,.39,.31))
+
+func _mount_iron_grip(length: float) -> bool:
+ var packed: PackedScene=load(IRON_PARTS)
+ var handle:=packed.instantiate() as Node3D
+ var part:=handle.find_child("Sword",true,false) as MeshInstance3D
+ if not part or not part.mesh:
+  handle.free()
+  return false
+ var retained:=ArrayMesh.new()
+ for index in part.mesh.get_surface_count():
+  var material:=part.mesh.surface_get_material(index)
+  if material and (material.resource_name.contains("Wood") or material.resource_name=="DarkSteel"):
+   var arrays:=part.mesh.surface_get_arrays(index)
+   retained.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+   retained.surface_set_material(retained.get_surface_count()-1,material)
+ if retained.get_surface_count()==0:
+  handle.free()
+  return false
+ handle.name="LicensedWrappedGrip"
+ part.mesh=retained
+ _grip.add_child(handle)
+ handle.rotation.z=-PI*.5
+ var box:=Contact.bounds(_grip)
+ var fit:=(length+.08)/maxf(.1,box.size.x)
+ handle.scale=Vector3.ONE*fit
+ handle.position=Vector3(-.32-(length+.08)*.5,0.,0.)-box.get_center()*fit
+ return true
+
+func _farm_guard(left: float,radius: float,metal: Color) -> void:
+ var fittings:=_paint(metal,.41,.47)
+ match _family:
+  "carrot_rapier":
+   var loop:=TorusMesh.new()
+   loop.inner_radius=.121
+   loop.outer_radius=.153
+   loop.rings=20
+   loop.ring_segments=7
+   var bow:=_mesh(_grip,loop,Vector3(-.57,.017,.072),fittings)
+   bow.scale=Vector3(1.47,1.,.58+_grade*.14)
+   _leaf(_grip,Vector3(-.387,.009,0),1.27,.71+_grade*.13,Color("78a46c"))
+  "cabbage_blade":
+   for side in [-1,1]:
+    _leaf(_grip,Vector3(-.398,.018,.032*side),side*1.67,1.12+_grade*.19,metal)
+    _leaf(_grip,Vector3(-.43,.04,.027*side),side*.95,.69+_grade*.06,Color("6f9b58"))
+  "starberry_saber":
+   var guard:=BoxMesh.new()
+   guard.size=Vector3(.089,.079,.32+_grade*.063)
+   _mesh(_grip,guard,Vector3(-.40,0,0),fittings).rotation.y=-.44
+   _leaf(_grip,Vector3(-.43,.036,.063),-1.9,.93+_grade*.10,metal)
+   for i in 3:
+    var angle:=i*TAU/3.
+    _orb(_grip,Vector3(left-.031,.044*cos(angle),.041*sin(angle)),.053,Vector3(1.03,.90,1.04),_paint(Color("8662b4"),.34,.31))
+  "mill_twin":
+   _cylinder(_grip,Vector3(-.391,0,0),.062,.123+.014*_grade,metal,8,.52)
+   for side in [-1,1]:
+    _leaf(_grip,Vector3(-.387,0,.07*side),side*1.39,.73+_grade*.16,metal)
+   var counterweight:=TorusMesh.new()
+   counterweight.inner_radius=.042
+   counterweight.outer_radius=.074
+   counterweight.rings=16
+   counterweight.ring_segments=7
+   _mesh(_grip,counterweight,Vector3(left-.075,0,0),fittings)
+ _orb(_grip,Vector3(left-.038,0,0),radius*.88,Vector3(1.11,.88,1.04),fittings)
 
 func _mutation_grip() -> void:
  match _mutation:
@@ -338,6 +452,71 @@ func _edge_details() -> void:
  if _grade>=2 and _mutation>0:
   _leaf(_head,Vector3(-.17,.054,.078),-1.20+.31*_mutation,.71,_tint.lightened(.11))
 
+func _spear_fittings() -> void:
+ var collar:=Color("c7b078")
+ _cylinder(_head,Vector3(-.37,0.,0.),.207,.083,collar,10,.42)
+ for side in [-1,1]:
+  _leaf(_head,Vector3(-.36,.016,side*.031),side*(.96+_grade*.26),.68+_grade*.18+_apex*.17,Color("88935e"))
+
+func _shield_fittings() -> void:
+ if _form==0:
+  var packed: PackedScene=load(SHIELD_PARTS)
+  var trim:=packed.instantiate() as Node3D
+  trim.name="LicensedShieldFace"
+  _head.add_child(trim)
+  trim.rotation.z=-PI*.5
+  var box:=Contact.bounds(_head)
+  var fit:=.53/maxf(.1,maxf(box.size.x,box.size.z))
+  trim.scale=Vector3.ONE*fit
+  trim.position=Vector3(.05,.107,0.)-box.get_center()*fit
+  return
+ var rim:=_paint(Color("c5ba86").lerp(_tint,.38),.41,.47)
+ _orb(_head,Vector3(.07,.071,0.),.18+_grade*.023,Vector3(1.,.40,1.),rim)
+ var hoop:=TorusMesh.new()
+ hoop.inner_radius=.208+_grade*.024
+ hoop.outer_radius=hoop.inner_radius+.027
+ hoop.rings=32
+ hoop.ring_segments=6
+ _mesh(_head,hoop,Vector3(.07,.063,0.),rim)
+ var spread:=.46+_grade*.045+_apex*.012
+ var studs:=8+_grade*2
+ for i in studs:
+  var angle:=TAU*i/studs
+  var at:=Vector3(.07+cos(angle)*spread*1.14,.066,sin(angle)*spread*.89)
+  _orb(_head,at,.029+_apex*.003,Vector3(1.,.61,1.),rim)
+
+func _hammer_fittings() -> void:
+ _head_material=_paint(_tint,.49,.53)
+ _head_material.emission_enabled=true
+ var width:=.53+_grade*.077+_apex*.028
+ var head:=BoxMesh.new()
+ head.size=Vector3(.31+_apex*.035,.26+_grade*.040,width)
+ _mesh(_head,head,Vector3(.20,.01,0.),_head_material)
+ for side in [-1,1]:
+  var plate:=BoxMesh.new()
+  plate.size=Vector3(.33+_grade*.03,.33+_grade*.035,.091+_apex*.020)
+  _mesh(_head,plate,Vector3(.20,.015,side*width*.478),_paint(_tint.darkened(.15),.43,.55))
+  for line in 2+_grade:
+   _orb(_head,Vector3(.08+.061*line,.146+_grade*.019,side*width*.37),.026,Vector3(1.,.60,.80),_head_material)
+
+func _guild_outline() -> Array:
+ match _key:
+  "reed_spear":
+   var tip:=.67+_grade*.155
+   var width:=.105+_grade*.030
+   return [Vector2(-.43,-.058),Vector2(-.02,-width),Vector2(.28,-width*1.23),Vector2(tip,0.),
+    Vector2(.28,width*1.23),Vector2(-.02,width),Vector2(-.43,.058)]
+  "mill_hammer":
+   return [Vector2(-.43,-.082),Vector2(.07,-.08),Vector2(.24,-.31),Vector2(.34,-.27),Vector2(.36,.27),
+    Vector2(.24,.31),Vector2(.07,.08),Vector2(-.43,.082)]
+ var shield: Array=[]
+ var span:=.55+_grade*.071+_apex*.026
+ for i in 22:
+  var angle:=i*TAU/22.
+  var scallop:=1.+cos(angle*6.)*(.018+.006*_grade+.005*_apex)
+  shield.append(Vector2(.07+cos(angle)*span*1.15,sin(angle)*span)*scallop)
+ return shield
+
 func _make_etching() -> void:
  var mark:=BoxMesh.new()
  mark.size=Vector3(.025,.007,.054)
@@ -357,7 +536,11 @@ func _make_etching() -> void:
 
 func _reshape() -> void:
  var tilt:=float(_mutation-1)*.038 if _mutation>0 else 0.
- var old_profile: Array=BLANK if _grade==0 else PROFILES[_key][_grade-1]
+ var old_profile: Array=BLANK
+ if _key in GUILD_TOOLS:old_profile=_guild_outline()
+ elif _grade>0:old_profile=PROFILES[_key][_grade-1]
+ var rough_farm_blade:=_grade==0 and _key in FARM_SWORDS and _infusion==""
+ if rough_farm_blade:old_profile=PROFILES[_key][0]
  var vertices: Array=HARVEST_PROFILES.get(_family,old_profile)
  if _family in ["pumpkin","corn"]:vertices=BLANK
  var gain:=.006*minf(128.,float(_level))+.085*sin(float(_level%5)*.61)
@@ -365,6 +548,7 @@ func _reshape() -> void:
  var points:=PackedVector2Array()
  for vertex_copy in vertices:
   var vertex: Vector2=vertex_copy
+  if rough_farm_blade:vertex.x=lerpf(-.43,vertex.x,.66)
   var edge:=smoothstep(-.40,.72,vertex.x)
   var arc:=sin(clampf((vertex.x+.40)/1.40,0.,1.)*PI)
   vertex.x+=edge*(gain*.36+_grade*.042+_apex*.032)

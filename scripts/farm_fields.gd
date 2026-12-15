@@ -56,7 +56,7 @@ func state() -> Dictionary:
  return farm.progress_data["fields"]
 
 func is_open(section: int) -> bool:
- return section>=0 and section<Layout.FIELD_SECTIONS.size() and farm.plots.size()>=(section+1)*Layout.PLOTS_PER_FIELD
+ return section>=0 and section<Layout.FIELD_SECTIONS.size() and farm.construction.plot_open(section*Layout.PLOTS_PER_FIELD)
 
 func level(section: int) -> int:
  return int(state().upgrades.get(str(section),{}).get("level",1)) if is_open(section) else 0
@@ -83,7 +83,9 @@ func unlock_cost(section: int) -> int:
 func unlock_hint(section: int,compact: bool=false) -> String:
  var requirements:=""
  match section:
+  1:return "开荒手账 · 菜田升到二级，接通南渠。"
   EXTENSION:
+   if not is_open(1):return "接通南渠" if compact else "先从开荒手账将菜田升到二级，接通南渠。"
    requirements="修通水渠" if compact else "完成溪谷复兴第 1 章，修通水渠"
    if farm.campaign.chapter()>=1:requirements="水渠已修通"
    if compact and farm.campaign.chapter()>=1:return "清整 %d 金币"%CLEARING_COST
@@ -187,6 +189,7 @@ func status(section: int) -> Dictionary:
  var ripe:=0
  var reserve:=0
  for index in Layout.field_plots(section):
+  if not farm.construction.plot_open(index):continue
   var plot: Dictionary=farm.plots[index]
   if plot.crop=="":empty+=1
   elif float(plot.progress)>=1.:ripe+=1
@@ -198,6 +201,7 @@ func replant_plan(section: int) -> Dictionary:
  var cost:=0
  if is_open(section):
   for index in Layout.field_plots(section):
+   if not farm.construction.plot_open(index):continue
    var plot: Dictionary=farm.plots[index]
    var crop: String=plot.get("last_crop","")
    if plot.crop!="" or not farm.CROP_DATA.has(crop):continue

@@ -165,12 +165,29 @@ func buy_goods(key: String,amount: int) -> bool:
 func sell_goods(key: String,amount: int) -> bool:
  if not farm.PRODUCTS.has(key) or amount<1 or amount>999:return false
  if not farm.delivery.is_empty():farm.message.emit("皮卡送货中，回来后再装下一车");return false
+ if amount>farm.pickup.capacity():farm.message.emit("这辆皮卡每趟可载 %d 份，请减少出售数量。"%farm.pickup.capacity());return false
  if int(farm.inventory.get(key,0))<amount:farm.message.emit("仓库里的数量还不够");return false
+ var counts: Dictionary=farm.inventory.duplicate(true)
+ var goods: Dictionary=farm.inventory_lots.duplicate(true)
  var chosen=farm.lots.take(key,amount)
  if chosen.is_empty():return false
- var value=farm.lots.value(key,chosen)
- farm.delivery={"value":value,"seconds":9.,"cargo":{key:amount},"quote_day":farm.day,"market_trade":true}
- farm.changed.emit();farm.save_game();farm.message.emit("已装车 %d 份%s · 锁定 %d 金币，9 秒后到账"%[amount,farm.PRODUCTS[key]["name"],value]);return true
+ var value: int=farm.lots.value(key,chosen)
+ var shipment: Dictionary=farm.pickup.manifest(value,{key:amount},{"market_trade":true})
+ if shipment.is_empty():
+  farm.inventory=counts
+  farm.inventory_lots=goods
+  farm.message.emit("净货款不足。多装一些或换省油的车。")
+  return false
+ farm.delivery=shipment
+ if not farm.save_game():
+  farm.inventory=counts
+  farm.inventory_lots=goods
+  farm.delivery.clear()
+  farm.message.emit("运单未保存，货物已放回仓库。")
+  return false
+ farm.changed.emit()
+ farm.message.emit("已装车 %d 份%s · 油费 %d · 净到账 %d 金币"%[amount,farm.PRODUCTS[key]["name"],shipment["fuel_cost"],shipment["value"]])
+ return true
 
 func animal_quote(a: Dictionary) -> int:
  if a.is_empty() or a["type"]!="chicken" or farm.is_baby(a) or a.get("hobby","")!="basketball":return 0

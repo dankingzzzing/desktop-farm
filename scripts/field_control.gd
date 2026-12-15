@@ -28,6 +28,7 @@ var airborne:=false
 var _vertical_speed:=0.
 var _jump_buffer:=0.
 var solids: Array[Dictionary]=[]
+var _homestead_revision := -1
 var pens: Dictionary={}
 var mailbox: Node3D
 var story_pickup: Node3D
@@ -45,6 +46,7 @@ var _interactable: Dictionary={}
 var action_duration:=.43
 var _pending: Callable
 var _follow_y := 0.
+var resource_work:=preload("res://scripts/homestead_gathering.gd").new()
 
 func setup(owner: Node3D) -> void:
  game=owner;world=game.world
@@ -56,31 +58,39 @@ func setup(owner: Node3D) -> void:
  mailbox=world.get_node_or_null("EntranceMailbox")
  story_pickup=world.get_node_or_null("DeliveryPickup")
  lab_hatch=world.get_node_or_null("WarehouseLabHatch")
- refresh_solids()
+ refresh_homestead_bounds()
  hide()
+
+func refresh_homestead_bounds() -> void:
+ if _homestead_revision==world.homestead.revision:return
+ _homestead_revision=world.homestead.revision
+ refresh_solids()
 
 func refresh_solids() -> void:
  solids.clear()
  pens.clear()
  for label in ["Farmhouse","FarmWarehouse","Windmill","EntranceMailbox","WorkingBeehive_0","WorkingBeehive_1","Home_cat","Home_dog","Home_duck"]:
   var prop:=world.get_node_or_null(label) as Node3D
-  if not prop:continue
+  if not prop or not prop.visible:continue
   var bounds: AABB=world._geometry_bounds(prop)
   if bounds.size.x>.05 and bounds.size.z>.05:
    _add_solid(Rect2(Vector2(bounds.position.x,bounds.position.z),Vector2(bounds.size.x,bounds.size.z)),bounds.end.y)
  # These footprints combine walls and surfaces at different heights.
- _add_solid(world.kitchen.worktop_footprint())
+ if Farm.construction.built("kitchen"):_add_solid(world.kitchen.worktop_footprint())
  for rect in world.forge_workshop.solid_rects(0.):
   _add_solid(rect)
  for zone in Layout.SHELTERS:
+  if not world.shelter_nodes[zone].visible:continue
   var shelter: Dictionary=Layout.SHELTERS[zone]
   for block in shelter["blocked"]:
    var wall:=Rect2(Vector2(shelter["position"])+block.position,block.size)
    _add_solid(world.buildings.translated_rect(zone,wall))
  for item in world.facilities:
+  if not item["node"].visible:continue
   var half: Vector2=item["half"]
   var id: String=item["zone"] if Layout.OUTPOSTS.has(item["zone"]) else ""
   _add_solid(Rect2(Vector2(item["position"])-half,half*2.),item["top_y"],id)
+ for block in world.homestead.obstacles:_add_solid(block["rect"],block["top_y"])
  for zone in world.buildings.PENS:pens[zone]=world.buildings.translated_rect(zone,Layout.ZONES[zone].rect)
  pens["farm"]=world.buildings.translated_rect("farm",Layout.FARM_RECT)
  for section in range(Farm.fields.EXTENSION,Layout.FIELD_SECTIONS.size()):
@@ -100,6 +110,7 @@ func _add_solid(rect: Rect2,top_y: float=INF,outpost: String="") -> void:
  solids.append({"rect":rect.grow(RADIUS),"top_y":top_y,"outpost":outpost})
 
 func setup_prompt() -> void:
+ resource_work.setup(self)
  prompt=game.hud.panel(game.hud.root)
  prompt.mouse_filter=Control.MOUSE_FILTER_IGNORE
  prompt.z_index=78
@@ -111,6 +122,7 @@ func setup_prompt() -> void:
 func set_active(enabled: bool) -> void:
  if active==enabled:return
  active=enabled
+ world.forge_workshop.update_walk_view(position,enabled)
  if enabled:
   _turn_view={"target":game._camera_target,"pan":game._pan,"size":game._camera_size,"view":game._view_mode,"pitch":game._camera_pitch,"yaw":game._camera_yaw}
   game._view_mode=0;game._camera_size=FOLLOW_SIZE;game._camera_pitch=34.;game._pan=Vector3.ZERO
@@ -120,6 +132,7 @@ func set_active(enabled: bool) -> void:
   avatar.reset_feet()
   show()
  else:
+  resource_work.cancel()
   game.fishing.stop()
   if world.lake_harbor.field==self:world.lake_harbor.disembark(true)
   riding.finish(false)
@@ -222,8 +235,8 @@ func floor_height(point: Vector2) -> float:
  var deck: float=world.lake_harbor.deck_height(point)
  if deck>-INF:return deck
  var terrain: float=world.walk_height_at(point.x,point.y)
- terrain=world.kitchen.walk_height(point,terrain)
- if point.distance_squared_to(Layout.FORGE_CENTER)<12.:
+ if Farm.construction.built("kitchen"):terrain=world.kitchen.walk_height(point,terrain)
+ if Layout.FORGE_FLOOR_BOUNDS.has_point(point):
   terrain=world.forge_workshop.floor_at(point,terrain)
  var step_over:=0.
  for obstacle in _ground_obstacles(point):
@@ -348,18 +361,20 @@ func step(axis: Vector2,delta: float,sprint: bool=false) -> void:
  # Walking translates the camera; only a camera control changes its compass.
  var direction:=Vector2(axis.x,-axis.y).rotated(-deg_to_rad(game._camera_yaw))
  var wanted:=direction.limit_length()*(4.22 if sprint else 2.48)
- if wanted==Vector2.ZERO:
-  velocity=velocity.move_toward(Vector2.ZERO,14.*delta)
- else:
-  # Keep forward acceleration gentle while damping sideways carry during turns.
-  var forward:=wanted.normalized()
-  var speed:=velocity.dot(forward)
-  var lateral:=velocity-forward*speed
-  velocity=forward*move_toward(maxf(0.,speed),wanted.length(),11.*delta)+lateral*exp(-30.*delta)
- var support_y:=_move_on_foot(velocity*minf(.05,delta),minf(.10,delta))
+ # Integrate the acceleration ramp, including the partial frame when it ends.
+ var dt:=minf(.05,delta)
+ var previous:=velocity
+ var accel:=11.5 if previous.dot(wanted)>0. or previous==Vector2.ZERO else 26.
+ if wanted==Vector2.ZERO:accel=21.
+ var ramp:=minf(dt,previous.distance_to(wanted)/accel)
+ velocity=previous.move_toward(wanted,accel*dt)
+ var motion:=velocity*dt+(previous-velocity)*(.5*ramp)
+ var support_y:=_move_on_foot(motion,minf(.10,delta))
+ world.forge_workshop.update_walk_view(position,true)
  var displacement:=Vector2(position.x,position.z)-old
  if displacement.length_squared()>.00000001:
-  heading=lerp_angle(heading,atan2(displacement.x,displacement.y),1.-exp(-delta*16.))
+  var direction_angle:=atan2(displacement.x,displacement.y)
+  heading=rotate_toward(heading,direction_angle,delta*minf(19.,absf(angle_difference(heading,direction_angle))*18.+.55))
   rotation.y=heading
  action_left=maxf(0.,action_left-delta)
  var progress:=1.-action_left/action_duration if action_left>0. else 0.
@@ -369,6 +384,7 @@ func step(axis: Vector2,delta: float,sprint: bool=false) -> void:
   progress=clampf(1.-absf(_vertical_speed)/JUMP_SPEED,0.,1.)
  if not in_pig_pen():avatar.knife_drawn=false
  avatar.animate(delta,Vector3(displacement.x,0.,displacement.y),is_instance_valid(held),pose,progress,world,support_y)
+ resource_work.step(delta)
  if _pending.is_valid() and action_left<=action_duration*.43:
   var commit:=_pending
   _pending=Callable()
@@ -387,7 +403,7 @@ func _nearest_interaction() -> Dictionary:
  var harbor: Node3D=world.lake_harbor
  if harbor.field==self:
   var spot: Dictionary=harbor.fishing_spot() if velocity==Vector2.ZERO else {}
-  return {"kind":"boat_fish" if not spot.is_empty() else "boat_hint","point":position+Vector3.UP*.59,"label":"抛竿   ·   F 回港" if not spot.is_empty() else ("划向湖心   ·   F 回港" if not harbor.returning else "正在回港")}
+  return {"kind":"boat_fish" if not spot.is_empty() else "boat_hint","point":position+Vector3.UP*.59,"label":"选钓点   ·   F 回港" if not spot.is_empty() else ("划向湖心   ·   F 回港" if not harbor.returning else "正在回港")}
  var jetty: Vector3=harbor.board_point()
  if can_reach(jetty,1.28) and position.y>jetty.y-.44:
   return {"kind":"boat","point":jetty+Vector3.UP*.42,"label":"登上划艇"}
@@ -395,19 +411,28 @@ func _nearest_interaction() -> Dictionary:
   return {"kind":"forge","point":world.forge_workshop.interaction_point(),"label":"使用铸剑工位"}
  var best: Dictionary={}
  var score:=INF
- if is_instance_valid(story_pickup) and story_pickup.visible and can_reach(story_pickup.position,1.55) and Farm.moon_story.destination(Farm) not in ["","forge"]:
-  best={"kind":"moon_route","point":story_pickup.position+Vector3.UP*.82,"label":"打开远征路线"}
+ if is_instance_valid(story_pickup) and story_pickup.visible and Farm.delivery.is_empty() and can_reach(story_pickup.position,2.06):
+  best={"kind":"garage","point":story_pickup.position+Vector3.UP*.82,"label":"打开运货车库"}
   score=_rank(story_pickup.position)-.24
- if is_instance_valid(lab_hatch) and position.z>lab_hatch.position.z and can_reach(lab_hatch.position,1.86):
+ if is_instance_valid(lab_hatch) and lab_hatch.visible and position.z>lab_hatch.position.z and can_reach(lab_hatch.position,1.86):
   best={"kind":"lab","point":lab_hatch.position+Vector3.UP*.26,"label":"打开实验室"}
   score=_rank(lab_hatch.position)-.30
  if is_instance_valid(mailbox) and can_reach(mailbox.position,1.64):
   best={"kind":"mail","point":mailbox.position+Vector3.UP*.94,"label":"打开信箱"}
   score=_rank(mailbox.position)-.25
- if world.kitchen.can_use_from(position):
+ if world.kitchen.visible and world.kitchen.can_use_from(position):
   var counter: Vector3=world.kitchen.position+Vector3(0.,1.10,-.03)
   best={"kind":"kitchen","point":counter,"label":"使用厨房"}
   score=_rank(counter)-.55
+ for id in world.homestead.interaction_ids:
+  if not can_reach(world.homestead.point(id),1.47):continue
+  var option: Dictionary=world.homestead.interaction(id)
+  if option.is_empty():continue
+  var bias:=.54 if option["kind"]=="farm_work" else .22
+  var rank:=_rank(option["point"])-bias
+  if rank<score:
+   best=option
+   score=rank
  for hive in world.apiary.hives:
   var front: Vector3=hive.global_position+hive.global_basis.z*.42
   if not can_reach(front,1.52):continue
@@ -439,7 +464,15 @@ func _nearest_interaction() -> Dictionary:
   if rank<score:
    best={"kind":"outpost_sign","id":id,"point":point,"label":"查看"+str(Layout.OUTPOSTS[id].name)}
    score=rank
+ # Skip distant blocks before looking up the plot or its relocation offset.
+ var farmer_xz:=Vector2(position.x,position.z)
+ var home_count: int=Farm.construction.field_count()
+ var nearby:=false
  for index in Farm.plots.size():
+  if index%Layout.PLOTS_PER_FIELD==0:
+   var zone:=Layout.field_building(Layout.field_for_plot(index))
+   nearby=Rect2(pens[zone]).grow(1.70).has_point(farmer_xz)
+  if not nearby or (index<Layout.STARTING_PLOTS and index>=home_count):continue
   var point: Vector3=world.plot_position(index)
   if not can_reach(point,1.70):continue
   var rank:=_rank(point)
@@ -482,7 +515,7 @@ func _rank(point: Vector3) -> float:
 
 func _update_prompt() -> void:
  if not prompt:return
- if airborne or game.hud.modal_open() or game.decorating.active:
+ if airborne or game.hud.modal_open() or game.decorating.active or resource_work.active():
   prompt.hide()
   return
  _interactable=_nearest_interaction()
@@ -496,8 +529,9 @@ func _update_prompt() -> void:
  if world.camera.is_position_behind(point):
   prompt.hide()
   return
- prompt_text.text=("R   " if _interactable["kind"]=="mount" else "" if _interactable["kind"] in ["boat_hint","knife_hint"] else "E   ")+_interactable["label"]
- if not mount.is_empty() and _interactable["kind"]=="animal":prompt_text.text+="    R 骑乘"
+ var caption: String=("R   " if _interactable["kind"]=="mount" else "" if _interactable["kind"] in ["boat_hint","knife_hint"] else "E   ")+_interactable["label"]
+ if not mount.is_empty() and _interactable["kind"]=="animal":caption+="    R 骑乘"
+ if prompt_text.text!=caption:prompt_text.text=caption
  var fit: Vector2=prompt.get_combined_minimum_size()
  prompt.size=fit
  var local: Vector2=game.hud.root.get_global_transform_with_canvas().affine_inverse()*world.camera.unproject_position(point)
@@ -507,6 +541,9 @@ func _update_prompt() -> void:
 
 func interact() -> void:
  if not active or airborne or riding.busy() or Farm.paused or game.hud.modal_open() or game.decorating.active or game.fishing.stage!=game.fishing.Stage.IDLE:return
+ if resource_work.active():
+  resource_work.hit()
+  return
  var item:=_nearest_interaction()
  if item.is_empty():return
  _face(item["point"])
@@ -514,12 +551,15 @@ func interact() -> void:
   "gate":world.gates.use(item["gate"]);_play("work")
   "field_sign":game.hud.field_ui.open_fields(item["id"])
   "outpost_sign":game.hud.outpost_ui.open(item["id"])
+  "construction":game.hud.buildings.open(item["id"])
+  "material":_gather_material(item["id"])
+  "farm_work":_do_farm_work(item["id"])
   "plot":tend(item["id"],"auto")
   "animal":gather_animal(item["id"])
   "nest":_queue_gather("gather",func():Farm.collect_nest(item["id"]))
   "fish":game.fishing.start(item["spot"])
   "mail":game.hud.town_ui.open_mailbox()
-  "moon_route":game.hud.town_ui.open("moon")
+  "garage":game.hud.garage.open()
   "lab":game.hud.lab_ui.open()
   "kitchen":game.hud.kitchen_ui.open()
   "forge":game.forge_station.enter()
@@ -554,6 +594,13 @@ func _face(point: Vector3) -> void:
  heading=atan2(offset.x,offset.z)
  rotation.y=heading
 
+func _gather_material(id: String) -> void:
+ resource_work.start(id)
+
+func _do_farm_work(id: String) -> void:
+ if id in ["packing","serving"]:game.use_farm_work(id)
+ else:_queue_gather("work",func():game.use_farm_work(id))
+
 func _play(action: String,duration: float=.43) -> void:
  gesture=action;action_duration=duration;action_left=duration;last_action=action
 
@@ -565,6 +612,9 @@ func _ray_depth(origin: Vector3,direction: Vector3,point: Vector3,radius: float)
 
 func click(screen: Vector2,alternate: bool=false,inspect: bool=false) -> void:
  if airborne or Farm.paused or riding.busy() or world.lake_harbor.field==self or is_instance_valid(held) or _pending.is_valid():return
+ if resource_work.active():
+  resource_work.hit()
+  return
  var origin: Vector3=world.camera.project_ray_origin(screen)
  var direction: Vector3=world.camera.project_ray_normal(screen)
  var animal: Node3D
@@ -573,6 +623,15 @@ func click(screen: Vector2,alternate: bool=false,inspect: bool=false) -> void:
   if actor.field_handled:continue
   var hit:=_ray_depth(origin,direction,actor.position+Vector3.UP*actor.height*.49,maxf(actor.radius,.17))
   if hit<depth:depth=hit;animal=actor
+ var work: Dictionary=world.homestead.hit(origin,direction,depth)
+ if not work.is_empty():
+  if not can_reach(work["point"]):_far();return
+  _face(work["point"])
+  match work["kind"]:
+   "material":_gather_material(work["id"])
+   "farm_work":_do_farm_work(work["id"])
+   "construction":game.hud.buildings.open(work["id"])
+  return
  if animal:
   if not can_reach(animal.position):_far();return
   _face(animal.position)
@@ -610,6 +669,9 @@ func click(screen: Vector2,alternate: bool=false,inspect: bool=false) -> void:
 
 func tend(index: int,action: String) -> bool:
  if index<0 or index>=Farm.plots.size() or not can_reach(world.plot_position(index),REACH+.24) or Farm.paused or _pending.is_valid():return false
+ if not Farm.construction.plot_open(index):
+  game.hud.buildings.open("fields")
+  return false
  var plot: Dictionary=Farm.plots[index]
  if action=="plant_menu":
   game.hud.field_ui.open_plot(index)

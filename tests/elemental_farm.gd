@@ -27,6 +27,7 @@ func run() -> void:
   push_error("Pass --test and an empty --save-dir.")
   quit(2)
   return
+ preload("res://tests/established_farm.gd").prepare(farm)
  var fields=farm.fields
  var moon=farm.moon_story
  var path: String=farm.save_dir

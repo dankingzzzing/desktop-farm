@@ -31,9 +31,12 @@ var toast_label: Label
 var toast_timer: float = 0.0
 var detail: PanelContainer
 var kitchen_ui: Node
+var buildings: Node
+var garage: Node
 var town_ui: Node
 var moonrise: ColorRect
 var moon_shortcut: Button
+var build_shortcut: Button
 var daily_heading: Label
 var animal_portrait: TextureRect
 var animal_nickname: Label
@@ -137,6 +140,10 @@ func build() -> void:
  ranches.name="OpenOutpostManagement"
  var move_buildings:=button(management,"移动建筑",func():get_parent().building_editor.open(),"app",Vector2(190,44))
  move_buildings.name="OpenBuildingEditor"
+ buildings=preload("res://scripts/homestead_ui.gd").new();add_child(buildings);buildings.build(self)
+ button(management,"开荒手账",func():buildings.open(),"leaf",Vector2(190,42)).name="OpenHomesteadJournal"
+ garage=preload("res://scripts/pickup_garage.gd").new();add_child(garage);garage.build(self)
+ button(management,"运货车库",garage.open,"coin",Vector2(190,42)).name="OpenPickupGarage"
  town_ui=preload("res://scripts/town_ui.gd").new();add_child(town_ui);town_ui.build(self)
  moonrise=preload("res://scripts/moonrise.gd").new()
  add_child(moonrise)
@@ -178,7 +185,7 @@ func _fit_layout() -> void:
  var fish_book: Control=fishing.ui.book if fishing and fishing.ui else null
  var fish_merchant: Control=fishing.ui.merchant if fishing and fishing.ui else null
  var creator_panel: Control=creator_ui.panel if creator_ui else null
- for modal in [lab_ui.panel,fish_merchant,fish_book,shop,settings,help_panel,field_ui.field_panel,field_ui.plot_panel,field_ui.book_panel,actions.dialog,actions.guide,journal_ui.panel,outpost_ui.panel,town_ui.panel,town_ui.market_panel,kitchen_ui.panel,creator_panel]:
+ for modal in [lab_ui.panel,fish_merchant,fish_book,shop,settings,help_panel,field_ui.field_panel,field_ui.plot_panel,field_ui.book_panel,actions.dialog,actions.guide,journal_ui.panel,outpost_ui.panel,town_ui.panel,town_ui.market_panel,kitchen_ui.panel,creator_panel,buildings.panel,garage.panel]:
   if not is_instance_valid(modal):continue
   modal.z_index=100
   if modal.visible:required=required.max(modal.get_combined_minimum_size()+Vector2(50,50))
@@ -395,6 +402,8 @@ func _task_card() -> void:
  v.add_theme_constant_override("separation",5)
  tutorial.add_child(v)
  daily_heading=text(v,"慢慢来，就很好",16)
+ build_shortcut=button(v,"开荒手账 · B",func():buildings.open(),"leaf",Vector2(0,30))
+ build_shortcut.name="OpenStarterConstruction"
  moon_shortcut=button(v,"月亮来信",func():town_ui.open("moon"),"moon",Vector2(0,30))
  moon_shortcut.name="OpenMoonLetter"
  task_label = text(v,"今天的三件小事",12,MUTED)
@@ -506,13 +515,13 @@ func _modals() -> void:
  hv.add_theme_constant_override("separation",17)
  help_panel.add_child(hv)
  text(hv,"欢迎来到你的小小牧场",25)
- for line in ["小动物会自己散步、吃饭、喝水，夜深后休息。","点击动物可改名；奶牛挤奶、绵羊剪毛；成年猪兔育肥后可加工。","直接点击田里的杂草和小虫，逐个清理。","点击窝里的蛋收取；留蛋游玩约 8 分钟会尝试孵化。","宝宝跟着家长，累计在线约 2 小时长大，点击可看进度。","点击田畦，选择种子、浇水和收获。","收获飞入仓库；点击门口皮卡装车交货，约 9 秒结算。","滚轮靠近远离 · 中键平移 · 右键拖动调节视角。","F1 牧场 · F2 近看 · F3 农田 · F4 图鉴。","F5 林间 · F6 全景；图鉴里可查看异色手帐。","F7 实地操作 · WASD 移动 · Shift 快跑 · 空格跳跃。","靠近栅栏、农田或溪边后按 E，按屏幕提示互动。","鱼咬钩时左键提竿，按住左键加力，松开卸力。","近处左键播种、收割、抱起小动物 · 右键放下。","Ctrl 左键查看动物 · Shift 左键踢脚逗鸡。","F11 原生分辨率全屏 · F8 桌面小窗 · P 暂停。"]:
+ for line in ["B 打开开荒手账；在放样牌旁按 E 可查看工地。","小动物会自己散步、吃饭、喝水，夜深后休息。","点击动物可改名；奶牛挤奶、绵羊剪毛；成年猪兔育肥后可加工。","直接点击田里的杂草和小虫，逐个清理。","点击窝里的蛋收取；留蛋游玩约 8 分钟会尝试孵化。","宝宝跟着家长，累计在线约 2 小时长大，点击可看进度。","点击田畦，选择种子、浇水和收获。","点击皮卡打开车库，从货仓装车出售。载重和送达时间随改装变化。","滚轮靠近远离 · 中键平移 · 右键拖动调节视角。","F1 牧场 · F2 近看 · F3 农田 · F4 图鉴。","F5 林间 · F6 全景；图鉴里可查看异色手帐。","F7 实地操作 · WASD 移动 · Shift 快跑 · 空格跳跃。","靠近栅栏、农田或溪边后按 E，按屏幕提示互动。","鱼咬钩时左键提竿，按住左键加力，松开卸力。","近处左键播种、收割、抱起小动物 · 右键放下。","Ctrl 左键查看动物 · Shift 左键踢脚逗鸡。","F11 原生分辨率全屏 · F8 桌面小窗 · P 暂停。"]:
   text(hv,line,15)
  button(hv,"好，慢慢生活吧",close_modals,"leaf",Vector2(500,44))
  help_panel.hide()
 
 func _refresh_shop() -> void:
- var stamp=JSON.stringify([_shop_tab,Farm.inventory,Farm.inventory_lots,Farm.coins,Farm.feed,Farm.seeds,Farm.day,Farm.decorations,Farm.animals.map(func(a):return [a["type"],a.get("variant",""),a.get("outpost","")]),Farm.delivery.is_empty(),Farm.plots.size(),Farm.resident_capacity()])
+ var stamp=JSON.stringify([_shop_tab,Farm.inventory,Farm.inventory_lots,Farm.coins,Farm.feed,Farm.seeds,Farm.day,Farm.decorations,Farm.animals.map(func(a):return [a["type"],a.get("variant",""),a.get("outpost","")]),Farm.delivery.is_empty(),Farm.plots.size(),Farm.resident_capacity(),Farm.construction.data()["levels"],Farm.pickup.data()])
  if stamp==_shop_stamp:return
  _shop_stamp=stamp
  for c in shop_footer.get_children():
@@ -521,7 +530,7 @@ func _refresh_shop() -> void:
   shop_body.remove_child(c)
   c.queue_free()
  if _shop_tab == 0:
-  text(shop_body,"牧场里有 %d / %d 位朋友 · 牛、羊、猪圈各住 6 位" % [Farm.animals.size(),Farm.resident_capacity()],14,MUTED)
+  text(shop_body,"牧场伙伴 %d / %d · 畜棚每圈 %d 位 · 鸡舍 %d 位" % [Farm.animals.size(),Farm.resident_capacity(),Farm.habitat_capacity("cow"),Farm.habitat_capacity("chicken")],14,MUTED)
   var grid := GridContainer.new()
   grid.columns = 3
   grid.add_theme_constant_override("h_separation",11)
@@ -554,7 +563,8 @@ func _refresh_shop() -> void:
    text(names,"已陪伴 %d 位\n住处 %d / %d" % [owned,Farm.habitat_count(key),Farm.habitat_capacity(key)],12,MUTED)
    var ranch_full:bool=Farm.animals.size()>=Farm.resident_capacity()
    var full:bool=ranch_full or Farm.habitat_count(key)>=Farm.habitat_capacity(key)
-   var adopt:=button(vv,"牧场已满" if ranch_full else ("住处已满" if full else "%d 金币 · 领养" % d["price"]),func():_adopt(key),"coin",Vector2(190,35))
+   var unbuilt:=Farm.habitat_capacity(key)==0
+   var adopt:=button(vv,"住处待建" if unbuilt else ("牧场已满" if ranch_full else ("住处已满" if full else "%d 金币 · 领养" % d["price"])),func():_adopt(key),"coin",Vector2(190,35))
    adopt.disabled=full or (key=="milk_goat" and not Farm.fields.is_open(Farm.fields.EXTENSION))
    if key=="milk_goat":
     adopt.name="AdoptMilkGoat"
@@ -588,10 +598,11 @@ func _refresh_shop() -> void:
    Cartoon.picture(shop_body,"warehouse",Vector2(160,120))
    var empty:=text(shop_body,"仓库里还空着，下一次收获正在路上。",17,MUTED);empty.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
   var shipping:=not Farm.delivery.is_empty()
-  var dispatch:=button(shop_footer,"运送中 · %.0f 秒后结算"%float(Farm.delivery.get("seconds",0)) if shipping else "皮卡装车出售 · +%d 金币"%Farm.inventory_value(),func():Farm.dispatch_delivery();_refresh_shop(),"coin",Vector2(710,52))
+  var quote: Dictionary=Farm.pickup.preview_bulk()
+  var dispatch:=button(shop_footer,"运送中 · %.1f 秒后结算"%float(Farm.delivery.get("seconds",0)) if shipping else "装车出售 %d 份 · +%d 金币"%[quote["units"],quote["value"]],func():Farm.dispatch_delivery();_refresh_shop(),"coin",Vector2(710,52))
   dispatch.name="WarehouseDispatch"
-  dispatch.disabled=shipping or Farm.inventory_value()<=0
-  text(shop_footer,"新闻、季节与供货量共同影响市价；装车锁价，9 秒后结算。",14,MUTED)
+  dispatch.disabled=shipping or int(quote["value"])<=0
+  text(shop_footer,"%s · 每趟 %d 份 · %.1f 秒送达 · 此单油费 %d 金币"%[Farm.pickup.vehicle()["name"],Farm.pickup.capacity(),Farm.pickup.seconds(),quote["fuel_cost"]],14,MUTED)
 
 func _adopt(type: String) -> void:
  if Farm.buy(type):
@@ -672,6 +683,7 @@ func _set_frame_limit(cap: int) -> void:
 
 func _toast() -> void:
  toast = panel(root,Vector2(360,47))
+ toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
  toast.anchor_left = .5
  toast.anchor_right = .5
  toast.anchor_top = 1
@@ -681,6 +693,7 @@ func _toast() -> void:
  toast.offset_top = -185
  toast.offset_bottom = -136
  toast_label = text(toast,"",15)
+ toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
  toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
  toast.hide()
 
@@ -700,6 +713,12 @@ func show_toast(value: String) -> void:
   field_ui.notice(value)
   return
  if is_instance_valid(lab_ui) and is_instance_valid(lab_ui.panel) and lab_ui.panel.visible:return
+ if garage and garage.panel.visible:
+  garage.notice(value)
+  return
+ var at_bottom: bool=is_instance_valid(buildings) and buildings.panel.visible
+ toast.offset_top = -51 if at_bottom else -185
+ toast.offset_bottom = -2 if at_bottom else -136
  toast_label.text = value
  toast_timer = 4.0
  toast.show()
@@ -713,6 +732,7 @@ func select_animal(id: int) -> void:
 func refresh() -> void:
  if not root:return
  var moon_hint: String=Farm.moon_story.shortcut_text(Farm)
+ build_shortcut.visible=not Farm.construction.built("coop") or not Farm.construction.built("house")
  moon_shortcut.visible=not moon_hint.is_empty()
  if moon_shortcut.visible and moon_shortcut.text!=moon_hint:moon_shortcut.text=moon_hint
  daily_heading.visible=not moon_shortcut.visible
@@ -819,10 +839,13 @@ func close_modals() -> void:
  var fishing: Node3D=get_parent().fishing
  if fishing and fishing.ui:fishing.ui.book.hide();fishing.ui.merchant.hide()
  if lab_ui:lab_ui.panel.hide()
+ if buildings:buildings.panel.hide()
+ if garage:garage.panel.hide()
  call_deferred("_fit_layout")
 
 func modal_open() -> bool:
  var fishing: Node3D=get_parent().fishing
+ if (buildings and buildings.panel.visible) or (garage and garage.panel.visible):return true
  if creator_ui and creator_ui.is_open():return true
  if outpost_ui and outpost_ui.panel.visible:return true
  return (moonrise and moonrise.visible) or (lab_ui and lab_ui.panel.visible) or (fishing and fishing.ui and (fishing.ui.book.visible or fishing.ui.merchant.visible)) or (kitchen_ui!=null and kitchen_ui.panel.visible) or (town_ui!=null and (town_ui.panel.visible or town_ui.market_panel.visible)) or (journal_ui!=null and journal_ui.panel.visible) or (actions!=null and actions.is_open()) or shop.visible or settings.visible or help_panel.visible or (field_ui!=null and (field_ui.field_panel.visible or field_ui.plot_panel.visible or field_ui.book_panel.visible))
@@ -844,7 +867,7 @@ func _process(delta: float) -> void:
   if shop.visible and _shop_tab==2:
    _refresh_shop()
    var dispatch=shop.find_child("WarehouseDispatch",true,false)
-   if dispatch and not Farm.delivery.is_empty():dispatch.text="运送中 · %.0f 秒后结算"%float(Farm.delivery["seconds"])
+   if dispatch and not Farm.delivery.is_empty():dispatch.text="运送中 · %.1f 秒后结算"%float(Farm.delivery["seconds"])
   performance_label.text = "%d FPS  ·  %d 位小伙伴" % [Engine.get_frames_per_second(),Farm.animals.size()]
 
 func _toggle_views() -> void:

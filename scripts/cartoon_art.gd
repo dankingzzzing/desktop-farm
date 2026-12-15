@@ -29,13 +29,14 @@ static func news_index(story: Dictionary) -> int:
  if "美羊羊" in title or "懒羊羊" in title:return 19
  return int(story.get("drawing",0))
 static func texture(key: String) -> Texture2D:
- var aliases={"app":"naiwa_story_icon","shop":"warehouse","basket":"warehouse","hay":"wheat","animal_milk_goat":"animal_goata","goat_milk":"milk","ember_pepper":"tomato","dew_mint":"leaf","wind_bell":"fantasy_seed"}
+ var aliases={"app":"naiwa_story_icon","shop":"warehouse","basket":"warehouse","hay":"wheat","animal_milk_goat":"animal_goata","goat_milk":"milk","ember_pepper":"tomato","dew_mint":"leaf","wind_bell":"fantasy_seed","mill_bread":"wheat_bread"}
  key=aliases.get(key,key)
  if _cache.has(key):return _cache[key]
  if key in ["milk_tea_tree","bread_tree","starberry","moonpumpkin","beef","fantasy_seed"]:
   _cache[key]=_tile("res://assets/ui/crayon/fantasy_goods.png",["milk_tea_tree","bread_tree","starberry","moonpumpkin","beef","fantasy_seed"].find(key));return _cache[key]
  if key in ["beef_stew","star_milk","moon_pie","bread_pudding"]:return texture({"beef_stew":"pork_stew","star_milk":"strawberry_milk","moon_pie":"strawberry_tart","bread_pudding":"egg_custard"}[key])
  if key=="hodgepodge":_cache[key]=Food.failed_dish();return _cache[key]
+ if key=="flour":_cache[key]=Food.flour_sack();return _cache[key]
  if key in Food.COOKWARE_DISHES:_cache[key]=Food.cookware_dish(key);return _cache[key]
  if key in EXTRA_MEALS:_cache[key]=_tile("res://assets/ui/crayon/kitchen_extension.png",EXTRA_MEALS.find(key));return _cache[key]
  if key in GOODS:

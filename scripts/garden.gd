@@ -86,8 +86,9 @@ func _build_field_markers() -> void:
    world.model("rock_%d"%(index%3),world.ground_position(centre+Vector2(.32,-.11))-Vector3.UP*.075,.35,index*.39,brush)
 
 func _refresh_fields() -> void:
- if _shown_plots!=Farm.plots.size():
-  _shown_plots=Farm.plots.size()
+ var accessible: int=Farm.construction.field_count()+Farm.plots.size()-Layout.STARTING_PLOTS
+ if _shown_plots!=accessible:
+  _shown_plots=accessible
   world.set_cultivated_count(_shown_plots)
   for i in _soil_beds.size():
    _soil_beds[i].visible=i<_shown_plots
@@ -191,6 +192,10 @@ func care_hit(origin: Vector3,direction: Vector3) -> Dictionary:
 func refresh() -> void:
  _refresh_fields()
  for i in mini(beds.size(),Farm.plots.size()):
+  var open: bool=Farm.construction.plot_open(i)
+  _soil_beds[i].visible=world.homestead.plot_visible(i)
+  beds[i].visible=open
+  if not open:continue
   var p: Dictionary = Farm.plots[i];var crop: String = p["crop"]
   var growth: float = p["progress"]
   var weed_mask := Farm.plot_care_mask(i,"weed")

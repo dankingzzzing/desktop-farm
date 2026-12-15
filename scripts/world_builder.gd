@@ -101,6 +101,9 @@ var _facilities_by_zone: Dictionary = {}
 var _distant_grass_meshes: Dictionary = {}
 var _distant_grass := false
 var apiary: Node3D
+var homestead: Node3D
+var pickup_model: Node3D
+var pickup_parking := Vector3.ZERO
 var rabbit_enclosure: Node3D
 var nests: Node3D
 var shrub_obstacles: Array[Rect2]=[]
@@ -169,7 +172,7 @@ func _wilds_texel(x: int,y: int) -> float:
 func _prepare_facility_pads() -> void:
  _register_ground_pad(Layout.WAREHOUSE+Vector2(0,1.55),Vector2(2.55,1.90))
  _register_ground_pad(Layout.PICKUP,Vector2(.94,1.65))
- _register_ground_pad(Layout.FORGE_CENTER,Layout.FORGE_PAD)
+ _register_ground_pad(Layout.FORGE_PAD_CENTER,Layout.FORGE_PAD,_unleveled_height(Layout.FORGE_CENTER.x,Layout.FORGE_CENTER.y))
  var homestead_level := _unleveled_height(Layout.HOUSE.x,Layout.HOUSE.y)
  _register_ground_pad(Layout.HOUSE+Vector2(0,.25)*Layout.HOUSE_SCALE,Vector2(2.16,2.30)*Layout.HOUSE_SCALE,homestead_level)
  for facility in Layout.facilities():
@@ -359,6 +362,9 @@ func build(paced: bool = false) -> void:
  _paths()
  _road_verges()
  _structures()
+ homestead=preload("res://scripts/homestead_sites.gd").new()
+ add_child(homestead)
+ homestead.reserve(self)
  if profile:print("STARTUP _structures() ",Time.get_ticks_msec()-stamp," ms")
  stamp=Time.get_ticks_msec()
  if paced:await get_tree().process_frame
@@ -402,6 +408,7 @@ func build(paced: bool = false) -> void:
  lake_harbor=preload("res://scripts/lake_harbor.gd").new()
  add_child(lake_harbor)
  lake_harbor.setup(self)
+ homestead.setup()
  expansion_nodes.append(lake_harbor.boat)
  _index_field_obstacles()
  for node in get_children():
@@ -741,7 +748,7 @@ func _road_verges() -> void:
  var rng := RandomNumberGenerator.new()
  rng.seed = 48116
  # Only follow the exposed perimeter of the union of roads. Junctions remain open.
- for section in Layout.road_sections():
+ for section in Layout.road_sections(false):
   var points: Array = section[0]
   var half: float = section[1]*.5+.075
   for i in points.size()-1:
@@ -811,6 +818,15 @@ func _configure_meadow(mat: ShaderMaterial) -> void:
  mat.set_shader_parameter("ground_wear",ground_wear_texture)
  mat.set_shader_parameter("wear_bounds",GROUND_FIELD_BOUNDS)
  mat.set_shader_parameter("road_distance",load("res://assets/terrain/road_distance.png"))
+ var forge_path:=PackedVector4Array()
+ for i in Layout.FORGE_TRAIL.size()-1:
+  var start: Vector2=Layout.FORGE_TRAIL[i]
+  var end: Vector2=Layout.FORGE_TRAIL[i+1]
+  forge_path.append(Vector4(start.x,start.y,end.x,end.y))
+ mat.set_shader_parameter("forge_path",forge_path)
+ mat.set_shader_parameter("forge_path_half",Layout.FORGE_PATH_WIDTH*.5)
+ mat.set_shader_parameter("forge_apron",Vector4(Layout.FORGE_APRON_CENTER.x,Layout.FORGE_APRON_CENTER.y,
+  Layout.FORGE_APRON_HALF.x,Layout.FORGE_APRON_HALF.y))
  mat.set_shader_parameter("pond_centre",POND)
  mat.set_shader_parameter("pond_radii",Layout.POND_RADII)
  mat.set_shader_parameter("pond_distance",load("res://assets/terrain/pond_distance.png"))
@@ -822,7 +838,7 @@ func _configure_meadow(mat: ShaderMaterial) -> void:
   for i in route.size()-1:trails.append(Vector4(route[i].x,route[i].y,route[i+1].x,route[i+1].y))
  mat.set_shader_parameter("wilds_trails",trails)
  _cultivated_positions(mat)
- mat.set_shader_parameter("cultivated_count",Farm.plots.size())
+ mat.set_shader_parameter("cultivated_count",Farm.construction.field_count()+Farm.plots.size()-Layout.STARTING_PLOTS)
  var lanes:=PackedVector4Array()
  for rect in Layout.FIELD_PATHS:
   var centre: Vector2=rect.get_center()
@@ -887,15 +903,19 @@ func _structures() -> void:
  forge_workshop=preload("res://scripts/forge_workshop.gd").new()
  add_child(forge_workshop)
  forge_workshop.build(self)
- dressing_clearance.append(Rect2(Layout.FORGE_CENTER-Layout.FORGE_PAD,Layout.FORGE_PAD*2.))
- for point in Layout.FORGE_TRAIL:
-  dressing_clearance.append(Rect2(Vector2(point)-Vector2.ONE*.43,Vector2.ONE*.86))
- var pickup:=model("farm_pickup",ground_position(Layout.PICKUP),1.,-.12)
- pickup.position.y-=.075
- pickup.name="DeliveryPickup";pickup.set_meta("batchable",false)
- var cargo:=Node3D.new();cargo.name="Cargo";pickup.add_child(cargo)
- for x in [-.29,.29]:model("farm_crate",Vector3(x,.74,-.82),.44,.04,cargo)
- cargo.visible=not Farm.delivery.is_empty()
+ dressing_clearance.append(Rect2(Layout.FORGE_PAD_CENTER-Layout.FORGE_PAD,Layout.FORGE_PAD*2.))
+ dressing_clearance.append(Rect2(Layout.FORGE_APRON_CENTER-Layout.FORGE_APRON_HALF,Layout.FORGE_APRON_HALF*2.))
+ for i in Layout.FORGE_TRAIL.size()-1:
+  var start: Vector2=Layout.FORGE_TRAIL[i]
+  var end: Vector2=Layout.FORGE_TRAIL[i+1]
+  dressing_clearance.append(Rect2(start.min(end),(end-start).abs()).grow(Layout.FORGE_PATH_WIDTH*.55))
+ pickup_model=preload("res://scripts/pickup_visual.gd").new()
+ pickup_model.name="DeliveryPickup"
+ add_child(pickup_model)
+ pickup_parking=ground_position(Layout.PICKUP)-Vector3.UP*.075
+ pickup_model.position=pickup_parking
+ pickup_model.rotation.y=-.12
+ _update_pickup()
  dressing_clearance.append(Rect2(Layout.PICKUP-Vector2(.99,1.72),Vector2(1.98,3.44)))
  for zone in Layout.SHELTERS:
   var shelter := model("shelter_"+zone,ground_position(Layout.SHELTERS[zone]["position"]))
@@ -930,9 +950,13 @@ func _structures() -> void:
   # Save the height while the mesh is still attached to this node.
   facility["top_y"] = _geometry_bounds(prop).end.y
  model("bench",ground_position(Vector2(-10.3,8.8)),.85,-.35)
- for p in [Vector3(Layout.HOUSE.x+.47*Layout.HOUSE_SCALE,.16+2.22*Layout.HOUSE_SCALE,Layout.HOUSE.y+1.95*Layout.HOUSE_SCALE),windmill.position+Vector3(0,3.7*Layout.MILL_SCALE,.86*Layout.MILL_SCALE)]:
+ for entry in [
+  ["FarmhouseWindowsLight",house.position+Vector3(.47,2.22,1.95)*Layout.HOUSE_SCALE],
+  ["WindmillWindowsLight",windmill.position+Vector3(0,3.7,.86)*Layout.MILL_SCALE]
+ ]:
   var light := OmniLight3D.new()
-  light.position = p
+  light.name = entry[0]
+  light.position = entry[1]
   light.light_color = Color("ffd18a")
   light.omni_range = 4.4
   light.light_energy = 0.0
@@ -1718,6 +1742,7 @@ func _short_grass_mesh(leaf_count: int=12,segments: int=3) -> ArrayMesh:
  return st.commit()
 
 func grass_allowed(x: float,z: float) -> bool:
+ if homestead and homestead.clears_grass(Vector2(x,z)):return false
  for cap in [Vector4(-16.4,-18.5,.68,.49),Vector4(-17.0,-19.25,.57,.42),Vector4(-15.5,-18.9,.49,.36)]:
   if Vector2((x-cap.x)/cap.z,(z-cap.y)/cap.w).length()<.87:return false
  if Rect2(Layout.WAREHOUSE-Vector2(2.55,.18),Vector2(5.10,3.98)).has_point(Vector2(x,z)):return false
@@ -1791,14 +1816,42 @@ func _decorations() -> void:
 func set_wilds_visible(enabled: bool) -> void:
  for node in expansion_nodes:
   if is_instance_valid(node):node.visible=enabled
+ if homestead:homestead.refresh()
+
+func _update_pickup() -> void:
+ if not pickup_model:return
+ var transport=Farm.pickup
+ var spec: Dictionary=transport.data()
+ pickup_model.configure(transport.appearance(),spec["engine"],spec["rack"],transport.selected())
+ var count:=int(Farm.delivery.get("live_transfer",false))
+ for quantity in Farm.delivery.get("cargo",{}).values():count+=int(quantity)
+ pickup_model.show_load(count)
+ _drive_pickup()
+
+func _drive_pickup() -> void:
+ if not pickup_model:return
+ if Farm.delivery.is_empty():
+  pickup_model.visible=true
+  pickup_model.position=pickup_parking
+  return
+ var duration: float=Farm.pickup.duration(Farm.delivery)
+ var remaining:=clampf(float(Farm.delivery.get("seconds",0.)),0.,duration)
+ var entry:=minf(1.05,duration*.16)
+ var elapsed:=duration-remaining
+ pickup_model.visible=elapsed<entry or remaining<entry
+ if not pickup_model.visible:return
+ var travel:=elapsed/entry if elapsed<entry else remaining/entry
+ var offset:=6.*smoothstep(0.,1.,travel)
+ var destination:=Vector2(pickup_parking.x,pickup_parking.z+offset)
+ pickup_model.position=ground_position(destination)-Vector3.UP*.075
 
 func update_state() -> void:
+ if homestead:homestead.refresh()
  if additions:additions.tick()
  if kitchen:kitchen.tick()
  if apiary:apiary.tick(0.)
  if trough_levels:trough_levels.tick()
- var cargo:=get_node_or_null("DeliveryPickup/Cargo")
- if cargo:cargo.visible=not Farm.delivery.is_empty()
+ _update_pickup()
  if garden:garden.refresh()
  if outpost_view:outpost_view.refresh()
  for key in decoration_nodes:decoration_nodes[key].visible = Farm.decorations.get(key,false)
@@ -1808,19 +1861,8 @@ func update_state() -> void:
 
 func tick(delta: float) -> void:
  _update_grass_mesh_detail()
- var truck=get_node_or_null("DeliveryPickup")
- if truck:
-  if not truck.has_meta("parking_position"):truck.set_meta("parking_position",truck.position)
-  var parking: Vector3=truck.get_meta("parking_position")
-  if Farm.delivery.is_empty():
-   truck.visible=true;truck.position=truck.position.move_toward(parking,delta*6.)
-  else:
-   var remaining=float(Farm.delivery.get("seconds",0.))
-   var departing=remaining>8.;var returning=remaining<1.
-   truck.visible=departing or returning
-   var goal=parking+Vector3(0,0,6. if departing else 0.)
-   if returning and truck.position.distance_to(parking)<.01:truck.position=parking+Vector3(0,0,6.)
-   truck.position=truck.position.move_toward(goal,delta*6.)
+ if homestead:homestead.workstations.animate(delta)
+ _drive_pickup()
  if apiary:apiary.tick(delta)
  if kitchen:kitchen.tick(delta)
  if _forest_chunks.is_empty():
@@ -1882,7 +1924,7 @@ func tick(delta: float) -> void:
  environment.fog_light_color = Color("2f506e").lerp(Color("9db6a4"),daylight)
  environment.fog_density = .0030 if Farm.weather == "rain" else .0011
  environment.background_color = Color("283e54").lerp(Color("b4c5aa"),daylight)
- for l in windows:l.light_energy = (1.0-daylight)*1.6
+ for light in windows:light.light_energy=(1.0-daylight)*1.6
  window_material.set_shader_parameter("night_amount",1.0-daylight)
  sun.shadow_enabled = Farm.quality == 1
  environment.ssao_enabled = Farm.quality == 1

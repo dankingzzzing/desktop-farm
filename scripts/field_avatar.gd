@@ -3,8 +3,9 @@ extends Node3D
 const HIP_HEIGHT:=.259
 const THIGH:=.122
 const SHIN:=.110
-const STRIDE:=.53
-const STANCE:=.61
+const STRIDE:=.71
+var turn_bank:=0.
+var breath:=0.
 
 var trunk: Node3D
 var head: Node3D
@@ -28,7 +29,14 @@ var weight:=0.
 var rod: Node3D
 var rod_tip: Marker3D
 var rod_pieces: Array[MeshInstance3D]=[]
+var rod_guides: Array[MeshInstance3D]=[]
 var rod_grip: Marker3D
+var rod_reel: Node3D
+var _rod_length:=1.38
+var _rod_flex:=1.
+var _rod_material:=StandardMaterial3D.new()
+var _rod_grip_material:=StandardMaterial3D.new()
+var _rod_trim_material:=StandardMaterial3D.new()
 var knife: Node3D
 var knife_drawn:=false
 var oar_grips: Array[Marker3D]=[]
@@ -104,17 +112,41 @@ func build() -> void:
  rod_grip=Marker3D.new()
  rod.add_child(rod_grip)
  rod_grip.position=Vector3(0,-.009,.171)
- var cane:=_mat("bc9258")
- _segment(rod,Vector3(0,0,-.10),Vector3(0,0,.29),.028,coffee)
- _ball(rod,Vector3(.036,-.047,.11),Vector3(.112,.104,.080),_mat("758b78"))
+ var handle:=CylinderMesh.new()
+ handle.radial_segments=10;handle.height=.34;handle.top_radius=.034;handle.bottom_radius=.038
+ var rod_handle:=MeshInstance3D.new();rod_handle.mesh=handle;rod_handle.material_override=_rod_grip_material
+ rod.add_child(rod_handle)
+ rod_handle.position.z=.095;rod_handle.rotation.x=PI*.5
+ var band:=CylinderMesh.new()
+ band.radial_segments=10;band.height=.026;band.top_radius=.037;band.bottom_radius=.037
+ for z in [-.057,.237]:
+  var trim:=MeshInstance3D.new()
+  trim.mesh=band;trim.material_override=_rod_trim_material;rod.add_child(trim)
+  trim.position.z=z;trim.rotation.x=PI*.5
+ rod_reel=_pivot(rod,Vector3(.009,-.067,.12))
+ _segment(rod_reel,Vector3(0,.001,0),Vector3(0,.065,0),.019,_rod_grip_material)
+ var spool:=CylinderMesh.new()
+ spool.radial_segments=12;spool.height=.072;spool.top_radius=.048;spool.bottom_radius=.048
+ var reel_spool:=MeshInstance3D.new();reel_spool.mesh=spool;reel_spool.material_override=_rod_trim_material
+ rod_reel.add_child(reel_spool);reel_spool.rotation.z=PI*.5
+ _segment(rod_reel,Vector3(.037,0,0),Vector3(.077,.019,0),.008,_rod_trim_material)
+ _ball(rod_reel,Vector3(.077,.020,0),Vector3(.023,.030,.026),_rod_grip_material)
  for i in 4:
   var shaft:=CylinderMesh.new()
   shaft.radial_segments=8
   shaft.bottom_radius=.015-float(i)*.003
   shaft.top_radius=shaft.bottom_radius*.79
   var part:=MeshInstance3D.new()
-  part.mesh=shaft;part.material_override=cane;rod.add_child(part)
+  part.mesh=shaft;part.material_override=_rod_material;rod.add_child(part)
   rod_pieces.append(part)
+  var ring:=TorusMesh.new()
+  ring.rings=10;ring.ring_segments=6
+  ring.inner_radius=.017-float(i)*.0025
+  ring.outer_radius=ring.inner_radius+.005
+  var guide:=MeshInstance3D.new()
+  guide.mesh=ring;guide.material_override=_rod_trim_material;rod.add_child(guide)
+  guide.rotation.x=PI*.5
+  rod_guides.append(guide)
  rod_tip=Marker3D.new();rod.add_child(rod_tip)
  _bend_rod(0.)
  rod.hide()
@@ -124,6 +156,17 @@ func build() -> void:
  craft.box(Vector3(0,.11,0),Vector3(.13,.026,.045),"KnifeBolster",Color("ae996b"))
  craft.mount(knife)
  knife.hide()
+
+func configure_rod(spec: Dictionary) -> void:
+ _rod_length=float(spec["length"])
+ _rod_flex=float(spec["flex"])
+ _rod_material.albedo_color=Color(spec["cane"]);_rod_material.roughness=.58
+ _rod_grip_material.albedo_color=Color(spec["grip"]);_rod_grip_material.roughness=.86
+ _rod_trim_material.albedo_color=Color(spec["metal"]);_rod_trim_material.metallic=.34;_rod_trim_material.roughness=.33
+ var reel_style: int=spec["reel"]
+ rod_reel.visible=reel_style>0
+ rod_reel.scale=Vector3(.96,1.,1.) if reel_style==1 else Vector3(1.28,1.16,.95)
+ _bend_rod(rod_load)
 
 func _dress_body(node: MeshInstance3D) -> void:
  var mesh_arrays:=_sphere.surface_get_arrays(0)
@@ -146,13 +189,14 @@ func _bend_rod(load_amount: float) -> void:
  var previous:=Vector3(0.,0.,.25)
  for i in rod_pieces.size():
   var t:=float(i+1)/rod_pieces.size()
-  var next:=Vector3(0.,.10*t-load_amount*.78*t*t,.25+1.38*t)
+  var next:=Vector3(0.,.10*t-load_amount*.78*_rod_flex*t*t,.25+_rod_length*t)
   var part:=rod_pieces[i]
   var shaft:=part.mesh as CylinderMesh
   shaft.height=previous.distance_to(next)
   part.transform=Transform3D(Basis(Quaternion(Vector3.UP,(next-previous).normalized())),(next+previous)*.5)
+  rod_guides[i].position=next-Vector3.UP*(.029-float(i)*.005)
   previous=next
- rod_tip.position=previous
+ rod_tip.position=rod_guides.back().position
 
 func _grip(index: int,target: Vector3) -> void:
  var shoulder:=arms[index].global_position
@@ -227,7 +271,12 @@ func animate(delta: float,motion: Vector3,carrying: bool,gesture: String,action:
  var speed:=travel/maxf(.001,delta)
  stride_speed=move_toward(stride_speed,speed,delta*8.)
  var gait:=smoothstep(2.65,4.15,stride_speed)
- var stride:=lerpf(STRIDE,.68,gait)
+ var stride:=lerpf(STRIDE,.94,gait)
+ var contact:=lerpf(.52,.36,gait)
+ var local_motion:=global_basis.inverse()*motion.normalized()
+ var corner:=clampf(local_motion.x,-1.,1.) if travel>.0001 and gesture=="" else 0.
+ turn_bank=lerpf(turn_bank,corner,1.-exp(-delta*10.))
+ breath=fposmod(breath+delta*2.9,TAU)
  phase=fposmod(phase+travel/stride,1.)
  weight=move_toward(weight,smoothstep(.03,.48,stride_speed),delta*5.8)
  var swing:=sin(phase*TAU)*weight
@@ -241,11 +290,11 @@ func animate(delta: float,motion: Vector3,carrying: bool,gesture: String,action:
  var seated: bool=gesture in ["ride","buck","rowboat"] or (fishing and afloat)
  var pull:=reel_brace if gesture=="fish_reel" else Vector2.ZERO
  var effort:=reel_effort if gesture in ["fish_reel","fish_bite"] else 0.
- var rolling:=sin(phase*TAU)*weight
+ var rolling:=sin(phase*TAU)*weight*(1.-.34*gait)
  if travel>.0001:
   var facing:=motion.normalized()
   if travel_heading.dot(facing)<.30:
-   reset_feet()
+   _swing_goal.fill(Vector3.INF)
    travel_heading=facing
   else:
    travel_heading=travel_heading.slerp(facing,1.-exp(-delta*10.)).normalized()
@@ -269,14 +318,19 @@ func animate(delta: float,motion: Vector3,carrying: bool,gesture: String,action:
    _swing_goal[index]=Vector3.INF
   if speed<.07:
    at=at.lerp(rest,1.-exp(-delta*9.))
-  elif beat>=STANCE:
-   if _leg_phase[index]<STANCE or not _swing_goal[index].is_finite():
+   _swing_goal[index]=Vector3.INF
+  elif beat>=contact:
+   # Predict the middle of the next stance. A planted foot stays in world space.
+   var lead:=minf(.165,stride*contact*.43)*smoothstep(0.,1.65,speed)
+   var goal:=rest+travel_heading*(lead+stride*(1.-beat))
+   if _leg_phase[index]<contact or not _swing_goal[index].is_finite():
     _swing_origin[index]=at
-    _swing_goal[index]=rest+travel_heading*(stride*.49)
-   var step:=smoothstep(STANCE,1.,beat)
-   at=_swing_origin[index].lerp(_swing_goal[index],step)
-   lift=sin(step*PI)*lerpf(.051,.081,gait)*weight
-   toe=sin(step*TAU)*.13*weight
+    _swing_goal[index]=goal
+   else:_swing_goal[index]=_swing_goal[index].lerp(goal,1.-exp(-delta*24.))
+   var step:=clampf((beat-contact)/(1.-contact),0.,1.)
+   at=_swing_origin[index].lerp(_swing_goal[index],smoothstep(0.,1.,step))
+   lift=sin(step*PI)*lerpf(.042,.073,gait)*weight
+   toe=sin(step*TAU)*.15*weight
   elif beat<_leg_phase[index] and _swing_goal[index].is_finite():
    at=_swing_goal[index]
   _leg_phase[index]=beat
@@ -289,22 +343,26 @@ func animate(delta: float,motion: Vector3,carrying: bool,gesture: String,action:
   elif gesture=="kick" and index==1:
    ankle+=Vector3(0,.10*pose,.23*pose)
   if fishing and not seated:ankle=Vector3(x*1.48,.061,.12 if index==1 else -.075)
+  if not seated and not fishing and not jumping and gesture!="kick":
+   ankle.x=clampf(ankle.x,x-.050,x+.050)
+   ankle.z=clampf(ankle.z,-.149,.165)
   var span:=Vector2(ankle.x-x,ankle.z).length()
   var reach:=THIGH+SHIN-.008
   hip_limit=minf(hip_limit,ankle.y+sqrt(maxf(.006,reach*reach-span*span)))
   ankles.append(ankle)
   foot_pitch.append(toe)
  var baseline:=HIP_HEIGHT-.010*weight-.013*gait-.043*harvest-effort*.047
- var desired:=minf(baseline+(absf(stance)*.019-.005)*weight,hip_limit)
+ var idle:=sin(breath)*.004*(1.-weight) if gesture=="" else 0.
+ var desired:=minf(baseline+(.008-.011*stance*stance)*weight+idle,hip_limit)
  if seated:desired=.206 if afloat else .194
  pelvis_height=lerpf(pelvis_height if pelvis_height>0. else desired,desired,1.-exp(-delta*20.))
  if not seated:pelvis_height=minf(pelvis_height,hip_limit+.004)
- var sway:=Vector3(-rolling*.047+pull.x*.063,pelvis_height-HIP_HEIGHT,-effort*.075)
+ var sway:=Vector3(-rolling*.022+pull.x*.063,pelvis_height-HIP_HEIGHT,-effort*.075)
  var lean:=.042*weight+.16*gait+.33*harvest-effort*.38+pull.y*.17
  if jumping:lean=.19*tuck
  if gesture=="fish_bite":lean=.22*effort
  if gesture=="buck":lean=-.30*action
- var trunk_basis:=Basis.from_euler(Vector3(lean,-swing*.115+pull.x*.22,rolling*.102-pull.x*.21))
+ var trunk_basis:=Basis.from_euler(Vector3(lean,-swing*.115+pull.x*.22,rolling*.062-pull.x*.21-turn_bank*.13))
  var pivot:=Vector3(0,HIP_HEIGHT,0)
  trunk.transform=Transform3D(trunk_basis,pivot-trunk_basis*pivot+sway)
  skeleton.set_bone_global_pose(0,trunk.transform)
@@ -314,7 +372,7 @@ func animate(delta: float,motion: Vector3,carrying: bool,gesture: String,action:
   var hip: Vector3=trunk.transform*Vector3(side*.115,HIP_HEIGHT,0.)
   _pose_leg(index,hip,ankles[index],foot_pitch[index])
   hands[index].position=Vector3.DOWN*.166
-  arms[index].rotation=Vector3(swing*side*lerpf(.41,.58,gait),0,side*-.055)
+  arms[index].rotation=Vector3(swing*side*lerpf(.34,.51,gait),0,side*-.055)
   elbows[index].rotation=Vector3(-.23-maxf(0.,swing*side)*.32,0.,0.)
   if seated and not fishing:
    arms[index].rotation.x=-.90-action*(.30 if gesture=="rowboat" else .14)
@@ -342,6 +400,10 @@ func animate(delta: float,motion: Vector3,carrying: bool,gesture: String,action:
   elif gesture=="expedition_swing" and index==1:
    arms[index].rotation=Vector3(-.82-1.12*pose,-.52+action*1.0,-.33)
    elbows[index].rotation.x=-.51-.36*pose
+  elif gesture.begins_with("resource_") and index==1:
+   var chop:=smoothstep(.22,.67,pose)
+   arms[index].rotation=Vector3(-2.12+chop*2.00,0.,-.32+chop*.48)
+   elbows[index].rotation.x=lerpf(-.82,-.24,chop)
   elif gesture in ["harvest","gather","work"]:
    arms[index].rotation.x-=pose*(1.04 if index==1 else .70)
    elbows[index].rotation.x-=pose*.43

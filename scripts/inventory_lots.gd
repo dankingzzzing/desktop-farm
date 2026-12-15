@@ -1,8 +1,17 @@
 extends RefCounted
 
+const Fish=preload("res://scripts/fish_catalog.gd")
+
 # Counts stay compatible with old saves; metadata travels with each physical lot.
 var farm: Node
-func setup(owner_farm: Node) -> void:farm=owner_farm;reconcile()
+func setup(owner_farm: Node) -> void:
+ farm=owner_farm
+ for row in farm.inventory_lots.get("fish",[]):
+  var tags:=fish_tags(row)
+  row.erase("species")
+  row.erase("length")
+  row.merge(tags)
+ reconcile()
 func reconcile() -> void:
  reconcile_data(farm.inventory,farm.inventory_lots)
 
@@ -24,11 +33,22 @@ func add(key: String,amount: int,meta: Dictionary={}) -> void:
  if amount<=0:return
  reconcile()
  var row={"qty":amount,"stars":clampi(int(meta.get("stars",1)),1,5),"variant":meta.get("variant","plain"),"giant":bool(meta.get("giant",false))}
+ if key=="fish":row.merge(fish_tags(meta))
  var rows: Array=farm.inventory_lots.get(key,[]);var merged:=false
  for old in rows:
-  if old["stars"]==row["stars"] and old["variant"]==row["variant"] and old["giant"]==row["giant"]:old["qty"]+=amount;merged=true;break
+  if _same_lot(old,row):old["qty"]+=amount;merged=true;break
  if not merged:rows.append(row)
  farm.inventory_lots[key]=rows;farm.inventory[key]=int(farm.inventory.get(key,0))+amount
+static func fish_tags(row: Dictionary) -> Dictionary:
+ var species: String=str(row.get("species",""))
+ if not Fish.SPECIES.has(species):return {}
+ var length: Variant=row.get("length")
+ if not (length is float or length is int) or not is_finite(float(length)):return {}
+ var span: Vector2=Fish.SPECIES[species]["length"]
+ return {"species":species,"length":snappedf(clampf(float(length),span.x,span.y),.1)}
+
+func _same_lot(a: Dictionary,b: Dictionary) -> bool:
+ return a["stars"]==b["stars"] and a["variant"]==b["variant"] and a["giant"]==b["giant"] and a.get("species","")==b.get("species","") and a.get("length",0.)==b.get("length",0.)
 func eligible(key: String,minimum: int=1,feature: String="") -> int:
  reconcile();var n:=0
  for row in farm.inventory_lots.get(key,[]):
@@ -41,7 +61,8 @@ func preview(key: String,amount: int,minimum: int=1,feature: String="",best: boo
  rows=rows.filter(func(row):return _matches(row,minimum,feature))
  rows.sort_custom(func(a,b):
   if lowest_stars and a.stars!=b.stars:return int(a.stars)<int(b.stars)
-  return multiplier(a)>multiplier(b) if best else multiplier(a)<multiplier(b)
+  if key!="fish":return multiplier(a)>multiplier(b) if best else multiplier(a)<multiplier(b)
+  return _fish_multiplier(a)>_fish_multiplier(b) if best else _fish_multiplier(a)<_fish_multiplier(b)
  )
  var chosen: Array=[];var remaining:=amount
  for row in rows:
@@ -55,7 +76,7 @@ func take(key: String,amount: int,minimum: int=1,feature: String="",best: bool=f
  for part in chosen:
   var remaining: int=part["qty"]
   for row in rows:
-   if row["stars"]!=part["stars"] or row["variant"]!=part["variant"] or row["giant"]!=part["giant"]:continue
+   if not _same_lot(row,part):continue
    var n:=mini(remaining,int(row["qty"]));row["qty"]-=n;remaining-=n
    if remaining==0:break
  farm.inventory[key]-=amount;farm.inventory_lots[key]=rows.filter(func(row):return int(row["qty"])>0)
@@ -63,9 +84,18 @@ func take(key: String,amount: int,minimum: int=1,feature: String="",best: bool=f
  return chosen
 func multiplier(row: Dictionary) -> float:
  return [1.,1.12,1.30,1.55,1.85][clampi(int(row.get("stars",1)),1,5)-1]*(1.45 if row.get("variant","plain")!="plain" else 1.)*(1.32 if row.get("giant",false) else 1.)
+func _fish_multiplier(row: Dictionary) -> float:
+ var grade:=multiplier(row)
+ if row.has("species"):
+  return grade*Fish.base_value(row["species"],row["length"])/float(farm.PRODUCTS["fish"]["price"])
+ return grade
+
+func unit_value(key: String,row: Dictionary) -> int:
+ return maxi(1,roundi(farm.unit_price(key)*(_fish_multiplier(row) if key=="fish" else multiplier(row))))
+
 func value(key: String,rows: Array) -> int:
  var n:=0
- for row in rows:n+=maxi(1,roundi(farm.unit_price(key)*multiplier(row)))*int(row["qty"])
+ for row in rows:n+=unit_value(key,row)*int(row["qty"])
  return n
 func all_value() -> int:
  reconcile();var n:=0
@@ -73,10 +103,17 @@ func all_value() -> int:
  return n
 func note(key: String) -> String:
  reconcile();var parts: Array[String]=[]
+ var groups: Dictionary={}
  for row in farm.inventory_lots.get(key,[]):
   var label="★".repeat(int(row["stars"]))
+  if key=="fish" and row.has("species"):label=Fish.SPECIES[row["species"]]["name"]+" "+label
   if row.get("variant","plain")!="plain":label+=" 异色"
   if row.get("giant",false):label+=" 巨果"
-  parts.append(label+" ×%d"%int(row["qty"]))
+  groups[label]=int(groups.get(label,0))+int(row["qty"])
+ for label in groups:
+  if key=="fish" and parts.size()>=4:
+   parts.append("另有 %d 类"%(groups.size()-parts.size()))
+   break
+  parts.append(label+" ×%d"%groups[label])
  return " · ".join(parts)
 

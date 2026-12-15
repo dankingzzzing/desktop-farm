@@ -69,9 +69,19 @@ func prepare_obstacles() -> void:
   for member in site.members:
    if is_instance_valid(member.node):member.position=member.node.position
  for area in world.dressing_clearance:
-  var id:=authored_site_at(area.get_center())
-  if id.is_empty():_fixed_clearance.append(area)
+  var id: String=world.homestead.clearance_owner.get(area,authored_site_at(area.get_center()))
+  if not sites.has(id):_fixed_clearance.append(area)
   else:_owned_clearance.append({"id":id,"rect":area})
+ # Do not fill the empty corners between a site and its separate equipment.
+ for id in sites:
+  var parts: Array[Rect2]=[sites[id].footprint]
+  var support: Rect2=sites[id].footprint
+  for row in _owned_clearance:
+   if row.id!=id or not world.homestead.clearance_owner.has(row.rect):continue
+   support=support.merge(row.rect)
+   if not parts[0].encloses(row.rect):parts.append(row.rect.grow(-.04))
+  sites[id].parts=parts
+  sites[id].foundation_rect=support
  _obstacles.assign(_fixed_clearance)
  for id in ["companions","meadow"]:
   _obstacles.append(Layout.ZONES[id].rect)
@@ -81,6 +91,8 @@ func prepare_obstacles() -> void:
   _obstacles.append(_flat_box(world._geometry_bounds(world.pet_home_nodes[key])))
  _obstacles.append(_circle_box(Layout.MILL,1.8))
  _obstacles.append(world.kitchen.worktop_footprint())
+ _obstacles.append(Layout.FORGE_FLOOR_BOUNDS.grow(.30))
+ _obstacles.append(Rect2(Layout.FORGE_APRON_CENTER-Layout.FORGE_APRON_HALF,Layout.FORGE_APRON_HALF*2.))
  _obstacles.append_array(world.shrub_obstacles)
  for child in world.get_children():
   if not child is Node3D or child.has_meta("ranch_building"):continue
@@ -115,6 +127,7 @@ func restore() -> void:
    if delta==Vector3.ZERO:continue
    var center: Vector2=sites[id].rect.get_center()+Vector2(delta.x,delta.z)
    if Wilds.contains(center):_apply(id,delta)
+ if not _offsets.is_empty():world.homestead.sync_layout()
  _update_ground_materials()
 
 func _decor_changes(id: String,target: Vector2) -> Dictionary:
@@ -133,7 +146,7 @@ func _decor_changes(id: String,target: Vector2) -> Dictionary:
 
 func check(id: String,target: Vector2,residents: Node3D=null) -> Dictionary:
  if not sites.has(id) or not target.is_finite():return {"error":"无法定位建筑"}
- var source: Rect2=sites[id].footprint
+ var source: Rect2=sites[id].foundation_rect
  var area:=Rect2(source.position+target,source.size)
  if target.abs().x>120. or target.abs().y>120.:return {"error":"超出可建设的陆地"}
  if target.is_equal_approx(horizontal(id)):return {"shift":displacement(id)}
@@ -142,14 +155,24 @@ func check(id: String,target: Vector2,residents: Node3D=null) -> Dictionary:
   var row: Dictionary=decor.rows[index]
   var radius: float=Farm.journey.DECOR[row.key].radius
   area=area.merge(_circle_box(Vector2(row.x,row.z),radius))
- for other in sites:
-  if other!=id and area.grow(CLEARANCE).intersects(footprint(other)):
-   return {"error":"与%s重叠"%sites[other].title}
- for rect in _obstacles:
-  if area.grow(CLEARANCE).intersects(rect):return {"error":"目标有树木、岩石或固定设施"}
- for row in _owned_clearance:
-  if row.id!=id and area.grow(CLEARANCE).intersects(translated_rect(row.id,row.rect)):
-   return {"error":"目标有其他建筑的设施"}
+ var moving: Array[Rect2]=[]
+ for part in sites[id].parts:moving.append(Rect2(part.position+target,part.size).grow(CLEARANCE))
+ for index in decor.carried:
+  var row: Dictionary=decor.rows[index]
+  moving.append(_circle_box(Vector2(row.x,row.z),Farm.journey.DECOR[row.key].radius+CLEARANCE))
+ for rect in moving:
+  for other in sites:
+   if other==id:continue
+   # Hand-placed neighbours were composed together. Still test relocated neighbours.
+   if target==Vector2.ZERO and not _offsets.has(other):continue
+   for part in sites[other].parts:
+    if rect.intersects(translated_rect(other,part)):return {"error":"与%s重叠"%sites[other].title}
+  if target!=Vector2.ZERO:
+   for obstacle in _obstacles:
+    if rect.intersects(obstacle):return {"error":"目标有树木、岩石或固定设施"}
+   for row in _owned_clearance:
+    if row.id==id or world.homestead.clearance_owner.has(row.rect):continue
+    if rect.intersects(translated_rect(row.id,row.rect)):return {"error":"目标有其他建筑的设施"}
  var decorations: Array=Farm.progress_data.get("decor",[])
  for i in decorations.size():
   if decor.carried.has(i):continue
@@ -214,6 +237,7 @@ func commit(id: String,target: Vector2,game: Node3D) -> Dictionary:
   if not decor.carried.is_empty():Farm.progress_data["decor"]=old_decor
   return {"error":"存档写入失败，建筑仍在原位"}
  _apply(id,shift)
+ world.homestead.sync_layout()
  _update_ground_materials()
  for actor in game.residents.get_children():
   if world.animal_zone(actor.habitat_key)==id:actor.relocate_habitat(delta)
@@ -245,14 +269,14 @@ func _apply(id: String,shift: Vector3) -> void:
 func _foundation_height(id: String,point: Vector2,terrain: float) -> float:
  var delta:=horizontal(id)
  var base:=point-delta
- var rect: Rect2=sites[id].footprint
+ var rect: Rect2=sites[id].foundation_rect
  var distance:=base.distance_to(base.clamp(rect.position,rect.end))
  var height: float=world.height_at(base.x,base.y)+displacement(id).y
  return lerpf(maxf(terrain,height),terrain,smoothstep(0.,FOUNDATION_EDGE,distance))
 
 func walk_height(point: Vector2,terrain: float) -> float:
  for id in _offsets:
-  if footprint(id).grow(FOUNDATION_EDGE).has_point(point):
+  if translated_rect(id,sites[id].foundation_rect).grow(FOUNDATION_EDGE).has_point(point):
    terrain=_foundation_height(id,point,terrain)
  return terrain
 
@@ -261,7 +285,7 @@ func _build_foundation(id: String) -> void:
  if is_instance_valid(old):old.hide();old.queue_free()
  sites[id].foundation=null
  if not _offsets.has(id):return
- var area:=footprint(id).grow(FOUNDATION_EDGE)
+ var area:=translated_rect(id,sites[id].foundation_rect).grow(FOUNDATION_EDGE)
  var across:=ceili(area.size.x/.32)
  var down:=ceili(area.size.y/.32)
  var vertices:=PackedVector3Array()
@@ -290,7 +314,7 @@ func _update_ground_materials() -> void:
  world.update_cultivated_positions()
  var rectangles:=PackedVector4Array()
  for id in _offsets:
-  var rect:=footprint(id)
+  var rect:=translated_rect(id,sites[id].foundation_rect)
   rectangles.append(Vector4(rect.get_center().x,rect.get_center().y,rect.size.x*.5,rect.size.y*.5))
  rectangles.resize(15)
  for material in [world.ground_material,world.grass_material,world.forest_grass_material]:

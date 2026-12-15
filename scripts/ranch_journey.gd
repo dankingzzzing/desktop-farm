@@ -94,6 +94,7 @@ func order_value(order: Dictionary) -> int:
 func can_deliver(index: int) -> bool:
  var rows: Array=farm.progress_data["orders"]
  if index<0 or index>=rows.size() or rows[index]["status"]!="open" or not farm.delivery.is_empty():return false
+ if farm.pickup.cargo_units(rows[index]["cargo"])>farm.pickup.capacity():return false
  for key in rows[index]["cargo"]:
   if farm.lots.eligible(key,int(rows[index].get("minimum_stars",1)),rows[index].get("feature",""))<int(rows[index]["cargo"][key]):return false
  return true
@@ -101,18 +102,37 @@ func can_deliver(index: int) -> bool:
 func deliver(index: int) -> bool:
  if not can_deliver(index):return false
  var order: Dictionary=farm.progress_data["orders"][index];var value =order_value(order)
+ var shipment: Dictionary=farm.pickup.manifest(value,order["cargo"],{"order_id":order["id"],"order_xp":order["xp"]})
+ if shipment.is_empty():
+  farm.message.emit("这一单的货款不足以支付油费，请换小车。")
+  return false
  # Reserve the exact requested goods before signals or saving. General sales
  # and orders share one truck and cannot sell the same stock twice.
+ var before_order:=order.duplicate(true)
+ var counts: Dictionary=farm.inventory.duplicate(true)
+ var lots: Dictionary=farm.inventory_lots.duplicate(true)
  for key in order["cargo"]:farm.lots.take(key,int(order["cargo"][key]),int(order.get("minimum_stars",1)),order.get("feature",""))
- order["status"]="shipping";order["locked_value"]=value
- farm.delivery={"value":value,"seconds":9.,"cargo":order["cargo"].duplicate(true),"quote_day":farm.day,"order_id":order["id"],"order_xp":order["xp"]}
- farm.changed.emit();farm.save_game();farm.message.emit("订单装车 · %s · 到货 +%d 金币 / +%d 经验"%[order["name"],value,order["xp"]]);return true
+ order["status"]="shipping";order["locked_value"]=shipment["value"]
+ farm.delivery=shipment
+ if not farm.save_game():
+  farm.progress_data["orders"][index]=before_order
+  farm.inventory=counts
+  farm.inventory_lots=lots
+  farm.delivery.clear()
+  farm.message.emit("运单未保存，货物仍可再次装车。")
+  return false
+ farm.changed.emit()
+ farm.message.emit("订单装车 · %s · 净到账 %d 金币 / +%d 经验"%[order["name"],shipment["value"],order["xp"]])
+ return true
 
-func delivered(payload: Dictionary) -> void:
- if not payload.has("order_id"):return
+func delivered(payload: Dictionary) -> String:
+ if not payload.has("order_id"):return ""
  for order in farm.progress_data["orders"]:
   if order["id"]==payload["order_id"] and order["status"]=="shipping":
-   order["status"]="done";farm.progress_data["completed"]=int(farm.progress_data["completed"])+1;award(int(payload["order_xp"]));return
+   order["status"]="done"
+   farm.progress_data["completed"]=int(farm.progress_data["completed"])+1
+   return award(int(payload["order_xp"]),false)
+ return ""
 
 func placeable(key: String,p: Vector2,ignore_id: int=-1) -> bool:
  if not DECOR.has(key):return false

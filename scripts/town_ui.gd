@@ -64,6 +64,11 @@ func _scroll(parent: Node) -> VBoxContainer:
 func open_mailbox() -> void:
  open("moon" if not Farm.moon_story.shortcut_text(Farm).is_empty() else "daily")
 
+func open_bulk_order() -> void:
+ if not Farm.dish_mail.open_bulk(Farm):return
+ dish_id=Farm.dish_mail.FEAST_ID if Farm.construction.level("kitchen")>=3 else Farm.dish_mail.BULK_ID
+ open("dish")
+
 func open(which: String="daily"):
  hud.close_modals();hud.toast.hide();tab=which;issue_id=""
  if which=="market":market_panel.show();hud.present_panel(market_panel)
@@ -135,7 +140,12 @@ func _market():
  var sell=hud.button(actions,"",func():Farm.market.sell_goods(commodity,trade_amount);refresh(true),"",Vector2(398,42));sell.name="SellCommodity"
  var update_quote=func():
   buy.text="买入 %d 份 · %d 金币"%[trade_amount,ask*trade_amount];buy.disabled=Farm.coins<ask*trade_amount
-  sell.text="装车卖出 · %d 金币"%Farm.lots.value(commodity,Farm.lots.preview(commodity,trade_amount));sell.disabled=not Farm.delivery.is_empty() or int(Farm.inventory.get(commodity,0))<trade_amount
+  var cap: int=Farm.pickup.capacity()
+  var gross: int=Farm.lots.value(commodity,Farm.lots.preview(commodity,trade_amount))
+  var net: int=Farm.pickup.net(gross,trade_amount)
+  var fuel: int=Farm.pickup.fuel_units(trade_amount)*Farm.pickup.FUEL_PRICE
+  sell.text="每趟最多 %d 份"%cap if trade_amount>cap else "净收 %d 金币 · 油费 %d"%[net,fuel]
+  sell.disabled=not Farm.delivery.is_empty() or trade_amount>cap or net<=0 or int(Farm.inventory.get(commodity,0))<trade_amount
  number.value_changed.connect(func(v):trade_amount=int(v);update_quote.call());update_quote.call()
  hud.text(controls,"基价 %d / 买入 %d · 卖出普通批次优先，品质与异色溢价另计。"%[bid,ask],14,hud.MUTED)
  var quality_note=hud.text(main,Farm.lots.note(commodity),14,hud.GREEN);quality_note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;quality_note.custom_minimum_size.x=830
@@ -244,19 +254,21 @@ func _dish_mail() -> void:
    ,"",Vector2(730,42))
   return
  var rule: Dictionary=Farm.dish_mail.LEVELS[int(row.tier)]
+ var bulk: bool=Farm.dish_mail.is_serving_order(row.id)
+ var feast: bool=row.id==Farm.dish_mail.FEAST_ID
  var header:=HBoxContainer.new()
  content.add_child(header)
  Art.picture(header,["carrot","strawberry","honey"][int(row.tier)],Vector2(58,58))
  hud.text(header,Farm.dish_mail.CUSTOMERS[int(row.tier)],24)
- hud.text(content,"%s · %s"%[rule.name,_dish_status(row.state)],22)
- hud.text(content,"想请你准备一份农场风味料理，送到溪谷市。",18)
+ hud.text(content,"%s · %s"%["溪谷晚宴" if feast else ("暖炉厨房的第一批出餐" if bulk else rule.name),_dish_status(row.state)],22)
+ hud.text(content,"晚宴需要四份三星蔬菜汤，备齐后一起出车。" if feast else ("两份蔬菜汤装在一起，送给傍晚来吃饭的邻居。" if bulk else "想请你准备农场风味料理，送到溪谷市。"),18)
  var dish:=HBoxContainer.new()
  content.add_child(dish)
  Art.picture(dish,row.recipe,Vector2(72,72))
  hud.text(dish,"%s ×%d · 最低 %s"%[Farm.PRODUCTS[row.recipe].name,row.quantity,"★".repeat(int(row.stars))],22)
  var stock:=0
  var left: int=Farm.dish_mail.minutes_left(Farm,row)
- hud.text(content,"第 %d 天发布 · 第 %d 天 00:00 截止"%[row.issued,row.deadline],18)
+ hud.text(content,"备齐后可随时交付。" if bulk else "第 %d 天发布 · 第 %d 天 00:00 截止"%[row.issued,row.deadline],18)
  if row.state in ["shipping","done"]:
   hud.text(content,"已装车 %d 份 · 锁定 %d 金币 · %d 经验"%[row.get("locked_quantity",row.quantity),row.get("locked_value",0),row.xp],18)
  elif row.state!="expired":
@@ -271,6 +283,9 @@ func _dish_mail() -> void:
  elif row.state=="accepted":
   var submit: Button=hud.button(content,"提交菜品并装车",func():Farm.dish_mail.submit(Farm,id);refresh(true),"",Vector2(240,42))
   submit.disabled=stock<int(row.quantity) or not Farm.delivery.is_empty() or left<=0
+  if bulk and stock<int(row.quantity):
+   var how_many:=int(row.quantity)-stock
+   hud.button(content,"去备菜 · %d 份"%how_many,func():hud.kitchen_ui.open_order_recipe(row.recipe,how_many),"basket",Vector2(240,42))
  hud.button(content,"稍后处理" if row.state=="pending" else "返回邮件列表",func():dish_id="";refresh(true),"",Vector2(240,42))
 
 func _process(_delta: float) -> void:
@@ -284,6 +299,7 @@ func _process(_delta: float) -> void:
  if dish_clock.text!=value:dish_clock.text=value
 
 func _dish_clock_text(row: Dictionary) -> String:
+ if Farm.dish_mail.is_serving_order(row.id):return "出餐台委托 · 等备好再装车"
  return "当前第 %d 天 · 剩余 %s"%[Farm.day,Farm.dish_mail.time_left_text(Farm,row)]
 
 func _dish_status(state: String) -> String:

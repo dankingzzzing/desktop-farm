@@ -58,7 +58,7 @@ func run() -> void:
  check(moon.accept(farm),"accept the first order through normal gameplay")
  farm.lots.add(moon.RECIPE,1)
  check(moon.dispatch(farm) and text("StoryRecordStatus")=="进行中" and details_contain("正在运送"),"the log updates when the first meal is shipped")
- farm.advance(moon.DELIVERY_SECONDS)
+ farm.advance(farm.pickup.seconds())
  check(moon.read_reply(farm) and press("StoryChapter_0"),"the first chapter remains selectable after completion")
  check(text("StoryRecordStatus")=="已完成" and details_contain("●  阅读月亮的回信") and text("StoryRecordReward").contains("80 金币"),"the archive shows the original conditions and reward")
 
@@ -73,7 +73,7 @@ func run() -> void:
  check(press("StoryChapter_5") and details_contain("今日晚饭") and text("StoryRecordReward").contains("100 金币"),"the unlocked epilogue shows the daily menu and payout")
  farm.lots.add(moon.current_recipe(farm),1)
  check(moon.dispatch(farm),"send the daily Moon dinner")
- farm.advance(moon.DELIVERY_SECONDS)
+ farm.advance(farm.pickup.seconds())
  check(text("StoryRecordStatus")=="今日已完成","the epilogue completes for the current day")
 
  game.hud.field_ui.open_fields(farm.fields.EXTENSION)
@@ -86,7 +86,7 @@ func run() -> void:
  farm.lots.add("carrot",4);farm.lots.add("wheat",3);farm.changed.emit()
  check(press("CampaignDeliver_0") and farm.campaign.chapter()==1 and farm.coins==coins+120,"deliver Valley chapter one from the existing action")
  check(text("StoryRecordStatus")=="已完成" and text("StoryRecordReward").contains("水渠"),"completed chapter one retains its permanent unlock information")
- check(text("StoryRecordNotice").contains("修通水渠") and not game.hud.toast.visible,"completion feedback leaves the journal details visible")
+ check(text("StoryRecordNotice").contains("水渠图纸") and not game.hud.toast.visible,"completion feedback leaves the journal details visible")
 
  farm.lots.add("egg_custard",1);farm.lots.add("honey",1)
  check(press("StoryChapter_1") and press("CampaignDeliver_0"),"Valley chapter two can still be completed")
@@ -107,4 +107,5 @@ func run() -> void:
  game.hud.set_management(true)
  check(press("OpenValleyStory") and text("StoryRecordTitle").contains("溪谷丰收祭"),"the Valley shortcut still opens the current activity")
  print("STORY JOURNAL checks=",checks," failures=",failures)
+ await create_timer(.35).timeout
  quit(0 if failures==0 else 1)

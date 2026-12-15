@@ -132,7 +132,9 @@ func _build_field_panel() -> void:
  field_detail.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
  var opening:=HBoxContainer.new()
  details.add_child(opening)
- field_actions["unlock"]=hud.button(opening,"开垦田地",func():Farm.fields.unlock(field_index),"seed",Vector2(225,42))
+ field_actions["unlock"]=hud.button(opening,"开垦田地",func():
+  if field_index==1:hud.buildings.open("fields")
+  else:Farm.fields.unlock(field_index),"seed",Vector2(225,42))
  field_actions["unlock"].name="UnlockField"
  field_actions["story"]=hud.button(opening,"查看溪谷复兴第 1 章",func():hud.journal_ui.open_campaign(1 if field_index==Farm.fields.DEW else 0),"app",Vector2(245,42))
  field_actions["story"].name="OpenFieldStory"
@@ -208,7 +210,7 @@ func _refresh_field_panel() -> void:
  var unlocked: bool=Farm.fields.is_open(field_index)
  var level: int=Farm.fields.level(field_index)
  var name: String=Layout.FIELD_SECTIONS[field_index].name
- field_total.text="已开垦 %d / %d 畦"%[Farm.plots.size(),Layout.MAX_PLOTS]
+ field_total.text="已开垦 %d / %d 畦"%[Farm.construction.field_count()+Farm.plots.size()-Layout.STARTING_PLOTS,Layout.MAX_PLOTS]
  for i in field_tabs.size():
   field_tabs[i].text="%s\n%s"%[Layout.FIELD_SECTIONS[i].name,"Lv.%d"%Farm.fields.level(i) if Farm.fields.is_open(i) else "待解锁"]
  field_title.text=name+(" · Lv.%d"%level if unlocked else " · 新增 %d 畦"%Layout.PLOTS_PER_FIELD)
@@ -224,16 +226,17 @@ func _refresh_field_panel() -> void:
   field_detail.text=Farm.fields.unlock_hint(field_index)+affinity
   var cost: int=Farm.fields.unlock_cost(field_index)
   field_actions["unlock"].text="开垦"+name+(" · %d 金币"%cost if cost>0 else "")
-  field_actions["unlock"].disabled=not Farm.fields.can_unlock(field_index)
+  field_actions["unlock"].disabled=field_index!=1 and not Farm.fields.can_unlock(field_index)
+  if field_index==1:field_actions["unlock"].text="查看菜田工程"
   return
  var status: Dictionary=Farm.fields.status(field_index)
- field_detail.text="成熟 %d 畦 · 空闲 %d 畦 · 生长 %d 畦"%[status.ripe,status.empty,Layout.PLOTS_PER_FIELD-int(status.ripe)-int(status.empty)]
+ field_detail.text="成熟 %d 畦 · 空闲 %d 畦 · 生长 %d 畦"%[status.ripe,status.empty,mini(Layout.PLOTS_PER_FIELD,Farm.construction.field_count())-int(status.ripe)-int(status.empty)]
  if level>=2:field_detail.text+=" · 已蓄水 %d 畦"%status.reserve
  field_detail.text+=affinity
  var can_water:=false
  for index in Layout.field_plots(field_index):
   var plot: Dictionary=Farm.plots[index]
-  var label: String="空闲 · 选种"
+  var label: String="空闲 · 选种" if Farm.construction.plot_open(index) else "待整地"
   if plot.crop!="":
    var grown: float=float(plot.progress)
    label=Farm.CROP_DATA[plot.crop].name+(" · 成熟" if grown>=1. else " · %d%%"%int(grown*100.))
@@ -270,6 +273,9 @@ func _refresh_upgrades(level: int) -> void:
 
 func open_plot(i: int) -> void:
  if i<0 or i>=Farm.plots.size():return
+ if not Farm.construction.plot_open(i):
+  hud.buildings.open("fields")
+  return
  hud.close_modals();plot_index=i;plot_panel.show();hud._modal_backdrop.show();hud.present_panel(plot_panel);refresh()
 
 func open_book(tab: String = "animals") -> void:

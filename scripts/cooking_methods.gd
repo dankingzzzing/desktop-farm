@@ -1,26 +1,39 @@
 extends RefCounted
 
-const ORDER := ["steam","pan","oven","pot","fry","wok","mix"]
+const ORDER := ["steam","pan","griddle","oven","pot","claypot","fry","wok","mix","mortar"]
+const RACK_ORDER := ["pan","wok","pot","steam","oven","mix"]
+const RACK := {
+ "pan":{"name":"平底锅","methods":["pan","griddle"]},
+ "wok":{"name":"炒锅","methods":["wok","fry"]},
+ "pot":{"name":"炖锅","methods":["pot","claypot"]},
+ "steam":{"name":"蒸笼","methods":["steam"]},
+ "oven":{"name":"烤箱","methods":["oven"]},
+ "mix":{"name":"调理碗","methods":["mix","mortar"]},
+}
 const TOOLS := {
  "steam":{"name":"蒸","tool":"竹蒸笼","dish":"竹蒸屉","band":Vector2(61,77),"seconds":8.8,"action":"盖上蒸笼","hint":"补水、上屉，盖好后稳住蒸汽。蒸到刻度就可以揭盖。","spices":["salt","scallion","soy","sugar","oil"]},
  "pan":{"name":"煎","tool":"铸铁平底锅","dish":"椭圆煎盘","band":Vector2(66,82),"seconds":4.4,"action":"用铲翻面","hint":"热锅下料。第一面到目标刻度时翻面，等另一面也上色。","spices":["salt","pepper","garlic","oil","sugar"]},
+ "griddle":{"name":"铁板","tool":"铸铁煎板","dish":"铸铁方盘","family":"pan","band":Vector2(64,82),"seconds":4.7,"action":"铁板翻面","hint":"把食材铺在热铁板上，等底面上色后用铲翻面。","spices":["salt","pepper","oil","scallion","sugar"]},
  "oven":{"name":"烤","tool":"砖炉烤箱","dish":"方形烤盘","band":Vector2(68,84),"seconds":10.5,"action":"关上炉门","hint":"预热后入炉，关门保温。表面上色后及时开门出炉。","spices":["salt","pepper","garlic","oil","sugar"]},
  "pot":{"name":"煮","tool":"双耳汤锅","dish":"深口汤碗","band":Vector2(57,73),"seconds":9.3,"action":"用汤勺搅动","hint":"让汤保持轻沸，隔一会儿划动汤勺，水位低时补汤。","spices":["salt","pepper","scallion","soy","sugar"]},
+ "claypot":{"name":"炖","tool":"陶制砂锅","dish":"釉陶汤钵","family":"pot","band":Vector2(58,73),"seconds":10.2,"action":"沿边搅动","hint":"砂锅升温和冷却都慢。火候稳定后沿锅边搅动，水位低时补汤。","spices":["salt","scallion","soy","sugar"]},
  "fry":{"name":"炸","tool":"提篮炸锅","dish":"衬纸炸篮","band":Vector2(72,88),"seconds":6.8,"action":"放下炸篮","hint":"油热后放下炸篮，金黄后提起，沥油完成再装盘。","spices":["salt","pepper","garlic","oil","scallion"]},
  "wok":{"name":"炒","tool":"圆底炒锅","dish":"浅口炒菜盘","band":Vector2(69,85),"seconds":7.5,"action":"用锅铲翻炒","hint":"热锅下料，沿锅面划动或点锅铲翻炒。别让食材一直贴底。","spices":["salt","garlic","soy","oil","vinegar"]},
  "mix":{"name":"拌","tool":"搅拌碗","dish":"手作餐碗","band":Vector2.ZERO,"seconds":0.,"action":"搅拌一下","hint":"沿碗边划动，把食材拌匀。","spices":["salt","pepper","sugar","oil","vinegar"]},
+ "mortar":{"name":"捣","tool":"研磨石臼","dish":"砂岩浅碗","family":"mix","band":Vector2.ZERO,"seconds":0.,"action":"压下石杵","hint":"放入食材后，点石杵捣压六次。看到食材变成泥状时就能入碗。","spices":["salt","sugar"]},
 }
 const SPICES := {
  "salt":["盐","ddd9c9"], "pepper":["黑胡椒","75493d"], "garlic":["蒜末","be9669"],
  "soy":["生抽","563c36"], "oil":["食用油","c38e43"], "sugar":["白糖","d1bd9d"],
  "scallion":["葱花","758c63"], "vinegar":["米醋","ab7357"],
 }
-const SWEET := ["star_milk","moon_pie","bread_pudding","strawberry_milk","egg_custard","wheat_bread","strawberry_tart","honey_milk","honey_pancake","baked_pumpkin"]
+const SWEET := ["star_milk","moon_pie","bread_pudding","strawberry_milk","egg_custard","wheat_bread","mill_bread","strawberry_tart","honey_milk","honey_pancake","baked_pumpkin"]
 const POINTS := {"prep":12.,"heat":18.,"done":24.,"handling":16.,"flavor":20.,"plate":10.}
 const LABELS := {"prep":"切配","heat":"火候","done":"熟度","handling":"手法","flavor":"调味","plate":"摆盘"}
 const TARGET := Vector2(.91,1.12)
 
 var mode := "pan"
+var cookware := "pan"
 var recipe := ""
 var band := Vector2.ZERO
 var seconds := 1.
@@ -47,23 +60,43 @@ var late_additions := 0.
 
 static func preferred(recipe_key: String) -> String:
  match recipe_key:
+  "griddle_corn_cake":return "griddle"
+  "claypot_beef":return "claypot"
+  "mortar_jam":return "mortar"
   "tomato_eggs","garden_stir_fry","tomato_pasta":return "wok"
   "egg_custard","cabbage_roll","steamed_fish":return "steam"
   "crispy_fish":return "fry"
-  "moon_pie","bread_pudding","chicken_pie","baked_pumpkin","wheat_bread","strawberry_tart","honey_roast_pork","rabbit_pie","roast_beef":return "oven"
+  "moon_pie","bread_pudding","chicken_pie","baked_pumpkin","wheat_bread","mill_bread","strawberry_tart","honey_roast_pork","rabbit_pie","roast_beef":return "oven"
   "beef_stew","veg_soup","pumpkin_soup","pork_stew","duck_stew","rabbit_pot","corn_chowder","fish_soup","honey_milk":return "pot"
   "star_milk","strawberry_milk","veggie_salad":return "mix"
   _:return "pan"
 
+static func family(method: String) -> String:
+ return TOOLS.get(method,{}).get("family",method)
+
+static func rack_key(method: String) -> String:
+ for key in RACK_ORDER:
+  if method in RACK[key]["methods"]:return key
+ return ""
+
+static func can_cook_on(recipe_key: String,method: String) -> bool:
+ var preferred_tool:=preferred(recipe_key)
+ if preferred_tool==method:return true
+ return (preferred_tool=="pan" and method=="griddle") or (preferred_tool=="pot" and method=="claypot")
+
 func _init(method: String,recipe_key: String,ingredients: Dictionary) -> void:
- mode=method
+ cookware=method
+ mode=family(method)
  recipe=recipe_key
- var tool: Dictionary=TOOLS[mode]
+ var tool: Dictionary=TOOLS[cookware]
  band=tool["band"]
  seconds=maxf(1.,float(tool["seconds"]))
  for id in tool["spices"]:
   target_spices[id]=0
   doses[id]=0
+ if recipe=="mortar_jam":
+  target_spices["sugar"]=1
+  return
  if recipe in SWEET:
   target_spices["sugar"]=1 if recipe in ["baked_pumpkin","honey_pancake","honey_milk"] else 2
   return
@@ -106,14 +139,14 @@ func action() -> bool:
  if mode in ["steam","oven"]:
   covered=not covered
   return true
- if not loaded or clock-last_move<.48:return false
+ if not loaded or clock-last_move<(.36 if cookware=="mortar" else .48):return false
  last_move=clock
  match mode:
   "pan":side=1-side
   "fry":
    dipped=not dipped
    if dipped:drain=0.
-  "mix":cooked.x=minf(1.,cooked.x+.20)
+  "mix":cooked.x=minf(1.,cooked.x+(.18 if cookware=="mortar" else .20))
  moves+=1
  return true
 
@@ -123,7 +156,8 @@ func update(delta: float) -> void:
   return
  var hot:=20.+91.*power
  if mode=="oven" and not covered:hot=lerpf(20.,hot,.81)
- temperature=lerpf(temperature,minf(105.,hot),1.-exp(-delta*1.45))
+ var response:=.87 if cookware=="claypot" else 1.45
+ temperature=lerpf(temperature,minf(105.,hot),1.-exp(-delta*response))
  if not loaded:return
  clock+=delta
  if mode=="fry" and not dipped:drain+=delta if cooked.x>.50 else 0.
@@ -135,7 +169,9 @@ func update(delta: float) -> void:
  heat_quality+=_temperature_quality()*delta
  var overshoot:=maxf(0.,temperature-band.y)/17.
  var unturned:=clampf((clock-last_move-2.7)/2.7,0.,1.) if mode in ["wok","pot"] else 0.
- if mode in ["steam","pot"]:water=maxf(0.,water-delta*(.024+.023*overshoot))
+ if mode in ["steam","pot"]:
+  var evaporation:=.015 if cookware=="claypot" else .024
+  water=maxf(0.,water-delta*(evaporation+.023*overshoot))
  scorch+=delta*(overshoot*.12+unturned*(.051 if mode=="wok" else .024))
  var advance:=delta*rate*(1.+overshoot*.17)/seconds
  if mode=="pan":cooked[side]=minf(1.6,cooked[side]+advance)

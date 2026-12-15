@@ -3,6 +3,8 @@ extends ColorRect
 const Kitchen := preload("res://scripts/farm_kitchen.gd")
 const Rules := preload("res://scripts/cooking_methods.gd")
 const Worktop := preload("res://scripts/cooking_worktop.gd")
+const Craft := preload("res://scripts/craft_icons.gd")
+const Art := preload("res://scripts/cartoon_art.gd")
 const RECIPES := Kitchen.RECIPES
 const GAMES := {"prep":preload("res://scripts/cooking_cut.gd"),"stove":preload("res://scripts/cooking_station.gd"),"plate":preload("res://scripts/cooking_plate.gd")}
 const PREP_ITEMS := {
@@ -12,6 +14,7 @@ const PREP_ITEMS := {
  "veggie_salad":"cabbage","strawberry_tart":"strawberry","honey_roast_pork":"pork","cabbage_roll":"cabbage",
  "fish_soup":"fish","truffle_omelet":"truffle","rabbit_pie":"rabbit_meat","pepper_steak":"carrot",
  "roast_beef":"carrot","steamed_fish":"fish","crispy_fish":"fish","garden_stir_fry":"carrot",
+ "claypot_beef":"tomato","mortar_jam":"strawberry",
 }
 
 var hud: CanvasLayer
@@ -24,10 +27,14 @@ var amount := 1
 var stage := 0
 var sequence: Array=[]
 var marks: Dictionary={}
+var cuts_for_plate: Dictionary={}
+var cooked_eggs: Dictionary={}
+var browning := 0.
 var content: VBoxContainer
 var card: PanelContainer
 var stage_host: Control
 var heading: Label
+var heading_icon: TextureRect
 var progress_label: Label
 var result_panel: PanelContainer
 var result_label: Label
@@ -51,13 +58,19 @@ func setup(owner: CanvasLayer) -> void:
  resized.connect(_fit_card)
  card.minimum_size_changed.connect(_fit_card)
  var tools:=HBoxContainer.new()
+ tools.add_theme_constant_override("separation",9)
  content.add_child(tools)
+ heading_icon=Craft.picture(tools,Craft.cookware("pan"),38)
+ var title_stack:=VBoxContainer.new()
+ title_stack.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ title_stack.add_theme_constant_override("separation",0)
+ tools.add_child(title_stack)
+ heading=hud.text(title_stack,"",24)
+ progress_label=hud.text(title_stack,"",16,hud.GREEN)
  pause_button=hud.button(tools,"暂停",_toggle_pause,"",Vector2(90,34))
  pause_button.focus_mode=Control.FOCUS_NONE
  var exit_button: Button=hud.button(tools,"退出 · Esc",cancel,"",Vector2(108,34))
  exit_button.focus_mode=Control.FOCUS_NONE
- heading=hud.text(content,"",24)
- progress_label=hud.text(content,"",17,hud.GREEN)
  stage_host=VBoxContainer.new()
  content.add_child(stage_host)
  instructions=hud.text(content,"",16)
@@ -108,19 +121,19 @@ func _open(key: String,count: int,selection: Dictionary,choice: String,reveal_di
  amount=count
  stage=0
  marks.clear()
+ cooked_eggs.clear()
  show()
  _show_stage()
  return visible
 
 func _steps_for(key: String,selection: Dictionary={}) -> Array:
- var item: String=PREP_ITEMS.get(key,"")
- if key=="hodgepodge":
-  for ingredient in selection:
-   if not Worktop.CUT_ART.has(ingredient):continue
-   item=ingredient
-   break
+ var options: Array[String]=[]
+ var favorite: String=PREP_ITEMS.get(key,"")
+ if selection.has(favorite):options.append(favorite)
+ for item in selection:
+  if item!=favorite and Worktop.CUT_ART.has(item):options.append(item)
  var result: Array=[{"kind":"stove"},{"kind":"plate"}]
- if not item.is_empty():result.push_front({"kind":"prep","item":item})
+ if not options.is_empty():result.push_front({"kind":"prep","items":options})
  return result
 
 func _show_stage() -> void:
@@ -128,9 +141,11 @@ func _show_stage() -> void:
  waiting=false
  next_button.hide()
  result_panel.hide()
+ result_panel.modulate.a=1.
  instructions.show()
  var spec: Dictionary=sequence[stage]
  var tool: Dictionary=Rules.TOOLS[method]
+ heading_icon.texture=Art.texture(recipe) if _reveal_dish or Farm.kitchen.is_known(Farm,recipe) else Craft.cookware(method)
  var dish: String=Farm.PRODUCTS[recipe]["name"] if _reveal_dish or Farm.kitchen.is_known(Farm,recipe) else "正在试做"
  heading.text="%s · %d 份"%[dish,amount]
  var count:=sequence.size()
@@ -140,8 +155,9 @@ func _show_stage() -> void:
  game=script.new()
  match spec.kind:
   "prep":
-   game.ingredient=spec.item
-   instructions.text=Farm.PRODUCTS[spec.item]["name"]+" · 对准砧板切线点击左键"
+   game.choices=spec.items
+   game.ingredient=spec.items[0]
+   instructions.text="左键划线落刀，右键拖动食材。每块都能再切，点右上可换食材。"
   "stove":
    game.hud=hud
    game.recipe=recipe
@@ -151,21 +167,39 @@ func _show_stage() -> void:
   "plate":
    game.recipe=recipe
    game.method=method
-   game.items=ingredients.keys()
-   if game.items.size()<3:game.items.append("leaf")
-   instructions.text="拖入器皿，滚轮旋转。完成后点击确认或按回车。"
+   game.browning=browning
+   game.cooked_eggs=cooked_eggs
+   for item in ingredients:
+    if cuts_for_plate.has(item) and recipe!="mortar_jam":
+     for piece in cuts_for_plate[item]:
+      game.sliced[game.items.size()]=piece
+      game.items.append(item)
+    else:
+     game.items.append(item)
+     if int(ingredients[item])>1:game.items.append(item)
+   game.items.append("leaf")
+   instructions.text="拖入切块自由堆叠。滚轮转向，Shift 加滚轮翻转，食物也能拖回备菜板。"
  stage_host.add_child(game)
  game.modulate.a=.6
  game.create_tween().tween_property(game,"modulate:a",1.,.14)
  if spec.kind=="stove":game.finished.connect(_stage_finished)
  else:game.finished.connect(_score_piece.bind(spec.kind))
+ if spec.kind=="plate":
+  game.ready_to_confirm.connect(func(ready: bool):next_button.disabled=not ready)
+  next_button.text="确认摆盘"
+  next_button.disabled=true
+  next_button.show()
  call_deferred("_fit_card")
 
 func _score_piece(score: int,dimension: String) -> void:
+ if dimension=="prep":cuts_for_plate=game.prepared_portions()
  _stage_finished({dimension:score})
 
 func _stage_finished(added: Dictionary) -> void:
  if waiting or not visible:return
+ if sequence[stage].kind=="stove":
+  cooked_eggs=game.tools.egg_results()
+  browning=clampf(game.state.completion()*.28+game.state.scorch*.42,0.,.85) if game.state.mode!="mix" else 0.
  waiting=true
  marks.merge(added,true)
  instructions.hide()
@@ -176,18 +210,25 @@ func _stage_finished(added: Dictionary) -> void:
  result_label.text="  /  ".join(parts)
  result_label.add_theme_color_override("font_color",hud.GREEN)
  if stage+1==sequence.size():
+  heading.text="成品评鉴 · %d 份"%amount
   var total:=Rules.total(marks)
   var rating:="完美" if total>=95 else ("优秀" if total>=80 else ("合格" if total>=60 else "制作失败"))
   result_label.text="综合 %d 分 · %s\n%s"%[total,rating,result_label.text]
   result_label.add_theme_color_override("font_color",hud.GREEN if total>=60 else Color("a7583d"))
   if total<60:result_label.text+="\n"+("本次将得到大杂烩。" if free_cook else "未达菜谱要求，可用原食材重试。")
   next_button.text="确认出品" if free_cook or total>=60 else "返回重试"
+  result_panel.modulate.a=0.
+  result_panel.create_tween().tween_property(result_panel,"modulate:a",1.,.28)
  else:
   next_button.text="下一道工序"
+ next_button.disabled=false
  next_button.show()
 
 func _next() -> void:
- if not visible or not waiting or Farm.paused or not Farm.kitchen.manual_active(ticket):return
+ if not visible or Farm.paused or not Farm.kitchen.manual_active(ticket):return
+ if not waiting:
+  if sequence[stage].kind=="plate":game.confirm()
+  return
  if stage+1<sequence.size():
   stage+=1
   _show_stage()
@@ -232,6 +273,8 @@ func cancel() -> void:
  if ticket!=null:Farm.kitchen.cancel_manual(ticket)
  ticket=null
  marks.clear()
+ cuts_for_plate.clear()
+ browning=0.
  sequence.clear()
  ingredients.clear()
  recipe=""

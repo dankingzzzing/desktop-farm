@@ -358,6 +358,9 @@ func _build_moon_sample(left: VBoxContainer,right: Control) -> void:
  hud.text(display,"实验记录随主线进度保存。",15,MUTED)
 
 func open_moon_sample() -> void:
+ if not Farm.construction.built("warehouse"):
+  hud.buildings.open("warehouse")
+  return
  open()
  _page(4)
 
@@ -436,6 +439,9 @@ func _style_key(button: Button) -> void:
  if button.toggle_mode:button.add_theme_stylebox_override("hover_pressed",_shell("364438","94a581",4,8))
 
 func open() -> void:
+ if not Farm.construction.built("warehouse"):
+  hud.buildings.open("warehouse")
+  return
  hud.close_modals()
  hud.toast.hide()
  panel.show()

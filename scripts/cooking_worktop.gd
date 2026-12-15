@@ -8,6 +8,7 @@ const TOMATO := Color("d95240")
 const AMBER := Color("f5ab50")
 const BAKED := Color("c98648")
 const LEAF := Color("68903e")
+const SLICE_WIDTH := .347
 const KNIFE := preload("res://assets/workbench/knife.glb")
 const CUT_ART := {
  "tomato":[Color("cf493d"),Color("f6845c"),Color("ffd98c")],
@@ -213,44 +214,61 @@ func blade_tool() -> Node3D:
  return knife
 
 func cut_segment(ingredient: String,index: int,count: int) -> Node3D:
+ return cut_section(ingredient,index,index+1,count)
+
+# Build one continuous section. Only a plane inside the original ingredient
+# exposes flesh, so intact skins and the uncut remainder share the same surface.
+func cut_section(ingredient: String,first: int,last: int,count: int) -> Node3D:
  var tint: Array=CUT_ART.get(ingredient,[BAKED,AMBER,CREAM])
  var piece:=holder(Vector3.ZERO)
  var flat:=.77 if ingredient in ["meat","fish","pork","beef","rabbit_meat"] else .88
- _mesh(piece,_cut_skin(ingredient,index,count,flat),Vector3.ZERO,tint[0],.39)
+ var length:=float(last-first)*SLICE_WIDTH
+ _mesh(piece,_cut_skin(ingredient,first,last,count,flat),Vector3.ZERO,tint[0],.39).name="ContinuousSkin"
  for side in [-1,1]:
-  var phase: float=(float(index)+(0. if side<0 else 1.))/count
+  var edge:=first if side<0 else last
+  var phase:=float(edge)/count
   var radius:=_slice_radius(ingredient,phase)
-  var cut:=cylinder(piece,Vector3(side*.164,0,0),radius*.94,radius*.94,.010,tint[1],.53)
+  var exposed:=edge>0 and edge<count
+  var face_position:=float(side)*(length*.5-.003)
+  var cut:=cylinder(piece,Vector3(face_position,0,0),radius*.97,radius*.97,.009,tint[1] if exposed else tint[0],.53)
+  cut.name="FreshCut" if exposed else "SkinEnd"
   cut.rotation.z=PI*.5
   cut.scale.x=flat
-  if radius>.20 and ingredient in ["tomato","pumpkin","moonpumpkin","strawberry","truffle"]:
+  if exposed and radius>.20 and ingredient in ["tomato","pumpkin","moonpumpkin","strawberry","truffle"]:
    for seed in 6:
     var angle:=float(seed)*TAU/6.
-    var center:=Vector3(side*.171,cos(angle)*radius*.50*flat,sin(angle)*radius*.50)
+    var center:=Vector3(face_position+side*.007,cos(angle)*radius*.50*flat,sin(angle)*radius*.50)
     orb(piece,center,Vector3(.006,.022,.034),tint[2],.60).rotation.x=angle
- if index==0 and ingredient in ["tomato","pumpkin","moonpumpkin","cabbage","carrot","strawberry"]:
-  for i in 3:herb(piece,Vector3(-.13+i*.06,.167,.069*(i-1)),i*2.1,.54)
+ if first==0 and ingredient in ["tomato","pumpkin","moonpumpkin","cabbage","carrot","strawberry","starberry"]:
+  var stem_x:=-length*.5+.08
+  var shoulder:=_slice_radius(ingredient,.09)*flat
+  for i in 3:herb(piece,Vector3(stem_x+i*.066,shoulder,.069*(i-1)),i*2.1,.54)
  return piece
 
-func _slice_radius(ingredient: String,t: float) -> float:
- if ingredient=="carrot":return maxf(.035,(.445-.29*t)*minf(1.,1.32-t*.45))
+static func _slice_radius(ingredient: String,t: float) -> float:
+ if ingredient=="carrot":return maxf(.035,.47*pow(1.-t,.69)*smoothstep(-.07,.11,t))
  var sphere:=pow(maxf(.001,1.-pow(t*2.-1.,2.)),.48)
+ if ingredient in ["strawberry","starberry"]:sphere*=lerpf(1.11,.65,t)
  return maxf(.037,.48*sphere)
 
-func _cut_skin(ingredient: String,index: int,count: int,flat: float) -> ArrayMesh:
+func _cut_skin(ingredient: String,first_index: int,end_index: int,count: int,flat: float) -> ArrayMesh:
  var skin:=SurfaceTool.new()
  skin.begin(Mesh.PRIMITIVE_TRIANGLES)
  var grooves:=.062 if ingredient in ["pumpkin","moonpumpkin"] else .018
- for band in 4:
+ var length:=float(end_index-first_index)*SLICE_WIDTH
+ var bands: int=(end_index-first_index)*6
+ for band in bands:
+  var lo:=float(band)/bands
+  var high:=float(band+1)/bands
   for sector in 20:
    var first:=TAU*float(sector)/20.
    var last:=TAU*float(sector+1)/20.
-   var lo:=float(band)/4.
-   var high:=float(band+1)/4.
    for uv in [Vector2(lo,first),Vector2(high,last),Vector2(high,first),Vector2(lo,first),Vector2(lo,last),Vector2(high,last)]:
-    var radius: float=_slice_radius(ingredient,(index+uv.x)/count)*(1.-grooves*cos(uv.y*7.))
-    skin.add_vertex(Vector3((uv.x-.5)*.333,radius*cos(uv.y)*flat,radius*sin(uv.y)))
+    var phase:=lerpf(first_index,end_index,uv.x)/count
+    var radius: float=_slice_radius(ingredient,phase)*(1.-grooves*cos(uv.y*7.))
+    skin.add_vertex(Vector3((uv.x-.5)*length,radius*cos(uv.y)*flat,radius*sin(uv.y)))
  skin.generate_normals()
+ skin.index()
  return skin.commit()
 
 func garnish(item: String,index: int) -> Node3D:
@@ -272,7 +290,17 @@ func garnish(item: String,index: int) -> Node3D:
  elif item in ["honey","milk","milk_tea_tree"]:
   orb(node,Vector3(0,.052,0),Vector3(.248,.064,.213),Color("e9aa49") if item=="honey" else Color("fff2d7"),.24)
   orb(node,Vector3(-.074,.103,-.03),Vector3(.058,.016,.034),Color("fff7ce"),.33)
- elif item in ["wheat","bread_tree","corn"]:
+ elif item=="berry_puree":
+  for i in 3:
+   var angle:=i*TAU/3.
+   orb(node,Vector3(cos(angle)*.084,.085,sin(angle)*.078),Vector3(.166,.075,.161),Color("af4864").lightened(i*.05),.33)
+  orb(node,Vector3(-.067,.148,.011),Vector3(.077,.016,.042),Color("e59b99"),.28)
+ elif item=="corn_cake":
+  var cake:=cylinder(node,Vector3(0,.061,0),.285,.30,.112,Color("bb7837"),.63)
+  cake.scale.z=.86
+  cylinder(node,Vector3(0,.122,0),.263,.27,.015,Color("edb85e"),.56).scale.z=.86
+  for i in 4:orb(node,Vector3(-.15+.098*i,.131,.06*cos(i*1.8)),Vector3(.039,.019,.029),Color("f1d17b"))
+ elif item in ["wheat","bread_tree","corn","flour"]:
   var slice:=cylinder(node,Vector3(0,.106,0),.27,.29,.17,BAKED,.61)
   slice.scale.z=.69
   cylinder(node,Vector3(0,.198,0),.22,.23,.019,AMBER,.60).scale.z=.69
@@ -296,3 +324,13 @@ func season_jar(at: Vector3,tint: Color) -> Node3D:
  for i in 3:
   orb(jar,Vector3(-.063+.063*i,.61,.005),Vector3(.017,.006,.017),Color("403e31"))
  return jar
+
+func oil_bottle(at: Vector3) -> Node3D:
+ var bottle:=holder(at)
+ cylinder(bottle,Vector3.UP*.175,.197,.222,.35,Color("c78935"),.28)
+ cylinder(bottle,Vector3.UP*.408,.070,.195,.12,Color("db9c46"),.29)
+ cylinder(bottle,Vector3.UP*.516,.068,.070,.117,Color("8d9857"),.43)
+ cylinder(bottle,Vector3.UP*.592,.074,.074,.052,Color("85704a"),.56)
+ var label:=box(bottle,Vector3(0,.206,.197),Vector3(.235,.142,.016),Color("eee0ac"),.71)
+ label.rotation.x=-.08
+ return bottle

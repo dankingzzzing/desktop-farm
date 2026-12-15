@@ -6,12 +6,22 @@ const HOUSE_SCALE := 1.05
 const MILL := Vector2(-25.5,-17.4)
 const WAREHOUSE := Vector2(12.0,-10.25)
 const PICKUP := Vector2(2.6,9.55)
-const FORGE_CENTER := Vector2(12.25,13.16)
-const FORGE_PAD := Vector2(2.20,2.40)
+const FORGE_CENTER := Vector2(12.25,14.45)
+const FORGE_DECK := Rect2(-3.30,-1.94,6.60,5.42)
+const FORGE_RAMP_HALF := 1.40
+const FORGE_RAMP_END := 4.28
+# The workshop faces west. Local +z runs toward the garden path.
+const FORGE_FLOOR_BOUNDS := Rect2(FORGE_CENTER.x-FORGE_RAMP_END,FORGE_CENTER.y+FORGE_DECK.position.x,
+ FORGE_RAMP_END-FORGE_DECK.position.y,FORGE_DECK.size.x)
+const FORGE_PAD_CENTER := FORGE_CENTER-Vector2(FORGE_DECK.position.y+FORGE_DECK.size.y*.5,0.)
+const FORGE_PAD := Vector2(FORGE_DECK.size.y,FORGE_DECK.size.x)*.5+Vector2(.20,.16)
+const FORGE_APRON_CENTER := FORGE_CENTER-Vector2(FORGE_RAMP_END+.15,0.)
+const FORGE_APRON_HALF := Vector2(1.02,1.52)
+const FORGE_PATH_WIDTH := 1.46
 const FORGE_TRAIL := [
- Vector2(7.95,7.96),Vector2(7.97,8.65),Vector2(7.98,9.36),
- Vector2(7.99,10.05),Vector2(8.07,10.75),Vector2(8.22,11.45),
- Vector2(8.51,12.10),Vector2(8.96,12.65),Vector2(9.55,13.01),Vector2(10.05,FORGE_CENTER.y)
+ Vector2(7.95,7.75),Vector2(7.70,9.37),Vector2(7.43,11.47),
+ Vector2(7.40,12.67),Vector2(7.53,13.72),Vector2(FORGE_CENTER.x-FORGE_RAMP_END,FORGE_CENTER.y),
+ Vector2(FORGE_CENTER.x-FORGE_DECK.position.y-FORGE_DECK.size.y,FORGE_CENTER.y)
 ]
 const MILL_SCALE := .78
 const VIEW_TARGET := Vector3(.4,2.2,.60)
@@ -170,9 +180,10 @@ static func plot_offset(index: int,point: Vector2) -> Vector2:
  # Matches a 3D Y rotation: the 2D x/z frame has the opposite angular sign.
  return (point*plot_scale(index)).rotated(-plot_yaw(index))
 
-static func road_sections() -> Array:
+static func road_sections(include_forge: bool=true) -> Array:
  var sections := [[MAIN_ROAD,ROAD_WIDTH],[HOUSE_APPROACH,REAR_LANE_WIDTH],[REAR_LANE,REAR_LANE_WIDTH],[CROSS_ROAD,CROSS_ROAD_WIDTH],[GARDEN_ROAD,GARDEN_ROAD_WIDTH]]
  for lane in FARM_LANES:sections.append([lane,FIELD_LANE_WIDTH])
+ if include_forge:sections.append([FORGE_TRAIL,FORGE_PATH_WIDTH])
  return sections
 const ZONES := {
  "rabbits":{"name":"兔子繁育小院","rect":Rect2(9.,-17.2,7.,4.6),"fence_height":.53,"gate_width":1.4,"gate_z":-14.0,"facility_scale":.42,"feed":Vector2(10.,-13.2),"water":Vector2(15.2,-13.2),"spawn":[Vector2(11.,-13.6),Vector2(13.5,-13.7),Vector2(11.5,-14.2),Vector2(14.2,-14.2)]},

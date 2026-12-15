@@ -147,7 +147,7 @@ func _puddles() -> void:
 func _audio() -> void:
 	rain_audio=AudioStreamPlayer.new();rain_audio.name="RainAmbience";rain_audio.stream=load("res://assets/audio/rain_loop.wav")
 	rain_audio.stream.loop_mode=AudioStreamWAV.LOOP_FORWARD;rain_audio.stream.loop_begin=0;rain_audio.stream.loop_end=rain_audio.stream.get_length()*rain_audio.stream.mix_rate
-	rain_audio.volume_db=-80;add_child(rain_audio);rain_audio.play()
+	rain_audio.volume_db=-80;add_child(rain_audio)
 	for i in 4:
 		var player:=AudioStreamPlayer3D.new();player.stream=load("res://assets/audio/wet_step.wav");player.volume_db=-16
 		player.max_distance=34;player.unit_size=8;add_child(player);steps.append(player)
@@ -182,7 +182,10 @@ func tick(delta: float) -> void:
 	var speed_scale:=0.0 if Farm.paused else 1.0
 	rain.speed_scale=speed_scale;splashes.speed_scale=speed_scale
 	ripple_particles.speed_scale=speed_scale;foot_ripples.speed_scale=speed_scale
-	rain_audio.stream_paused=Farm.paused
+	# Start the loop on demand and let the fade finish before releasing its voice.
+	if raining and not Farm.muted and not Farm.paused and not rain_audio.playing:
+		rain_audio.play()
+	if rain_audio.stream_paused!=Farm.paused:rain_audio.stream_paused=Farm.paused
 	for step in steps:
 		step.stream_paused=Farm.paused
 		if Farm.muted:step.stop()
@@ -219,3 +222,4 @@ func tick(delta: float) -> void:
 	pond_reflection.tick(1.0,daylight)
 	var volume:= -80.0 if Farm.muted or not raining else -18.0
 	rain_audio.volume_db=-80.0 if Farm.muted else move_toward(rain_audio.volume_db,volume,delta*34)
+	if rain_audio.playing and volume<=-80. and rain_audio.volume_db<=-80.:rain_audio.stop()

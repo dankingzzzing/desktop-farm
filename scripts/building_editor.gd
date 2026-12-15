@@ -188,7 +188,9 @@ func _make_ghost() -> void:
  game.world.add_child(ghost)
  for member in layout.sites[selected].members:
   if is_instance_valid(member.node) and not member.node.is_queued_for_deletion():_copy_meshes(member.node)
- var source: Rect2=layout.sites[selected].footprint
+ var upgrades: Node3D=game.world.homestead.upgrade_model(selected)
+ if upgrades:_copy_meshes(upgrades)
+ var source: Rect2=layout.sites[selected].foundation_rect
  for row in Farm.progress_data.get("decor",[]):
   var point:=Vector2(row.x,row.z)
   if layout.footprint(selected).has_point(point) and game.decorating.nodes.has(int(row.id)):
@@ -308,7 +310,7 @@ func press(screen: Vector2) -> void:
  if not _grab.is_finite():return
  var on_preview:=false
  if ghost:
-  var source: Rect2=layout.sites[selected].footprint
+  var source: Rect2=layout.sites[selected].foundation_rect
   on_preview=Rect2(source.position+candidate,source.size).has_point(_grab)
  if not on_preview:_select(_pick(screen))
  if selected.is_empty():return

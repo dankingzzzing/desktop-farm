@@ -66,7 +66,10 @@ func _field_corner() -> void:
  _furniture("farm_tools",Vector2(9.64,7.08),.72,-.6,Vector2(.23,.17))
  for i in 12:
   var p:=Layout.plot_center(i)+Vector2(-.70,.73 if i<9 else .40)
-  _place("crop_sign",p,.74,-.10+(i%3)*.08)
+  var sign:=_place("crop_sign",p,.74,-.10+(i%3)*.08)
+  if sign:
+   sign.set_meta("batchable",false)
+   world.homestead.plot_signs[i]=sign
 
 func _forest_layers() -> void:
  # Large rear crowns overlap, with mid-height saplings on the forest's inward edge.

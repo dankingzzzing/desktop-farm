@@ -52,7 +52,8 @@ static func set_moon_phase(draft: Dictionary,phase: int) -> String:
    draft.inventory[key]=int(draft.inventory.get(key,0))+int(cargo.cargo[key])
   draft.delivery={}
  if phase==Moon.Stage.SHIPPING:
-  draft.delivery={"moon_order_id":Moon.DELIVERY_ID,"value":Moon.REWARD,"seconds":Moon.DELIVERY_SECONDS,"cargo":{Moon.RECIPE:1},"quote_day":draft.day}
+  var duration:=preload("res://scripts/pickup_service.gd").travel_seconds(draft.progress_data.get("pickup",{}))
+  draft.delivery={"moon_order_id":Moon.DELIVERY_ID,"value":Moon.REWARD,"seconds":duration,"duration":duration,"cargo":{Moon.RECIPE:1},"quote_day":draft.day}
  if phase==Moon.Stage.LETTER:story["supplies_claimed"]=false
  if phase<Moon.Stage.STUDY or (phase==Moon.Stage.STUDY and previous>phase):story["sample_step"]=0
  elif phase>Moon.Stage.STUDY:story["sample_step"]=Moon.SAMPLE_ACTIONS.size()
