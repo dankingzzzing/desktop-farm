@@ -128,10 +128,10 @@ const FIELD_LAND := Rect2(16.5,-3.610582,17.80,11.233319)
 const FIELD_SECTIONS := [
  {"name":"菜园北区"},
  {"name":"菜园南区"},
- {"name":"扩建田","gate":"field_extension","rect":Rect2(17.78,-3.36,7.45,4.75),"gate_z":-.94,"sign":Vector2(17.52,-1.91)},
- {"name":"育种试验田","gate":"field_breeding","rect":Rect2(17.78,2.57,7.45,4.90),"gate_z":4.98,"sign":Vector2(17.52,4.00)},
- {"name":"露水田","gate":"field_dew","rect":Rect2(26.50,-3.36,7.45,4.75),"gate_z":-.94,"sign":Vector2(26.24,-1.91),"affinity":"water"},
- {"name":"向阳田","gate":"field_sun","rect":Rect2(26.50,2.57,7.45,4.90),"gate_z":4.98,"sign":Vector2(26.24,4.00),"affinity":"fire"}
+ {"name":"扩建田","gate":"field_extension","rect":Rect2(17.78,-3.36,7.45,4.75),"gate_z":-.94,"fixture":Vector2(17.52,-1.91)},
+ {"name":"育种试验田","gate":"field_breeding","rect":Rect2(17.78,2.57,7.45,4.90),"gate_z":4.98,"fixture":Vector2(17.52,4.00)},
+ {"name":"露水田","gate":"field_dew","rect":Rect2(26.50,-3.36,7.45,4.75),"gate_z":-.94,"fixture":Vector2(26.24,-1.91),"affinity":"water"},
+ {"name":"向阳田","gate":"field_sun","rect":Rect2(26.50,2.57,7.45,4.90),"gate_z":4.98,"fixture":Vector2(26.24,4.00),"affinity":"fire"}
 ]
 const MAX_PLOTS := 36
 const FIELD_PATHS := [
@@ -202,7 +202,7 @@ const CLEARANCE := {"cow":1.34,"sheep":.91,"milk_goat":.84,"pig":.86,"alpaca":.9
 static func zone_for(type: String) -> String:return type if OUTPOSTS.has(type) else TYPE_ZONE.get(type,"companions")
 static func zone_data(zone: String) -> Dictionary:return OUTPOSTS.get(zone,ZONES.get(zone,{}))
 
-static func outpost_sign(id: String) -> Vector2:
+static func outpost_service(id: String) -> Vector2:
  var spec: Dictionary=OUTPOSTS[id]
  var rect: Rect2=spec.rect
  return Vector2(rect.position.x-.28,float(spec.gate_z)-1.20)

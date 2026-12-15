@@ -6,6 +6,9 @@ const LENGTH:=5.95
 const DECK_HALF:=.94
 const FLOOR_TOP:=.149
 const FLOOR_SCALE:=.964
+const OAK:=Color("76543c")
+const IRON:=Color("455954")
+const HEMP:=Color("e3c591")
 
 var world: Node3D
 var boat: Node3D
@@ -87,7 +90,10 @@ func _height(z: float) -> float:
 
 func deck_height(point: Vector2) -> float:
  var at:=to_local(Vector3(point.x,0.,point.y))
- if absf(at.x)>DECK_HALF+.07 or at.z<-.12 or at.z>LENGTH:return -INF
+ # Float32 round trips at this shore can put the last board 3 microns
+ # past LENGTH. Keep exact edge contacts on the timber, not the lake bed.
+ const EDGE_EPS:=.00001
+ if absf(at.x)>DECK_HALF+.07+EDGE_EPS or at.z<-.12-EDGE_EPS or at.z>LENGTH+EDGE_EPS:return -INF
  return _height(at.z)
 
 func board_point() -> Vector3:
@@ -95,28 +101,146 @@ func board_point() -> Vector3:
  point.y=pier_level
  return point
 
+# One chamfered plank shared by both grades. UV runs across the board so
+# surface_detail's long timber fibres follow the cut, not the world's axes.
+func _pier_board() -> ArrayMesh:
+ var half:=LENGTH/52.-.005
+ var profile:=PackedVector2Array([
+  Vector2(-half,-.10),Vector2(half,-.10),Vector2(half,-.013),
+  Vector2(half-.012,0.),Vector2(-half+.012,0.),Vector2(-half,-.013)
+ ])
+ var tool:=SurfaceTool.new()
+ tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+ tool.set_smooth_group(-1)
+ for i in profile.size():
+  var j:=(i+1)%profile.size()
+  for vertex: Vector2i in [Vector2i(i,-1),Vector2i(j,-1),Vector2i(j,1),Vector2i(i,-1),Vector2i(j,1),Vector2i(i,1)]:
+   var uv:=profile[vertex.x]
+   tool.set_uv(Vector2(uv.x+uv.y,vertex.y*DECK_HALF))
+   tool.add_vertex(Vector3(vertex.y*DECK_HALF,uv.y,uv.x))
+ for side in [-1,1]:
+  for i in range(1,profile.size()-1):
+   for index in ([0,i,i+1] if side>0 else [0,i+1,i]):
+    var uv:=profile[index]
+    tool.set_uv(uv)
+    tool.add_vertex(Vector3(side*DECK_HALF,uv.y,uv.x))
+ tool.generate_normals()
+ tool.index()
+ return tool.commit()
+
 func _build_pier() -> void:
  var craft:=Craft.new()
+ var board:=_pier_board()
+ var peg:=CylinderMesh.new()
+ peg.bottom_radius=.015;peg.top_radius=.013;peg.height=.012
+ peg.rings=0;peg.radial_segments=6;peg.cap_bottom=false
+ var tones:=[Color("af8658"),Color("bd9864"),Color("b59060")]
+ var materials:={}
+ for i in tones.size():
+  var wood:=ShaderMaterial.new()
+  wood.shader=preload("res://shaders/surface_detail.gdshader")
+  wood.set_shader_parameter("base_color",tones[i])
+  wood.set_shader_parameter("surface_kind",1)
+  wood.set_shader_parameter("has_painted_uv",true)
+  materials["DockPlanks%d"%i]=wood
  for i in 26:
   var z: float=(i+.5)*LENGTH/26.
-  var board_mesh:=BoxMesh.new()
-  board_mesh.size=Vector3(2.*DECK_HALF,.10,LENGTH/26.-.012)
-  var slope:=atan2(_height(z-.1)-_height(z+.1),.20)
-  craft.add(board_mesh,Transform3D(Basis(Vector3.RIGHT,slope),Vector3(0.,_height(z)-.052,z)),"DockPlanks%d"%(i%3),[Color("af8a58"),Color("bd9864"),Color("b99261")][i%3])
- for x in [-.80,.80]:
-  for z in [.85,2.75,4.65,5.77]:
-   var ground:=global_transform*Vector3(x,0.,z)
-   var bottom: float=world.height_at(ground.x,ground.z)-.15
-   var top:=_height(z)+(.43 if z<4. else .24)
-   craft.rod(Vector3(x,bottom,z),Vector3(x,top,z),.088,"OakPiles",Color("745a3e"))
-   craft.rod(Vector3(x,top-.20,z),Vector3(x,top-.12,z),.096,"Rope",Color("b6a77c"))
-  var a:=Vector3(x,_height(.80)+.30,.80)
-  var b:=Vector3(x,_height(2.75)+.30,2.75)
-  craft.rod(a,b,.038,"HandRails",Color("b49163"))
-  craft.rod(b,Vector3(x,_height(3.76)+.30,3.76),.038,"HandRails",Color("b49163"))
- for x in [-.67,.67]:
-  craft.box(Vector3(x,pier_level+.025,5.50),Vector3(.22,.06,.08),"Cleats",Color("515849"))
- craft.mount(self)
+  var pitch:=atan2(_height(z-.1)-_height(z+.1),.20)
+  var frame:=Transform3D(Basis(Vector3.RIGHT,pitch),Vector3(0.,_height(z)-.002,z))
+  var tone:=roundi(1.+sin(1.93*i+.40))
+  craft.add(board,frame,"DockPlanks%d"%tone,tones[tone])
+  for side in [-1.,1.]:
+   craft.add(peg,frame.translated_local(Vector3(side*.726,-.003,0.)),"OakPiles",OAK)
+ # Joists sit under both runs of pegs. Tie beams carry the outboard posts,
+ # not the walk surface; keep the entire boarding side open past the last rope.
+ for side in [-1.,1.]:
+  var x: float=side*.726
+  for span in [Vector2(0.,3.65),Vector2(3.65,LENGTH)]:
+   var a:=Vector3(x,_height(span.x)-.144,span.x)
+   var b:=Vector3(x,_height(span.y)-.144,span.y)
+   var beam:=BoxMesh.new()
+   beam.size=Vector3(.109,.10,a.distance_to(b))
+   craft.add(beam,Transform3D(Basis(Quaternion(Vector3.BACK,a.direction_to(b))),(a+b)*.5),"OakPiles",OAK)
+  var previous:=Vector3.ZERO
+  for z in [2.93,3.79,5.75]:
+   if side==berth_side and z>4.:continue
+   var base:=Vector3(side*1.14,_height(z),z)
+   var lamp: bool=side!=berth_side and z<3.
+   _pier_post(craft,base,lamp)
+   if previous!=Vector3.ZERO:_hand_line(craft,previous,base)
+   previous=base
+  _mooring(craft,side)
+ for z in [.76,2.93,3.79,5.75]:
+  var cut: bool=z>4.
+  var reach:=.91 if z<1. else 1.20
+  var shift:=-berth_side*.145 if cut else 0.
+  craft.box(Vector3(shift,_height(z)-.183,z),Vector3(2.*reach-2.*absf(shift),.103,.118),"OakPiles",OAK)
+  if z<1. or cut:
+   for side in [-1.,1.]:
+    if cut and side!=berth_side:continue
+    var foot:=Vector3(side*.78,_height(z)-.20,z)
+    var point:=global_transform*foot
+    craft.rod(Vector3(foot.x,world.height_at(point.x,point.z)-.15,z),foot,.072,"OakPiles",OAK)
+ craft.mount(self,materials)
+
+func _pier_post(craft: Craft,base: Vector3,lamp: bool) -> void:
+ var ground:=global_transform*base
+ var foot:=Vector3(base.x,world.height_at(ground.x,ground.z)-.15,base.z)
+ var cap:=base+Vector3.UP*(.665 if lamp else .463)
+ craft.rod(foot,cap,.096,"OakPiles",OAK,.084,10)
+ craft.rod(cap-Vector3.UP*.032,cap+Vector3.UP*.005,.096,"DockPlanks1",Color("bd9864"),.082,10)
+ craft.rod(base+Vector3.UP*.041,base+Vector3.UP*.092,.095,"Cleats",IRON,.095,10)
+ for y in [.322,.356,.390]:
+  _hoop(craft,base+Vector3.UP*y,.092,.017)
+ if not lamp:return
+ # This is the farm's normal lantern: shared day/night glass, no new lights.
+ var at:=global_transform*(cap+Vector3.UP*.004)
+ world.model("night_lantern",at,.88,rotation.y)
+ var centre:=base+Vector3(signf(base.x)*.095,.306,-.156)
+ var peg:=base+Vector3.UP*.497
+ craft.rod(peg,centre+Vector3(0.,.19,-.064),.019,"Cleats",IRON)
+ var buoy:=TorusMesh.new()
+ buoy.inner_radius=.114;buoy.outer_radius=.204
+ buoy.rings=32;buoy.ring_segments=8
+ craft.add(buoy,Transform3D(Basis(Vector3.RIGHT,PI*.5),centre),"LifeBuoy",Color("dc5939"))
+ for i in 4:
+  var direction:=Vector3.RIGHT.rotated(Vector3.BACK,PI*.25+i*PI*.5)
+  var stripe:=centre+direction*.157
+  var tangent:=direction.cross(Vector3.BACK)*.032
+  craft.rod(stripe-tangent,stripe+tangent,.049,"Hemp",HEMP,.049,10)
+
+func _hand_line(craft: Craft,a: Vector3,b: Vector3) -> void:
+ var rope:=CylinderMesh.new()
+ rope.rings=0;rope.radial_segments=6
+ rope.bottom_radius=.024;rope.top_radius=.024
+ rope.cap_top=false;rope.cap_bottom=false
+ var previous:=a+Vector3.UP*.356
+ var drop:=a.distance_to(b)*.084
+ for i in range(1,9):
+  var t:=float(i)/8.
+  var point:=a.lerp(b,t)+Vector3.UP*(.356-4.*drop*t*(1.-t))
+  rope.height=previous.distance_to(point)+.005
+  var axis:=Basis(Quaternion(Vector3.UP,previous.direction_to(point)))
+  craft.add(rope,Transform3D(axis,(previous+point)*.5),"Hemp",HEMP)
+  previous=point
+
+func _hoop(craft: Craft,centre: Vector3,radius: float,cord: float) -> void:
+ var hoop:=TorusMesh.new()
+ hoop.inner_radius=radius-cord;hoop.outer_radius=radius+cord
+ hoop.rings=14;hoop.ring_segments=5
+ craft.add(hoop,Transform3D(Basis.IDENTITY,centre),"Hemp",HEMP)
+
+func _mooring(craft: Craft,side: float) -> void:
+ var base:=Vector3(side*.743,pier_level,5.49)
+ craft.box(base+Vector3.UP*.009,Vector3(.142,.024,.088),"Cleats",IRON)
+ for end: float in [-1.,1.]:
+  var post:=base+Vector3.RIGHT*end*.038
+  craft.rod(post,post+Vector3.UP*.063,.018,"Cleats",IRON)
+  craft.rod(base+Vector3.UP*.058,base+Vector3(end*.116,.073,0.),.022,"Cleats",IRON,.013)
+ if side==berth_side:return
+ var coil:=base+Vector3(0.,.012,-.26)
+ for i in 3:_hoop(craft,coil,.065+.027*i,.014)
+ craft.rod(coil+Vector3(.109,.002,.043),base+Vector3(.04,.035,0.),.014,"Hemp",HEMP)
 
 func _build_boat() -> void:
  boat=Node3D.new()

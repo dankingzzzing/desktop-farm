@@ -48,16 +48,13 @@ func _gates() -> void:
  for gate in world.gates.entries:
   if not field.can_reach(gate.centre,1.50):continue
   var item:={"kind":"gate","id":gate.zone,"gate":gate,"point":gate.centre,"label":world.gates.action_text(gate),"reach":1.50}
-  # Open gates can be closed by looking at either swung leaf. Don't let
-  # an empty doorway, or an invisible box in its centre, eat a crop click.
-  var length: float=gate.width/gate.hinges.size()
+  # Read the same sloped moving leaf as pointer picking. An open passage is
+  # not a target, and the visible lower edge of the rabbit gate still is.
   for hinge in gate.hinges:
-   var local: Transform3D=hinge.global_transform.affine_inverse()
-   var bounds:=AABB(Vector3(-.025,-.03,-.068),Vector3(length+.05,gate.height+.055,.136))
-   var hit: Variant=bounds.intersects_ray(local*_eye,local.basis*_ray)
+   var hit: Variant=world.gates.leaf_hit(gate,hinge,_eye,_ray)
    if hit==null:continue
    var leaf: Dictionary=item.duplicate()
-   leaf["point"]=hinge.global_transform*hit
+   leaf["point"]=hit
    _offer(leaf,_eye.distance_to(leaf.point))
 
 func _animals() -> void:
@@ -132,14 +129,14 @@ func _work() -> void:
   var n: int=Farm.apiary.state(Farm,id).get("ready",0)
   _hit({"kind":"hive","id":id,"point":front+Vector3.UP*.51,
    "label":"收取蜂蜜 ×%d"%n if n>0 else "查看蜂箱"},Vector3(.36,.50,.38))
- for section in world.garden.field_signs:
-  var point: Vector3=world.garden.field_signs[section].global_position
+ for section in world.garden.field_fixtures:
+  var point: Vector3=world.garden.field_fixtures[section].global_position
   if field.can_reach(point,1.55):
-   _hit({"kind":"field_sign","id":section,"point":point,"label":"查看"+str(Layout.FIELD_SECTIONS[section].name)},Vector3(.4,.43,.3),Vector3.DOWN*.27)
+   _hit({"kind":"field_sign","id":section,"point":point,"label":"查看"+str(Layout.FIELD_SECTIONS[section].name)},world.garden.Props.FIELD_HALF)
  for id in Layout.OUTPOSTS:
-  var point: Vector3=world.outpost_view.sign_position(id)
+  var point: Vector3=world.outpost_view.service_position(id)
   if field.can_reach(point,1.74):
-   _hit({"kind":"outpost_sign","id":id,"point":point,"label":"查看"+str(Layout.OUTPOSTS[id].name)},Vector3(.35,.5,.35))
+   _hit({"kind":"outpost_sign","id":id,"point":point,"label":"查看"+str(Layout.OUTPOSTS[id].name)},world.outpost_view.Props.PASTURE_HALF)
  if is_instance_valid(field.mailbox) and field.can_reach(field.mailbox.position,1.64):
   _hit({"kind":"mail","id":"mail","point":field.mailbox.position+Vector3.UP*.84,"label":"打开信箱"},Vector3(.24,.46,.27))
  if field.story_pickup and field.story_pickup.visible and Farm.delivery.is_empty() and field.can_reach(field.story_pickup.position,2.06):

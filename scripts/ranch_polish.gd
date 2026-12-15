@@ -16,7 +16,7 @@ func _place(asset: String,p: Vector2,s: float=1.0,yaw: float=0.0,flatten: float=
  node.scale.y*=flatten;node.set_meta("batchable",true)
  counts[asset]=int(counts.get(asset,0))+1
  if p.x< -16.5 or p.y< -13.2 or p.x>16.5:background_props.append(node)
- if asset in ["ranch_barrel","firewood_stack","farm_crate","farm_tools","courtyard_paver","hay_bundle","forage_rack","scattered_straw","farm_scarecrow","crop_sign"]:
+ if asset in ["ranch_barrel","firewood_stack","farm_crate","farm_tools","courtyard_paver","hay_bundle","forage_rack","scattered_straw","farm_scarecrow"]:
   world.buildings.track(world.buildings.authored_site_at(p),node)
  return node
 
@@ -64,12 +64,7 @@ func _field_corner() -> void:
  _furniture("farm_scarecrow",Vector2(15.76,6.67),.85,-.3,Vector2(.4,.25))
  _furniture("ranch_barrel",Vector2(9.12,6.95),.61,0,Vector2(.19,.19))
  _furniture("farm_tools",Vector2(9.64,7.08),.72,-.6,Vector2(.23,.17))
- for i in 12:
-  var p:=Layout.plot_center(i)+Vector2(-.70,.73 if i<9 else .40)
-  var sign:=_place("crop_sign",p,.74,-.10+(i%3)*.08)
-  if sign:
-   sign.set_meta("batchable",false)
-   world.homestead.plot_signs[i]=sign
+ # Leave crop rows open; tools and the scarecrow already identify the garden.
 
 func _forest_layers() -> void:
  # Large rear crowns overlap, with mid-height saplings on the forest's inward edge.

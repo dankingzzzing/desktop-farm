@@ -53,19 +53,79 @@ static func _quad(c: Craft,a: Vector3,b: Vector3,d: Vector3,e: Vector3,tint: Col
 
 static func camp(tent: Node3D) -> void:
  var c:=Craft.new()
- # Fold each flap towards the pole, leaving the bedroll in view.
+ _flysheet(c)
+ _rear_canvas(c)
  for side in [-1.,1.]:
-  var shoulder:=Vector3(side*.34,.84,.901)
-  var hem:=Vector3(side*.70,.061,.958)
-  var peg:=Vector3(side*1.066,.061,.90)
-  _quad(c,shoulder,hem,peg,Vector3(side*1.066,.317,.90),SAGE)
-  c.rod(shoulder,hem,.022,"Binding",VANILLA,-1.,6)
-  c.rod(hem,peg,.016,"Binding",VANILLA,-1.,6)
- c.rod(Vector3(0,1.0,.78),Vector3(0,1.60,.78),.028,"Oak",OAK)
- _quad(c,Vector3(0,1.56,.78),Vector3(.28,1.52,.85),Vector3(.28,1.31,.85),Vector3(0,1.32,.78),BRICK)
- _quad(c,Vector3(.28,1.52,.85),Vector3(.49,1.54,.80),Vector3(.49,1.34,.80),Vector3(.28,1.31,.85),BRICK)
- c.rod(Vector3(0,1.60,.78),Vector3(0,1.67,.78),.047,"Brass",HONEY,.035)
+  # Fabric bunches at the tie, then opens again down to the groundsheet.
+  var top:=Vector3(side*.319,.858,.922)
+  var tie:=Vector3(side*.681,.402,.945)
+  var knee:=Vector3(side*.929,.402,.897)
+  var hem:=Vector3(side*.522,.061,.955)
+  var peg:=Vector3(side*1.067,.061,.896)
+  _quad(c,top,tie,knee,Vector3(side*.597,.648,.899),SAGE)
+  _quad(c,tie,knee,peg,hem,SAGE)
+  _quad(c,knee,peg,Vector3(side*1.07,.30,.896),Vector3(side*1.01,.36,.896),TEAL)
+  c.rod(top,tie,.026,"Binding",VANILLA,-1.,6)
+  c.rod(tie,hem,.026,"Binding",VANILLA,-1.,6)
+  c.rod(hem,peg,.014,"Binding",VANILLA,-1.,6)
+  c.rod(tie+Vector3.BACK*.015,knee+Vector3.BACK*.015,.035,"Leather",BRICK,-1.,6)
+  var button:=tie+Vector3(side*.036,0,.037)
+  c.rod(button,button+Vector3.BACK*.026,.034,"Brass",HONEY,.026)
+ _rucksack(c,Vector3(.331,.054,.583))
  _mount(tent,c,"RolledFlaps")
+
+# Tensioned rain fly. Its ridgeline clears the original roof cap even at
+# the centre of the sag, and the overhang never exceeds the existing pegs.
+static func _flysheet(c: Craft) -> void:
+ for post in [-1.,1.]:
+  c.rod(Vector3(0,1.122,post*.957),Vector3(0,1.225,post*.986),.033,"Oak",OAK)
+  c.rod(Vector3(0,1.201,post*.974),Vector3(0,1.234,post*.979),.041,"Brass",HONEY,.031)
+ for side in [-1.,1.]:
+  var last_ridge:=Vector3.ZERO
+  var last_seam:=Vector3.ZERO
+  var last_edge:=Vector3.ZERO
+  for i in 7:
+   var t:=i/3.-1.
+   var ridge:=Vector3(0,1.225-.014*(1.-t*t),t*.993)
+   var seam:=ridge+Vector3(side*.527,-.399,0)
+   var edge:=seam+Vector3(side*.077,-.069-.028*(i%2),0)
+   if i>0:
+    _quad(c,last_ridge,ridge,seam,last_seam,TEAL)
+    _quad(c,last_seam,seam,edge,last_edge,SAGE)
+    c.rod(last_seam,seam,.011,"Binding",VANILLA,-1.,5)
+   if i==0 or i==6:
+    c.rod(ridge,seam,.016,"Binding",VANILLA,-1.,6)
+    c.rod(edge,Vector3(side*1.067,.30,t*.88),.012,"Lash",Color("eed2a3"),-1.,5)
+   last_ridge=ridge
+   last_seam=seam
+   last_edge=edge
+
+static func _rear_canvas(c: Craft) -> void:
+ # A genuine opening either side of the centre pole, not a painted window.
+ var z:=-.887
+ c.box(Vector3(0,.196,z),Vector3(2.132,.293,.019),"Canvas",SAGE)
+ for side in [-1.,1.]:
+  var a:=Vector3(side*.39,.339,z)
+  var b:=Vector3(side*.39,.658,z)
+  _quad(c,a,b,Vector3(side*.594,.658,z),Vector3(side*1.041,.339,z),SAGE)
+  _quad(c,Vector3(0,.655,z),Vector3(0,1.079,z),Vector3(side*.045,1.066,z),Vector3(side*.601,.655,z),SAGE)
+  c.rod(a,b,.016,"Binding",VANILLA,-1.,6)
+  c.rod(Vector3(side*.258,.653,z-.023),Vector3(side*.317,.653,z-.023),.073,"Leather",BRICK,-1.,8)
+ c.rod(Vector3(-.401,.338,z),Vector3(.401,.338,z),.014,"Binding",VANILLA,-1.,6)
+ c.rod(Vector3(-.43,.653,z-.023),Vector3(.43,.653,z-.023),.067,"Roll",TEAL,-1.,10)
+
+static func _rucksack(c: Craft,p: Vector3) -> void:
+ # Packed beside the existing bedroll, inside the original blocked floor.
+ c.box(p+Vector3.UP*.17,Vector3(.30,.34,.20),"Twill",Color("a4472f"))
+ c.rod(p+Vector3(-.15,.339,0),p+Vector3(.15,.339,0),.103,"Leather",BRICK,-1.,10)
+ c.box(p+Vector3(0,.298,.108),Vector3(.307,.132,.03),"Leather",BRICK)
+ c.box(p+Vector3(0,.112,.119),Vector3(.242,.141,.065),"Pocket",Color("cb693e"))
+ for side in [-1.,1.]:
+  var x: float=side*.091
+  c.box(p+Vector3(x,.26,.131),Vector3(.034,.151,.023),"Oak",OAK)
+  c.box(p+Vector3(x,.221,.147),Vector3(.049,.035,.018),"Brass",HONEY)
+  c.rod(p+Vector3(side*.073,.419,0),p+Vector3(side*.064,.476,0),.014,"Oak",OAK,-1.,6)
+ c.rod(p+Vector3(-.071,.473,0),p+Vector3(.071,.473,0),.015,"Oak",OAK,-1.,6)
 
 static func cottage(anchor: Node3D,sunroom: bool,windows: ShaderMaterial) -> void:
  anchor.scale=Vector3.ONE*Layout.HOUSE_SCALE
@@ -151,16 +211,39 @@ static func warehouse(anchor: Node3D,station: bool) -> void:
   c.rod(p+Vector3(0,.541,-1.118),p+Vector3(0,.541,1.118),.065,"Braid",HONEY)
  _mount(anchor,c,"FreightPennants")
 
-# A simple hen relief reads above the opening without changing the entrance.
-static func hen_sign(anchor: Node3D) -> void:
+# The poultry shell already contains five vertical studs. Seat the blades
+# on them, above the optional scalloped awning and clear of the upgrade vent.
+static func coop_joinery(anchor: Node3D) -> void:
  var c:=Craft.new()
- var p:=Vector3(0,1.817,2.858)
- c.rod(p-Vector3.BACK*.199,p,.256,"Seal",OAK,.256,14)
- c.rod(p,p+Vector3.BACK*.026,.222,"EggSeal",TEAL,.222,14)
- c.egg(p+Vector3(-.035,-.043,.044),Vector3(.261,.197,.069),"Feather",VANILLA,Basis.IDENTITY,8)
- c.egg(p+Vector3(.069,.047,.045),Vector3(.150,.169,.071),"Feather",VANILLA,Basis.IDENTITY,8)
- c.rod(p+Vector3(-.104,-.045,.048),p+Vector3(-.166,.044,.050),.047,"Feather",VANILLA,.022,5)
- c.rod(p+Vector3(.10,.043,.060),p+Vector3(.189,.023,.06),.046,"Beak",HONEY,.006,5)
- c.rod(p+Vector3(.075,.058,.071),p+Vector3(.075,.058,.094),.019,"Eye",SHADE,-1.,6)
- c.egg(p+Vector3(.047,.125,.047),Vector3(.12,.074,.073),"Comb",BRICK,Basis.IDENTITY,6)
- _mount(anchor,c,"HenMedallion")
+ for i in 4:
+  var blade:=BoxMesh.new()
+  blade.size=Vector3(2.10-.582*i,.054,.117)
+  c.add(blade,Transform3D(Basis(Vector3.RIGHT,.42),Vector3(0,1.718+.088*i,2.704)),"Louvers",TEAL)
+ c.box(Vector3(0,1.863,2.774),Vector3(.088,.493,.085),"Batten",VANILLA)
+ c.box(Vector3(0,1.664,2.714),Vector3(2.68,.065,.194),"Sill",SAGE)
+ for side in [-1.,1.]:
+  var strut:=BoxMesh.new()
+  strut.size=Vector3(.728,.054,.055)
+  c.add(strut,Transform3D(Basis(Vector3.BACK,side*.427),Vector3(side*.364,1.810,2.784)),"Batten",VANILLA)
+  _folded_shutter(c,side)
+ c.rod(Vector3(0,1.708,2.792),Vector3(0,1.708,2.855),.057,"Brass",HONEY,.042)
+ _mount(anchor,c,"CoopShutters")
+
+# Folded outwards against the wall: neither the ramp nor the inner doorway
+# loses any of its original width, including with the optional planter boxes.
+static func _folded_shutter(c: Craft,side: float) -> void:
+ var p:=Vector3(side*1.312,.89,2.64)
+ for plank in [-1,0,1]:
+  var middle: bool=plank==0
+  c.box(p+Vector3(plank*.161,0,0),Vector3(.154,.924,.062),"Heartwood" if middle else "Slats",TEAL.lightened(.078) if middle else TEAL)
+ var brace:=BoxMesh.new()
+ brace.size=Vector3(.070,.727,.031)
+ c.add(brace,Transform3D(Basis(Vector3.BACK,-side*.487),p+Vector3.BACK*.043),"Sill",SAGE)
+ for edge in [-1.,1.]:
+  var rail:=p+Vector3(0,edge*.33,.053)
+  c.box(rail,Vector3(.491,.075,.046),"Sill",SAGE)
+  c.box(rail+Vector3(-side*.23,0,.023),Vector3(.14,.053,.034),"Hinge",SHADE)
+  c.rod(rail+Vector3(-side*.286,-.056,.025),rail+Vector3(-side*.286,.056,.025),.025,"Hinge",SHADE,-1.,6)
+  for peg in [-.186,.183]:
+   var start:=rail+Vector3(side*peg,0,.018)
+   c.rod(start,start+Vector3.BACK*.032,.021,"Brass",HONEY,.017,6)

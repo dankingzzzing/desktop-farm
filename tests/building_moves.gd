@@ -133,7 +133,7 @@ func run() -> void:
  var goat_goal: Vector3=goat._goal
  var trough: Dictionary=game.world.facility_footprints(OUTPOST)[0]
  var trough_at: Vector2=trough.position
- var sign_at: Vector3=game.world.outpost_view.sign_position(OUTPOST)
+ var sign_at: Vector3=game.world.outpost_view.service_position(OUTPOST)
  var outpost_center: Vector2=layout.footprint(OUTPOST).get_center()
  game._camera_target=game.world.walk_position(outpost_center)
  game._camera_size=21.
@@ -160,7 +160,7 @@ func run() -> void:
  var outpost_shift: Vector3=layout.displacement(OUTPOST)
  check(is_equal_approx(outpost_shift.x,.5) and goat.position.is_equal_approx(goat_at+outpost_shift) and goat._goal.is_equal_approx(goat_goal+outpost_shift),"release moves the outpost, goat and its current goal")
  check(goat.pasture==game.world.animal_bounds(OUTPOST,goat.radius) and trough.position.is_equal_approx(trough_at+Vector2(outpost_shift.x,outpost_shift.z)),"the goat's enclosure and trough follow the pasture")
- check(game.world.outpost_view.sign_position(OUTPOST).is_equal_approx(sign_at+outpost_shift) and farm.outposts.habitat(goat.data)==OUTPOST,"the developed site keeps its sign, unlock and assigned animal")
+ check(game.world.outpost_view.service_position(OUTPOST).is_equal_approx(sign_at+outpost_shift) and farm.outposts.habitat(goat.data)==OUTPOST,"the developed site keeps its care chest, unlock and assigned animal")
  var new_trough_position: Vector3=trough.node.global_position
  check(game.world.care_at(new_trough_position)=="feed","the relocated trough is interactable")
 

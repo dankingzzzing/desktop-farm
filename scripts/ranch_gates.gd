@@ -5,6 +5,7 @@ signal field_requested(section: int)
 const Layout = preload("res://scripts/ranch_layout.gd")
 var world: Node3D
 var entries: Array[Dictionary] = []
+var _joinery:=preload("res://scripts/gate_joinery.gd").new()
 var _post_mesh: Mesh
 var _rail_mesh: Mesh
 
@@ -42,49 +43,19 @@ func _gate(zone: String,point: Vector2,width: float,height: float,inward: float,
   var length:=width/float(leaves)
   var end_z:=p.y+length*(1. if i==0 else -1.)
   var slope: float=(world.height_at(p.x,end_z)-world.height_at(p.x,p.y))/length
-  _build_leaf(zone,hinge,length,height,slope)
+  var leaf:=_joinery.mount(zone,hinge,length,height,slope,leaves>1)
   var offset := inward*PI*.48*(1.0 if i==0 else -1.0)
-  hinge.rotation.y = angle+offset*entry["open"]
+  if zone=="rabbits":
+   # Closed across the hill, open along the crest. The axis stays fixed.
+   var tip:=p+Vector2(cos(angle+offset),-sin(angle+offset))*length
+   var opened: float=(world.height_at(tip.x,tip.y)-world.height_at(p.x,p.y))/length
+   entry["hill"]={"leaf":leaf,"closed":slope,"opened":opened}
   world.buildings.track(id,hinge)
   entry["hinges"].append(hinge)
   entry["angles"].append(angle)
   entry["offsets"].append(offset)
+ _pose(entry)
  entries.append(entry)
-
-func _build_leaf(zone: String,hinge: Node3D,length: float,height: float,slope: float) -> void:
- var craft=preload("res://scripts/mesh_craft.gd").new()
- var timber:=Color("ac8b60")
- var dark:=Color("514f40")
- var top:=height-.049
- var start:=.050
- var finish:=length-.012
- if zone=="farm" or zone=="cattle" or zone.begins_with("field_"):top=height*(.78 if zone=="cattle" else .79)
- for x in [start+.016,finish-.024]:
-  craft.box(Vector3(x,top*.51+x*slope,0.),Vector3(.042,top,.065),"GateStiles",timber)
- var y_low:=height*(.36 if zone=="cattle" else .21 if zone in ["rabbits","poultry"] else .39)
- for y in [y_low,top]:
-  craft.rod(Vector3(start,y+start*slope,0.),Vector3(finish,y+finish*slope,0.),.027,"GateRails",timber,.027,8)
- if zone in ["rabbits","poultry"]:
-  for y in range(1,4):
-   var h:=lerpf(y_low,top,float(y)/4.)
-   craft.rod(Vector3(start,h+start*slope,0.),Vector3(finish,h+finish*slope,0.),.006,"WireGrid",dark)
-  for i in range(1,ceili(length/.105)):
-   var x:=lerpf(start,finish,float(i)/ceili(length/.105))
-   craft.rod(Vector3(x,y_low+x*slope,0),Vector3(x,top+x*slope,0),.006,"WireGrid",dark)
- elif zone in ["sheep","pigs"]:
-  var spacing:=.116 if zone=="sheep" else .12
-  var count:=ceili((finish-start)/spacing)
-  var pitch:=(finish-start)/count
-  for i in count:
-   var x:=start+(i+.5)*pitch
-   craft.box(Vector3(x,top*.52+x*slope,0),Vector3(pitch*(.54 if zone=="sheep" else .96),top*.89,.037),"GateInfill",timber.lightened(.05))
- else:
-  craft.rod(Vector3(start,y_low+start*slope,.033),Vector3(finish,top+finish*slope,.033),.020,"GateBrace",timber.darkened(.1))
- for y in [y_low,top]:
-  craft.box(Vector3(.10,y,.041),Vector3(.20,.034,.026),"GateHardware",dark)
-  craft.box(Vector3(.064,y,.058),Vector3(.020,.019,.010),"GatePins",Color("b6a071"))
- craft.box(Vector3(finish-.024,top-.042,.052),Vector3(.088,.045,.031),"GateHardware",dark)
- craft.mount(hinge)
 
 func _field_fence(id: String,r: Rect2,west_gate: float,east_entry: bool=false) -> void:
  var half:=Layout.FIELD_GATE_WIDTH*.5
@@ -128,7 +99,15 @@ func _process(delta: float) -> void:
   var target:=1.0 if Farm.gates.get(entry["zone"],false) and not _locked(entry) else 0.0
   if entry["open"]==target:continue
   entry["open"]=move_toward(entry["open"],target,delta*1.6)
-  for i in entry["hinges"].size():entry["hinges"][i].rotation.y = entry["angles"][i]+entry["offsets"][i]*smoothstep(0.0,1.0,entry["open"])
+  _pose(entry)
+
+func _pose(entry: Dictionary) -> void:
+ var t:=smoothstep(0.,1.,entry.open)
+ for i in entry.hinges.size():
+  entry.hinges[i].rotation.y=entry.angles[i]+entry.offsets[i]*t
+ if entry.has("hill"):
+  var hill: Dictionary=entry.hill
+  hill.leaf.basis.x.y=lerpf(hill.closed,hill.opened,smoothstep(0.,.9,t))
 
 func _locked(entry: Dictionary) -> bool:
  return int(entry["section"])>=0 and not Farm.fields.is_open(entry["section"])
@@ -141,13 +120,31 @@ func use(entry: Dictionary) -> void:
  if _locked(entry):field_requested.emit(entry["section"])
  else:Farm.toggle_gate(entry["zone"])
 
+# The actual leaf drives both the reticle and mouse. Undo its slope and swing
+# before testing; the open doorway itself must never swallow a crop click.
+func leaf_hit(gate: Dictionary,hinge: Node3D,origin: Vector3,ray: Vector3) -> Variant:
+ var leaf:=hinge.get_node_or_null("GateJoinery") as MeshInstance3D
+ if not leaf or not leaf.is_visible_in_tree():return null
+ var local:=leaf.global_transform.affine_inverse()
+ var length: float=gate.width/gate.hinges.size()
+ var bounds:=AABB(Vector3(0.,0.,-.068),Vector3(length,gate.height,.136))
+ var hit: Variant=bounds.intersects_ray(local*origin,local.basis*ray)
+ if hit==null:return null
+ return leaf.global_transform*hit
+
 func pick(origin: Vector3,direction: Vector3,from: Vector3=Vector3.INF) -> bool:
+ var closest: Dictionary={}
+ var best:=INF
  for entry in entries:
   var centre: Vector3=entry["centre"]
   if from.is_finite() and Vector2(from.x-centre.x,from.z-centre.z).length_squared()>2.15*2.15:continue
-  var extent := Vector3(.42,entry["height"]*.65,entry["width"]*.54)
-  var box := AABB(entry["centre"]-extent,extent*2)
-  if box.intersects_ray(origin,direction)!=null:
-   use(entry)
-   return true
- return false
+  for hinge in entry.hinges:
+   var hit: Variant=leaf_hit(entry,hinge,origin,direction)
+   if hit==null:continue
+   var distance:=origin.distance_squared_to(hit)
+   if distance<best:
+    closest=entry
+    best=distance
+ if closest.is_empty():return false
+ use(closest)
+ return true

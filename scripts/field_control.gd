@@ -462,15 +462,15 @@ func _nearest_interaction() -> Dictionary:
   if rank<score:
    best={"kind":"gate","gate":gate,"point":point,"label":world.gates.action_text(gate)}
    score=rank
- for section in world.garden.field_signs:
-  var point: Vector3=world.garden.field_signs[section].global_position
+ for section in world.garden.field_fixtures:
+  var point: Vector3=world.garden.field_fixtures[section].global_position
   if not can_reach(point,1.55):continue
   var rank:=_rank(point)-.25
   if rank<score:
    best={"kind":"field_sign","id":section,"point":point,"label":"查看"+str(Layout.FIELD_SECTIONS[section].name)}
    score=rank
  for id in Layout.OUTPOSTS:
-  var point: Vector3=world.outpost_view.sign_position(id)
+  var point: Vector3=world.outpost_view.service_position(id)
   if not can_reach(point,1.74):continue
   var rank:=_rank(point)-.25
   if rank<score:
@@ -714,7 +714,7 @@ func click(screen: Vector2,alternate: bool=false,inspect: bool=false) -> void:
     avatar.farm_gesture("gate",gate.centre)
     break
   return
- var section: int=world.garden.field_sign_hit(origin,direction,position)
+ var section: int=world.garden.field_fixture_hit(origin,direction,position)
  if section>=0:game.hud.field_ui.open_fields(section);return
  var outpost: String=world.outpost_view.pick(origin,direction,position)
  if not outpost.is_empty():game.hud.outpost_ui.open(outpost);return

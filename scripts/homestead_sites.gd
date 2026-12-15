@@ -45,7 +45,6 @@ const SITE_MODELS := {
 var world: Node3D
 var sites: Dictionary={}
 var gather_sites: Dictionary={}
-var plot_signs: Dictionary={}
 var workstations: Node3D
 var interaction_ids: Array=[]
 var obstacles: Array[Dictionary]=[]
@@ -111,7 +110,7 @@ func _shift_blocks(blocks: Array,start: int,shift: Vector3) -> void:
 func setup() -> void:
  for id in Rules.ORDER:
   var sign:=_at(MARKS[id],id.capitalize()+"Plans")
-  _sign(sign,Rules.SITES[id]["name"])
+  _work_table(sign)
   world.buildings.track(building_id(id),sign)
   sites[id]={"marker":sign,"variants":Node3D.new(),"blockers":[],"stamp":""}
   add_child(sites[id]["variants"])
@@ -196,7 +195,6 @@ func _apply_structure_visibility() -> void:
   var zone: String=entry["zone"]
   if zone=="poultry" or zone in Rules.BARN_ZONES:
    entry["node"].visible=rules.built("coop" if zone=="poultry" else "barns")
- for i in plot_signs:plot_signs[i].visible=rules.plot_open(i)
  for lamp in world.details.lanterns:
   var role: String=lamp["role"]
   if not role.ends_with("_house"):continue
@@ -213,12 +211,11 @@ func _update_site(id: String,active: String,phase: int) -> void:
  var marker: Node3D=spec["marker"]
  marker.visible=not preview and (tier<Rules.SITES[id]["stages"].size() or working) and (id!="mill" or world.background_land.visible)
  var marker_text: Label3D=marker.get_node("Label")
- marker_text.pixel_size=.00245 if working else .0038
+ marker_text.visible=working
  if working:
   _progress_badge=marker_text
  else:
   if _progress_badge==marker_text:_progress_badge=null
-  marker_text.text=Rules.SITES[id]["name"]
  var parent: Node3D=spec["variants"]
  parent.visible=id!="mill" or world.background_land.visible
  var finish: Dictionary=_try_on.get(id,Farm.yard.finish(id))
@@ -289,7 +286,7 @@ func _compose(parent: Node3D,blocks: Array,id: String,tier: int,phase: int) -> v
   match id:
    "house":Trim.cottage(_at(Layout.HOUSE,"HouseJoinery",parent),final_trim,world.window_material)
    "warehouse":Trim.warehouse(_at(Layout.WAREHOUSE,"DispatchBay",parent),final_trim)
-   "coop":Trim.hen_sign(_at(Layout.SHELTERS.poultry.position,"CoopEntrance",parent))
+   "coop":Trim.coop_joinery(_at(Layout.SHELTERS.poultry.position,"CoopEntrance",parent))
   if tier>=2 or phase>0:_expansion(id,parent,blocks,3 if tier>=2 else phase)
   if tier>=3 or tier==2 and phase>0:_specialize(id,parent,blocks,3 if tier>=3 else phase)
 
@@ -314,21 +311,31 @@ func _at(p: Vector2,label: String,parent: Node3D=null) -> Node3D:
  anchor.position=world.ground_position(p)
  return anchor
 
-func _sign(parent: Node3D,title: String) -> void:
+func _work_table(parent: Node3D) -> void:
  var c:=Craft.new()
- for x in [-.15,.15]:c.box(Vector3(x,.25,0),Vector3(.052,.50,.055),"SitePosts",WOOD)
- c.box(Vector3(0,.46,.01),Vector3(.43,.25,.054),"SurveyBoard",BLUE)
- c.box(Vector3(0,.578,.024),Vector3(.43,.024,.064),"SurveyRim",PALE)
+ for x in [-.211,.211]:
+  for z in [-.137,.137]:
+   c.box(Vector3(x,.235,z),Vector3(.055,.47,.058),"PlanBenchFrame",WOOD)
+  c.box(Vector3(x,.203,0),Vector3(.052,.053,.324),"PlanBenchFrame",WOOD)
+ for z in [-.135,0.,.135]:
+  c.box(Vector3(0,.463,z),Vector3(.567,.053,.127),"PlanBenchLid",PALE)
+ c.box(Vector3(0,.278,.137),Vector3(.448,.066,.041),"PlanBenchFrame",WOOD)
+ # A folded plan and a bronze ruler, not a label or a banner.
+ c.box(Vector3(-.048,.496,0),Vector3(.255,.011,.226),"FoldedPlans",BLUE.lightened(.18))
+ c.rod(Vector3(-.177,.506,-.107),Vector3(-.177,.506,.109),.017,"FoldedPlans",BLUE.lightened(.18),.017,7)
+ c.box(Vector3(.168,.499,-.011),Vector3(.026,.015,.252),"DraftingRule",Color("b99660"))
  c.mount(parent)
  var letters:=Label3D.new()
  letters.name="Label"
  letters.font=FONT
  letters.font_size=31
- letters.outline_size=0
+ letters.outline_size=7
+ letters.outline_modulate=Color("333b30")
  letters.modulate=Color("f5e9cc")
- letters.pixel_size=.0038
- letters.text=title
- letters.position=Vector3(0,.467,.040)
+ letters.pixel_size=.00245
+ letters.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+ letters.position=Vector3(0,.702,.038)
+ letters.hide()
  parent.add_child(letters)
 
 func _stakes(parent: Node3D,at: Vector2,size: Vector2,prepared: bool=false) -> void:
@@ -766,8 +773,8 @@ func interaction(id: String) -> Dictionary:
  if not MARKS.has(id):return {}
  if not sites[id]["marker"].visible:return {}
  if id=="house" and Farm.construction.awaiting_materials():
-  return {"kind":"farm_work","id":"foundation_delivery","point":point(id)+Vector3.UP*.57,"label":"交付建材"}
- return {"kind":"construction","id":id,"point":point(id)+Vector3.UP*.57,"label":"查看%s工地"%Rules.SITES[id]["name"]}
+  return {"kind":"farm_work","id":"foundation_delivery","point":point(id)+Vector3.UP*.57,"label":"交付建材","half":Vector3(.32,.31,.24)}
+ return {"kind":"construction","id":id,"point":point(id)+Vector3.UP*.57,"label":"查看%s工地"%Rules.SITES[id]["name"],"half":Vector3(.32,.31,.24)}
 
 func hit(origin: Vector3,direction: Vector3,before: float=INF) -> Dictionary:
  var nearest:=before

@@ -2,6 +2,7 @@ extends Node3D
 
 const Layout=preload("res://scripts/ranch_layout.gd")
 const Craft=preload("res://scripts/mesh_craft.gd")
+const Props=preload("res://scripts/boundary_work_props.gd")
 var world: Node3D
 var sites: Dictionary={}
 
@@ -15,17 +16,11 @@ func setup(host: Node3D) -> void:
   root.name=id
   add_child(root)
   world.buildings.track(id,root)
-  var point:=Layout.outpost_sign(id)
-  var site_sign: Node3D=world.model("crop_sign",world.ground_position(point),1.13,0.,root)
-  site_sign.name="OutpostMarker_"+id
-  var label:=Label3D.new()
-  label.name="OutpostSign_"+id
-  label.font=preload("res://assets/ui/fonts/LXGWWenKaiScreen.ttf")
-  label.billboard=BaseMaterial3D.BILLBOARD_ENABLED
-  label.font_size=42;label.pixel_size=.0075;label.outline_size=12
-  label.outline_modulate=Color("394535")
-  root.add_child(label)
-  label.position=site_sign.position+Vector3.UP*1.01
+  var point:=Layout.outpost_service(id)
+  var base:=Node3D.new()
+  base.name="PastureCare_"+id
+  root.add_child(base);base.position=world.ground_position(point)
+  var chest:=Props.pasture(base,Color(spec.color))
   var brush:=Node3D.new()
   brush.name="Uncleared_"+id
   root.add_child(brush)
@@ -42,14 +37,14 @@ func setup(host: Node3D) -> void:
   var straw:=Vector2(rect.end.x-.57,rect.position.y+.72)
   world.model("hay_bundle",world.ground_position(straw),.54,.33,developed)
   _fence(developed,rect,float(spec.gate_z),Color(spec.color))
-  sites[id]={"label":label,"brush":brush,"developed":developed}
+  sites[id]={"fixture":chest,"brush":brush,"developed":developed}
  refresh()
 
 func developed_root(id: String) -> Node3D:
  return sites[id].developed
 
-func sign_position(id: String) -> Vector3:
- return sites[id].label.global_position
+func service_position(id: String) -> Vector3:
+ return sites[id].fixture.global_position
 
 func refresh() -> void:
  for id in sites:
@@ -57,19 +52,16 @@ func refresh() -> void:
   var open: bool=Farm.outposts.is_developed(id)
   site.brush.visible=not open
   site.developed.visible=open
-  var state: String="%d / %d 位"%[Farm.outposts.residents(id).size(),Layout.OUTPOST_CAPACITY] if open else "待开发"
-  var caption: String=Layout.OUTPOSTS[id].name+"\n"+state
-  if site.label.text!=caption:site.label.text=caption
-  site.label.modulate=Color("e1efcc") if open else Color("fff0c2")
+
 
 func pick(origin: Vector3,direction: Vector3,from: Vector3=Vector3.INF) -> String:
  if not is_visible_in_tree():return ""
  var nearest:=INF
  var chosen:=""
  for id in sites:
-  var point:=sign_position(id)
+  var point:=service_position(id)
   if from.is_finite() and Vector2(from.x-point.x,from.z-point.z).length_squared()>2.15*2.15:continue
-  var hit: Variant=AABB(point-Vector3(.65,.79,.46),Vector3(1.30,1.03,.92)).intersects_ray(origin,direction)
+  var hit: Variant=Props.bounds(point,Props.PASTURE_HALF).intersects_ray(origin,direction)
   if hit==null:continue
   var distance:=origin.distance_squared_to(hit)
   if distance<nearest:nearest=distance;chosen=id

@@ -42,7 +42,7 @@ func refresh(garden: Node3D,section: int,level: int,opened: int) -> void:
  for i in range(first,first+available):
   var base: Vector3=garden.world.ground_position(Layout.plot_center(i))
   _drip(c,base)
-  if level>=3:_badge(c,base+Vector3(.78,.02,.78),choice=="quality")
+  if level>=3:_drip_adapter(c,base+Vector3(-.856,.12,.58),choice=="quality")
   if level>=4:_walls(c,base)
   if level>=5:_crystal(c,crystals,base+Vector3(-.87,.12,-.87),gem)
  Trim._mount(box,c,"GardenBeds")
@@ -66,18 +66,13 @@ func _drip(c: Craft,p: Vector3) -> void:
   c.rod(cap,cap+Vector3.UP*.055,.051,"Brass",BRASS,.038)
   c.rod(cap+Vector3.UP*.055,cap+Vector3.UP*.069,.036,"Tap",WATER)
 
-func _badge(c: Craft,p: Vector3,quality: bool) -> void:
- c.box(p+Vector3.UP*.17,Vector3(.04,.36,.046),"Pole",WOOD)
- var badge:=p+Vector3.UP*.345
- c.rod(badge,badge+Vector3.BACK*.046,.143,"Rim",SAND,.143,6)
- c.rod(badge+Vector3.BACK*.046,badge+Vector3.BACK*.057,.122,"Plaque",Color("436b5f"),.122,6)
- badge.z+=.067
- if quality:
-  for i in 5:
-   c.rod(badge,badge+Vector3.UP.rotated(Vector3.BACK,TAU*i/5.)*.104,.044,"Star",Color("ffce66"),.004,4)
- else:
-  c.egg(badge,Vector3(.119,.127,.058),"Fruit",Color("f78754"),Basis.IDENTITY,8)
-  c.egg(badge+Vector3(.028,.072,0),Vector3(.088,.041,.042),"Leaf",LEAF,Basis(Vector3.BACK,.48),6)
+func _drip_adapter(c: Craft,p: Vector3,quality: bool) -> void:
+ # The upgraded ring is part of the irrigation pipe, not a standing badge.
+ c.rod(p-Vector3.BACK*.05,p+Vector3.BACK*.09,.05,"Brass",BRASS,.05,7)
+ var tint:=Color("a37543") if quality else Color("68875f")
+ c.rod(p+Vector3.UP*.02,p+Vector3.UP*.083,.035,"DripCollar",tint,.042,8)
+ for x in [-.05,.05]:
+  c.box(p+Vector3(x,.083,0),Vector3(.045,.024,.031),"DripCollar",tint)
 
 func _walls(c: Craft,p: Vector3) -> void:
  for side in [-1.,1.]:

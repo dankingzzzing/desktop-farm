@@ -15,7 +15,8 @@ var _soil_beds: Array[Node3D]=[]
 var _locked_land: Dictionary={}
 var _reservoirs: Array[Node3D]=[]
 var field_trim:=preload("res://scripts/field_trim.gd").new()
-var field_signs: Dictionary={}
+const Props=preload("res://scripts/boundary_work_props.gd")
+var field_fixtures: Dictionary={}
 var _sections: Dictionary={}
 var _shown_plots:=-1
 var detailed=false
@@ -66,18 +67,13 @@ func _build_field_markers() -> void:
   reservoir.name="FieldReservoir%d"%section
   _reservoirs.append(reservoir)
   if section<Farm.fields.EXTENSION:continue
-  var point: Vector2=spec.sign
-  var post: Node3D=world.model("crop_sign",world.ground_position(point),.91,0,group)
-  post.name="FieldNotice%d"%section
-  var label:=Label3D.new()
-  label.font=preload("res://assets/ui/fonts/LXGWWenKaiScreen.ttf")
-  label.font_size=32;label.pixel_size=.006;label.outline_size=11
+  var point: Vector2=spec.fixture
+  var base:=Node3D.new()
+  base.name="FieldIrrigation%d"%section
+  group.add_child(base);base.position=world.ground_position(point)
   var element: String=spec.get("affinity","")
-  label.modulate=Color("fff5d7") if element=="" else Color(Farm.elements.TYPES[element].color).lightened(.62)
-  label.outline_modulate=Color("364532")
-  label.billboard=BaseMaterial3D.BILLBOARD_ENABLED
-  label.position=post.position+Vector3.UP*.86
-  group.add_child(label);field_signs[section]=label
+  var tint:=Color("799489") if element.is_empty() else Color(Farm.elements.TYPES[element].color).darkened(.16)
+  field_fixtures[section]=Props.irrigation(base,tint)
   var brush:=Node3D.new()
   brush.name="UnclearedField%d"%section
   group.add_child(brush);_locked_land[section]=brush
@@ -104,21 +100,16 @@ func _refresh_fields() -> void:
   var level: int=Farm.fields.level(section)
   _reservoirs[section].visible=level>=2
   field_trim.refresh(self,section,level,_shown_plots)
- for section in field_signs:
-  var unlocked: bool=Farm.fields.is_open(section)
-  _locked_land[section].visible=not unlocked
-  var hint: String="Lv.%d · 可耕种"%Farm.fields.level(section) if unlocked else Farm.fields.unlock_hint(section,true)
-  var label: Label3D=field_signs[section]
-  var label_text: String=Layout.FIELD_SECTIONS[section].name+"\n"+hint
-  if label.text!=label_text:label.text=label_text
+ for section in field_fixtures:
+  _locked_land[section].visible=not Farm.fields.is_open(section)
 
-func field_sign_hit(origin: Vector3,direction: Vector3,from: Vector3=Vector3.INF) -> int:
+func field_fixture_hit(origin: Vector3,direction: Vector3,from: Vector3=Vector3.INF) -> int:
  var chosen:=-1
  var nearest:=INF
- for section in field_signs:
-  var point: Vector3=field_signs[section].global_position
+ for section in field_fixtures:
+  var point: Vector3=field_fixtures[section].global_position
   if from.is_finite() and Vector2(from.x-point.x,from.z-point.z).length_squared()>2.15*2.15:continue
-  var hit: Variant=AABB(point-Vector3(.47,.70,.40),Vector3(.94,.86,.80)).intersects_ray(origin,direction)
+  var hit: Variant=Props.bounds(point,Props.FIELD_HALF).intersects_ray(origin,direction)
   if hit==null:continue
   var distance:=origin.distance_squared_to(hit)
   if distance<nearest:chosen=section;nearest=distance

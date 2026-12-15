@@ -201,7 +201,7 @@ func start(id: String) -> bool:
   farm.message.emit("进度没有写入存档，金币和材料已退回。")
   return false
  farm.changed.emit()
- farm.message.emit("建材已配齐。到农舍工地，把材料放到木托盘上。" if bring_to_site else "%s已开工，可以去收菜或准备下一个工程。"%site_name(id))
+ farm.message.emit("建材已配齐。到农舍工地的蓝图台交付。" if bring_to_site else "%s已开工，可以去收菜或准备下一个工程。"%site_name(id))
  return true
 
 func deliver_materials() -> bool:

@@ -281,7 +281,7 @@ func locate_outpost(id: String) -> void:
  _camera_size=11.8;_camera_pitch=51.;_camera_yaw=0.
  _pan=Vector3.ZERO;_view_mode=0
  _update_camera()
- hud.show_toast("点击「%s」的告示牌打开管理。"%spec.name)
+ hud.show_toast("点击「%s」入口旁的养护工具箱打开管理。"%spec.name)
 
 func locate_homestead_site(id: String) -> void:
  var place: Vector3=world.homestead.point(id)
@@ -701,7 +701,7 @@ func _pick_observation(screen: Vector2) -> void:
  if Farm.delivery.is_empty() and point.is_finite() and Rect2(WorldScript.Layout.PICKUP-Vector2(.95,1.65),Vector2(1.9,3.3)).has_point(Vector2(point.x,point.z)):
   _select(null);hud.garage.open();return
  if world.gates and world.gates.pick(origin,direction):return
- var section: int=world.garden.field_sign_hit(origin,direction)
+ var section: int=world.garden.field_fixture_hit(origin,direction)
  if section>=0:_select(null);hud.field_ui.open_fields(section);return
  var outpost: String=world.outpost_view.pick(origin,direction)
  if not outpost.is_empty():_select(null);hud.outpost_ui.open(outpost);return
