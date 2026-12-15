@@ -216,6 +216,7 @@ func tick(delta: float) -> void:
 	water_impacts.tick(delta)
 	world.ground_material.set_shader_parameter("wetness",wetness)
 	world.grass_material.set_shader_parameter("wetness",wetness)
+	if world.forest_grass_material:world.forest_grass_material.set_shader_parameter("wetness",wetness)
 	puddle_material.set_shader_parameter("wetness",wetness)
 	puddle_material.set_shader_parameter("weather_time",weather_time)
 	puddle_material.set_shader_parameter("daylight",daylight)

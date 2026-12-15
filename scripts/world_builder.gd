@@ -45,6 +45,8 @@ var _lighting_stamp:=Vector3(-1.,-1.,-1.)
 var _cloud_cover: float = -1.0
 var _land_animals: Array = []
 var _wind_key: float = -1.0
+var _wind_drift:=Vector2.ZERO
+var _wind_force:=Vector2.ZERO
 var _forest_chunks: Array = []
 var _grass_setting=""
 var _obstacle_cache: Dictionary={}
@@ -1953,6 +1955,19 @@ func update_state() -> void:
   _grass_setting=str(Farm.quality)
   for c in grass_chunks:c.multimesh.visible_instance_count = -1 if Farm.quality == 1 else int(c.multimesh.instance_count*.60)
 
+# Advect a single patch of wind past every plant. Integrating the direction
+# instead of multiplying it by uptime avoids a jump on weather/slider changes.
+func _valley_flow(delta: float,raining: bool) -> Vector4:
+ var angle:=deg_to_rad(clampf(Farm.rain_direction,-55.,55.))
+ var target:=Vector2(sin(angle)*2.85,.67).limit_length(1.58) if raining else Vector2(-.92,.36)
+ if _wind_force==Vector2.ZERO:_wind_force=target
+ if not Farm.paused and delta>0.:
+  var before:=_wind_force
+  _wind_force=target+(before-target)*exp(-delta*2.)
+  # Exact integral of this exponential; the shader's frequencies are n/32.
+  _wind_drift=(_wind_drift+(target*delta+(before-_wind_force)*.5)*2.35).posmod(TAU*32.)
+ return Vector4(_wind_drift.x,_wind_drift.y,_wind_force.x,_wind_force.y)
+
 func tick(delta: float) -> void:
  _update_grass_mesh_detail()
  if homestead:homestead.workstations.animate(delta)
@@ -1968,33 +1983,23 @@ func tick(delta: float) -> void:
  if not Farm.paused:
   _clock += delta
   if rotor:rotor.rotate_z(delta * (.22 if Farm.weather == "rain" else .12))
- if garden:garden.tick(_clock)
  if rain_shelters:rain_shelters.tick(delta)
  var raining: bool = Farm.weather == "rain"
+ var flow:=_valley_flow(delta,raining)
+ if garden:garden.tick(flow)
  var wind_key: float = 1.0 if raining else 0.0
  var wind_changed: bool = wind_key != _wind_key
  _wind_key = wind_key
- var gust: float = 1.6 if raining else 1.0
- grass_material.set_shader_parameter("breeze_time",_clock)
+ grass_material.set_shader_parameter("valley_flow",flow)
  ground_material.set_shader_parameter("breeze_time",_clock)
  path_material.set_shader_parameter("breeze_time",_clock)
- if wind_changed:
-  grass_material.set_shader_parameter("wind",gust)
- if forest_grass_material:
-  forest_grass_material.set_shader_parameter("breeze_time",_clock)
-  if wind_changed:
-   forest_grass_material.set_shader_parameter("wind",gust)
-   forest_grass_material.set_shader_parameter("wetness",grass_material.get_shader_parameter("wetness"))
- for m in _foliage_materials:
-  m.set_shader_parameter("breeze_time",_clock)
-  if wind_changed:m.set_shader_parameter("wind_strength",1.5 if raining else 1.0)
+ if forest_grass_material:forest_grass_material.set_shader_parameter("valley_flow",flow)
+ for m in _foliage_materials:m.set_shader_parameter("valley_flow",flow)
  for m in [water_material,container_water_material,lake_water_material]:
   if m==null:continue
   m.set_shader_parameter("breeze_time",_clock)
   if wind_changed:m.set_shader_parameter("wind_strength",1.4 if raining else 1.0)
- for m in _pond_plant_materials:
-  m.set_shader_parameter("breeze_time",_clock)
-  if wind_changed:m.set_shader_parameter("wind_strength",1.5 if raining else 1.0)
+ for m in _pond_plant_materials:m.set_shader_parameter("valley_flow",flow)
  if fish_material:fish_material.set_shader_parameter("breeze_time",_clock)
  _update_pond_fish()
  if rain:rain.speed_scale = 0.0 if Farm.paused else 1.0

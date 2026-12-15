@@ -207,7 +207,7 @@ func _printed_quote(issue: Dictionary,key: String) -> Dictionary:
  # amount from today's recipe, from the base price, or from a percentage.
  var result:={}
  for row in issue.get("table",[]):
-  if row.get("key")==key:
+  if row.get("key")==key and row.has("price"):
    result["price"]=int(row["price"])
    break
  return result
@@ -250,8 +250,41 @@ func _farm_note(key: String,entry: Dictionary,story: Dictionary,date: int) -> St
  var recipe:=_cook_note(key,story)
  return prefix+(recipe if not recipe.is_empty() else "先核对%s的库存和委托，再看装车后的净货款。"%name)
 
+# A paper can outlive the 60-day graph (for instance after a calendar jump).
+# An old recipe missing an ingredient price isn't a chart point, either.
+func has_chart_point(key: String,date: int) -> bool:
+ if not farm.PRODUCTS.has(key) or date<1 or date<=int(farm.day)-60:return false
+ for record in farm.market_data["days"]:
+  if int(record.day)==date:return _has_quote(key,record.prices)
+ return false
+
+# Match only published daily chapters from the same pair. Never open the
+# generator to read the next, not-yet-published chapter, even on older saves.
+func story_partner(issue: Dictionary,story: Dictionary) -> Dictionary:
+ var tag:=str(story.get("tag",""))
+ if tag.is_empty():return {}
+ var follow:=tag.ends_with("·回访")
+ var base:=tag.trim_suffix("·回访")
+ var wanted:=base if follow else base+"·回访"
+ var date:=int(issue.day)
+ var nearest:={}
+ var distance:=2147483647
+ for edition in farm.market_data.get("issues",[]):
+  if edition.kind!="daily":continue
+  var offset:=(date-int(edition.day)) if follow else (int(edition.day)-date)
+  if offset<=0 or offset>=distance:continue
+  var articles: Array=edition.get("stories",[])
+  for n in articles.size():
+   var other:=str(articles[n].get("tag",""))
+   if other!=tag and other!=wanted:continue
+   # A repeat of this chapter is a barrier if an intervening issue is gone.
+   distance=offset
+   nearest={"id":edition.id,"day":edition.day,"index":n,"title":articles[n].title,"previous":follow} if other==wanted else {}
+   break
+ return nearest
+
 func story_brief(issue: Dictionary,story: Dictionary) -> Dictionary:
- var brief:={"key":"","cause":"","impact":"","action":""}
+ var brief:={"key":"","cause":"","impact":"","action":"","quotes":[]}
  if str(story.get("tag","")).begins_with("明日采购预告"):
   brief["cause"]="采购预告"
   brief["action"]="这则预告没有计入本期报价，实际收购价以当日市集为准。"
@@ -282,6 +315,10 @@ func story_brief(issue: Dictionary,story: Dictionary) -> Dictionary:
  var figures: Array[String]=[]
  for item in keys:
   var entry:=_printed_quote(issue,item)
+  var bid:={"key":item}
+  for field in ["price","previous"]:
+   if entry.has(field):bid[field]=int(entry[field])
+  brief.quotes.append(bid)
   if item==key:brief["action"]=_farm_note(key,entry,story,int(issue["day"]))
   if not entry.has("price"):continue
   var prior:="%d→"%int(entry.previous) if entry.has("previous") else ""

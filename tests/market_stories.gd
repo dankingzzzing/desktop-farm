@@ -60,6 +60,25 @@ func run() -> void:
    for edition in farm.market_data.issues.slice(-2):
     check(edition.day==10 and edition.revenue==42 and edition.retrospective.size()==7,"daily and extra include days 3–9")
  check(followups.size()==6,"six local reports continue with a second chapter")
+ var linked:=0
+ var stubs:=0
+ for candidate in farm.market_data.issues:
+  if candidate.kind!="daily":continue
+  for i in candidate.stories.size():
+   var lead_story: Dictionary=candidate.stories[i]
+   var ref: Dictionary=market.story_partner(candidate,lead_story)
+   if not ref.is_empty():
+    var mate: Dictionary=farm.market_data.issues.filter(func(item):return item.id==ref.id)[0]
+    var article: Dictionary=mate.stories[ref.index]
+    var back: Dictionary=market.story_partner(mate,article)
+    check(article.tag.trim_suffix("·回访")==lead_story.tag.trim_suffix("·回访") and ref.previous==(mate.day<candidate.day),"published links have the same topic and opposite phases")
+    check(back.id==candidate.id and back.index==i and back.title==lead_story.title,"chapter pairing is bidirectional")
+    linked+=1
+   var copy: Dictionary=market.story_brief(candidate,lead_story)
+   for line in copy.quotes:
+    check(line.price==candidate.story_quotes[line.key].price and market.has_chart_point(line.key,candidate.day),"secondary stubs match frozen issue data")
+    stubs+=1
+ check(linked==12 and stubs>60,"six original stories, six published follow-ups and multi-good quotes")
  var count: int=farm.market_data.issues.size()
  market.sync()
  check(farm.market_data.issues.size()==count,"reopening a day does not issue duplicate news")

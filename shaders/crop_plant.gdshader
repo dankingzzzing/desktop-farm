@@ -1,7 +1,7 @@
 shader_type spatial;
 render_mode diffuse_lambert_wrap;
 uniform vec4 base_color : source_color = vec4(.3,.5,.2,1.0);
-uniform float breeze_time=0.0;
+#include "res://shaders/valley_breeze.gdshaderinc"
 uniform bool produce=false;
 varying float maturity;
 varying float chroma;
@@ -13,8 +13,9 @@ void vertex(){
  plant_phase=INSTANCE_CUSTOM.y;
  local=VERTEX;
  float anchor=smoothstep(.03,.55,VERTEX.y);
- VERTEX.x+=sin(breeze_time*1.7+world.x*1.3+world.z)*.018*anchor;
- VERTEX.z+=cos(breeze_time*1.3+world.z)*.011*anchor;
+ // Stem and fruit use the same point function even on rotated plant instances.
+ vec2 bend=valley_breeze(world.xz,.22).xy;
+ VERTEX+=transpose(MODEL_NORMAL_MATRIX)*vec3(bend.x,0.,bend.y)*(.029*anchor);
 }
 void fragment(){
  vec3 color=base_color.rgb;

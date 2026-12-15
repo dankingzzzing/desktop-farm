@@ -127,9 +127,21 @@ float road_edge(vec2 p){
 vec4 meadow_field(vec3 p){return texture(painter_field,p.xz*.043+vec2(.17,.29));}
 vec3 meadow_normal(vec3 p){return normalize(meadow_field(p).rgb*2.0-1.0);}
 float meadow_hash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+// Hash integer corners before interpolation. Adjacent cells must agree on
+// their shared colour even if a driver fuses the neighbouring float ops.
+// meadow_hash stays independent: it also controls the existing grass layout.
 float meadow_noise(vec2 p){
- vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);
- return mix(mix(meadow_hash(i),meadow_hash(i+vec2(1,0)),f.x),mix(meadow_hash(i+vec2(0,1)),meadow_hash(i+vec2(1,1)),f.x),f.y);
+ uvec2 cell=uvec2(ivec2(floor(p)));
+ uint x=1597334677u;
+ uint y=3812015801u;
+ uvec4 k=uvec4(cell.x*x+cell.y*y)+uvec4(0u,x,y,x+y);
+ k=(k^(k>>uvec4(16u)))*2246822519u;
+ k=(k^(k>>uvec4(13u)))*3266489917u;
+ vec4 corner=vec4(k>>uvec4(8u))*(1./16777216.);
+ vec2 f=fract(p);
+ f=f*f*(3.-2.*f);
+ vec2 stripe=mix(corner.xz,corner.yw,f.x);
+ return mix(stripe.x,stripe.y,f.y);
 }
 float turned_soil(vec2 p,int index,float grit){
  vec4 bed=cultivated_beds[index];float angle=cultivated_yaws[index];
@@ -139,12 +151,66 @@ float turned_soil(vec2 p,int index,float grit){
  float distance=length(max(edge,vec2(0.)))+min(max(edge.x,edge.y),0.)-.09;
  return 1.-smoothstep(-.02,.17,distance+(grit-.5)*.045);
 }
+// World-locked gouache. Grass blades and soil share the same washes; only the
+// solid surface takes the fine pencil marks (no crawling ink on moving tips).
+#ifdef MEADOW_INK
+float leaf_stroke(vec2 p,float tilt,float aa){
+ // One tapered nib, bent at its tip. Units are fractions of a scatter cell.
+ float t=clamp(p.y,0.,1.);
+ float width=(1.-.35*t)*(1.-t*t)*.14;
+ return (1.-smoothstep(width-aa,width+aa,abs(p.x-t*(tilt+.30*t))))*
+        smoothstep(-aa,aa,p.y)*(1.-smoothstep(.92-aa,1.+aa,p.y));
+}
+vec3 meadow_ink(vec2 axes,float px){
+ // Randomise both the centre and the hand; keep each silhouette inside its
+ // own cell. Far away / at grazing angles dissolve into just the colour wash.
+ float detail=1.-smoothstep(.012,.048,px);
+ if(detail<=0.)return vec3(0.);
+ vec2 cell=axes*1.54;
+ vec2 id=floor(cell);
+ float pick=meadow_hash(id+vec2(71.,-4.));
+ if(pick<.56)return vec3(0.);
+ vec2 seed=vec2(meadow_hash(id),meadow_hash(id+vec2(19.,81.)));
+ vec2 d=fract(cell)-.5-(seed-.5)*.48;
+ float size=mix(.105,.176,fract(pick*9.));
+ vec2 q=d/size;
+ q.y=.41-q.y;
+ q.x*=(seed.y<.5?-1.:1.);
+ float aa=clamp(px*.95/size,.025,.33);
+ float blades=max(leaf_stroke(q,.20,aa),leaf_stroke(vec2(q.x+.15,q.y*1.37),-.84,aa));
+ if(seed.x>.53)blades=max(blades,leaf_stroke(vec2(q.x-.20,q.y*1.72),.64,aa));
+ // The same scatter in the road is a broken chip or a shorter dash with
+ // a neighbouring crumb, rather than another painted grass stem.
+ vec2 chip=d/size;
+ chip.x*=seed.x<.5?-1.:1.;
+ chip.y+=chip.x*(seed.y-.5)*1.4;
+ chip.y*=.97+.66*seed.x;
+ float broken=length(chip*vec2(.66,1.))+.21*clamp(chip.y*chip.x,-.5,.5);
+ float dark=1.-smoothstep(.29-aa,.38+aa,broken);
+ float fleck=1.-smoothstep(.12-aa,.17+aa,length((chip-vec2(-.12,-.075))*vec2(.57,1.)));
+ float pair=1.-smoothstep(.10-aa,.16+aa,length((chip-vec2(.63,-.26))*vec2(.67,1.)));
+ return vec3(blades,max(dark,pair*step(.53,seed.y)),fleck*dark)*detail;
+}
+#endif
 vec3 meadow_color(vec3 p){
- // Large-scale pigment changes are deliberately quiet; real geometry and shadows
- // provide the volumes, while sub-metre details carry the surface information.
- float patches=.49+(meadow_field(p).a-.5)*.10;
- float middle=meadow_noise(p.xz*2.8)*.028+meadow_noise(p.xz*9.0)*.016;
- vec3 grass=mix(meadow_dark.rgb,meadow_light.rgb,patches+middle);
+ // Overlapping cool and warm cut-paper shapes, not an all-screen tint.
+ vec2 axes=mat2(vec2(.839,.545),vec2(-.545,.839))*p.xz;
+ float daub=meadow_noise(axes*vec2(1.3,2.3)+vec2(8.,3.));
+ float tooth=meadow_noise(axes*vec2(6.1,9.7));
+ float sweep=meadow_noise(p.xz*vec2(.44,.32)+vec2(3.7,1.3));
+ float bloom=meadow_noise(axes*vec2(.31,.55))*.56+sweep*.16+daub*.19+tooth*.09;
+ float cool=1.-smoothstep(.335,.378,bloom);
+ float sun=smoothstep(.59,.644,bloom);
+ float patches=.50+(meadow_field(p).a-.5)*.21+daub*.048+tooth*.022;
+ vec3 grass=mix(meadow_dark.rgb,meadow_light.rgb,patches+sun*.21-cool*.16);
+ grass*=vec3(.90,1.09,1.035);
+ grass=mix(grass,grass*vec3(.76,.99,1.26),cool);
+ grass=mix(grass,grass*vec3(1.11,1.03,.89),sun);
+#ifdef MEADOW_INK
+ float px=max(length(dFdx(p.xz)),length(dFdy(p.xz)));
+ vec3 pen=meadow_ink(axes,px);
+ grass*=1.+pen.x*mix(-.30,.45,smoothstep(.42,.57,bloom));
+#endif
  vec2 wear_uv=(p.xz-wear_bounds.xy)/wear_bounds.zw;
  float wear=0.0;
  float mud=0.0;
@@ -214,15 +280,34 @@ vec3 meadow_color(vec3 p){
   float edge=distance+fray*smoothstep(-.30,-.055,distance);
   float travelled=1.-smoothstep(-.084,.118,edge);
   float firm=(1.-smoothstep(-.28,-.047,edge))*(.64+.36*wash);
-  float grit=meadow_noise(p.xz*vec2(47.,33.));
-  float stones=pow(meadow_noise(p.xz*20.),6.);
+  // Pale sand and toast-coloured patches like imperfect overprinting.
+  float grain=mix(.5,tooth,.68);
+  float chips=smoothstep(.67,.74,crumbs*.38+wash*.62);
   float rut=craft.r*(.65+wash*.35);
-  vec3 loam=mix(vec3(.342,.270,.174),vec3(.418,.335,.226),smoothstep(.17,.83,wash));
-  vec3 shoulder=mix(ground,loam,.60);
-  vec3 soil=mix(shoulder,loam,.57+.43*firm)*(.93+grit*.14)+vec3(.075,.063,.041)*stones;
+  float stamp=smoothstep(.42,.53,wash*.78+crumbs*.22);
+  vec3 loam=mix(vec3(.391,.255,.150),vec3(.463,.331,.195),stamp);
+  vec3 shoulder=mix(ground,loam,.67);
+  vec3 soil=mix(shoulder,loam,.57+.43*firm)*(.95+grain*.10)+vec3(.058,.050,.031)*chips;
+  // Broken pencil where the road meets the verge. Derive both strokes
+  // from the worn alignment so moved garden lanes carry their own edge.
+  float pencil=(1.-smoothstep(.009,.049,abs(edge-.003)))*smoothstep(.19,.51,wash);
+  float lip=(1.-smoothstep(.012,.057,abs(edge+.075)))*smoothstep(.38,.66,crumbs*.45+wash*.55);
   soil*=1.-rut*.18;
+#ifdef MEADOW_INK
+  float line_detail=1.-smoothstep(.027,.092,px);
+  pencil*=line_detail;
+  lip*=line_detail;
+  float dust=1.-smoothstep(.006,.028,px);
+  float flecks=meadow_noise(axes*vec2(16.,32.));
+  soil*=1.+dust*(smoothstep(.72,.80,flecks)*.085-(1.-smoothstep(.15,.21,flecks))*.11);
+  float accent=.48+.52*smoothstep(.18,.51,crumbs);
+  soil*=1.-pen.y*accent*.28;
+  soil+=pen.z*accent*vec3(.186,.167,.120);
+#endif
   soil*=mix(1.,.68,wetness*(.68+.32*crumbs));
   ground=mix(ground,soil,travelled*.98);
+  ground*=1.-pencil*.33;
+  ground+=lip*vec3(.087,.073,.042)*(1.-.55*wetness);
  }
  ground*=1.0-craft.g*.18-craft.a*.09;
  for(int section=0;section*6<cultivated_count;section++){

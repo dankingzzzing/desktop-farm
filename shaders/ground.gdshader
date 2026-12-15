@@ -1,13 +1,17 @@
 shader_type spatial;
 render_mode diffuse_lambert_wrap,specular_disabled;
+#define MEADOW_INK
 #include "res://shaders/meadow_common.gdshaderinc"
 varying vec3 world;
 varying float terrain_up;
 void vertex(){world=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;terrain_up=normalize(MODEL_NORMAL_MATRIX*NORMAL).y;}
 void fragment(){
  // Use the actual rolling terrain normal, not the decorative colour field's RGB.
- float stipple=meadow_noise(world.xz*35.0)*.025+meadow_noise(world.xz*13.0)*.02;
- ALBEDO=meadow_color(world)*(1.0+stipple);
+ float pixel_span=max(length(dFdx(world.xz)),length(dFdy(world.xz)));
+ float near_paper=1.-smoothstep(.012,.06,pixel_span);
+ vec2 fibre=mat2(vec2(.92,.39),vec2(-.39,.92))*world.xz;
+ float stipple=(meadow_noise(fibre*vec2(19.,31.))-.5)*.039*near_paper;
+ ALBEDO=meadow_color(world)*(1.02+stipple);
  // Exposed mineral shoulders belong only to steep stream banks, rather than
  // painting dark circles over the meadow or changing its shared normals.
  float bank_distance=stream_shore(world.xz);
@@ -32,12 +36,15 @@ void fragment(){
   ALBEDO=mix(ALBEDO,vec3(.885,.905,.915)*(.97+grain*.03),snow*.90);
  }
  vec4 habitat=habitat_at(world.xz);vec4 craft=craft_at(world.xz);
- float ground_detail=meadow_noise(world.xz*38.)*.0022*(habitat.r+habitat.b)+meadow_noise(world.xz*91.)*.0007;
- ground_detail*=mix(.18,1.,smoothstep(-.02,.30,bank_distance));
- ground_detail-=craft.r*.006+craft.g*.004;
+ float grain_height=(meadow_noise(fibre*vec2(16.,23.))-.5)*.0011*(habitat.r+habitat.b);
+ float dents=craft.r*.006+craft.g*.004;
+ // Fade only the grain gradient. Differentiating a derivative-based fade
+ // would give undefined second-order derivatives at grazing angles.
+ vec2 slope=vec2(dFdx(grain_height),dFdy(grain_height))*near_paper-vec2(dFdx(dents),dFdy(dents));
+ slope*=mix(.18,1.,smoothstep(-.02,.30,bank_distance));
  vec3 dp1=dFdx(VERTEX),dp2=dFdy(VERTEX);vec3 r1=cross(dp2,NORMAL),r2=cross(NORMAL,dp1);
  float det=dot(dp1,r1);
- if(abs(det)>.0000001)NORMAL=normalize(abs(det)*NORMAL-sign(det)*(dFdx(ground_detail)*r1+dFdy(ground_detail)*r2));
+ if(abs(det)>.0000001)NORMAL=normalize(abs(det)*NORMAL-sign(det)*(slope.x*r1+slope.y*r2));
  ROUGHNESS=mix(1.0,.63,wetness*max(habitat.r,craft.r));
  AO=1.0-craft.a*.22;
 }

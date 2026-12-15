@@ -4,6 +4,7 @@ const Rules := preload("res://scripts/homestead_buildings.gd")
 const Layout := preload("res://scripts/ranch_layout.gd")
 const Craft := preload("res://scripts/mesh_craft.gd")
 const Trim := preload("res://scripts/homestead_trim.gd")
+const Rooflines := preload("res://scripts/homestead_rooflines.gd")
 const YardTrim := preload("res://scripts/yard_trim.gd")
 const Kitchen := preload("res://scripts/garden_kitchen.gd")
 const Workstations := preload("res://scripts/homestead_workstations.gd")
@@ -479,7 +480,7 @@ func _expansion(id: String,parent: Node3D,blocks: Array,phase: int) -> void:
   "house":
    _canopy(parent,blocks,Layout.HOUSE+Vector2(0,2.51),Vector2(2.90,1.54),2.56,Color("537e72"),phase)
   "warehouse":
-   _canopy(parent,blocks,Layout.WAREHOUSE+Vector2(0,3.98),Vector2(3.12,1.13),2.23,Color("587a85"),phase)
+   _canopy(parent,blocks,Layout.WAREHOUSE+Vector2(0,3.98),Vector2(3.12,1.13),2.23,Color("587a85"),phase,true)
   "kitchen":
    var chimney: Vector3=world.kitchen.position+Vector3(-1.,2.71,-.65)
    var stack:=Node3D.new()
@@ -497,6 +498,7 @@ func _expansion(id: String,parent: Node3D,blocks: Array,phase: int) -> void:
     for side in [-1.,1.]:
      c.box(Vector3(side*.17,.442,0),Vector3(.095,.067,.436),"MasonryBand",Color("e1ab76"))
      c.box(Vector3(0,.442,side*.17),Vector3(.246,.067,.095),"MasonryBand",Color("e1ab76"))
+    Rooflines.drying_rail(stack)
    c.mount(stack)
   "mill":
    var at:=Layout.MILL+Vector2(1.13,-.25)
@@ -601,7 +603,7 @@ func _roof_vent(parent: Node3D,at: Vector3,width: float,phase: int) -> void:
    c.box(Vector3(x,.144,0),Vector3(.086,.226,.422),"VentLouvers",SAGE.darkened(.27))
  c.mount(ridge)
 
-func _canopy(parent: Node3D,blocks: Array,at: Vector2,size: Vector2,height: float,tint: Color,phase: int) -> void:
+func _canopy(parent: Node3D,blocks: Array,at: Vector2,size: Vector2,height: float,tint: Color,phase: int,freight: bool=false) -> void:
  var porch:=_at(at,"FrontCanopy",parent)
  var c:=Craft.new()
  for side in [-1.,1.]:
@@ -633,26 +635,29 @@ func _canopy(parent: Node3D,blocks: Array,at: Vector2,size: Vector2,height: floa
    var rib:=BoxMesh.new()
    rib.size=Vector3(.031,.034,size.y+.23)
    c.add(rib,Transform3D(Basis(Vector3.RIGHT,.18),Vector3(x,height+.211,0)),"RoofSeams",tint.lightened(.16))
-  # Tied canvas trim and brass corner lamps distinguish the completed porch.
-  # The old scallops were hidden behind the roof overhang in the high camera.
+  # A soft-edged home porch and a clear loading rail share only their frame.
+  # Keep the rail and both lamps above the pedestrian entrance.
   var front: float=cos(.18)*(size.y+.26)*.5
   c.box(Vector3(0,height-.040,front-.076),Vector3(size.x+.12,.110,.181),"EaveBeam",WOOD)
-  c.box(Vector3(0,height+.032,front+.013),Vector3(size.x+.237,.051,.047),"Linen",Color("f9dfab"))
-  for i in 13:
-   var x: float=(i-6)*size.x/13.
-   var color:=Color("f9dfab") if i%2==0 else tint.lightened(.19)
-   var tag: String="Linen" if i%2==0 else "Canvas"
-   c.box(Vector3(x,height-.079,front),Vector3(size.x/13.,.138,.035),tag,color)
-   c.egg(Vector3(x,height-.148,front),Vector3(size.x/13.,.107,.035),tag,color,Basis.IDENTITY,8)
-  for side in [-1.,1.]:
-   var x: float=side*(size.x*.5-.38)
-   var top:=Vector3(x,height-.064,front-.144)
-   c.rod(top,top-Vector3.UP*.24,.014,"LampHook",WOOD)
-   c.rod(top-Vector3.UP*.24,top-Vector3.UP*.44,.087,"HoneyGlass",Color("ffc472"),.069,6)
-   c.rod(top-Vector3.UP*.19,top-Vector3.UP*.25,.043,"LampCap",Color("76513b"),.114,6)
-   c.rod(top-Vector3.UP*.44,top-Vector3.UP*.47,.091,"LampCap",Color("76513b"),.066,6)
+  if freight:
+   Rooflines.freight_rail(porch,height,front,size.x+.12)
+  else:
+   c.box(Vector3(0,height+.032,front+.013),Vector3(size.x+.237,.051,.047),"Linen",Color("f9dfab"))
+   for i in 13:
+    var x: float=(i-6)*size.x/13.
+    var color:=Color("f9dfab") if i%2==0 else tint.lightened(.19)
+    var tag: String="Linen" if i%2==0 else "Canvas"
+    c.box(Vector3(x,height-.079,front),Vector3(size.x/13.,.138,.035),tag,color)
+    c.egg(Vector3(x,height-.148,front),Vector3(size.x/13.,.107,.035),tag,color,Basis.IDENTITY,8)
+   for side in [-1.,1.]:
+    var x: float=side*(size.x*.5-.38)
+    var top:=Vector3(x,height-.064,front-.144)
+    c.rod(top,top-Vector3.UP*.24,.014,"LampHook",WOOD)
+    c.rod(top-Vector3.UP*.24,top-Vector3.UP*.44,.087,"HoneyGlass",Color("ffc472"),.069,6)
+    c.rod(top-Vector3.UP*.19,top-Vector3.UP*.25,.043,"LampCap",Color("76513b"),.114,6)
+    c.rod(top-Vector3.UP*.44,top-Vector3.UP*.47,.091,"LampCap",Color("76513b"),.066,6)
  var materials: Dictionary={}
- if phase>=3:
+ if phase>=3 and not freight:
   var glow:=StandardMaterial3D.new()
   glow.albedo_color=Color("ffd688")
   glow.emission_enabled=true
@@ -695,9 +700,9 @@ func _fields(parent: Node3D,blocks: Array,tier: int,phase: int) -> void:
 
 func _specialize(id: String,parent: Node3D,blocks: Array,phase: int) -> void:
  match id:
-  "house":_glazed_wing(parent,blocks,HOUSE_WING,Vector2(1.22,1.94),1.97,Color("788e75"),phase,"WorkshopAnnex")
-  "warehouse":_glazed_wing(parent,blocks,WAREHOUSE_WING,Vector2(1.55,2.08),2.09,BLUE,phase,"SortingAnnex")
-  "kitchen":_glazed_wing(parent,blocks,KITCHEN_WING,Vector2(2.39,1.08),1.99,CLAY,phase,"KitchenPrepWing")
+  "house":_glazed_wing(parent,blocks,id,HOUSE_WING,Vector2(1.22,1.94),1.97,Color("788e75"),phase,"WorkshopAnnex")
+  "warehouse":_glazed_wing(parent,blocks,id,WAREHOUSE_WING,Vector2(1.55,2.08),2.09,BLUE,phase,"SortingAnnex")
+  "kitchen":_glazed_wing(parent,blocks,id,KITCHEN_WING,Vector2(2.39,1.08),1.99,CLAY,phase,"KitchenPrepWing")
   "coop":
    var roof: Node3D=world.shelter_nodes["poultry"]
    var shelter: AABB=world._geometry_bounds(roof)
@@ -723,13 +728,14 @@ func _specialize(id: String,parent: Node3D,blocks: Array,phase: int) -> void:
   "fields":_utility_tower(parent,blocks,FIELD_TANK,WATER_TANK,Vector2(.50,.53),2.35,phase,true)
   "mill":_utility_tower(parent,blocks,MILL_SILO,SILO,Vector2(.91,.55),2.86,phase,false)
 
-func _glazed_wing(parent: Node3D,blocks: Array,at: Vector2,extent: Vector2,height: float,tint: Color,phase: int,node_name: String) -> void:
+func _glazed_wing(parent: Node3D,blocks: Array,site: String,at: Vector2,extent: Vector2,height: float,tint: Color,phase: int,node_name: String) -> void:
  var anchor:=_at(at,node_name,parent)
  var c:=Craft.new()
  _foundation(c,at,extent*.5,.122)
  _coping(c,extent,.122)
+ var eave:=height+.25-tan(.36)*extent.x*.45
  if phase>=2:
-  var eave:=height+.25-tan(.36)*extent.x*.45
+  # The frame and its roof share one eave even on the widest bay.
   for x in [-extent.x*.44,extent.x*.44]:
    for z in [-extent.y*.43,extent.y*.43]:
     var post_height:=minf(height,eave)
@@ -745,15 +751,16 @@ func _glazed_wing(parent: Node3D,blocks: Array,at: Vector2,extent: Vector2,heigh
   for z in [-extent.y*.43,extent.y*.43]:
    c.box(Vector3(0,eave,z),Vector3(extent.x*.91,.072,.075),"AnnexLintel",PALE)
  if phase>=3:
-  _roof(c,Vector3(0,height+.25,0),extent.x+.19,extent.y+.21,.36,tint,.073)
+  Rooflines.annex(anchor,site,extent,eave)
   for x in [-extent.x*.38,extent.x*.38]:
    c.box(Vector3(x,.745,extent.y*.452),Vector3(.20,.13,.064),"CopperHinges",Color("9a805b"))
-  # A third-stage sill wraps both exposed sides of the annex.
+  # Only the sunny workshop grows a window garden; cargo bays need clear sills.
   for side in [-1.,1.]:
    var x: float=side*extent.x*.457
    c.box(Vector3(x,.803,0),Vector3(.145,.121,extent.y*.90),"Sill",WOOD)
    for row in [-1.,0.,1.]:
     c.box(Vector3(x,1.16,row*extent.y*.30),Vector3(.056,.64,.041),"Casement",PALE)
+   if site!="house":continue
    for i in 7:
     var z: float=(i-3)*extent.y*.112
     var start:=Vector3(x,.86,z)

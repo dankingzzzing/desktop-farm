@@ -2,7 +2,7 @@ shader_type spatial;
 render_mode cull_disabled, diffuse_lambert_wrap, specular_disabled;
 #include "res://shaders/meadow_common.gdshaderinc"
 uniform sampler2D yard_mask : hint_default_black, filter_linear, repeat_disable;
-uniform float wind = 1.0;
+#include "res://shaders/valley_breeze.gdshaderinc"
 uniform sampler2D contact_field : filter_linear, repeat_disable;
 uniform vec4 contact_bounds = vec4(-8.7,-4.3,17.4,10.9);
 uniform sampler2D landscape_edge : filter_linear,repeat_disable;
@@ -38,16 +38,14 @@ void vertex(){
   contact=vec3((field.rg*255.0-vec2(128.0))/127.0,field.b);
  }
  VERTEX.y*=1.0-contact.b*tip*.65;
- float phase=world.x*.68+world.z*.44+breeze_time*1.55;
- float gust=sin(phase)*.62+sin(world.z*1.5+breeze_time*2.15)*.18;
- vec3 movement=vec3((.24+gust)*.105,0.0,(.24+gust)*.034+sin(phase*.8+.9)*.032);
- movement*=tip*tip*wind*mix(.7,1.1,growth)*cover;
- movement*=1.0-contact.b*.70;
+ vec3 breeze=valley_breeze(world.xz,0.);
+ float free_tip=tip*tip*cover*(1.0-contact.b*.70);
+ vec3 movement=vec3(breeze.x,0.,breeze.y)*(.117*free_tip*mix(.7,1.1,growth));
  movement+=vec3(contact.x,0.0,contact.y)*.28*tip*tip*cover;
  // All randomly rotated clumps bend along the same world-space breeze.
  VERTEX+=transpose(MODEL_NORMAL_MATRIX)*movement;
- VERTEX.y-=abs(gust)*tip*tip*.012*wind*cover;
- wind_light=gust*tip;
+ VERTEX.y-=dot(breeze.xy,breeze.xy)*.013*free_tip;
+ wind_light=breeze.z*free_tip;
  NORMAL = vec3(0.0,1.0,0.0);
  world=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
 }
@@ -61,6 +59,6 @@ void fragment(){
  NORMAL = normalize((VIEW_MATRIX*vec4(0.0,1.0,0.0,0.0)).xyz);
  float variation=meadow_hash(floor(world.xz*5.0));
  float close_detail=1.0-smoothstep(9.,27.,distance(CAMERA_POSITION_WORLD,world));
- ALBEDO = meadow_color(world)*mix(.98,1.10,tip)*mix(.98,1.025,variation*close_detail)*(1.0+wind_light*.023);
+ ALBEDO = meadow_color(world)*mix(.98,1.10,tip)*mix(.98,1.025,variation*close_detail)*mix(vec3(.988),vec3(1.17,1.105,1.042),wind_light);
  ROUGHNESS = 1.0;
 }

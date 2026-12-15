@@ -323,7 +323,7 @@ func refresh() -> void:
 
   _plant_instances[i]=beds[i].find_children("*","MultiMeshInstance3D",true,false).filter(func(n):return not n.get_meta("fixed_growth",false))
 
-func tick(clock: float) -> void:
+func tick(flow: Vector4) -> void:
  var want=detailed
  if world.camera.size<9.:want=true
  elif world.camera.size>10.5:want=false
@@ -332,4 +332,4 @@ func tick(clock: float) -> void:
   for bed in beds:
    for group in bed.get_children():
     if group.has_meta("crop_lod"):group.visible=bool(group.get_meta("crop_lod"))==detailed
- for mat in plant_materials.values():mat.set_shader_parameter("breeze_time",clock)
+ for mat in plant_materials.values():mat.set_shader_parameter("valley_flow",flow)

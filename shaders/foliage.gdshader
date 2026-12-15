@@ -1,8 +1,7 @@
 shader_type spatial;
 render_mode diffuse_lambert_wrap,cull_disabled,specular_disabled;
 uniform vec4 base_color : source_color = vec4(.36,.52,.28,1.0);
-uniform float breeze_time = 0.0;
-uniform float wind_strength = 1.0;
+#include "res://shaders/valley_breeze.gdshaderinc"
 uniform float normal_softness = 0.3;
 uniform bool individual_leaves = false;
 uniform sampler2D landscape_edge : filter_linear,repeat_disable;
@@ -10,10 +9,10 @@ uniform bool clip_ground_scatter=false;
 varying vec3 world;
 void vertex(){
  world=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
- float phase=world.x*.75+world.z*.55+breeze_time*.9;
- float weight=smoothstep(2.5,6.0,world.y);
- VERTEX.x+=sin(phase)*.045*weight*wind_strength;
- VERTEX.z+=sin(phase*.7+.9)*.028*weight*wind_strength;
+ // The heavier crown follows the passing grass; fallen leaves stay put.
+ float weight=clip_ground_scatter?0.:smoothstep(1.7,5.5,world.y);
+ vec2 bend=valley_breeze(world.xz,.68).xy;
+ VERTEX+=transpose(MODEL_NORMAL_MATRIX)*vec3(bend.x,0.,bend.y)*(.063*weight);
 }
 void fragment(){
  vec2 land_uv=(world.xz-vec2(-27.,-29.))/vec2(47.,44.);

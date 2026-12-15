@@ -130,6 +130,16 @@ void sky() {
 			edge * (0.38 + sun_glow * 0.91 + warm * 0.26);
 		vapour = mix(vapour, mix(vec3(0.014, 0.030, 0.063), vec3(0.16, 0.23, 0.32), day) *
 			(1.65 - cloud), rain);
+		// In daylight, let the cloud itself hold two pigment washes. The soft
+		// ink edge follows the world-space cloud field, never the camera.
+		// Keep the moon, stars and overcast gradients out of this treatment.
+		float paper_air = smoothstep(0.16, 0.67, day) * (1.0 - rain) * smoothstep(0.09, 0.21, h);
+		float cloud_aa = clamp(fwidth(cloud) * 1.20, 0.003, 0.025);
+		float hem = smoothstep(0.543 - cloud_aa, 0.543 + cloud_aa, cloud) *
+			(1.0 - smoothstep(0.571 - cloud_aa, 0.571 + cloud_aa, cloud));
+		float paper_core = smoothstep(0.625 - cloud_aa, 0.625 + cloud_aa, cloud);
+		vapour = mix(vapour, vec3(0.37, 0.43, 0.53), hem * paper_air * (0.50 - warm * 0.13));
+		vapour += mix(vec3(0.20, 0.18, 0.15), vec3(0.26, 0.13, 0.07), warm) * paper_core * paper_air;
 		float cover = mix(0.50, 0.90, day) * (1.0 - 0.52 * sun_glow * sunshine);
 		col = mix(col, vapour, density * mix(cover, 0.87, rain));
 		if (h < 0.2) {

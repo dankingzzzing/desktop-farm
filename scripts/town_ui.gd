@@ -1,5 +1,7 @@
 extends Node
 
+const NewsComic=preload("res://scripts/news_comic.gd")
+
 const Catalog=preload("res://scripts/market_catalog.gd")
 const Art=preload("res://scripts/cartoon_art.gd")
 const MoonLetter=preload("res://scripts/moon_letter.gd")
@@ -13,6 +15,7 @@ const TITLES := {"daily":"溪谷晨报","weekly":"溪谷经营周刊","extra":"�
 # A tiny, two-ink weather engraving. Its sky belongs to the issue, not today's
 # scene, so yesterday's rain doesn't disappear when a player opens the archive.
 class ValleyPrint extends Control:
+ var has_sky := true
  var rainy := false
  func _draw() -> void:
   var dark := Color("454536")
@@ -21,7 +24,7 @@ class ValleyPrint extends Control:
    for i in 6:
     var p:=Vector2(54.+i*10.,10.+posmod(i,3)*3)
     draw_line(p,p+Vector2(-6,9),pale,1.6,true)
-  else:
+  elif has_sky:
    draw_circle(Vector2(81,19),11.,Color("b26245"),true,-1.,true)
    for i in 7:
     var ray:=Vector2.RIGHT.rotated(-PI*i/6.)
@@ -41,6 +44,7 @@ class ValleyPrint extends Control:
 
 var _tabs: Dictionary={}
 var _sections: Dictionary={}
+var _story_starts: Dictionary={}
 var _jumpbar: HBoxContainer
 var _zoom_in: Button
 var _zoom_out: Button
@@ -185,12 +189,13 @@ func refresh(force: bool=false):
  if tab=="moon":
   stamp=JSON.stringify([tab,moon_letter.snapshot()])
  else:
-  stamp=JSON.stringify([dish_id,Farm.dish_mail.data if tab=="dish" else {},Farm.inventory_lots if tab=="dish" or market_panel.visible else {},Farm.delivery.is_empty(),Farm.day,Farm.coins if market_panel.visible else -1,tab,commodity,category,chart_span,issue_id,Farm.market.unread(),Farm.inventory if market_panel.visible else {},Farm.delivery.is_empty() if market_panel.visible else false,print_zoom])
+  stamp=JSON.stringify([dish_id,Farm.dish_mail.data if tab=="dish" else {},Farm.inventory_lots if tab=="dish" or market_panel.visible else {},Farm.delivery.is_empty(),Farm.day,Farm.coins if market_panel.visible else -1,tab,commodity,category,chart_span,issue_id,Farm.market.unread() if tab=="archive" else -1,Farm.inventory if market_panel.visible else {},Farm.delivery.is_empty() if market_panel.visible else false,print_zoom])
  if not force and stamp==_stamp:return
  for key in _tabs:_tint(_tabs[key],tab==key or (key=="archive" and tab=="extra"))
  _zoom_out.disabled=print_zoom<=.95
  _zoom_in.disabled=print_zoom>=1.25
  _sections.clear()
+ _story_starts.clear()
  for item in _jumpbar.get_children():
   _jumpbar.remove_child(item)
   item.queue_free()
@@ -209,7 +214,7 @@ func _surface(parent: Node,min_size: Vector2,color: Color=Color("f5f1e5")) -> Pa
  var p=hud.panel(parent,min_size);var frame=hud.style(color,14,Color("dedfd0"));frame.shadow_size=0;frame.content_margin_left=16;frame.content_margin_right=16;frame.content_margin_top=12;frame.content_margin_bottom=12;p.add_theme_stylebox_override("panel",frame);return p
 
 func _show_quotes(key: String,date: int,headline: String="") -> void:
- if not Farm.PRODUCTS.has(key):return
+ if not Farm.market.has_chart_point(key,date):return
  category=Catalog.group_for(key)
  commodity=key
  var age:=int(Farm.day)-date
@@ -353,7 +358,7 @@ func _archive() -> void:
   var id:=str(issue.id)
   var read:=bool(Farm.market_data.read.get(id,false))
   var headline:=str(issue.event.get("title",""))
-  if kind=="weekly":
+  if kind=="weekly" and issue.has("revenue"):
    headline="账房回信 · 过去七日到账 %d 金币"%int(issue.revenue) if int(issue.day)>1 else "账房开张 · 第一页账本"
   var label:="%s    %s    %s    %s"%["已读" if read else "未读",Farm.market.calendar(issue.day),TITLES.get(kind,"号外"),headline]
   var b:=_button(content,label,func():_read_tab(kind,id),950.)
@@ -386,8 +391,11 @@ func fit_paper():
 
 func _jump_to(section: String) -> void:
  if not _sections.has(section):return
+ _scroll_to(_sections[section])
+
+func _scroll_to(marker: Control) -> void:
  var scroll:=paper_content.get_parent() as ScrollContainer
- var offset: Vector2=paper_content.get_global_transform().affine_inverse()*_sections[section].get_global_transform().origin
+ var offset: Vector2=paper_content.get_global_transform().affine_inverse()*marker.get_global_transform().origin
  scroll.scroll_vertical=maxi(0,roundi(offset.y)-8)
 
 func _section(title: String,anchor: Control) -> void:
@@ -401,7 +409,8 @@ func _mast(page: VBoxContainer,issue: Dictionary) -> void:
  page.add_child(mast)
  var engraving:=ValleyPrint.new()
  engraving.name="ValleyWoodcut"
- engraving.rainy=issue.weather=="rain"
+ engraving.has_sky=issue.has("weather")
+ engraving.rainy=issue.get("weather","")=="rain"
  engraving.custom_minimum_size=Vector2(144,56)
  engraving.size_flags_vertical=Control.SIZE_SHRINK_CENTER
  engraving.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -409,15 +418,58 @@ func _mast(page: VBoxContainer,issue: Dictionary) -> void:
  var nameplate:=_print(mast,TITLES[issue.kind],47)
  nameplate.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
  nameplate.size_flags_horizontal=Control.SIZE_EXPAND_FILL
- var desk:=_print(mast,"%s\n第 %d 天   /   %s"%[Farm.market.calendar(issue.day),issue.day,"雨" if engraving.rainy else "晴"],16,GREY)
+ var desk:=_print(mast,"%s\n第 %d 天   /   %s"%[Farm.market.calendar(issue.day),issue.day,"天气未留存" if not engraving.has_sky else ("雨" if engraving.rainy else "晴")],16,GREY)
+ desk.name="PrintedWeather"
  desk.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
  desk.size_flags_vertical=Control.SIZE_SHRINK_CENTER
  _rule(page,true)
 
+func _open_article(id: String,index: int) -> void:
+ _read_tab("daily",id)
+ # Let the two nested containers finish laying out the new edition first.
+ for i in 3:await get_tree().process_frame
+ if tab=="daily" and panel.visible and issue_id==id and _story_starts.has(index):
+  _scroll_to(_story_starts[index])
+
+func _story_prices(words: VBoxContainer,issue: Dictionary,story: Dictionary,brief: Dictionary,index: int) -> void:
+ var prices: Array=brief.get("quotes",[])
+ if prices.is_empty():return
+ _rule(words)
+ _print(words,"收购价   /   金币每份    ·    点品名看第 %d 天走势"%int(issue.day),16,GREY,560)
+ var ribbon:=HFlowContainer.new()
+ ribbon.name="IssueBids_"+str(index)
+ ribbon.add_theme_constant_override("h_separation",7)
+ ribbon.add_theme_constant_override("v_separation",6)
+ words.add_child(ribbon)
+ for bid in prices:
+  var key:=str(bid.key)
+  var amount:=str(bid.get("price","未刊价"))
+  if bid.has("previous") and bid.has("price"):amount="%d → %d"%[bid.previous,bid.price]
+  var title:=str(Farm.PRODUCTS[key].name)
+  var valid: bool=bid.has("price") and Farm.market.has_chart_point(key,int(issue.day))
+  var label:=title+"   "+amount+(" · 无走势" if not valid and bid.has("price") else "")
+  var b:=_button(ribbon,label,func():_show_quotes(key,int(issue.day),story.title),145.)
+  b.name="StoryQuote_"+str(index)+("" if key==brief.key else "_"+key)
+  b.add_theme_font_override("font",serif)
+  b.add_theme_font_size_override("font_size",roundi(17*print_zoom))
+  b.disabled=not valid
+  b.add_theme_color_override("font_disabled_color",GREY)
+  b.tooltip_text="第 %d 天 · %s"%[issue.day,story.title] if valid else "旧报不补价，也不会跳到今天。"
+
 func _article(page: VBoxContainer,issue: Dictionary,story: Dictionary,index: int) -> void:
  var lead:=index==0
- var section:=_print(page,"%02d    /    %s"%[index+1,story.get("tag","街坊奇闻")],17,SEAL)
+ var section:=HBoxContainer.new()
+ page.add_child(section)
+ _story_starts[index]=section
+ var kicker:=_print(section,"%02d    /    %s"%[index+1,story.get("tag","街坊奇闻")],17,SEAL)
+ kicker.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ kicker.size_flags_vertical=Control.SIZE_SHRINK_CENTER
  if not lead or issue.kind!="daily":_section("第%d则"%(index+1),section)
+ var partner: Dictionary=Farm.market.story_partner(issue,story)
+ if not partner.is_empty():
+  var jump:=_button(section,"%s    /    第 %d 天    ›"%["读前篇" if partner.previous else "看回访",partner.day],func():_open_article(partner.id,int(partner.index)),175.,true)
+  jump.name="StoryPair_"+str(index)
+  jump.tooltip_text=partner.title
  _print(page,story.title,31 if lead else 26,INK,880)
  var spread:=HBoxContainer.new()
  spread.add_theme_constant_override("separation",22)
@@ -428,26 +480,26 @@ func _article(page: VBoxContainer,issue: Dictionary,story: Dictionary,index: int
  spread.add_child(words)
  var body:=_print(words,story.body,19,INK,572)
  body.add_theme_constant_override("line_spacing",4)
- var art:=VBoxContainer.new()
- art.custom_minimum_size.x=278
- art.add_theme_constant_override("separation",7)
+ var brief: Dictionary=Farm.market.story_brief(issue,story)
+ var art:=NewsComic.new()
+ art.name="PressComic_"+str(index)
  spread.add_child(art)
  if index%2==1:spread.move_child(art,0)
- _drawing(art,Art.news_index(story),278,180)
- _rule(art)
- var brief: Dictionary=Farm.market.story_brief(issue,story)
- var key:=str(brief.get("key",""))
- var impact:=str(brief.get("impact",""))
+ _drawing(art,Art.news_index(story),254,158)
+ var caption:=Label.new()
+ caption.name="SparrowAside"
+ caption.add_theme_font_override("font",serif)
+ caption.add_theme_font_size_override("font_size",roundi(17*print_zoom))
+ caption.add_theme_color_override("font_color",INK)
+ caption.text=str(brief.cause).get_slice(" · ",0)+"。"
+ art.compose(story,issue.get("weather","")=="rain",caption)
  var cue:=str(brief.get("action",""))
- var cause:=str(brief.get("cause",""))
- if not cause.is_empty():_print(art,cause,16,SEAL,278)
- if not impact.is_empty():_print(art,impact,17,INK,278)
  if not cue.is_empty():
   _rule(words)
-  _print(words,"编者按   /   "+cue,17,BOARD,572)
- if Farm.PRODUCTS.has(key):
-  var b:=_button(art,"看%s走势"%Farm.PRODUCTS[key].name,func():_show_quotes(key,int(issue.day),story.title),260.)
-  b.name="StoryQuote_"+str(index)
+  var cause:=str(brief.cause)
+  var lead_in:=cause+"。 " if cause!="" and not caption.text.begins_with(cause) else ""
+  _print(words,"编者按   /   "+lead_in+cue,17,BOARD,572)
+ _story_prices(words,issue,story,brief,index)
  _rule(page)
 
 func _prices(page: VBoxContainer,issue: Dictionary) -> void:
@@ -461,7 +513,8 @@ func _prices(page: VBoxContainer,issue: Dictionary) -> void:
  tables.add_theme_constant_override("v_separation",18)
  page.add_child(tables)
  var quotes: Dictionary={}
- for entry in issue.table:quotes[entry.key]=entry
+ for entry in issue.get("table",[]):
+  if entry.has("price"):quotes[entry.key]=entry
  for group in Catalog.GROUPS.slice(0,4):
   var desk:=VBoxContainer.new()
   desk.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -478,16 +531,22 @@ func _prices(page: VBoxContainer,issue: Dictionary) -> void:
    desk.add_child(line)
    var b:=_button(line,Farm.PRODUCTS[key].name,func():_show_quotes(product,int(issue.day)),178.)
    b.name="IssueQuote_"+product
+   b.disabled=not Farm.market.has_chart_point(product,int(issue.day))
+   if b.disabled:
+    b.text+=" · 无走势"
+    b.tooltip_text="该日走势未留存"
+    b.add_theme_color_override("font_disabled_color",GREY)
    b.add_theme_font_size_override("font_size",roundi(17*print_zoom))
    b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
    b.alignment=HORIZONTAL_ALIGNMENT_LEFT
    b.add_theme_stylebox_override("normal",StyleBoxEmpty.new())
    var value:=_print(line,str(item.price),18)
    value.size_flags_vertical=Control.SIZE_SHRINK_CENTER
-   var delta:=float(item.change)
+   var delta:=float(item.get("change",0.))
+   var no_prior: bool=item.get("no_previous",false) or not item.has("change")
    var movement:="开市" if int(issue.day)==1 else ("持平" if is_zero_approx(delta) else "%+.1f%%"%delta)
-   if int(issue.day)>1 and item.get("no_previous",false):movement="暂无前价"
-   var change:=_print(line,movement,17,GREY if int(issue.day)==1 or item.get("no_previous",false) or is_zero_approx(delta) else (SEAL if delta>0 else BOARD))
+   if int(issue.day)>1 and no_prior:movement="暂无前价"
+   var change:=_print(line,movement,17,GREY if int(issue.day)==1 or no_prior or is_zero_approx(delta) else (SEAL if delta>0 else BOARD))
    change.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
    change.custom_minimum_size.x=104
    change.size_flags_vertical=Control.SIZE_SHRINK_CENTER
@@ -500,8 +559,11 @@ func _ledger(page: VBoxContainer,issue: Dictionary) -> void:
  # Legacy dailies included the issue day; current editions close the previous night.
  var through:=int(issue.day)-(1 if weekly or issue.has("story_quotes") else 0)
  var period:="第 %d 至 %d 天"%[maxi(1,through-6),through] if through>1 else "第 1 天"
- var receipt:="%s，截至付印，到账 %d 金币。"%[period,issue.revenue] if through>0 else "今天刚开市，还没有上周账目。"
- _print(page,receipt+"累计完成邻里订单 %d 份。"%issue.completed,20,BOARD,880).name="PrintedLedger"
+ var receipt:="本期到账记录未留存。"
+ if issue.has("revenue"):
+  receipt="%s，截至付印，到账 %d 金币。"%[period,issue.revenue] if through>0 else "今天刚开市，还没有上周账目。"
+ if issue.has("completed"):receipt+="累计完成邻里订单 %d 份。"%issue.completed
+ _print(page,receipt,20,BOARD,880).name="PrintedLedger"
  _print(page,"货款在皮卡抵达时入账。路上的货不算在内，旧报上的数字也不会随仓库变化。",17,GREY,880)
  var previous: Array=issue.get("retrospective",[]).filter(func(i):return int(i.day)>0)
  if weekly and not previous.is_empty():
