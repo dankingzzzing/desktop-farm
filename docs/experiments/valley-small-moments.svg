@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 930 280" role="img" aria-labelledby="title desc">
+  <title id="title">溪谷漫步：听水、停步、写生</title>
+  <desc id="desc">三幅手绘水彩分镜：北湖木桥旁有蜻蜓点水，雨落在停泊的小舟旁，写生册记下一个瞬间。</desc>
+  <rect width="930" height="280" rx="23" fill="#f4ecd9"/>
+  <defs>
+    <clipPath id="panels"><path d="M21 20h280v240H21zm294 0h300v240H315zm314 0h280v240H629z"/></clipPath>
+    <filter id="grain" x="0" y="0" width="100%" height="100%">
+      <feTurbulence type="fractalNoise" baseFrequency=".58" numOctaves="3" stitchTiles="stitch"/>
+      <feColorMatrix type="saturate" values="0"/>
+    </filter>
+  </defs>
+  <g clip-path="url(#panels)">
+    <path d="M21 20h280v240H21z" fill="#dbe7ce"/>
+    <path d="M21 121c69-53 103-46 165-25 40 14 79 9 115-17v83H21z" fill="#a3ba91"/>
+    <path d="M21 147c76-9 117 8 181-7 47-10 71-11 99-6v126H21z" fill="#86aaa0"/>
+    <path d="M38 200c54-12 115-10 171-6m24-24 45-7m-166 64 75-1M75 172l43 4" fill="none" stroke="#c7d8ac" stroke-width="3" stroke-linecap="round"/>
+    <circle cx="89" cy="75" r="21" fill="#f2d58e"/>
+    <path d="M21 177l75-20 69 19-144 53z" fill="#956b53" stroke="#414842" stroke-width="2.5"/>
+    <path d="M22 183l49 17m-31-22 47 16m-28-22 48 17m-28-23 47 16M85 205l-2 39m54-59 2 35m-99-9-1 40" stroke="#644b41" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+    <g transform="translate(210 113) rotate(-16)">
+      <path d="M-3 1c-8-18-32-25-38-14C-40-5-17 1-7 4c-22 0-35 9-24 14 6 3 17-3 27-9M6 1c8-18 32-25 38-14C43-5 20 1 10 4c22 0 35 9 24 14-6 3-17-3-27-9" fill="#e3ead0" stroke="#49746c" stroke-width="1.4"/>
+      <path d="M0-5q6-3 6 3L3 25Q0 30-2 23l-2-20q-1-6 4-8z" fill="#a65847" stroke="#414842" stroke-width="1.4"/>
+      <path d="M1 10l3 2M0 17l3 1" stroke="#d0d595" stroke-width="1"/>
+    </g>
+    <g fill="none" stroke="#e2e8cf" stroke-width="1.7">
+      <path d="M185 181c2-8 36-9 46-2 13 9-34 15-42 6" />
+      <path d="M170 184c-8-11 58-21 77-8 16 10-12 15-27 18"/>
+    </g>
+    <path d="M315 20h300v240H315z" fill="#a9bdba"/>
+    <path d="M315 135c99-31 179 7 300-19v144H315z" fill="#6e9398"/>
+    <path d="M315 125c54-37 113-34 169 4 57 4 106-16 131-35v38c-108 29-213 3-300 12z" fill="#8ba5a1"/>
+    <path d="M357 175q35 11 103 3l63-19q-24 30-47 35-63 22-119-19z" fill="#866355" stroke="#414842" stroke-width="3"/>
+    <path d="M358 173q46-22 99-13 33 4 66-1-23 15-57 18-53 8-108-4z" fill="#c29a6b" stroke="#414842" stroke-width="2"/>
+    <path d="M393 168q15 8 29 10m19-17q13 4 20 13m-87 36q58 12 120-7" fill="none" stroke="#d5ccaa" stroke-width="2" stroke-linecap="round"/>
+    <path d="M334 34l-7 17m53-7-8 20m55-23-7 16m57-13-11 28m63-38-7 22m42-10-8 16m41-23-7 25M366 75l-12 27m65-20-7 20m48-5-8 17m64-33-9 24m50-24-8 17m52 7-7 18" stroke="#e1eae1" stroke-width="2" stroke-linecap="round"/>
+    <path d="M547 196q15-6 24 0m-239-7q9-7 21-3m199 39q14-5 44-6m-254 9q10-3 35 2" fill="none" stroke="#c1d6c5" stroke-width="2" stroke-linecap="round"/>
+    <path d="M629 20h280v240H629z" fill="#c1af89"/>
+    <g transform="rotate(-8 770 133)">
+      <path d="M654 69q52-13 110 8 52-23 112-13l3 136q-65-8-114 15-67-22-108-5z" fill="#8a6f5d"/>
+      <path d="M651 62q51-9 113 10 55-23 106-14l5 132q-64-5-111 14-62-21-109-12z" fill="#f6ebd2" stroke="#584b45" stroke-width="2"/>
+      <path d="M764 74v126" stroke="#b59371" stroke-width="3"/>
+      <path d="M667 151q23-29 44-18 14-16 40 1l-2 23q-39-5-80 9z" fill="#a1af83"/>
+      <path d="M666 159q40-12 85-11l-3 16q-38 1-80 10z" fill="#a1beb4"/>
+      <path d="M682 119l8-16 10 13m25 6 3-18 8 15m46-8 34-3m-34 13 63-3m-63 14 54-2m-51 15 29-2m-29 20 53-2" fill="none" stroke="#b59e7d" stroke-width="2" stroke-linecap="round"/>
+      <path d="M690 100q13-14 25-1-15 5-25 1m0 0q-17-11-23-3 9 7 23 3m0-2v15" fill="none" stroke="#567b6f" stroke-width="2" stroke-linecap="round"/>
+    </g>
+    <g transform="translate(867 158) rotate(19)">
+      <path d="M-4-19h8v73l-4 13-4-13z" fill="#cf9d61" stroke="#5e554a" stroke-width="1.6"/>
+      <path d="M-4 54h8L0 67z" fill="#e1bf95"/>
+      <path d="M-1 63 0 67l1-4z" fill="#5e554a"/>
+    </g>
+  </g>
+  <rect x="21" y="20" width="888" height="240" opacity=".06" filter="url(#grain)" clip-path="url(#panels)" style="mix-blend-mode:multiply"/>
+  <path d="M22 21l278-1 1 240-280-1zm294 0 298-1 1 240-300-1zm314 0 278-1 1 240-280-1z" fill="none" stroke="#776753" stroke-width="1.6"/>
+</svg>

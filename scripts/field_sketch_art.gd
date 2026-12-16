@@ -30,6 +30,12 @@ func _draw() -> void:
  var night:=minute<360 or minute>=1230
  var habit: String=_note.get("habit","")
  var kind: String=_note.get("species","")
+ if _note.has("scene"):
+  match _note.scene:
+   "wings":_flower_visit(_note.blue)
+   "glow":_lights()
+   "boat":_rain_boat(night)
+  return
  var sky:=Color("566985") if night else (Color("b4cecb") if rain else Color("fae1ad"))
  var leaf:=Color("435b67") if night else Color("86a47a")
  _oval(Vector2(270,131),244,117,sky)
@@ -162,3 +168,123 @@ func _quadruped(kind: String,habit: String) -> void:
   draw_circle(head+Vector2(5,-5),4.,INK,true,-1.,true)
   draw_circle(head+Vector2(6,-6),1.3,CREAM,true,-1.,true)
  _oval(head+Vector2(-3,3),5,3,Color("efac85"))
+
+# Full-bleed vignettes for the three non-animal leaves. The first visit
+# determines the wing colours and whether the rainy harbour was lit at night.
+func _flower_visit(blue: bool) -> void:
+ _oval(Vector2(277,126),220,112,Color("f6dfac"),-.05)
+ _oval(Vector2(394,150),123,58,Color("cfce88"),.21)
+ _oval(Vector2(163,173),145,64,Color("afc581"),-.15)
+ _oval(Vector2(343,198),151,45,Color("8eac71"),.04)
+ for stem in [Vector3(120,173,.66),Vector3(203,193,.75),Vector3(415,163,.9),Vector3(347,189,.56),Vector3(289,151,1.15)]:
+  var head:=Vector2(stem.x,stem.y)
+  var foot:=Vector2(stem.x+13.,225.-absf(280.-stem.x)*.09)
+  _line([head,head.lerp(foot,.43)+Vector2(7,0),foot],Color("47694f"),4.)
+  _oval(foot-Vector2(12,8),21.*stem.z,6.,Color("507653"),.46)
+  _oval(foot+Vector2(10,-16),16.*stem.z,5.,Color("648654"),-.84)
+  for i in 9:
+   var d:=Vector2.from_angle(TAU*i/9.)
+   _oval(head+Vector2(d.x,d.y*.65)*16.*stem.z,13.*stem.z,6.*stem.z,Color("fffbee"),d.angle())
+  _oval(head,10.*stem.z,7.*stem.z,Color("e59439"),-.10)
+  _oval(head-Vector2(2,2),6.*stem.z,3.*stem.z,Color("ffd25f"))
+ var silk:=Color("6dd2e4") if blue else Color("ffedbb")
+ var edge:=Color("375b93") if blue else Color("eb6d31")
+ var centre:=Vector2(258,104)
+ for side in [-1.,1.]:
+  var top:=centre+Vector2(side*42,-28 if side<0. else -18)
+  var low:=centre+Vector2(side*31,12)
+  _oval(low,32,23,INK,-side*.25)
+  _oval(low,29,20,edge,-side*.25)
+  _oval(low-Vector2(side*7,3),23,15,silk,-side*.25)
+  _oval(top,57,28,INK,-side*.54)
+  _oval(top,54,25,edge,-side*.54)
+  _oval(top+Vector2(-side*14,8),39,23,silk,-side*.54)
+  for i in 4:
+   var spot:=top+Vector2(side*(19+i*6),-31+i*i*2.)
+   draw_circle(spot,3.6-i*.35,CREAM,true,-1.,true)
+  _line([centre,top+Vector2(side*8,-11)],INK,1.65)
+  _line([centre,top+Vector2(side*19,6)],INK,1.65)
+  _line([centre+Vector2(0,-14),centre+Vector2(side*5,-31),centre+Vector2(side*13,-35)],INK,1.8)
+ _oval(centre,5.5,22.,INK,-.12)
+ draw_circle(centre-Vector2(2,17),7.,INK,true,-1.,true)
+ for i in 17:
+  var tip:=Vector2(69.+i*7.,118.-sin(i*.38)*15.-i*1.8)
+  draw_circle(tip,1.4+sin(i*1.2)*.4,Color("a66f47"),true,-1.,true)
+
+func _lights() -> void:
+ _oval(Vector2(270,127),225,115,Color("4e6382"))
+ _oval(Vector2(280,138),220,101,Color("677f94"))
+ for point in [Vector2(219,45),Vector2(263,68),Vector2(342,61),Vector2(303,46)]:
+  draw_circle(point,1.5,CREAM,true,-1.,true)
+ _oval(Vector2(254,172),236,62,Color("38586a"),.03)
+ _oval(Vector2(304,189),209,49,Color("244457"),-.06)
+ for tree in [Vector3(119,190,1.),Vector3(181,151,.74),Vector3(369,146,.70),Vector3(403,187,1.18),Vector3(459,192,.84)]:
+  var at:=Vector2(tree.x,tree.y)
+  var bark:=Color("223b47")
+  var glow_side:=1. if tree.x<260. else -1.
+  _line([at,at+Vector2(0,-125)*tree.z],bark,13.*tree.z)
+  _line([at+Vector2(glow_side*4,-6),at+Vector2(glow_side*4,-77)*tree.z],Color("678472"),2.)
+  for j in 3:
+   var rise: float=(76+j*24)*tree.z
+   _oval(at-Vector2(0,rise),51*tree.z-j*7,(21+j*2)*tree.z,bark if j==0 else Color("2a4954"),.13*glow_side)
+ _oval(Vector2(212,210),157,30,Color("223b47"),.06)
+ for i in 14:
+  var root:=Vector2(80.+i*29+5.*sin(i*2.),211.+10.*sin(.7*i))
+  for j in 3:
+   _oval(root+Vector2(10.*(j-1),-12.),4.,15.+6.*cos(i*1.6+j),Color("496e65") if j%2 else Color("254b49"),.72*(j-1)+.32*sin(i*2.+j))
+ # The dots weave through the clearing in two broken arcs. Keep the
+ # brighter ink near the paper's centre, not in a regular particle grid.
+ for glint in [Vector3(83,162,.55),Vector3(116,186,.95),Vector3(132,149,.42),Vector3(167,129,.87),
+    Vector3(155,100,.35),Vector3(202,107,.61),Vector3(210,75,.31),Vector3(210,185,.47),
+    Vector3(277,196,.55),Vector3(319,87,.50),Vector3(327,163,.72),Vector3(353,120,.92),
+    Vector3(372,89,.32),Vector3(408,158,.41),Vector3(419,178,.91),Vector3(468,133,.47)]:
+  var fly:=Vector2(glint.x,glint.y)
+  for radius in [17.,10.,6.]:
+   _oval(fly,radius*glint.z,radius*glint.z,Color("e1ef7330"))
+  draw_circle(fly,3.5*glint.z,Color("feff97"),true,-1.,true)
+ var insect:=Vector2(269,137)
+ _oval(insect,41.,41.,Color("fff8801f"))
+ _oval(insect,29.,29.,Color("fffa9429"))
+ _oval(insect+Vector2(-9,-13),15.,6.,Color("cfede5"),.82)
+ _oval(insect+Vector2(9,-15),12.,6.,Color("a8d7d7"),-1.)
+ _oval(insect+Vector2(4,0),17.,7.,Color("253940"),-.47)
+ _oval(insect-Vector2(7,-5),10.,7.,Color("fffc77"),-.46)
+ _line([Vector2(215,169),Vector2(235,164),Vector2(248,153)],Color("faf5a4"),1.5)
+
+func _rain_boat(night: bool) -> void:
+ var sky:=Color("4d6077") if night else Color("b6d6d4")
+ var ridge:=Color("334961") if night else Color("799fa0")
+ var lake:=Color("456c80") if night else Color("75aead")
+ _oval(Vector2(267,131),232,115,sky)
+ for i in 4:
+  _oval(Vector2(139.+87*i,122.),105.,38.+17.*sin(i*2.),ridge,-.12 if i%2 else .04)
+ _oval(Vector2(270,174),245,68,lake,.018)
+ for i in 22:
+  var drop:=Vector2(270,174)+Vector2(216,57)*Vector2.from_angle(2.39996*i)*sqrt((i+.5)/22.)
+  _oval(drop,7.+i%7,2.8,Color("edf6ea"))
+  _oval(drop,5.+i%7,1.8,lake)
+ _oval(Vector2(300,192),127.,19.,Color("244b5b80"),-.02)
+ var hull:=PackedVector2Array([Vector2(163,132),Vector2(209,136),Vector2(349,127),Vector2(421,117),Vector2(395,160),Vector2(365,182),Vector2(203,192),Vector2(176,174)])
+ draw_colored_polygon(hull,Color("326261"))
+ _line([hull[4],hull[5],hull[6],hull[7],hull[0]],INK,3.)
+ _line([Vector2(177,157),Vector2(199,164),Vector2(370,153),Vector2(405,138)],Color("9cc4a5"),3.1)
+ var rim:=PackedVector2Array([Vector2(163,132),Vector2(195,108),Vector2(314,101),Vector2(381,105),Vector2(421,117),Vector2(361,136),Vector2(185,147),Vector2(163,132)])
+ draw_colored_polygon(rim.slice(0,7),Color("805f4c"))
+ _line(rim,INK,8.)
+ _line(rim,Color("e6b580"),4.)
+ for x in [217,272,330]:
+  _line([Vector2(x,122.-(x-217)*.06),Vector2(x+16,137.-(x-217)*.06)],Color("e4b57d"),9.)
+ for i in 2:
+  var a:=Vector2(261.+i*40,123.-i*4)
+  var b:=a+Vector2(49,75)
+  _line([a,b],INK,7.)
+  _line([a,b],Color("deaf79"),4.)
+  _oval(b,18,6,Color("efc27b"),.94)
+ _line([Vector2(109,125),Vector2(132,148),Vector2(166,152),Vector2(187,146)],Color("fff1b5"),3.)
+ _line([Vector2(106,178),Vector2(106,114)],INK,21.)
+ _line([Vector2(106,178),Vector2(106,115)],Color("a77555"),16.)
+ _oval(Vector2(106,114),11,4,Color("ffda9c"))
+ for y in [124,129,134]:_line([Vector2(96,y),Vector2(116,y+2)],CREAM,3.)
+ for i in 54:
+  var p:=Vector2(263,120)+Vector2(224,94)*Vector2.from_angle(i*2.39996)*sqrt((i+.5)/54.)
+  draw_line(p,p+Vector2(-4,11)*(.75+.31*sin(i*.9)),Color("f5fbf2ba"),1.5,true)

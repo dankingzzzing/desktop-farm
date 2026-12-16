@@ -9,6 +9,9 @@ var blockers: Array[Vector3]=[]
 var fireflies: MultiMeshInstance3D
 var glow: ShaderMaterial
 var fly_homes: Array[Vector3]=[]
+# Keep the submitted positions and shader seeds, not the resting homes.
+var fly_points:=PackedVector3Array()
+var fly_seeds:=PackedFloat32Array()
 var counts: Dictionary={}
 var _rng:=RandomNumberGenerator.new()
 var _details: Dictionary={}
@@ -217,16 +220,19 @@ func _fireflies() -> void:
  var quad:=QuadMesh.new();quad.size=Vector2(.14,.14);mm.mesh=quad;mm.instance_count=112
  fireflies=MultiMeshInstance3D.new();fireflies.name="EveningFireflySwarm";fireflies.multimesh=mm;fireflies.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
  glow=ShaderMaterial.new();glow.shader=load("res://shaders/firefly.gdshader");fireflies.material_override=glow;add_child(fireflies)
+ fly_points.resize(mm.instance_count)
  for i in mm.instance_count:
   var centre: Vector2=[Vector2(-18,-9.5),Vector2(-12,-15.2),Vector2(-4,-16.5),Vector2(5,-16.5),Vector2(12,-14.0)][i%5]
   var p: Vector2=centre+Vector2.from_angle(_rng.randf()*TAU)*_rng.randf_range(.2,2.0)
   fly_homes.append(world.ground_position(p)+Vector3(0,_rng.randf_range(.45,1.65),0))
-  mm.set_instance_custom_data(i,Color(_rng.randf(),0,0,1))
+  fly_seeds.append(_rng.randf())
+  mm.set_instance_custom_data(i,Color(fly_seeds[i],0,0,1))
  _update_flies(0)
 
 func _update_flies(time: float) -> void:
  for i in fly_homes.size():
   var phase:=i*2.399;var p: Vector3=fly_homes[i]+Vector3(sin(time*.37+phase)*.35,sin(time*.69+phase*1.7)*.17,cos(time*.43+phase)*.32)
+  fly_points[i]=p
   fireflies.multimesh.set_instance_transform(i,Transform3D(Basis.IDENTITY,p))
 
 func tick(daylight: float,time: float) -> void:

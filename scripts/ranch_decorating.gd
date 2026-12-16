@@ -18,11 +18,13 @@ var _background:=true
 var _lamps: Array[OmniLight3D]=[]
 var greenhouse: Node3D
 var wings:=preload("res://scripts/meadow_wings.gd").new()
+var darter:=preload("res://scripts/lake_darter.gd").new()
 
 func setup(owner_game: Node3D) -> void:
  game=owner_game
  name="ArrangeMyRanch"
  wings.setup(game.world)
+ darter.setup(game.world)
  Farm.yard.check_space=_space
  Farm.changed.connect(refresh)
  refresh()
@@ -196,6 +198,7 @@ func _update_visibility() -> void:
 func _process(delta: float) -> void:
  if _background!=game.world.background_land.visible:_update_visibility()
  wings.tick(delta,game.field_control,game.world.camera,_background and not game.building_editor.active)
+ darter.tick(delta,game)
  if _lamps.is_empty():return
  var night:=1.-smoothstep(5.5,8.,Farm.minute/60.)*(1.-smoothstep(17.,21.,Farm.minute/60.))
  for i in range(_lamps.size()-1,-1,-1):

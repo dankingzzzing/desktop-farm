@@ -4,6 +4,7 @@ extends HBoxContainer
 # automatic spotting or resource rewards: the player chooses when to draw.
 const SAVE_KEY:="valley_sketches"
 const Plate=preload("res://scripts/field_sketch_art.gd")
+const Sights=preload("res://scripts/field_sketch_sights.gd")
 const SPECIES:={"deer_forest":"林鹿","goata":"野山羊","horse":"林间马","turtle":"溪龟"}
 const VERSES:={
  "deer_forest":{
@@ -84,20 +85,34 @@ func build(hud: CanvasLayer) -> void:
 
 func _valid(note: Variant) -> bool:
  if not note is Dictionary:return false
- if not note.get("species") is String or not note.get("habit") is String:return false
- if not VERSES.get(note.species,{}).has(note.habit):return false
  if not note.get("rain") is bool:return false
+ if note.has("scene"):
+  if note.has("species") or note.has("habit") or not note.scene is String or not Sights.LEAVES.has(note.scene):return false
+  if note.rain!=(note.scene=="boat"):return false
+  if note.scene=="wings" and not note.get("blue") is bool:return false
+ else:
+  if not note.get("species") is String or not note.get("habit") is String:return false
+  if not VERSES.get(note.species,{}).has(note.habit):return false
  for key in ["day","minute"]:
   if not (note.get(key) is int or note.get(key) is float):return false
   if not is_finite(float(note[key])) or float(note[key])!=floorf(note[key]):return false
  return note.day>=1 and note.minute>=0 and note.minute<1440
 
+func _id(note: Dictionary) -> String:
+ return note.scene if note.has("scene") else note.species+"/"+note.habit
+
+func _title(note: Dictionary) -> String:
+ return Sights.LEAVES[note.scene][0] if note.has("scene") else SPECIES[note.species]
+
+func _verse(note: Dictionary) -> Array:
+ return Sights.LEAVES[note.scene].slice(1) if note.has("scene") else VERSES[note.species][note.habit]
+
 func _valid_entries(entries: Variant) -> bool:
- if not entries is Array or entries.size()>16:return false
+ if not entries is Array or entries.size()>16+Sights.LEAVES.size():return false
  var seen: Dictionary={}
  for note in entries:
   if not _valid(note):return false
-  var id: String=note.species+"/"+note.habit
+  var id:=_id(note)
   if seen.has(id):return false
   seen[id]=true
  return true
@@ -112,7 +127,8 @@ func open_pages() -> void:
   for i in range(entries.size()-1,-1,-1):
    var note: Variant=entries[i]
    if latest.is_empty():latest=note
-   var label: String="%s  ·  %s\n第 %d 天    %02d:%02d"%[SPECIES[note.species],HABIT[note.habit],int(note.day),int(note.minute)/60,int(note.minute)%60]
+   var subject: String="光景  ·  "+_title(note) if note.has("scene") else "%s  ·  %s"%[_title(note),HABIT[note.habit]]
+   var label: String="%s\n第 %d 天    %02d:%02d"%[subject,int(note.day),int(note.minute)/60,int(note.minute)%60]
    var tab: Button=_hud.button(_sheets,label,_turn.bind(note),"",Vector2(250,72))
    tab.name="SketchLeaf%d"%i
    tab.toggle_mode=true
@@ -120,7 +136,7 @@ func open_pages() -> void:
    tab.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  if latest.is_empty():
   _hud.text(_sheets,"一页空白，一支铅笔。" if _valid_entries(entries) else "旧画页暂时无法读出，已保留原件。",16)
-  var instructions: Label=_hud.text(_sheets,"步行靠近野生动物，按 N 留下一笔。\n\n在林间找鹿、山羊和马，或去池塘边找溪龟。按 C 可切换到第一人称，把它放在画面中央。",16)
+  var instructions: Label=_hud.text(_sheets,"步行时按 N 留下一笔。按 C 可切到第一人称，把景物放在画面中央。\n\n晴日去花间找蝶，下雨到北湖看船，入夜去屋后的林子等萤火。",16)
   instructions.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
  _scroll.scroll_vertical=0
  _turn(latest)
@@ -135,37 +151,40 @@ func _turn(note: Dictionary) -> void:
   var i:=int(note.minute)
   var when: String="雨夜" if note.rain else "夜里"
   if i>=360 and i<1230:when="雨天" if note.rain else "晴天"
-  _stamp.text="第 %d 天    %02d:%02d    /    %s     ·     %s%s"%[int(note.day),i/60,i%60,when,SPECIES[note.species],HABIT[note.habit]]
-  var verse: Array=VERSES[note.species][note.habit]
+  if note.get("scene")=="glow" and when=="晴天":when="暮色" if i>720 else "晨光"
+  var subject:=_title(note)
+  if not note.has("scene"):subject+=HABIT[note.habit]
+  _stamp.text="第 %d 天    %02d:%02d    /    %s     ·     %s"%[int(note.day),i/60,i%60,when,subject]
+  var verse:=_verse(note)
   _heading.text=verse[0]
   _caption.text=verse[1]
-  _hint.text=HINTS.turtle if note.species=="turtle" else HINTS.woods
+  if note.has("scene"):_hint.text=verse[2]
+  else:_hint.text=HINTS.turtle if note.species=="turtle" else HINTS.woods
   for tab in _sheets.get_children():
    # Buttons are in newest-first order; keep focus stable while paging.
    tab.set_pressed_no_signal(tab.get_meta("sketch")==note)
  _picture.paint(note)
 
 func try_sketch(game: Node3D) -> bool:
+ if not game.qa_mode and not game.get_window().has_focus():return false
  if not game._world_ready or not _hud.root.visible or _hud.kitchen_ui.steps.visible:return false
  var field: Node3D=game.field_control
  if not field.first_person.can_walk() or field.airborne or field._pending.is_valid() or field.action_left>0.:return false
  if game.world.camera!=get_viewport().get_camera_3d():return false
  var sight:=_find(field)
  if sight.is_empty():
-  _hud.show_toast("再靠近一点，看看林间的野生动物或池边的溪龟")
+  _hud.show_toast("走近些再画 · "+Sights.clue())
   return true
- var key: String=sight.species
- var habit: String=sight.habit
  var entries: Variant=Farm.progress_data.get(SAVE_KEY,[])
  if not _valid_entries(entries):
   _hud.show_toast("旧画页暂时读不出来，先替你留着原样")
   return true
  for note in entries:
-  if note.species==key and note.habit==habit:
-   _hud.show_toast("这幅%s已在写生册里 · 换个时候，看看它在做什么"%SPECIES[key])
+  if _id(note)==_id(sight):
+   _hud.show_toast("这幅%s已在写生册里 · 按 F4 翻看"%_title(sight))
    return true
  var added: Array=entries.duplicate()
- added.append({"species":key,"habit":habit,"day":Farm.day,"minute":floori(Farm.minute),"rain":Farm.weather=="rain"})
+ added.append(sight.merged({"day":Farm.day,"minute":floori(Farm.minute),"rain":Farm.weather=="rain"}))
  var had_page:=Farm.progress_data.has(SAVE_KEY)
  var lots_before: Dictionary=Farm.inventory_lots.duplicate(true)
  Farm.progress_data[SAVE_KEY]=added
@@ -175,16 +194,13 @@ func try_sketch(game: Node3D) -> bool:
   else:Farm.progress_data.erase(SAVE_KEY)
   _hud.show_toast("写生没有保存成功 · 检查磁盘空间后再试一次")
   return true
- _hud.show_toast("画下了%s ·「%s」   F4 翻看溪谷写生"%[SPECIES[key],VERSES[key][habit][0]])
+ _hud.show_toast("画下了%s ·「%s」   F4 翻看溪谷写生"%[_title(sight),_verse(sight)[0]])
  return true
 
 # Resolve from the live animal and current camera only at an explicit press.
 # Third person favours the nearest; walking view favours the centre of the lens.
 func _find(field: Node3D) -> Dictionary:
  var details: Node3D=field.world.details
- var camera: Camera3D=field.world.camera
- var lens: bool=field.first_person.active
- var view:=camera.get_viewport().get_visible_rect()
  var best:=INF
  var result: Dictionary={}
  for animal in details.wildlife.animals+details.turtles.animals:
@@ -194,24 +210,15 @@ func _find(field: Node3D) -> Dictionary:
   if not SPECIES.has(species):continue
   var height: float=animal.get("height",.20)
   var point:=actor.global_position+Vector3.UP*height*(.25 if animal.get("clip")=="RanchSleep" else .50)
-  if not field.can_reach(point,5.) or not camera.is_position_in_frustum(point):continue
-  var offset:=camera.unproject_position(point).distance_to(view.get_center())/view.size.y
-  if lens and offset>.19:continue
-  var distance:=field.global_position.distance_to(point)
-  var rank:=offset+distance*.006 if lens else distance
-  if rank>=best:continue
-  if not field.first_person.target.reachable({"kind":"sketch","point":point,"reach":5.}):continue
-  if _hill_between(field,point):continue
+  var rank:=Sights.rank(field,point,5.,best)
+  if not is_finite(rank):continue
   var habit: String=animal.get("mode",animal.get("state",""))
   if animal.get("clip")=="RanchSleep":habit="rest"
   if not VERSES[species].has(habit):habit="pass"
   result={"species":species,"habit":habit}
   best=rank
- return result
-
-func _hill_between(field: Node3D,point: Vector3) -> bool:
- var eye: Vector3=field.global_position+Vector3.UP*field.first_person.EYE_HEIGHT
- for i in range(1,12):
-  var p: Vector3=eye.lerp(point,i/12.)
-  if field.world.height_at(p.x,p.z)>p.y:return true
- return false
+ # Preserve animal priority from above. In C a deliberately centred
+ # subject wins; allow a small tie band for the moving animal's pose.
+ if not result.is_empty() and not field.first_person.active:return result
+ var landscape:=Sights.look(field,best-.025)
+ return landscape if not landscape.is_empty() else result

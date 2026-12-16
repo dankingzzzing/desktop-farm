@@ -16,6 +16,7 @@ class Visit:
  var yaw:=0.
  var position:=Vector3.ZERO
  var flap:=0.
+ var scale_on_screen:=0.
 
  func _init(host: Node3D,head: Vector3,seed_value: int) -> void:
   plant=host
@@ -26,6 +27,8 @@ class Visit:
 
 var meadow: Array[Visit]=[]
 var planted: Array[Visit]=[]
+# Same order as visible_instance_count; no GPU readback when pressing N.
+var subjects: Array[Visit]=[]
 var _last_eye:=Vector3.INF
 var _time:=0.
 var _walker:=Vector2.INF
@@ -56,6 +59,7 @@ func setup(world: Node3D) -> void:
  multimesh.use_custom_data=true
  multimesh.mesh=_silhouette()
  multimesh.instance_count=meadow.size()+YARD_LIMIT
+ subjects.resize(multimesh.instance_count)
  multimesh.visible_instance_count=0
  # The vertex shader folds the two lobes upward about the thorax.
  extra_cull_margin=.11
@@ -105,6 +109,8 @@ func tick(delta: float,field: Node3D,camera: Camera3D,enabled: bool) -> void:
   var size: float=warmth*smoothstep(.24,.50,distance)*(1.-smoothstep(17.,26.,distance))*(.94+.13*sin(visit.phase*3.))
   if size<.01:continue
   var basis:=Basis(Vector3.UP,visit.yaw).scaled(Vector3.ONE*size)
+  visit.scale_on_screen=size
+  subjects[count]=visit
   multimesh.set_instance_transform(count,Transform3D(basis,visit.position))
   multimesh.set_instance_custom_data(count,Color(visit.flap,visit.phase/TAU,0.,1.))
   count+=1

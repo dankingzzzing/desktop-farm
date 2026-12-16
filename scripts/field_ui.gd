@@ -369,10 +369,10 @@ func _book_refresh() -> void:
  book_grid.get_parent().visible=not drawing
  _sketches.visible=drawing
  if drawing:
-  _book_hint.text="步行时靠近野生动物按 N 写生 · 相同习性只留第一幅 · 按 Esc 返回"
+  _book_hint.text="步行近看按 N 写生 · 同一题材只留第一幅     /     %s     /     Esc 返回"%_sketches.Sights.clue()
   _sketches.open_pages()
   return
- _book_hint.text="观察陪伴的动物、种过的作物与累计收获。步行时靠近野生动物按 N，可以留下溪谷写生。"
+ _book_hint.text="观察陪伴的动物、种过的作物与累计收获。步行近看野生动物、花间蝶或雨中泊舟，按 N 留下溪谷写生。"
  _clear(book_grid);_clear(book_detail)
  var data: Dictionary=Farm.CATALOG if book_tab=="animals" else Farm.CROP_DATA
  for key in data:

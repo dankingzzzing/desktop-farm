@@ -25,6 +25,7 @@ var berth_side:=-1.
 var velocity:=Vector2.ZERO
 var heading:=0.
 var pier_level:=0.
+var darter_roost:=Vector3.ZERO
 var clock:=0.
 var returning:=false
 var return_align:=false
@@ -187,6 +188,7 @@ func _pier_post(craft: Craft,base: Vector3,lamp: bool) -> void:
  var ground:=global_transform*base
  var foot:=Vector3(base.x,world.height_at(ground.x,ground.z)-.15,base.z)
  var cap:=base+Vector3.UP*(.665 if lamp else .463)
+ if base.x*berth_side<0. and base.z>darter_roost.z:darter_roost=cap+Vector3.UP*.005
  craft.rod(foot,cap,.096,"OakPiles",OAK,.084,10)
  craft.rod(cap-Vector3.UP*.032,cap+Vector3.UP*.005,.096,"DockPlanks1",Color("bd9864"),.082,10)
  craft.rod(base+Vector3.UP*.041,base+Vector3.UP*.092,.095,"Cleats",IRON,.095,10)

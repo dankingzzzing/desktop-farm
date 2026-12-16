@@ -1,19 +1,16 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_never, cull_disabled, diffuse_burley, specular_disabled;
 
-uniform sampler2D water_flow : filter_linear_mipmap, repeat_enable;
+#include "res://shaders/lake_swell.gdshaderinc"
 uniform float breeze_time = 0.0;
 uniform float wind_strength = 1.0;
 uniform float daylight = 1.0;
+uniform vec4 darter_ring = vec4(0.0); // world xz, elapsed seconds, touch strength
 varying vec3 world;
 
 void vertex() {
  world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
- vec2 q = world.xz;
- float large = sin(dot(q,vec2(.34,.82)) + breeze_time*1.10);
- float crosswind = sin(dot(q,vec2(-.61,.23)) + breeze_time*.64);
- float fetch = textureLod(water_flow, q*.028 + vec2(.13,.29), 0.).r;
- VERTEX.y += (large*.026 + crosswind*.017) * (.42+fetch*.84) * smoothstep(.04,.39,COLOR.g);
+ VERTEX.y += lake_swell(world.xz,breeze_time) * smoothstep(.04,.39,COLOR.g);
 }
 
 void fragment() {
@@ -45,6 +42,23 @@ void fragment() {
  float sparkle = smoothstep(.81,.97,broad.r + fine.b*.16 + swell*.06)*fresnel*daylight*power;
  ALBEDO = body + vec3(.18,.23,.20)*(ripples*.48+shore*fine.a*(.15+.42*swell*swell)+foam*.9+sparkle*.41);
  EMISSION = vec3(.13,.24,.22)*(ripples*.18+foam*.20)*daylight;
+ // Paint two receding brush marks directly on the displaced surface.
+ if (darter_ring.w > 0.0) {
+  float age = darter_ring.z;
+  float radius = 0.036 + 0.47 * age;
+  float strength = (1.0 - smoothstep(0.23,1.28,age)) * darter_ring.w;
+  vec2 offset = p - darter_ring.xy;
+  float r = length(offset);
+  float width = max(0.006, fwidth(r));
+  vec2 pen = offset / max(r,0.001);
+  float skip = pen.x*pen.y + 0.23*pen.x - 0.07*pen.y;
+  float wobble = (fine.g - 0.5)*radius*0.19;
+  float stroke = 1.0 - smoothstep(0.001,width + 0.008,abs(r-radius+wobble));
+  float echo = 1.0 - smoothstep(0.0,width + 0.003,abs(r-radius*0.68-wobble));
+  stroke *= mix(0.12,1.0,smoothstep(-0.4,0.28,skip));
+  echo *= smoothstep(-0.1,0.42,-skip+pen.x*0.6);
+  EMISSION += vec3(.40,.56,.48)*(stroke + echo*.67)*strength;
+ }
  ROUGHNESS = .29;
  ALPHA = smoothstep(.020,.080,depth) * mix(.28,.88,deep);
 }

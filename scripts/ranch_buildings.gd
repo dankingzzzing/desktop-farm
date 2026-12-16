@@ -281,8 +281,9 @@ func _apply(id: String,shift: Vector3) -> void:
  if shift==Vector3.ZERO:_offsets.erase(id)
  else:_offsets[id]=shift
  for member in sites[id].members:
+  if not is_instance_valid(member.node):continue
   var node: Node3D=member.node
-  if is_instance_valid(node) and not node.is_queued_for_deletion():node.position=member.position+shift
+  if not node.is_queued_for_deletion():node.position=member.position+shift
  for entry in world.gates.entries:
   if entry.get("building")==id:entry.centre+=delta
  for facility in world._facilities_by_zone.get(id,[]):
@@ -307,7 +308,11 @@ func walk_height(point: Vector2,terrain: float) -> float:
 
 func _build_foundation(id: String) -> void:
  var old: MeshInstance3D=sites[id].foundation
- if is_instance_valid(old):old.hide();old.queue_free()
+ if is_instance_valid(old):
+  var cut:=old.get_node_or_null("DesktopYardCut")
+  if cut:world.island_edges.erase(cut)
+  old.hide()
+  old.queue_free()
  sites[id].foundation=null
  if not _offsets.has(id):return
  var area:=translated_rect(id,sites[id].foundation_rect).grow(FOUNDATION_EDGE)
@@ -334,6 +339,22 @@ func _build_foundation(id: String) -> void:
  foundation.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
  world.add_child(foundation)
  sites[id].foundation=foundation
+ if id=="rabbits":
+  # F9 can relocate the yard beyond the desktop island. Its existing foundation
+  # supplies the grass; use that exact grid perimeter for the matching cut edge.
+  var rim: Array=[]
+  var stride:=across+1
+  for segment in [[across,-1,across],[0,stride,down],[stride*down,1,across],[vertices.size()-1,-stride,down]]:
+   for i in segment[2]:
+    var point:=vertices[segment[0]+i*segment[1]]
+    rim.append([point.x,point.z])
+  var cut:=preload("res://scripts/compact_land.gd").edge(world,rim,world.get_meta("cut_earth_material"))
+  cut.name="DesktopYardCut"
+  # The foundation outer row samples the terrain at +.006; edge() starts at +.001.
+  cut.position.y=.005
+  foundation.add_child(cut)
+  world.island_edges.append(cut)
+  cut.visible=not world.background_land.visible
 
 func _update_ground_materials() -> void:
  world.update_cultivated_positions()

@@ -130,13 +130,15 @@ func _birch_marks(bark: Mesh) -> ArrayMesh:
 func _batch_background() -> void:
  var kept: Array[Node3D]=[]
  for prop in background_props:
-  if not is_instance_valid(prop) or not prop.is_inside_tree() or prop.has_meta("cleared_harbor"):continue
+  if not is_instance_valid(prop) or not prop.is_inside_tree() or prop.has_meta("cleared_harbor") or prop.has_meta("ranch_building"):continue
   var asset: String=prop.get_meta("source_asset","")
   if not asset.begins_with("shelter_") and asset not in ["windmill","stream_waterwheel","waterwheel_support"]:kept.append(prop)
  background_props=kept
  for node in world.get_children():
   if not node is Node3D or not node.has_meta("source_asset") or node.has_meta("cleared_harbor"):continue
-  if String(node.get_meta("source_asset","")).begins_with("shelter_"):continue
+  # F9 owns these props (e.g. the logs and hay north of the warehouse).
+  # A static background batch would both hide them in F8 and free the originals.
+  if node.has_meta("ranch_building") or String(node.get_meta("source_asset","")).begins_with("shelter_"):continue
   if String(node.get_meta("source_asset","")) in ["windmill","stream_waterwheel","waterwheel_support"]:
    background_dynamic.append(node);continue
   if (node.position.x< -16.5 or node.position.x>16.5 or node.position.z< -13.2 or node.position.z>13.2) and not background_props.has(node):background_props.append(node)

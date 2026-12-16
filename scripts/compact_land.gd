@@ -48,6 +48,47 @@ static func _field_extension(outline: Array) -> Dictionary:
    triangles.append([a,b,c]);triangles.append([b,c+1,c])
  return {"outline":border,"vertices":vertices,"triangles":triangles}
 
+# The woodland hides in desktop mode, but the north rabbit gate remains playable.
+# Extrude its terrain, not the movable pen. Use the original seam, in outline
+# order (east to west), so the grass, cut wall and underside meet vertex for vertex.
+static func _north_bank(outline: Array) -> Dictionary:
+ var pen: Rect2=Layout.ZONES.rabbits.rect
+ var first:=-1
+ var last:=-1
+ for i in outline.size():
+  var p: Array=outline[i]
+  if is_equal_approx(p[1],-13.2) and p[0]>=pen.position.x-1.35 and p[0]<=pen.end.x+.51:
+   if first<0:first=i
+   last=i
+ assert(first>=0 and last>first)
+ var columns:=last-first+1
+ var seam_z: float=outline[first][1]
+ var depth:=seam_z-pen.position.y+.86
+ var rows:=ceili(depth/.29)
+ var vertices: Array=[]
+ var triangles: Array=[]
+ for row in rows+1:
+  var t:=float(row)/rows
+  # Ease the two shoulders into a shallow, uneven turf crown behind the hutch.
+  var rim:=smoothstep(.77,1.,t)
+  for col in columns:
+   var u:=float(col)/(columns-1)
+   var x: float=outline[first+col][0]
+   var shoulder:=absf(u*2.-1.)
+   x+=lerpf(-.33,.49,u)*rim+(.21*u+.065)*sin(PI*t)
+   var z:=seam_z-depth*t+rim*(.43*pow(shoulder,9.)+.11*sin(u*TAU+.4))
+   vertices.append([x,z])
+   if row==0 or col==0:continue
+   var d:=row*columns+col
+   triangles.append([d-columns-1,d-columns,d-1])
+   triangles.append([d-columns,d,d-1])
+ var border:=outline.slice(0,first)
+ for row in rows:border.append(vertices[row*columns])
+ border.append_array(vertices.slice(rows*columns))
+ for row in range(rows-1,-1,-1):border.append(vertices[(row+1)*columns-1])
+ border.append_array(outline.slice(last+1))
+ return {"outline":border,"vertices":vertices,"triangles":triangles}
+
 static func surface(world: Node3D,source: Dictionary,underside: bool=false,under_field: bool=false) -> ArrayMesh:
  var vertices:=PackedVector3Array();var normals:=PackedVector3Array();var uvs:=PackedVector2Array();var indices:=PackedInt32Array()
  for row in source["vertices"]:
@@ -93,7 +134,16 @@ static func build(world: Node3D) -> void:
  for key in ["main","background"]:
   var outer:=edge(world,source[key]["outline"],earth,true);outer.name="LandscapeCutEarthEdge_"+key;world.background_land.add_child(outer)
   var base:=MeshInstance3D.new();base.name="LandscapeUnderside_"+key;base.mesh=surface(world,source[key],true);base.material_override=earth;base.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF;world.background_land.add_child(base)
- var desktop:=edge(world,field["outline"],earth);desktop.name="DesktopCutEarthEdge";world.ground_root.add_child(desktop);world.island_edges.append(desktop)
+ var bank:=_north_bank(field["outline"])
+ for underside in [false,true]:
+  var piece:=MeshInstance3D.new()
+  piece.name="DesktopBankBase" if underside else "DesktopBank"
+  piece.mesh=surface(world,bank,underside)
+  piece.material_override=earth if underside else world.ground_material
+  piece.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+  world.ground_root.add_child(piece)
+  world.island_edges.append(piece)
+ var desktop:=edge(world,bank["outline"],earth);desktop.name="DesktopCutEarthEdge";world.ground_root.add_child(desktop);world.island_edges.append(desktop)
  var desktop_base:=MeshInstance3D.new();desktop_base.name="DesktopUnderside";desktop_base.mesh=surface(world,source["main"],true);desktop_base.material_override=earth;desktop_base.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
  world.ground_root.add_child(desktop_base);world.island_edges.append(desktop_base)
  var field_base:=MeshInstance3D.new()
