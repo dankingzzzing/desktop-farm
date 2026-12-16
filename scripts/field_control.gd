@@ -49,6 +49,7 @@ var action_duration:=.43
 var _pending: Callable
 var _follow_y := 0.
 var resource_work:=preload("res://scripts/homestead_gathering.gd").new()
+var encounter:=preload("res://scripts/field_encounter.gd").new()
 
 func setup(host: Node3D) -> void:
  game=host;world=game.world
@@ -112,6 +113,7 @@ func _add_solid(rect: Rect2,top_y: float=INF,outpost: String="") -> void:
  solids.append({"rect":rect.grow(RADIUS),"top_y":top_y,"outpost":outpost})
 
 func setup_prompt() -> void:
+ encounter.field=self
  first_person.setup(self)
  resource_work.setup(self)
  prompt=game.hud.panel(game.hud.root)
@@ -164,7 +166,8 @@ func can_reach(point: Vector3,distance: float=REACH) -> bool:
  if airborne or not point.is_finite():return false
  return Vector2(point.x-position.x,point.z-position.z).length_squared()<=distance*distance
 
-func _clear(point: Vector2,previous: Vector2,feet_y: float=-INF) -> bool:
+func _clear(point: Vector2,previous: Vector2,feet_y: float=-INF,skip_pickup: bool=false) -> bool:
+ if not skip_pickup and is_instance_valid(story_pickup) and story_pickup.contact.top_at(point,RADIUS)>feet_y+SURFACE_SKIN:return false
  if world.lake_harbor.deck_height(point)>-INF:return true
  if not Wilds.contains(point) or Wilds.in_lake_margin(point,.48):return false
  if Layout.pond_distance(point)<.11 or Stream.sample(point).x<.10:return false
@@ -256,6 +259,9 @@ func _support_height(point: Vector2,terrain_y: float,feet_y: float) -> float:
  # A top can support a landing only if the feet reached it from above.
  var support:=terrain_y
  var ceiling:=feet_y+SURFACE_SKIN
+ if is_instance_valid(story_pickup):
+  var roof: float=story_pickup.contact.top_at(point,RADIUS)
+  if roof<=ceiling:support=maxf(support,roof)
  for obstacle in _ground_obstacles(point):
   if obstacle["tree"] or float(obstacle["height"])<=STEP_HEIGHT:continue
   var top: float=obstacle["top_y"]
@@ -294,6 +300,7 @@ func _take_off() -> void:
 func _move_on_foot(movement: Vector2,delta: float) -> float:
  var point:=Vector2(position.x,position.z)
  var feet_y:=position.y
+ if is_instance_valid(story_pickup):point=story_pickup.contact.clear_arrival(self,point,feet_y)
  var ground_y:=floor_height(point)
  var on_platform:=not airborne and feet_y>ground_y+SURFACE_SKIN
  var slices:=maxi(1,ceili(movement.length()/.065))
@@ -344,6 +351,7 @@ func step(axis: Vector2,delta: float,sprint: bool=false) -> void:
  if delta<=0.:
   if prompt:prompt.hide()
   return
+ _update_arcs(delta)
  if game.fishing.stage!=game.fishing.Stage.IDLE:
   prompt.hide()
   if world.lake_harbor.field==self:world.lake_harbor.float_during_fishing(delta)
@@ -355,6 +363,7 @@ func step(axis: Vector2,delta: float,sprint: bool=false) -> void:
   _follow_y=position.y
   game._camera_target=position+Vector3.UP*.55
   game._camera_dirty=true
+  if first_person.active:first_person.sync_camera()
   _update_prompt()
   return
  if riding.busy():
@@ -397,7 +406,6 @@ func step(axis: Vector2,delta: float,sprint: bool=false) -> void:
   _pending=Callable()
   commit.call()
  _update_held()
- _update_arcs(delta)
  _follow_y=lerpf(_follow_y,position.y,1.-exp(-delta*5.2))
  var aim:=Vector3(position.x,_follow_y+.52,position.z)
  if game._camera_target.distance_squared_to(aim)>.0000001:
@@ -420,11 +428,11 @@ func plot_prompt(index: int,point: Vector3) -> Dictionary:
 
 func _nearest_interaction() -> Dictionary:
  if is_instance_valid(held) or _pending.is_valid():return {}
- if first_person.active:return first_person.target.find()
  var harbor: Node3D=world.lake_harbor
  if harbor.field==self:
   var spot: Dictionary=harbor.fishing_spot() if velocity==Vector2.ZERO else {}
-  return {"kind":"boat_fish" if not spot.is_empty() else "boat_hint","point":position+Vector3.UP*.59,"label":"选钓点   ·   F 回港" if not spot.is_empty() else ("划向湖心   ·   F 回港" if not harbor.returning else "正在回港")}
+  return {"kind":"boat_fish" if not spot.is_empty() else "boat_hint","id":"rowboat","enabled":not spot.is_empty(),"point":position+Vector3.UP*.59,"label":"选钓点   ·   F 回港" if not spot.is_empty() else ("划向湖心   ·   F 回港" if not harbor.returning else "正在回港")}
+ if first_person.active:return first_person.target.find()
  var jetty: Vector3=harbor.board_point()
  if can_reach(jetty,1.28) and position.y>jetty.y-.44:
   return {"kind":"boat","point":jetty+Vector3.UP*.42,"label":"登上划艇"}
@@ -436,15 +444,21 @@ func _nearest_interaction() -> Dictionary:
  if is_instance_valid(house) and can_reach(house.position,2.35):
   score=_rank(house.position)-.28
   best={"kind":"flowers","point":house.position+Vector3.UP,"label":"收花" if Farm.yard.nursery.phase()==3 else "照看花房"}
- if is_instance_valid(story_pickup) and story_pickup.visible and Farm.delivery.is_empty() and can_reach(story_pickup.position,2.06):
-  best={"kind":"garage","point":story_pickup.position+Vector3.UP*.82,"label":"打开运货车库"}
-  score=_rank(story_pickup.position)-.24
+ if is_instance_valid(story_pickup):
+  var garage: Dictionary=story_pickup.contact.garage(self)
+  if not garage.is_empty() and first_person.target.reachable(garage):
+   best=garage
+   score=_rank(garage.point)-.24
  if is_instance_valid(lab_hatch) and lab_hatch.visible and position.z>lab_hatch.position.z and can_reach(lab_hatch.position,1.86):
   best={"kind":"lab","point":lab_hatch.position+Vector3.UP*.26,"label":"打开实验室"}
   score=_rank(lab_hatch.position)-.30
  if is_instance_valid(mailbox) and can_reach(mailbox.position,1.64):
-  best={"kind":"mail","point":mailbox.position+Vector3.UP*.94,"label":"打开信箱"}
-  score=_rank(mailbox.position)-.25
+  # The mailbox and west door share a patch of road. Respect facing
+  # and distance instead of overwriting a closer garage interaction.
+  var mail_score:=_rank(mailbox.position)-.25
+  if mail_score<score:
+   best={"kind":"mail","point":mailbox.position+Vector3.UP*.94,"label":"打开信箱"}
+   score=mail_score
  if world.kitchen.visible and world.kitchen.can_use_from(position):
   var counter: Vector3=world.kitchen.position+Vector3(0.,1.10,-.03)
   best={"kind":"kitchen","point":counter,"label":"使用厨房"}
@@ -507,12 +521,15 @@ func _nearest_interaction() -> Dictionary:
   score=rank
  for animal in game.residents.get_children():
   var point: Vector3=animal.position
-  if not can_reach(point,1.64) or animal.field_handled or int(animal.data.get("ready",0))<=0 or Farm.is_baby(animal.data):continue
+  if not can_reach(point,1.64) or animal.field_handled:continue
   var product: String=Farm.CATALOG[animal.data["type"]].get("product","")
-  if product not in ["milk","goat_milk","egg","duck_egg","wool"]:continue
-  var rank:=_rank(point)
-  if rank>=score:continue
-  best={"kind":"animal","id":animal.animal_id,"point":point+Vector3.UP*(animal.height+.22),"label":"收取 "+Farm.PRODUCTS[product]["name"]};score=rank
+  var collect: bool=int(animal.data.get("ready",0))>0 and not Farm.is_baby(animal.data) and product in ["milk","goat_milk","egg","duck_egg","wool"]
+  # Give crop, construction and gate prompts priority over a casual greeting.
+  var rank:=_rank(point)+(0. if collect else 1.20)
+  if rank>=score or not encounter.available(animal):continue
+  var label: String="收取 "+str(Farm.PRODUCTS[product].name) if collect else "摸摸 "+str(animal.data.name)
+  best={"kind":"animal" if collect else "pet","id":animal.animal_id,"point":point+Vector3.UP*(animal.height+.22),"label":label}
+  score=rank
  for nest in world.nests.slots:
   var point: Vector3=nest["position"]
   if not can_reach(point,1.52) or world.nests.count(nest["type"])<=0:continue
@@ -560,12 +577,14 @@ func _update_prompt() -> void:
   return
  var hint: bool=not _interactable.get("enabled",true) or _interactable["kind"] in ["boat_hint","knife_hint"]
  var caption: String=("R   " if _interactable["kind"]=="mount" else "" if hint else "E   ")+_interactable["label"]
- if not mount.is_empty() and _interactable["kind"]=="animal":caption+="    R 骑乘"
+ if _interactable.kind in ["animal","pet"]:
+  if encounter.can_offer():caption+="    ·    T 互动"
+  if not mount.is_empty() and mount.node.get("animal_id")==_interactable.id:caption+="    R 骑乘"
  if prompt_text.text!=caption:prompt_text.text=caption
  var fit: Vector2=prompt.get_combined_minimum_size()
  prompt.size=fit
  var local: Vector2=game.hud.root.get_global_transform_with_canvas().affine_inverse()*world.camera.unproject_position(point)
- var horizontal: float=fit.x+31. if _interactable["kind"]=="animal" else fit.x*.5
+ var horizontal: float=fit.x+31. if _interactable.kind in ["animal","pet"] else fit.x*.5
  prompt.position=(local-Vector2(horizontal,fit.y+27.)).clamp(Vector2(12,112),game.hud.root.size-fit-Vector2(86,142))
  var receipt: Control=game.hud.toast
  # The receipt already confirms a successful pour. Don't cover the spray
@@ -589,7 +608,7 @@ func interact(pet_only: bool=false) -> void:
   if not first_person.target.same(item,_interactable):return
   if pet_only and item.kind not in ["animal","pet"]:return
   if pet_only:item.kind="pet"
-  if item.kind not in ["gate","plot","animal","pet","nest","care","hive"]:first_person.leave()
+  if item.kind not in ["gate","plot","animal","pet","nest","care","hive","boat","boat_fish","fish"]:first_person.leave()
  _face(item["point"])
  match item["kind"]:
   "gate":
@@ -846,29 +865,26 @@ func _startle_wild(origin: Vector3,direction: Vector3) -> bool:
  return true
 
 func _nudge_animal(actor: Node3D) -> void:
- if arcs.any(func(entry):return entry["node"]==actor):return
- var away:=Vector3(actor.position.x-position.x,0.,actor.position.z-position.z).normalized()
- var desired:=actor.position+away*(.34 if actor.data["type"] in SMALL else .13)
- var at:=_safe_landing(actor,desired,actor.position)
- actor.begin_field_action()
- actor._play("Jump")
- game.hud.show_toast("动物受惊了")
- arcs.append({"node":actor,"start":actor.position,"end":at,"age":0.,"hop":.14 if actor.data["type"] in SMALL else .048,"kind":"animal"})
- _play("kick")
+ encounter.bump(actor,"kick")
 
 func _update_arcs(delta: float) -> void:
  for i in range(arcs.size()-1,-1,-1):
   var entry:=arcs[i]
   var node: Variant=entry["node"]
-  if not is_instance_valid(node):arcs.remove_at(i);continue
+  if not is_instance_valid(node):
+   encounter.cleanup(entry)
+   arcs.remove_at(i)
+   continue
   entry["age"]+=delta
-  var t:=minf(1.,float(entry["age"])/.40)
+  if entry.has("impact"):encounter.animate(entry)
+  var t:=clampf((float(entry.age)-float(entry.get("windup",0.)))/.40,0.,1.)
   node.position=Vector3(entry["start"]).lerp(entry["end"],smoothstep(0.,1.,t))+Vector3.UP*sin(t*PI)*float(entry["hop"])
   if t>=1.:
    _finish_arc(entry)
    arcs.remove_at(i)
 
 func _finish_arc(entry: Dictionary) -> void:
+ encounter.cleanup(entry)
  var node: Variant=entry["node"]
  if not is_instance_valid(node):return
  node.end_field_action(entry["end"])

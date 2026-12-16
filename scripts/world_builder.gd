@@ -107,6 +107,8 @@ var apiary: Node3D
 var homestead: Node3D
 var pickup_model: Node3D
 var pickup_parking := Vector3.ZERO
+var _pickup_sample:=-1.
+var _pickup_eta:=0.
 var rabbit_enclosure: Node3D
 var nests: Node3D
 var shrub_obstacles: Array[Rect2]=[]
@@ -1924,15 +1926,25 @@ func _update_pickup() -> void:
  pickup_model.show_load(count)
  _drive_pickup()
 
-func _drive_pickup() -> void:
+func _drive_pickup(delta: float=0.) -> void:
  if not pickup_model:return
  if Farm.delivery.is_empty():
+  _pickup_sample=-1.
   pickup_model.visible=true
   pickup_model.position=pickup_parking
   return
  var duration: float=Farm.pickup.duration(Farm.delivery)
- var remaining:=clampf(float(Farm.delivery.get("seconds",0.)),0.,duration)
+ var sample:=clampf(float(Farm.delivery.get("seconds",0.)),0.,duration)
  var entry:=minf(1.05,duration*.16)
+ # Farm settles shipments at half-second ticks. Move the visible model
+ # and its hull together between ticks instead of jumping several metres.
+ # Re-anchor under cover offscreen, or immediately on a load/time jump.
+ if sample!=_pickup_sample:
+  if sample>_pickup_sample or _pickup_sample-sample>.65 or _pickup_eta==_pickup_sample or duration-sample>entry+.65:
+   _pickup_eta=sample
+  _pickup_sample=sample
+ if not Farm.paused:_pickup_eta=maxf(_pickup_eta-delta,maxf(0.,sample-.65))
+ var remaining:=_pickup_eta
  var elapsed:=duration-remaining
  pickup_model.visible=elapsed<entry or remaining<entry
  if not pickup_model.visible:return
@@ -1971,7 +1983,7 @@ func _valley_flow(delta: float,raining: bool) -> Vector4:
 func tick(delta: float) -> void:
  _update_grass_mesh_detail()
  if homestead:homestead.workstations.animate(delta)
- _drive_pickup()
+ _drive_pickup(delta)
  if apiary:apiary.tick(delta)
  if kitchen:kitchen.tick(delta)
  if _forest_chunks.is_empty():

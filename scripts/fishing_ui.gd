@@ -38,6 +38,7 @@ var decisions: HBoxContainer
 var done_buttons: HBoxContainer
 var tackle: PanelContainer
 var tackle_title: Label
+var view_button: Button
 var point_buttons: HBoxContainer
 var method_buttons: HBoxContainer
 var method_help: Label
@@ -192,6 +193,10 @@ func _build_tackle() -> void:
  body.add_child(title_row)
  tackle_title=hud.text(title_row,"",26,INK)
  tackle_title.size_flags_horizontal=SIZE_EXPAND_FILL
+ view_button=hud.button(title_row,"C · 第一人称",fishing.toggle_view,"",Vector2(110,36))
+ view_button.name="AnglerView"
+ view_button.add_theme_font_size_override("font_size",16)
+ view_button.tooltip_text="切换第一人称与全景 · C"
  hud.button(title_row,"",func():fishing.stop(),"close",Vector2(36,36))
  hud.text(body,"抛竿落点",18,INK)
  point_buttons=HBoxContainer.new()
@@ -278,7 +283,7 @@ func _tackle_picker(parent: Node,caption: String) -> OptionButton:
  return selector
 
 func update_tackle(message: String="") -> void:
- tackle_title.text=_water_name()+" · 抛竿准备"
+ tackle_title.text=_water_name()
  for child in point_buttons.get_children():
   point_buttons.remove_child(child)
   child.queue_free()
@@ -395,10 +400,12 @@ func update_goal(delta: float=0.0) -> void:
   update_tackle()
  var records: Variant=Farm.progress_data.get("fish_records",{})
  var has_catch: bool=records is Dictionary and not records.is_empty()
- goal.visible=fishing.farmer.active and not has_catch and fishing.stage==Type.Stage.IDLE and not hud.modal_open() and not fishing.farmer.resource_work.active()
+ goal.visible=fishing.farmer.active and fishing.game.world.lake_harbor.field==null and not has_catch and fishing.stage==Type.Stage.IDLE and not hud.modal_open() and not fishing.farmer.resource_work.active()
 
 func show_session() -> void:
+ hud.root.show()
  goal.hide();banner.hide();result.hide()
+ view_button.text="C · 第一人称"
  _field_hud.clear()
  for control in [hud.care_dock,hud.side_tools,hud.control_hint,hud.tutorial,hud.management_toggle,hud.view_toggle,hud.view_strip]:
   _field_hud[control]=control.visible

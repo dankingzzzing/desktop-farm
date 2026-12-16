@@ -3,6 +3,45 @@ extends RefCounted
 var world: Node3D
 var occluders: Array[Dictionary]=[]
 var masked: Array[Dictionary]=[]
+var _hidden_parts: Dictionary={}
+var _arms:=preload("res://scripts/water_sleeves.gd").new()
+
+# Keep the actual rod, guides, hands and bending rig. Do not hide the entire
+# avatar: its hands are descendants of the torso. Layers survive blink updates.
+func set_angler(avatar: Node3D,enabled: bool) -> void:
+ if not enabled:
+  for piece in _hidden_parts:
+   if is_instance_valid(piece):piece.layers=_hidden_parts[piece]
+  _hidden_parts.clear()
+  _arms.hide()
+  return
+ if not _hidden_parts.is_empty():return
+ for piece in avatar.find_children("*","GeometryInstance3D",true,false):
+  if avatar.rod.is_ancestor_of(piece):continue
+  _hidden_parts[piece]=piece.layers
+  piece.layers=0
+
+func angler_view(session: Node3D) -> void:
+ var camera: Camera3D=world.camera
+ var spot: Vector3=session.spot.water
+ var feet: Vector3=session.farmer.global_position
+ var forward:=Vector3(spot.x-feet.x,0.,spot.z-feet.z).normalized()
+ if forward.is_zero_approx():forward=session.farmer.global_basis.z
+ var aboard: bool=session.spot.kind=="lake"
+ var eye:=feet-forward*.27
+ eye.y=world.lake_harbor.Wilds.level(Vector2(feet.x,feet.z))+.97 if aboard else feet.y+session.farmer.first_person.EYE_HEIGHT
+ # Keep the horizon level through swell, casts and hard pulls. Reserve space
+ # at right for the tackle drawer and tension meter without chasing the float.
+ var dip:=atan2(eye.y-spot.y,maxf(.2,(spot-eye).dot(forward)))
+ var yaw:=atan2(-forward.x,-forward.z)
+ camera.fov=66.
+ camera.near=.04
+ camera.size=session.farmer.FOLLOW_SIZE
+ camera.global_transform=Transform3D(Basis(Vector3.UP,yaw-.12)*Basis(Vector3.RIGHT,-clampf(dip*.79+.075,.16,.94)),eye)
+ session.game._camera_dirty=false
+ var avatar: Node3D=session.farmer.avatar
+ if avatar.rod.visible:_arms.pose(avatar,avatar.hands,session.farmer.global_transform)
+ else:_arms.hide()
 
 func setup(land: Node3D) -> void:
  world=land

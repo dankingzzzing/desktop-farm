@@ -81,6 +81,7 @@ var wait_time: float
 var seed_phase: float
 var cast_origin:=Vector3.ZERO
 var view: Dictionary={}
+var first_person:=false
 var _hook_audio: AudioStreamPlayer
 var framing=preload("res://scripts/fishing_camera.gd").new()
 var _base_yaw:=0.
@@ -210,7 +211,7 @@ func nearby() -> Dictionary:
    selected=entry
  return selected
 
-func start(entry: Dictionary,repeat_cast: bool=false) -> void:
+func start(entry: Dictionary,repeat_cast: bool=false,repeat_view: bool=false) -> void:
  if stage!=Stage.IDLE or entry.is_empty() or Farm.paused:return
  _entry=entry
  casting=false
@@ -219,12 +220,16 @@ func start(entry: Dictionary,repeat_cast: bool=false) -> void:
  if cast_points.is_empty():
   game.hud.show_toast("这附近没有落点，往水边再走一些。")
   return
+ # Release free look before drawing the tackle UI. It needs a real pointer;
+ # unlike walking, the rod camera never captures the mouse, including recasts.
+ var eye_view: bool=farmer.first_person.active or (repeat_cast and repeat_view)
+ if farmer.first_person.active:farmer.first_person.leave()
  game.hud.close_modals()
  game.hud.toast.hide()
  farmer.resource_work.cancel()
  farmer.velocity=Vector2.ZERO
  farmer.avatar.reset_feet()
- view={"size":game._camera_size,"pitch":game._camera_pitch,"yaw":game._camera_yaw}
+ view={"size":game._camera_size,"pitch":game._camera_pitch,"yaw":game._camera_yaw,"near":game.world.camera.near}
  var previous_zone: String=spot.get("zone","open") if repeat_cast else "open"
  if not repeat_cast:bait_choice=Gear.data()["selected"]
  _check_bait()
@@ -242,6 +247,17 @@ func start(entry: Dictionary,repeat_cast: bool=false) -> void:
  _advance(Stage.PREP)
  ui.show_session()
  select_point(spot)
+ if eye_view:toggle_view()
+
+func toggle_view() -> void:
+ if stage in [Stage.IDLE,Stage.RESULT]:return
+ first_person=not first_person
+ framing.set_angler(farmer.avatar,first_person)
+ ui.view_button.text="C · 全景" if first_person else "C · 第一人称"
+ if not first_person:
+  game.world.camera.near=view.near
+  game._update_camera()
+ update_framing()
 
 func _points(entry: Dictionary) -> Array[Dictionary]:
  var output: Array[Dictionary]=[]
@@ -254,7 +270,13 @@ func _points(entry: Dictionary) -> Array[Dictionary]:
  var side:=heading.orthogonal()
  var offsets: Dictionary
  match kind:
-  "lake":offsets={"shore":[-heading*1.35,-heading*.85],"open":[Vector2.ZERO],"deep":[heading*2.85,heading*2.15,side*2.65,-side*2.65]}
+  "lake":
+   # Cast beside the hull for the short spot, not straight through the prow.
+   # Keep the original 2.2 m reach and try the other side near the bank.
+   var bow:=Vector2(sin(game.world.lake_harbor.heading),cos(game.world.lake_harbor.heading))
+   var near:=bank-water+bow*.94
+   var across:=bow.orthogonal()*sqrt(2.2*2.2-.94*.94)
+   offsets={"shore":[near+across,near-across,-heading*.85],"open":[Vector2.ZERO],"deep":[heading*2.85,heading*2.15,side*2.65,-side*2.65]}
   "pond":offsets={"shore":[-heading*.94,-heading*.48],"open":[Vector2.ZERO],"deep":[heading*1.44,heading*.86,side*1.41]}
   _:offsets={"shore":[-heading*.50,-heading*.33,side*.65],"open":[Vector2.ZERO],"deep":[side*1.30,-side*1.30,side*.85,-side*.85]}
  for zone in offsets:
@@ -290,6 +312,7 @@ func select_point(point: Dictionary) -> void:
  aim_ring.scale=Vector3.ONE*(1.34 if lake else 1.0)
  aim_ring.show()
  ui.update_tackle()
+ if first_person:update_framing()
 
 func select_method(key: String) -> void:
  if stage!=Stage.PREP or not Gear.METHODS.has(key):return
@@ -365,6 +388,9 @@ func release_cast() -> void:
  var distance:=lerpf(MIN_CAST_RANGE,float(Gear.rod()["reach"]),cast_power)
  var landed:=feet+direction*distance
  var kind: String=spot["kind"]
+ if kind=="lake" and distance<1.68:
+  ui.update_tackle("落点太近，蓄力让鱼线越过船头。")
+  return
  if _shore(kind,landed)>=-.13:
   ui.update_tackle("线落在岸上，松手前让力度接近绿区。")
   return
@@ -504,6 +530,7 @@ func _shot(focus: Vector3,extent: float,pitch: float,reserve_ui: bool=false) -> 
 
 func update_framing() -> void:
  if stage==Stage.IDLE:return
+ if first_person:framing.angler_view(self)
  var aim:=Vector3(spot["water"])+Vector3.UP*.11
  if stage==Stage.FIGHT:aim=bobber.position+Vector3.UP*.15
  framing.reveal(game.world.camera.global_position,aim,farmer.position+Vector3.UP*.94)
@@ -625,6 +652,7 @@ func _water_height(kind: String,point: Vector2) -> float:
 func _water_clamped(water: Vector3,offset: Vector3) -> Vector3:
  for multiplier in [1.,.68,.36,0.]:
   var point:=Vector2(water.x+offset.x*multiplier,water.z+offset.z*multiplier)
+  if spot["kind"]=="lake" and point.distance_squared_to(Vector2(farmer.position.x,farmer.position.z))<1.68*1.68:continue
   if _shore(spot["kind"],point)<-.13:
    return Vector3(point.x,_water_height(spot["kind"],point)+offset.y,point.y)
  return water+Vector3.UP*offset.y
@@ -822,21 +850,26 @@ func decide(keep: bool) -> bool:
 
 func recast() -> void:
  if stage!=Stage.RESULT or not catch_data.has("xp"):return
+ var eye_view:=first_person
  stop()
- start(_entry,true)
+ start(_entry,true,eye_view)
 
 func stop(message: String="") -> void:
  if stage==Stage.IDLE:return
  if stage==Stage.RESULT and not decide(true):return
  stage=Stage.IDLE;holding=false
  casting=false
+ if first_person:
+  first_person=false
+  framing.set_angler(farmer.avatar,false)
+  game.world.camera.near=view.near
  framing.restore()
  _hide_tackle()
  farmer.avatar.rod.hide()
  ui.hide_session()
  game._camera_target=farmer.position+Vector3.UP*.52
  game._camera_size=view["size"];game._camera_pitch=view["pitch"];game._camera_yaw=view["yaw"]
- game._camera_dirty=true
+ game._update_camera()
  if message!="":game.hud.show_toast(message)
 
 func _hide_tackle(show_catch: bool=false) -> void:

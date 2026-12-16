@@ -62,6 +62,46 @@ func sample(field: Ground,a: Avatar,cam: Camera3D,hz: int,kind: String) -> Vecto
  check(stable and a.gestures.kind.is_empty() and not a.gestures._sleeves.visible,prefix+"no camera motion or lingering viewmodel")
  return contact
 
+func stride(field: Ground,a: Avatar,camera: Camera3D,hz: int) -> void:
+ var dt:=1./hz
+ var label:="Stride @ %d Hz: "%hz
+ var pose:=camera.transform
+ var rig:=a.gestures._sleeves
+ var slope:=tan(deg_to_rad(camera.fov*.5))
+ var walk_peak:=0.
+ for speed in [2.48,4.22]:
+  var in_frame:=true
+  var left:=0.
+  var right:=0.
+  for i in hz:
+   a.animate(dt,Vector3.BACK*float(speed)*dt,false,"",0.,field)
+   if i<hz/3.:continue
+   var lead:=0.
+   for j in 2:
+    var wrist:=a.gestures._gloves[j]
+    var centre:=wrist.position/(-wrist.position.z*slope)
+    lead+=centre.y*(1. if j==0 else -1.)
+    in_frame=in_frame and wrist.is_visible_in_tree() and centre.y<-.60 and centre.y> -1.08 and absf(centre.x)<1.12
+    for part in wrist.get_children():
+     var hull: AABB=part.get_aabb()
+     for corner in 8:
+      var local: Vector3=wrist.transform*part.transform*hull.get_endpoint(corner)
+      in_frame=in_frame and local.is_finite() and local.z< -camera.near and local.y<0.
+   left=maxf(left,lead)
+   right=maxf(right,-lead)
+  check(in_frame and camera.transform==pose,label+"hands at lower edge, no camera motion or near clipping")
+  check(minf(left,right)>.11,label+"both wrists alternately lead")
+  if speed<3.:walk_peak=maxf(left,right)
+  else:check(minf(left,right)>walk_peak*1.6,label+"sprint is more pronounced than walking")
+ for i in ceili(.16*hz):a.animate(dt,Vector3.ZERO,false,"",0.,field)
+ check(not rig.visible,label+"braking or a blocked path settles both wrists")
+ for i in ceili(.20*hz):a.animate(dt,Vector3.BACK*4.22*dt,false,"",0.,field)
+ a.farm_gesture("gate",Vector3.BACK)
+ a.animate(.23,Vector3.BACK*.20,false,"work",.5,field)
+ check(rig.visible and not rig.get_child(0).visible and rig.get_child(1).visible,label+"interaction owns the same pair")
+ a.animate(dt,Vector3.BACK*dt,false,"jump",.1,field)
+ check(not rig.visible,label+"no stride in air")
+
 func _run() -> void:
  print("GAME_PID ",OS.get_process_id())
  var farm:=root.get_node("Farm")
@@ -87,6 +127,7 @@ func _run() -> void:
  a.hide()
  var rig:=a.gestures._sleeves
  for hz in [30,60,120]:
+  stride(field,a,camera,hz)
   var contacts: Array[Vector3]=[]
   for kind in a.gestures.LENGTH:
    var at:=sample(field,a,camera,hz,kind)

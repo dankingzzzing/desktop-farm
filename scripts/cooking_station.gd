@@ -27,6 +27,9 @@ var readout: Label
 var egg_note: Label
 var heat_level: Label
 var view_note: Label
+var taste_button: Button
+var _tasting:=false
+var practice:=false
 var condiment_buttons: Dictionary={}
 var jars: Dictionary={}
 var spice_tweens: Dictionary={}
@@ -41,6 +44,7 @@ var _refresh_in := 0.
 func _ready() -> void:
  add_theme_constant_override("separation",7)
  state=Rules.new(method,recipe,contents)
+ if practice and recipe=="hodgepodge":_practice_flavor()
  var station_row:=HBoxContainer.new()
  station_row.add_theme_constant_override("separation",14)
  add_child(station_row)
@@ -79,6 +83,15 @@ func _ready() -> void:
  badge.content_margin_top=5.
  badge.content_margin_bottom=5.
  view_note.add_theme_stylebox_override("normal",badge)
+ taste_button=hud.button(view,"尝味 · T",_taste,"",Vector2(118,38))
+ taste_button.name="CookingTaste"
+ taste_button.tooltip_text="切换尝味与火候提示，不会暂停烹调。"
+ taste_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+ taste_button.offset_left=-134.
+ taste_button.offset_right=-16.
+ taste_button.offset_top=11.
+ taste_button.offset_bottom=49.
+ taste_button.add_theme_font_size_override("font_size",17)
  _controls(controls)
  hud.text(controls,"调味 · 已加 / 建议",17,Color("3e5c42"))
  _condiments(controls)
@@ -97,6 +110,42 @@ func _ready() -> void:
  looping.loop=true
  sizzle.stream=looping
  add_child(sizzle)
+ _refresh()
+
+# Unlisted dessert experiments get a sweet base if this vessel has sugar.
+# Real recipes and their score targets always stay under the original rules.
+func _practice_flavor() -> void:
+ if not state.target_spices.has("sugar"):return
+ var fruit:=0
+ var savory:=0
+ for key in contents:
+  if key in ["strawberry","honey","starberry","milk_tea_tree","bread_tree"]:fruit+=int(contents[key])
+  if key in ["beef","pork","chicken_meat","rabbit_meat","duck_meat","fish","truffle","tomato","cabbage"]:savory+=int(contents[key])
+ if fruit==0 or savory>0:return
+ for key in state.target_spices:state.target_spices[key]=0
+ state.target_spices["sugar"]=0 if contents.has("honey") else (1 if fruit>=2 else 2)
+
+func taste() -> String:
+ var excess:=""
+ var shortfall:=""
+ for id in state.doses:
+  var delta:=int(state.doses[id])-int(state.target_spices[id])
+  var label: String=Rules.SPICES[id][0]
+  if delta>0 and excess.is_empty():excess="%s多了 %d 份"%[label,delta]
+  if delta<0 and shortfall.is_empty():
+   if id=="scallion" and state.completion()<.30:shortfall="熟度三成后再撒葱花"
+   elif id=="oil" and state.completion()>.33:shortfall="下次趁早淋油"
+   else:shortfall="再加 %d 份%s"%[-delta,label]
+ if not excess.is_empty():return excess+(" · "+shortfall if not shortfall.is_empty() else "")
+ if not shortfall.is_empty():return shortfall
+ if state.timing_losses>0:return "份量合适 · 留意葱花和油的时机"
+ if int(state.target_spices.get("sugar",0))>0 or (contents.has("honey") and state.target_spices.get("salt",0)==0):return "甜味合适 · 保留原料的清香"
+ if int(state.target_spices.get("vinegar",0))>0:return "酸味清亮 · 咸淡正好"
+ return "咸淡正好 · 不必再调味"
+
+func _taste() -> void:
+ if not _can_act() or _held>=0:return
+ _tasting=not _tasting
  _refresh()
 
 func _condiments(parent: VBoxContainer) -> void:
@@ -387,6 +436,9 @@ func _refresh() -> void:
  var loaded:=tools.installed.size()
  var total:=tools.ingredients.size()
  view_note.text="食材  %d/%d   ·   %s"%[loaded,total,_cue()]
+ taste_button.disabled=not _can_act()
+ taste_button.text="看步骤 · T" if _tasting else "尝味 · T"
+ if _tasting and is_processing():view_note.text="尝味  ·  "+taste()
  view.queue_redraw()
  var number:=0
  for id in condiment_buttons:
@@ -511,6 +563,7 @@ func handle_key(event: InputEventKey) -> void:
    if heating and heating.editable:
     heating.value+=(-1. if event.keycode==KEY_LEFT else 1.)*(1. if event.shift_pressed else 5.)
   KEY_A:_load_food()
+  KEY_T:_taste()
   KEY_SPACE:_operate()
   KEY_W:
    if water_button:_water()

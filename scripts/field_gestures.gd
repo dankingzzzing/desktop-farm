@@ -15,6 +15,7 @@ var low:=0.
 var _camera: Camera3D
 var _sleeves: Node3D
 var _gloves: Array[Node3D]=[]
+var _stride_blend:=0.
 
 func set_camera(camera: Camera3D,hands: Array[Node3D]) -> void:
  clear()
@@ -67,6 +68,7 @@ func dispose() -> void:
  _sleeves=null
 
 func clear() -> void:
+ _stride_blend=0.
  if is_instance_valid(watering):watering.hide()
  kind=""
  progress=0.
@@ -162,6 +164,37 @@ func pose_arm(i: int,arm: Node3D,elbow: Node3D,hand: Node3D) -> void:
  arm.rotation=arm.rotation.lerp(Vector3(pitch,cross,.13*side),reach)
  elbow.rotation.x=lerpf(elbow.rotation.x,bend,reach)
  hand.rotation.z=twist*reach
+
+# Use the same heel strikes as the body. No run timer: pressing W into a wall
+# cannot cycle the mittens. A farm action takes both wrists until it ends.
+func stride(delta: float,moving: bool,free: bool,angle: float,weight: float,gait: float) -> void:
+ if not is_instance_valid(_camera) or not is_instance_valid(_sleeves) or not kind.is_empty():return
+ if not free:
+  _stride_blend=0.
+  _sleeves.hide()
+  return
+ _stride_blend=move_toward(_stride_blend,1. if moving else 0.,delta*8.)
+ _sleeves.visible=_stride_blend>0.
+ if not _sleeves.visible:return
+ var blend:=smoothstep(0.,1.,_stride_blend)
+ var slope:=tan(deg_to_rad(_camera.fov*.5))
+ var swing:=sin(angle)*weight
+ # Trace a narrow ellipse rather than sliding up and down a line.
+ var arc:=cos(angle)*weight
+ for i in 2:
+  var hand:=_gloves[i]
+  hand.show()
+  var side:=float(i*2-1)
+  var lead:=side*swing
+  var depth:=maxf(.175,_camera.near*2.7)+.014*lead
+  var unit:=depth*slope
+  # The forward hand rises and turns in; the trailing one drops to the cuff.
+  var x:=side*(.98-.09*gait-lead*lerpf(.07,.14,gait)-side*arc*.032)
+  var y:=lerpf(-1.29,-.97+.15*gait+lead*lerpf(.067,.125,gait)-side*arc*.021,blend)
+  var wrist:=Vector3(side*(.45+.14*lead),-.88,.32+.09*lead).normalized()
+  var tangent:=wrist.cross(Vector3.BACK).normalized()
+  var frame:=Basis(tangent,wrist,tangent.cross(wrist))
+  hand.transform=Transform3D(frame.scaled(Vector3.ONE*unit*(2.55-.16*lead)),Vector3(x*unit,y*unit,-depth))
 
 func _paint_sleeves() -> void:
  # Project a compact arc relative to the vertical frustum. Only the glove is

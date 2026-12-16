@@ -28,6 +28,7 @@ var _part_stamp := Vector2i(-1,-1)
 var _pickup: Node3D
 var _other: Node3D
 var _type:=2
+var contact:=preload("res://scripts/pickup_contact.gd").new(self)
 var _visual_stamp: String=""
 
 func _ready() -> void:
@@ -56,6 +57,7 @@ func _ready() -> void:
 
 func configure(paint: Dictionary,engine: int,rack: int,tier: int=2) -> void:
  _type=tier
+ contact.configure(tier,engine,rack)
  _pickup.visible=tier==2
  if _attachments:_attachments.visible=tier==2
  if tier!=2:

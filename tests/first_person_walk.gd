@@ -46,6 +46,28 @@ func aim(point: Vector3,show_prompt: bool=true) -> void:
 func stepping(axis: Vector2,frames: int) -> void:
  for i in frames:field.step(axis,1./60.)
 
+# Script the same input vectors and sprint flag as the field controller.
+func run_lane() -> void:
+ var filming:=OS.get_cmdline_user_args().has("--stride-stills") and DisplayServer.get_name()!="headless"
+ var poses: Dictionary={}
+ var heading:=camera.global_basis
+ var stable:=true
+ var gloves: Array=field.avatar.gestures._gloves
+ for i in 52:
+  field.step(Vector2(0.,1.),1./60.,i>=18)
+  stable=stable and camera.global_basis.is_equal_approx(heading) and absf(camera.global_position.y-field.global_position.y-1.12)<.001
+  if i<35 or not gloves[0].is_visible_in_tree() or not gloves[1].is_visible_in_tree():continue
+  var lead: float=gloves[1].position.y/gloves[1].position.z-gloves[0].position.y/gloves[0].position.z
+  if absf(lead)<.14:continue
+  var side: String="left" if lead>0. else "right"
+  if poses.has(side):continue
+  poses[side]=true
+  if filming:
+   await RenderingServer.frame_post_draw
+   check(root.get_texture().get_image().save_png(farm.save_dir.path_join(side+".png"))==OK,"native sprint "+side)
+ check(stable,"raised 1.12m sightline with no artificial sprint bob")
+ check(poses.size()==2,"both mittens visibly alternate on the farm path")
+
 func run() -> void:
  farm=root.get_node("Farm")
  var args:=Array(OS.get_cmdline_user_args())
@@ -65,14 +87,23 @@ func run() -> void:
   quit(4)
   return
  while not game._world_ready:await process_frame
+ if OS.get_cmdline_user_args().has("--stride-stills"):
+  game.set_process(false)
+  game.set_process_input(false)
+  root.mode=Window.MODE_WINDOWED
+  root.size=Vector2i(1440,900)
+  for i in 5:await process_frame
  field=game.field_control
  camera=game.world.camera
  game._update_camera()
  check(field.active and not field.first_person.active and field.avatar.visible,"initial F7 third person")
  var previous:=camera.global_transform
  var previous_near:=camera.near
+ var note: Control=game.hud.tutorial
+ var note_shown:=note.visible
  press(KEY_C)
  check(field.first_person.active and field.visible and not field.avatar.visible and camera.fov==63.,"C enters at eye height, does not remove farmer from world")
+ check(not note.visible,"no clickable note behind the left wrist")
  var event:=InputEventMouseMotion.new()
  event.screen_relative=Vector2(65.,-1600.)
  game._input(event)
@@ -81,7 +112,7 @@ func run() -> void:
  check(not field.first_person.active and field.avatar.visible and camera.global_transform.is_equal_approx(previous) and camera.near==previous_near,"Esc restores prior field lens and framing")
  press(KEY_C)
  var spawn: Vector3=field.position
- stepping(Vector2(0.,1.),60)
+ await run_lane()
  check(field.position.distance_to(spawn)>2.,"starting view points along the open path")
  var carrot: Vector3=game.world.plot_position(0)+Vector3.UP*.18
  var tomato: Vector3=game.world.plot_position(1)+Vector3.UP*.21
@@ -139,6 +170,14 @@ func run() -> void:
  press(KEY_TAB)
  press(KEY_ESCAPE)
  check(not field.first_person.active and field.avatar.visible and game.hud.root.visible,"Esc exits even when Tab hid the interface")
+ check(note.visible==note_shown,"walking restores the previous note state")
+ note.hide()
+ press(KEY_C)
+ press(KEY_B)
+ check(not field.first_person.active and game.hud.buildings.panel.visible,"B still opens the building ledger from first person")
+ press(KEY_ESCAPE)
+ check(not note.visible and not game.hud.modal_open(),"closing the ledger preserves a previously hidden note")
+ note.visible=note_shown
  press(KEY_F7)
  press(KEY_C)
  check(not field.active and not field.first_person.active,"observation mode remains unaffected")

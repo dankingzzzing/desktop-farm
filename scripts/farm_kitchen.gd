@@ -77,6 +77,7 @@ var _manual_amount := 0
 var _manual_food: Dictionary={}
 var _manual_method := ""
 var _manual_experiment := false
+var _practice := false
 
 func mastery(farm: Node,key: String) -> int:
  if not RECIPES.has(key):return 0
@@ -112,12 +113,20 @@ func begin_experiment(farm: Node,selection: Dictionary,amount: int,method: Strin
  if not Methods.TOOLS.has(method) or not _valid_selection(selection):return null
  return _begin(farm,match_recipe(selection,method),selection,amount,method,true)
 
-func _begin(farm: Node,key: String,selection: Dictionary,amount: int,method: String,free_cook: bool) -> RefCounted:
+# Practice still takes the stove lock, so changing farms cancels the lesson and
+# two sessions cannot coexist. It is never a claim on ingredients or a reward.
+func begin_practice(farm: Node,selection: Dictionary,method: String) -> RefCounted:
+ if not Methods.TOOLS.has(method) or not _valid_selection(selection,1):return null
+ return _begin(farm,match_recipe(selection,method),selection,1,method,true,true)
+
+func _begin(farm: Node,key: String,selection: Dictionary,amount: int,method: String,free_cook: bool,practice:=false) -> RefCounted:
  if not farm.construction.built("kitchen"):return null
  if _manual_ticket!=null or not farm.kitchen_data.is_empty():return null
  if amount<1 or amount>10:return null
- for ingredient in selection:
-  if int(farm.inventory.get(ingredient,0))<int(selection[ingredient])*amount:return null
+ if not practice:
+  for ingredient in selection:
+   if int(farm.inventory.get(ingredient,0))<int(selection[ingredient])*amount:return null
+ _practice=practice
  _manual_ticket=RefCounted.new()
  _manual_recipe=key
  _manual_amount=amount
@@ -137,6 +146,7 @@ func cancel_manual(ticket: RefCounted=null) -> void:
  _manual_food={}
  _manual_method=""
  _manual_experiment=false
+ _practice=false
 
 func _mastery_gain(farm: Node,key: String,score: int) -> int:
  if not RECIPES.has(key):return 0
@@ -146,7 +156,7 @@ func _mastery_gain(farm: Node,key: String,score: int) -> int:
 # The minigame submits its final score with the ticket returned by begin_manual.
 # The accepted reward is saved with the pot and awarded when its timer completes.
 func submit_manual_score(farm: Node,ticket: RefCounted,score: int) -> Dictionary:
- if not manual_active(ticket) or _manual_experiment or score<60 or score>100:
+ if not manual_active(ticket) or _practice or _manual_experiment or score<60 or score>100:
   return {"accepted":false,"reward":0}
  var key := _manual_recipe
  var amount := _manual_amount
@@ -156,7 +166,7 @@ func submit_manual_score(farm: Node,ticket: RefCounted,score: int) -> Dictionary
  return {"accepted":accepted,"reward":reward if accepted else 0}
 
 func submit_manual_result(farm: Node,ticket: RefCounted,marks: Dictionary) -> Dictionary:
- if not manual_active(ticket) or not marks.has_all(["done","flavor","handling","plate"]):return {"accepted":false}
+ if not manual_active(ticket) or _practice or not marks.has_all(["done","flavor","handling","plate"]):return {"accepted":false}
  var score:=Methods.total(marks)
  if score<60 and not _manual_experiment:return {"accepted":false}
  var key:=_manual_recipe if score>=60 else "hodgepodge"
@@ -182,8 +192,8 @@ func match_recipe(selection: Dictionary,method: String="") -> String:
   if exact:return key
  return "hodgepodge"
 
-func _valid_selection(selection: Dictionary) -> bool:
- if selection.size()<2 or selection.size()>6:return false
+func _valid_selection(selection: Dictionary,minimum:=2) -> bool:
+ if selection.size()<minimum or selection.size()>6:return false
  for item in selection:
   var units: Variant=selection[item]
   if item not in INGREDIENTS or (not units is int and not units is float):return false

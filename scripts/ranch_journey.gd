@@ -50,10 +50,10 @@ func award(amount: int,notify: bool=true) -> String:
   return text
  return ""
 
-func harvest(item: Dictionary,well_cared: bool=true) -> void:
+func harvest(item: Dictionary,well_cared: bool=true,notify: bool=true) -> String:
  var amount =int(item["amount"])
  item["xp"]=(8+amount*2) if item["source"]=="plot" else amount*5
- award(int(item["xp"]))
+ var level_note:=award(int(item["xp"]),notify)
  if item["source"]=="plot":
   farm.progress_data["harvests"]=int(farm.progress_data["harvests"])+1
   # Every fifth clean harvest guarantees a little seed surprise. This counter
@@ -61,6 +61,7 @@ func harvest(item: Dictionary,well_cared: bool=true) -> void:
   if well_cared:farm.progress_data["cared_harvests"]=int(farm.progress_data["cared_harvests"])+1
   if well_cared and int(farm.progress_data["cared_harvests"])%5==0:
    farm.seeds+=2;farm.message.emit("细心照料的小惊喜 · 找到 2 颗饱满种子")
+ return level_note
 
 func pet_reward(a: Dictionary) -> void:
  var key: String="%d/%d"%[farm.day,int(a["id"])]

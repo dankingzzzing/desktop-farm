@@ -372,7 +372,9 @@ func animate(delta: float,motion: Vector3,carrying: bool,gesture: String,action:
   stride_speed=0.
   gait=0.
  # Opposite arm leads at heel strike; side-to-side balance peaks mid-stance.
- var swing:=sin((phase-lerpf(.195,.165,gait))*TAU)*weight
+ var arm_phase:=(phase-lerpf(.195,.165,gait))*TAU
+ var swing:=sin(arm_phase)*weight
+ gestures.stride(delta,moving,gesture=="" and not carrying and not knife_drawn and not afloat,arm_phase,weight,gait)
  var stance:=cos(phase*TAU)
  var pose:=sin(clampf(action,0.,1.)*PI)
  # Reach the crop at the controller's gather callback, then lift and recover.

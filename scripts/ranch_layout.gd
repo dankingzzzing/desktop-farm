@@ -5,7 +5,8 @@ const HOUSE := Vector2(2.8,-9.70)
 const HOUSE_SCALE := 1.05
 const MILL := Vector2(-25.5,-17.4)
 const WAREHOUSE := Vector2(12.0,-10.25)
-const PICKUP := Vector2(2.6,9.55)
+# Even the 3.83 m cargo body at its parked yaw clears the poultry fence.
+const PICKUP := Vector2(2.6,9.90)
 const COURTYARD_LAMPS := [Vector2(-1.8,10.8),Vector2(6.1,10.8),Vector2(7.8,8.7),Vector2(1.10,8.13)]
 const FORGE_CENTER := Vector2(12.25,14.45)
 const FORGE_DECK := Rect2(-3.30,-1.94,6.60,5.42)

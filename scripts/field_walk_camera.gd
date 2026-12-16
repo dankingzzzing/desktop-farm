@@ -2,7 +2,7 @@ extends RefCounted
 
 # Keep the production camera: grass, weather and aiming all read this same pose.
 # The eyes are anchored to the feet, never the animated leaf crown or gait.
-const EYE_HEIGHT:=.70
+const EYE_HEIGHT:=1.12
 const FOV:=63.
 const SENSITIVITY:=.105
 const Target=preload("res://scripts/field_walk_target.gd")
@@ -43,7 +43,7 @@ func setup(player: Node3D) -> void:
 func can_walk() -> bool:
  return (field.active and not game.desktop_mode and not Farm.paused and not field.riding.busy()
   and not is_instance_valid(field.held) and not field.resource_work.active()
-  and field.world.lake_harbor.field!=field and game.fishing.stage==game.fishing.Stage.IDLE
+  and game.fishing.stage==game.fishing.Stage.IDLE
   and not game.hud.modal_open() and not game.hud.management_scroll.visible
   and not game.decorating.active and not game.building_editor.active and not game.forge_station.active
   and not game.moon_expedition.active and not (game.intro and game.intro.active)
@@ -63,7 +63,7 @@ func toggle() -> void:
  if is_zero_approx(game._camera_yaw) and Vector2(field.position.x,field.position.z).is_equal_approx(field.SPAWN):
   game._camera_yaw=-3.
  game.get_viewport().gui_release_focus()
- pitch=8.
+ pitch=10.
  active=true
  field.velocity=Vector2.ZERO
  field.avatar.hide()
@@ -76,6 +76,7 @@ func toggle() -> void:
  camera.near=.045
  # 'size' drives proximity LOD even for perspective cameras.
  camera.size=field.FOLLOW_SIZE
+ if field.world.lake_harbor.field==field:enter_boat()
  _reticle.show()
  sync_camera()
  field._update_prompt()
@@ -83,6 +84,7 @@ func toggle() -> void:
 func leave() -> void:
  if not active:return
  active=false
+ if field.world.lake_harbor.field==field:field.world.lake_harbor.hide_row_gloves()
  release_mouse()
  _reticle.hide()
  field.prompt.hide()
@@ -102,8 +104,18 @@ func release_mouse() -> void:
  if _saved.has("mouse") and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:
   Input.mouse_mode=_saved.mouse
 
+func enter_boat() -> void:
+ field.avatar.clear_farm_gesture()
+ game._camera_yaw=wrapf(rad_to_deg(field.world.lake_harbor.heading)+180.,-180.,180.)
+ pitch=19.
+
 func sync_camera() -> void:
  game._camera_dirty=false
+ var seated: bool=field.world.lake_harbor.field==field
+ _reticle.visible=not seated
+ if seated:
+  field.world.lake_harbor.sync_row_camera(self)
+  return
  camera.global_transform=Transform3D(Basis(Vector3.UP,deg_to_rad(game._camera_yaw))*Basis(Vector3.RIGHT,-deg_to_rad(pitch)),field.global_position+Vector3.UP*EYE_HEIGHT)
 
 func mouse(event: InputEventMouse) -> void:
@@ -127,6 +139,7 @@ func prompt(item: Dictionary) -> void:
   return
  var caption: String=("E   " if usable else "")+item.label
  if item.kind=="animal":caption+="    ·    右键摸摸"
+ if item.kind in ["animal","pet"] and field.encounter.can_offer():caption+="    ·    T 互动"
  if field.prompt_text.text!=caption:field.prompt_text.text=caption
  var fit: Vector2=field.prompt.get_combined_minimum_size()
  field.prompt.size=fit

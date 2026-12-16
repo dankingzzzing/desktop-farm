@@ -911,11 +911,14 @@ func buy_decoration(key: String) -> void:
  message.emit("新的小装饰已经摆好了")
  changed.emit()
 
-func _task_reward() -> void:
+func _task_reward(notify: bool=true) -> String:
  if tasks["feed"] and tasks["water"] and tasks["harvest"] and not tasks["reward"]:
   tasks["reward"] = true
   coins += 80
-  message.emit("第一天的小事都做完了  ·  收下 80 金币")
+  var note:="第一天的小事都做完了  ·  收下 80 金币"
+  if notify:message.emit(note)
+  return note
+ return ""
 
 func ready_count() -> int:
  var n := 0
@@ -1349,14 +1352,31 @@ func slaughter(id: int) -> int:
  var harvest_meta:=cultivation.animal_result(a,true)
  var amount: int=harvest_meta["amount"]
  var product: String=PROCESSING[a["type"]]["product"]
+ var index:=animals.find(a)
+ var before:={"inventory":inventory.duplicate(),"lots":inventory_lots.duplicate(true),
+  "xp":progress_data.get("xp",0),"seeds":seeds,"tasks":tasks.duplicate(),"coins":coins}
  lots.add(product,amount,harvest_meta)
  # Remove the record before broadcasting. A second click or signal callback
  # cannot process the same animal twice. Its visual survives until sync ends.
  animals.erase(a)
  var item: Dictionary={"product":product,"amount":amount,"source":"animal","id":id,"stars":harvest_meta["stars"]}
- journey.harvest(item);harvested.emit(item)
- tasks["harvest"]=true;_task_reward()
- changed.emit();save_game()
+ var level_note:=journey.harvest(item,true,false)
+ tasks["harvest"]=true
+ var task_note:=_task_reward(false)
+ if not save_game():
+  animals.insert(index,a)
+  inventory=before.inventory
+  inventory_lots=before.lots
+  progress_data["xp"]=before.xp
+  seeds=before.seeds
+  tasks=before.tasks
+  coins=before.coins
+  message.emit("加工未保存，伙伴仍在牧场，没有扣除或增加物品")
+  return 0
+ if level_note!="":message.emit(level_note)
+ if task_note!="":message.emit(task_note)
+ harvested.emit(item)
+ changed.emit()
  message.emit("加工完成 · %d 份%s已入库，可装车出售"%[amount,PRODUCTS[product]["name"]])
  return amount
 

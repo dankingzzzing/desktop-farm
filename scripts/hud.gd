@@ -338,7 +338,7 @@ func _open_yard() -> void:
 
 func present_panel(control: Control) -> void:
  preload("res://scripts/ui_motion.gd").reveal(control)
- set_management(false)
+ if management_scroll and management_scroll.visible:set_management(false)
 
 func style(color: Color = PAPER,radius: int = 18,border: Color = Color("d5d9be")) -> StyleBoxFlat:
  var s := StyleBoxFlat.new()
@@ -795,7 +795,7 @@ func _build_help() -> void:
  body.add_theme_constant_override("separation",10)
  scroll.add_child(body)
  _help_chapter(body,"走一走","WASD 移动 · 空格跳跃 · E 互动\nF7 切换实地与观景；实地按 C 进入芽芽漫步，Esc 返回。\n观景时用滚轮缩放、中键平移、右键旋转。")
- _help_chapter(body,"照料农场","点击田畦播种、浇水、收获；杂草与小虫可逐个点击清理。\n近处左键也可抱起小动物，右键放下；Ctrl＋左键查看资料，Shift＋左键逗鸡。\n点击动物可改名。奶牛可挤奶，绵羊可剪毛；随家长成长的幼崽可点开查看进度。")
+ _help_chapter(body,"照料农场","点击田畦播种、浇水、收获；杂草与小虫可逐个点击清理。\n实地靠近农场动物按 T 打开互动；第一人称先对准动物。抱起后按右键轻放。\n第三人称 Shift＋左键可请挡路的小动物让开；Ctrl＋左键查看资料。奶牛可挤奶，绵羊可剪毛。")
  _help_chapter(body,"把地方布置成自己的样子","B 开荒手账 · G 庭院工坊 · F9 搬迁建筑\n工地蓝图台旁按 E 打开施工详情；在庭院可铺路、摆设、建花房。\n点击皮卡可选车型，从货仓装车出售。")
  _help_chapter(body,"发现与休息","F1 牧场 · F2 近看 · F3 农田 · F5 林间 · F6 全景。F4 打开图鉴。\n实地近看生灵或风景时按 N 写生；鱼咬钩时左键提竿，按住加力，松开卸力。\nF8 桌面小窗 · F11 全屏 · V 静赏 · Tab 隐藏界面 · P 暂停。")
  help_panel.hide()
@@ -1199,6 +1199,9 @@ func _position_toast() -> void:
  # the safe lower anchor, clear of the hands, care bar and live target.
  var in_building: bool=is_instance_valid(buildings) and buildings.panel.visible
  var bottom: float=-45. if field_walk_active else (-2. if in_building else (-43. if watching() else -136.))
+ # The care dock is hidden behind an animal card. Use the free lower margin
+ # for incoming notices instead of covering the active choices.
+ if actions and actions.dialog.visible:bottom=-18.
  var skin:=toast.get_theme_stylebox("panel")
  var margins:=skin.get_minimum_size()
  var font:=toast_label.get_theme_font("font")
@@ -1317,7 +1320,7 @@ func set_field_mode(active: bool, first_person: bool=false) -> void:
  # The pointer is reserved for looking; stop advertising clickable controls.
  var walk:=active and first_person
  if walk and not field_walk_active:
-  for button_group in [view_toggle,view_strip,management_toggle,care_dock,side_tools]:
+  for button_group in [view_toggle,view_strip,management_toggle,care_dock,side_tools,tutorial]:
    _walk_controls[button_group]=button_group.visible
    button_group.hide()
  elif not walk and field_walk_active:
@@ -1330,7 +1333,10 @@ func set_field_mode(active: bool, first_person: bool=false) -> void:
  field_toggle.tooltip_text="返回观景 · F7" if active else "实地操作 · F7"
  control_hint.add_theme_color_override("font_outline_color",Color("263833ed"))
  control_hint.add_theme_constant_override("outline_size",4 if field_walk_active else 0)
- if field_walk_active:
+ var player:=get_parent().get("field_control") as Node3D
+ if active and player and player.world.lake_harbor.field==player:
+  control_hint.text="WASD 划船 · 鼠标环顾 · C / Esc 返回" if field_walk_active else "WASD 划船 · E 选钓点 · F 回港 · C 船上视角"
+ elif field_walk_active:
   control_hint.text="芽芽漫步 · 鼠标环顾 · E / 左键互动 · C / Esc 返回"
  elif active:
   control_hint.text="WASD 移动 · 空格跳跃 · E 互动 · C 芽芽漫步"

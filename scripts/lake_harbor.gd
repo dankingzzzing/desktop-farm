@@ -27,6 +27,7 @@ var heading:=0.
 var pier_level:=0.
 var darter_roost:=Vector3.ZERO
 var clock:=0.
+var row_arms:=preload("res://scripts/water_sleeves.gd").new()
 var returning:=false
 var return_align:=false
 
@@ -405,6 +406,22 @@ func board(player: Node3D) -> void:
  player.avatar.reset_feet()
  player.avatar.oar_grips=grips
  _seat_player()
+ player.game.hud.set_field_mode(player.active,player.first_person.active)
+ if player.first_person.active:
+  player.first_person.enter_boat()
+  player.first_person.sync_camera()
+  player._update_prompt()
+
+# The camera looks freely across the bow; WASD retains the same compass as on
+# land. Anchor it to still water, not the roll or heave of the hull.
+func sync_row_camera(walk: RefCounted) -> void:
+ var seat:=boat.global_position-Basis(Vector3.UP,heading).z*.27
+ seat.y=Wilds.level(_point())+.80
+ walk.camera.global_transform=Transform3D(Basis(Vector3.UP,deg_to_rad(field.game._camera_yaw))*Basis(Vector3.RIGHT,-deg_to_rad(walk.pitch)),seat)
+ row_arms.pose(field.avatar,grips,boat.global_transform)
+
+func hide_row_gloves() -> void:
+ row_arms.hide()
 
 func disembark(force: bool=false) -> void:
  if not field:return
@@ -415,6 +432,7 @@ func disembark(force: bool=false) -> void:
   return
  var player:=field
  var no_grips: Array[Marker3D]=[]
+ hide_row_gloves()
  player.avatar.oar_grips=no_grips
  field=null
  returning=false
@@ -424,6 +442,10 @@ func disembark(force: bool=false) -> void:
  heading=rotation.y
  _pose(0.,0.)
  player.position=board_point()
+ player.game.hud.set_field_mode(player.active,player.first_person.active)
+ if player.first_person.active:
+  player.first_person.pitch=10.
+  player.first_person.sync_camera()
  for wake in wakes:wake.hide()
  player.avatar.reset_feet()
 

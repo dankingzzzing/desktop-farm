@@ -487,6 +487,15 @@ func _input(event: InputEvent) -> void:
   if event is InputEventKey and event.pressed and not event.echo:
    match event.keycode:
     KEY_ESCAPE:fishing.stop()
+    KEY_C:
+     if not (event.ctrl_pressed or event.alt_pressed or event.meta_pressed):fishing.toggle_view()
+    KEY_F8:
+     if fishing.stage==fishing.Stage.RESULT and not fishing.catch_data.has("xp"):
+      fishing.ui.result_text.text="先选择留入仓库或放回水中，再按 F8 返回桌面。"
+      get_viewport().set_input_as_handled()
+      return
+     fishing.stop()
+     if fishing.stage==fishing.Stage.IDLE:toggle_desktop()
     KEY_E,KEY_ENTER:
      if fishing.stage==fishing.Stage.RESULT:fishing.stop()
     KEY_F7:
@@ -584,6 +593,8 @@ func _input(event: InputEvent) -> void:
     elif hud.watching():hud.toggle_watch()
     else:hud.root.hide()
     get_viewport().set_input_as_handled()
+   KEY_T:
+    if field_control.active and field_control.encounter.open_nearby():get_viewport().set_input_as_handled()
    KEY_X:
     if not walk.active:field_control.toggle_knife()
    KEY_F:
@@ -591,12 +602,15 @@ func _input(event: InputEvent) -> void:
      world.lake_harbor.disembark()
      get_viewport().set_input_as_handled()
    KEY_R:
+    if world.lake_harbor.field==field_control:
+     get_viewport().set_input_as_handled()
+     return
     if walk.active:
      walk.leave()
      hud.show_toast("已回到第三人称 · 靠近坐骑后再按 R 骑乘")
      get_viewport().set_input_as_handled()
      return
-    if world.lake_harbor.field!=field_control:field_control.riding.toggle()
+    field_control.riding.toggle()
     get_viewport().set_input_as_handled()
    KEY_Q:
     if walk.active:return

@@ -134,8 +134,9 @@ func _work() -> void:
    _hit({"kind":"outpost_sign","id":id,"point":point,"label":"查看"+str(Layout.OUTPOSTS[id].name)},world.outpost_view.Props.PASTURE_HALF)
  if is_instance_valid(field.mailbox) and field.can_reach(field.mailbox.position,1.64):
   _hit({"kind":"mail","id":"mail","point":field.mailbox.position+Vector3.UP*.84,"label":"打开信箱"},Vector3(.24,.46,.27))
- if field.story_pickup and field.story_pickup.visible and Farm.delivery.is_empty() and field.can_reach(field.story_pickup.position,2.06):
-  _hit({"kind":"garage","id":"garage","point":field.story_pickup.position+Vector3.UP*.66,"label":"打开运货车库"},Vector3(.60,.58,1.02))
+ if is_instance_valid(field.story_pickup):
+  var garage: Dictionary=field.story_pickup.contact.garage(field)
+  if not garage.is_empty():_offer(garage,field.story_pickup.contact.ray_depth(_eye,_ray))
  if field.lab_hatch and field.lab_hatch.visible and field.position.z>field.lab_hatch.position.z and field.can_reach(field.lab_hatch.position,1.86):
   _hit({"kind":"lab","id":"lab","point":field.lab_hatch.position+Vector3.UP*.26,"label":"打开实验室"},Vector3(.52,.31,.4))
  if world.kitchen.visible and world.kitchen.can_use_from(field.position):
@@ -144,7 +145,12 @@ func _work() -> void:
   _hit({"kind":"forge","id":"forge","point":world.forge_workshop.interaction_point(),"label":"使用铸剑工位"},Vector3(.76,.5,.4))
  var jetty: Vector3=world.lake_harbor.board_point()
  if field.can_reach(jetty,1.28) and field.position.y>jetty.y-.44:
-  _hit({"kind":"boat","id":"boat","point":jetty,"label":"登上划艇"},Vector3(.64,.38,.85))
+  var board:={"kind":"boat","id":"boat","point":jetty,"label":"登上划艇"}
+  _hit(board,Vector3(.64,.38,.85))
+  # Aiming at the visible seats from the pier is more natural than aiming at
+  # one's feet. Reach and obstruction still refer to the boarding point.
+  var seat: Vector3=world.lake_harbor.boat.global_position+Vector3.UP*.23
+  _hit(board,Vector3(.54,.24,.87),seat-jetty)
  var spot: Dictionary=field_game.fishing.nearby()
  if not spot.is_empty() and _ray.dot(_eye.direction_to(spot.water))>.91 and _choice.is_empty():
   _choice={"kind":"fish","id":spot.id,"spot":spot,"point":spot.stand,"label":"钓鱼"}
@@ -160,6 +166,9 @@ func reachable(item: Dictionary) -> bool:
  if absf(point.y-field.position.y)>1.7:return false
  # C can restore an overhead camera before the delayed contact frame.
  var origin: Vector3=field.global_position+Vector3.UP*_eye_height
+ if item.kind!="garage" and is_instance_valid(field.story_pickup):
+  var hit_depth: float=field.story_pickup.contact.ray_depth(origin,origin.direction_to(point))
+  if hit_depth<origin.distance_to(point):return false
  var start:=Vector2(origin.x,origin.z)
  var finish:=Vector2(point.x,point.z)
  var path:=Rect2(start,Vector2.ZERO).expand(finish).grow(.001)

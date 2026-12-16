@@ -48,6 +48,7 @@ var _yield_timer:=0.0
 var _turn_velocity:=0.0
 var gait: SkeletonModifier3D
 var field_handled:=false
+var field_attending:=false
 var _turn_escape_point:=Vector3.INF
 var _turn_stuck:=0.
 var attention: SkeletonModifier3D
@@ -411,7 +412,7 @@ func end_field_action(where: Vector3) -> void:
  field_handled=false
 
 func _process(delta: float) -> void:
- if field_handled:return
+ if field_handled or field_attending:return
  if data["type"]=="duck" and ring:
   var water_point:=Vector2(position.x,position.z)
   ring.position.y=world.duck_waterways.surface_height(water_point)+.025-position.y if world.duck_waterways.swimming(water_point,radius) else .025

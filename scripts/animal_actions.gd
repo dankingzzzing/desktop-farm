@@ -20,13 +20,19 @@ var selected_type: String="cow"
 var selected_coat: String="native"
 var combination: OptionButton
 var sample_seed: int=-1
+var body: VBoxContainer
+var encounter: VBoxContainer
+var waiting: Node3D
+var _record: Dictionary={}
+var _quote: Dictionary={}
+var _encounter_serial:=0
 
 func setup(owner_hud: CanvasLayer) -> void:
  hud=owner_hud
  dialog=hud.panel(hud.root,Vector2(530,330));dialog.name="AnimalActionDialog"
  dialog.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
  dialog.offset_left=-265;dialog.offset_top=-165;dialog.offset_right=265;dialog.offset_bottom=165
- var body:=VBoxContainer.new();body.add_theme_constant_override("separation",18);dialog.add_child(body)
+ body=VBoxContainer.new();body.add_theme_constant_override("separation",18);dialog.add_child(body)
  title=hud.text(body,"给小伙伴起名字",24)
  note=hud.text(body,"",16,hud.MUTED);note.custom_minimum_size=Vector2(470,68);note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
  name_edit=LineEdit.new();name_edit.max_length=12;name_edit.custom_minimum_size=Vector2(470,44);body.add_child(name_edit)
@@ -34,8 +40,90 @@ func setup(owner_hud: CanvasLayer) -> void:
  var buttons:=HBoxContainer.new();buttons.add_theme_constant_override("separation",12);body.add_child(buttons)
  hud.button(buttons,"再想想",hud.close_modals,"close",Vector2(220,44))
  accept_button=hud.button(buttons,"记住这个名字",_accept,"heart",Vector2(220,44))
+ encounter=VBoxContainer.new()
+ encounter.name="AnimalEncounter"
+ encounter.add_theme_constant_override("separation",16)
+ dialog.add_child(encounter)
+ encounter.hide()
  dialog.hide()
  _build_guide()
+
+func _dimensions(w: int,h: int) -> void:
+ dialog.custom_minimum_size=Vector2(w,h)
+ dialog.offset_left=-w*.5;dialog.offset_right=w*.5
+ dialog.offset_top=-h*.5;dialog.offset_bottom=h*.5
+
+func _choice(row: Node,id: String,label: String,icon_name: String,action: Callable,enabled:=true) -> Button:
+ var b: Button=hud.button(row,label,action,icon_name,Vector2(180,50))
+ b.name=id
+ b.disabled=not enabled
+ b.focus_mode=Control.FOCUS_ALL
+ b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ b.add_theme_font_size_override("font_size",17)
+ return b
+
+func _row() -> HBoxContainer:
+ var row:=HBoxContainer.new()
+ row.add_theme_constant_override("separation",10)
+ encounter.add_child(row)
+ return row
+
+func open_encounter(actor: Node3D,controller: RefCounted) -> void:
+ hud.close_modals()
+ for child in encounter.get_children():
+  encounter.remove_child(child)
+  child.queue_free()
+ waiting=actor
+ actor.field_attending=true
+ kind="encounter"
+ animal_id=actor.animal_id
+ var data: Dictionary=actor.data
+ var serial:=_encounter_serial
+ var choose:=func(action: String):
+  if kind!="encounter" or serial!=_encounter_serial or not dialog.visible:return
+  hud.close_modals()
+  if is_instance_valid(actor):controller.choose(actor,action)
+  else:hud.show_toast("伙伴已不在身边，走近后再试")
+ body.hide()
+ encounter.show()
+ var heading:=_row()
+ hud.icon(heading,"animal_"+str(data.type),72)
+ var labels:=VBoxContainer.new()
+ labels.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ heading.add_child(labels)
+ hud.text(labels,str(data.name),25)
+ var stage: String="幼年" if Farm.is_baby(data) else "成年"
+ hud.text(labels,"%s · %s     饱食 %d%%     亲密 %d"%[Farm.CATALOG[data.type].name,stage,int(data.hunger),int(data.bond)],16,hud.MUTED)
+ var exit: Button=hud.button(heading,"",hud.close_modals,"close",Vector2(42,42))
+ exit.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+ exit.focus_mode=Control.FOCUS_ALL
+ exit.tooltip_text="返回牧场  ·  Esc"
+ var care:=_row()
+ var pet:=_choice(care,"Pet","摸摸","heart",choose.bind("pet"))
+ var full: bool=float(data.hunger)>=99.
+ _choice(care,"Feed","已吃饱" if full else "喂食 · 牧草 −1" if Farm.feed>0 else "牧草不足","hay",choose.bind("feed"),not full and Farm.feed>0)
+ var light: bool=data.type in controller.field.SMALL
+ _choice(care,"Lift","抱起来" if light else "太重啦","paw",choose.bind("lift"),light)
+ var playful:=_row()
+ _choice(playful,"Slap","拍一下","",choose.bind("slap"))
+ _choice(playful,"Kick","踢开让路","",choose.bind("kick"))
+ if Farm.can_process_animal(data):
+  var processing:=_choice(playful,"Process","送去加工…","basket",choose.bind("process"))
+  processing.add_theme_color_override("font_color",Color("904423"))
+  processing.tooltip_text="需另行确认，完成后伙伴将离开牧场"
+ encounter.add_child(HSeparator.new())
+ hud.text(encounter,"菜园投掷   ·   每次用掉一份仓库作物",17,hud.MUTED)
+ var crops:=_row()
+ for crop in controller.CROPS:
+  var count: int=Farm.inventory.get(crop,0)
+  var b:=_choice(crops,"Toss_"+crop,"%s ×%d"%[Farm.PRODUCTS[crop].name,count],crop,choose.bind(crop),count>0)
+  b.tooltip_text="投出一份库存中价值较低的"+str(Farm.PRODUCTS[crop].name) if count>0 else "仓库暂无，先去菜园收获"
+ hud.text(encounter,"右键轻放怀里的伙伴   ·   第三人称 Shift + 左键快速踢开",15,hud.MUTED)
+ _dimensions(626,440)
+ dialog.show()
+ hud.present_panel(dialog)
+ hud._modal_backdrop.show()
+ pet.grab_focus()
 
 func open_rename(id: int) -> void:
  var a:=Farm.get_animal(id)
@@ -45,22 +133,41 @@ func open_rename(id: int) -> void:
  name_edit.show();name_edit.text=a["name"];accept_button.text="记住这个名字"
  dialog.show();hud.present_panel(dialog);hud._modal_backdrop.show();name_edit.grab_focus();name_edit.select_all()
 
+func _processing_quote(a: Dictionary) -> Dictionary:
+ var result: Dictionary=Farm.cultivation.animal_result(a,true)
+ var product: String=Farm.PROCESSING[a.type].product
+ var lot:={"qty":result.amount,"stars":result.stars,"variant":"plain","giant":false}
+ return {"name":a.name,"product":product,"amount":result.amount,"stars":result.stars,
+  "uncollected":int(a.get("ready",0)) if a.type in ["chicken","duck","cow"] else 0,
+  "price":Farm.lots.value(product,[lot])}
+
 func open_slaughter(id: int) -> void:
  var a:=Farm.get_animal(id)
  if not Farm.can_process_animal(a):return
  hud.close_modals();kind="slaughter";animal_id=id
  title.text="确认送去加工？"
- var product: String=Farm.PROCESSING[a["type"]]["product"]
- var result: Dictionary=Farm.cultivation.animal_result(a,true)
- var amount: int=result["amount"]
- note.text="%s 将离开牧场，得到 %d 份%s（今日报价 %d 金币）。完成后不能撤回；先入仓库，再由皮卡送货。"%[a["name"],amount,Farm.PRODUCTS[product]["name"],Farm.lots.value(product,[{"qty":amount,"stars":result["stars"],"variant":"plain","giant":false}])]
+ _record=a
+ _quote=_processing_quote(a)
+ note.text="%s 将离开牧场，得到 %d 份%s（今日报价 %d 金币）。完成后不能撤回；先入仓库，再由皮卡送货。"%[_quote.name,_quote.amount,Farm.PRODUCTS[_quote.product].name,_quote.price]
+ if _quote.uncollected>0:
+  note.text+=" 未收的%s会一起失去。"%("牛奶" if a.type=="cow" else "蛋")
  name_edit.hide();accept_button.text="确认加工并入库"
  dialog.show();hud.present_panel(dialog);hud._modal_backdrop.show()
 
 func _accept() -> void:
+ if not dialog.visible:return
  if kind=="rename":
   if not Farm.rename_animal(animal_id,name_edit.text):return
- elif kind=="slaughter":Farm.slaughter(animal_id)
+ elif kind=="slaughter":
+  var a:=Farm.get_animal(animal_id)
+  if not is_same(a,_record) or not Farm.can_process_animal(a) or _processing_quote(a)!=_quote:
+   hud.close_modals()
+   hud.show_toast("伙伴状态已变化，请重新确认加工信息")
+   return
+  var chosen:=animal_id
+  hud.close_modals()
+  Farm.slaughter(chosen)
+  return
  elif kind=="transfer":Farm.transfer_chicken(animal_id)
  hud.close_modals()
 
@@ -74,6 +181,14 @@ func open_transfer(id: int) -> void:
 
 func close() -> void:
  dialog.hide();guide.hide()
+ _encounter_serial+=1
+ if is_instance_valid(waiting):waiting.field_attending=false
+ waiting=null
+ _record={}
+ _quote={}
+ encounter.hide()
+ body.show()
+ _dimensions(530,330)
  if preview:preview.render_target_update_mode=SubViewport.UPDATE_DISABLED
 
 func is_open() -> bool:return dialog.visible or guide.visible

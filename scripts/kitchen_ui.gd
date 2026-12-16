@@ -66,6 +66,19 @@ var pot_art: TextureRect
 var order_quantity: Button
 var mode_caption: Label
 var pinned_clue:=""
+var practice:=false
+var practice_button: Button
+var service_button: Button
+var supply_title: Label
+var practice_note: Label
+var practice_ideas: VBoxContainer
+const LESSONS:=[
+ {"title":"晨露拌碗","tool":"mix","items":{"strawberry":2,"starberry":1,"milk":1}},
+ {"title":"田园小炒","tool":"wok","items":{"tomato":1,"corn":2,"duck_egg":1}},
+ {"title":"湖畔砂锅","tool":"claypot","items":{"fish":1,"tomato":1,"pumpkin":2}},
+]
+var batch_row: HBoxContainer
+var _practice_review:=""
 
 func _paper(fill: Color,edge: Color,pad_x:=8.,pad_y:=4.,radius:=10) -> StyleBoxFlat:
  var frame: StyleBoxFlat=hud.style(fill,radius,edge)
@@ -135,21 +148,41 @@ func _grid(parent: Node) -> GridContainer:
  parent.add_child(grid)
  return grid
 
+func _change_batch(step: int) -> void:
+ if not Farm.kitchen_data.is_empty():return
+ batch=clampi(batch+step,1,10)
+ refresh(true)
+
 func _batch_row(parent: Node,book:=false):
  var row:=HBoxContainer.new()
  row.add_theme_constant_override("separation",6)
  parent.add_child(row)
  hud.text(row,"份数",18,INK)
  _flex(row)
+ var prefix:="BookBatch" if book else "CookBatch"
+ if not book:batch_row=row
+ var less:=_skin(hud.button(row,"−",_change_batch.bind(-1),"",Vector2(38,40)),"quiet",21)
+ less.name=prefix+"Less"
+ less.tooltip_text="减少一份 · 最少 1 份"
  var sizes: Array=[1,5,10]
- if not sizes.has(batch):sizes.insert(1,batch)
+ if not sizes.has(batch):sizes.insert(1 if batch<5 else 2,batch)
  for n: int in sizes:
-  var b:=_tab(row,str(n),func():batch=n;refresh(true),("BookBatch" if book else "CookBatch")+str(n),58)
+  var b:=_tab(row,str(n),func():batch=n;refresh(true),prefix+str(n),42)
   b.set_pressed_no_signal(n==batch)
+  b.disabled=not Farm.kitchen_data.is_empty()
   if not book:batch_buttons[n]=b
  if not book:
-  order_quantity=_tab(row,"",func():order_quantity.set_pressed_no_signal(true),"OrderBatch",58)
+  order_quantity=_tab(row,"",func():order_quantity.set_pressed_no_signal(true),"OrderBatch",42)
   order_quantity.hide()
+ var more:=_skin(hud.button(row,"+",_change_batch.bind(1),"",Vector2(38,40)),"quiet",21)
+ more.name=prefix+"More"
+ more.tooltip_text="增加一份 · 最多 10 份"
+ _batch_limits(row,prefix)
+
+func _batch_limits(row: HBoxContainer,prefix: String) -> void:
+ var busy:=not Farm.kitchen_data.is_empty()
+ row.get_node(prefix+"Less").disabled=busy or batch<=1
+ row.get_node(prefix+"More").disabled=busy or batch>=10
 
 func build(owner_hud: CanvasLayer):
  hud=owner_hud
@@ -229,6 +262,11 @@ func _build_experiment(box: VBoxContainer) -> void:
   mode.add_theme_constant_override("icon_max_width",23)
   mode.hide()
   mode_buttons[id]=mode
+ _flex(mode_row)
+ service_button=_tab(mode_row,"正式出品",_set_practice.bind(false),"KitchenService",104)
+ service_button.tooltip_text="按仓库库存备料。确认出品才消耗，收尾后入仓。"
+ practice_button=_tab(mode_row,"创意练习",_set_practice.bind(true),"KitchenPractice",104)
+ practice_button.tooltip_text="可用任意 1–6 种练习食材。不扣库存、不发奖励，保留搭配。"
  pantry_tabs=HBoxContainer.new()
  pantry_tabs.add_theme_constant_override("separation",5)
  left.add_child(pantry_tabs)
@@ -249,9 +287,23 @@ func _build_experiment(box: VBoxContainer) -> void:
  pot_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  clear_pot=_skin(hud.button(bowl,"清空",func():selected.clear();refresh(true),"",Vector2(60,38)),"tab",17)
  clear_pot.name="ClearCookingPot"
- hud.text(pot_controls,"整锅用量  /  每份 2–6 种，每种 1–9 个",17,NOTE).autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ supply_title=hud.text(pot_controls,"",17,NOTE)
+ supply_title.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
  pot_rows=_grid(pot_controls)
  pot_rows.size_flags_vertical=Control.SIZE_EXPAND_FILL
+ practice_ideas=VBoxContainer.new()
+ practice_ideas.add_theme_constant_override("separation",6)
+ pot_controls.add_child(practice_ideas)
+ hud.text(practice_ideas,"搭配灵感  /  点选替换，可再改",17,NOTE)
+ var options:=HBoxContainer.new()
+ options.add_theme_constant_override("separation",5)
+ practice_ideas.add_child(options)
+ for idea in LESSONS:
+  var b:=_skin(hud.button(options,idea.title,_use_idea.bind(idea),"",Vector2(0,40)),"quiet",17)
+  b.name="PracticeIdea_"+idea.tool
+  b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+  b.tooltip_text="只替换练习搭配 · "+Methods.TOOLS[idea.tool]["tool"]
+ practice_ideas.hide()
  pot_hint=hud.text(pot_controls,"",18,NOTE)
  pot_hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
  pot_hint.custom_minimum_size.y=80
@@ -259,6 +311,9 @@ func _build_experiment(box: VBoxContainer) -> void:
  quality_toggle.name="CookingQualityPolicy"
  quality_toggle.tooltip_text="切换普通品质或精品优先"
  _batch_row(pot_controls)
+ practice_note=hud.text(pot_controls,"先练一份，满意后切回正式出品。\n搭配会保留，食材按仓库重新核对。",17,LEAF)
+ practice_note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ practice_note.hide()
  cook_button=_skin(hud.button(pot_controls,"开始试做",_experiment,"",Vector2(320,52)),"primary",21)
  cook_button.name="StartExperiment"
  wait_box=VBoxContainer.new()
@@ -469,6 +524,7 @@ func open_moon_recipe() -> void:
   hud.buildings.open("kitchen")
   return
  open()
+ practice=false
  _page(0)
  steps.begin(Farm.moon_story.current_recipe(Farm),1,true)
 
@@ -477,13 +533,35 @@ func open_order_recipe(recipe: String,amount: int) -> void:
  open()
  if not panel.visible:return
  pinned_clue=""
+ practice=false
  selected=Farm.kitchen.RECIPES[recipe]["ingredients"].duplicate()
  batch=clampi(amount,1,10)
  method=Methods.preferred(recipe)
  _page(0)
 
+func _set_practice(value: bool) -> void:
+ if steps.visible or not Farm.kitchen_data.is_empty():return
+ var leaving:=practice and not value
+ practice=value
+ _notice=""
+ if leaving and not selected.is_empty():notice("搭配已保留 · 正式出品要扣食材，没对上食谱会做成大杂烩。")
+ refresh(true)
+
+func _use_idea(idea: Dictionary) -> void:
+ if not practice or steps.visible or not Farm.kitchen_data.is_empty():return
+ selected=idea.items.duplicate()
+ method=idea.tool
+ pinned_clue=""
+ _filter_pantry("all")
+
+func finish_practice(review: String) -> void:
+ _practice_review=review
+ refresh(true)
+
 func _experiment():
- if not method.is_empty() and steps.begin_experiment(selected,batch,method):pinned_clue=""
+ if method.is_empty() or steps.visible:return
+ if practice:steps.begin_practice(selected,method)
+ elif steps.begin_experiment(selected,batch,method):pinned_clue=""
  refresh(true)
 
 func _select_method(id: String) -> void:
@@ -500,7 +578,7 @@ func adjust(key: String,step: int):
  if step>0 and selected.size()>=6 and not selected.has(key):return
  # When a larger batch exceeds stock, a minus press still removes exactly one.
  var value=clampi(int(selected.get(key,0))+step,0,9)
- if step>0 and value*batch>int(Farm.inventory.get(key,0)):return
+ if step>0 and not practice and value*batch>int(Farm.inventory.get(key,0)):return
  if value>0:selected[key]=value
  else:selected.erase(key)
  refresh(true)
@@ -526,7 +604,7 @@ func refresh(force: bool=false):
  _refresh_countdown()
  quality_toggle.text="食材选择：精品优先" if Farm.cooking_best else "食材选择：普通优先"
  quality_toggle.disabled=busy
- var stamp=JSON.stringify([Farm.cooking_best,Farm.inventory_lots,Farm.inventory,busy,Farm.recipe_book,Farm.recipe_mastery,Farm.cooking_trials.size(),selected,batch,Farm.day,pantry_group,method])
+ var stamp=JSON.stringify([Farm.cooking_best,Farm.inventory_lots,Farm.inventory,busy,Farm.recipe_book,Farm.recipe_mastery,Farm.cooking_trials.size(),selected,batch,Farm.day,pantry_group,method,practice])
  if not force and stamp==_stamp:return
  _stamp=stamp
  if bait_recipes.visible:_bait_page()
@@ -536,6 +614,10 @@ func refresh(force: bool=false):
  if bait_recipes.visible:
   result_art.texture=Art.texture("fish")
   result_text.text="制好的鱼饵会收入渔具袋。到了水边，选好钓法后就能换饵。"
+ elif practice and pages[0].visible and not busy:
+  result_art.texture=Art.texture("leaf")
+  result_text.text=_practice_review if not _practice_review.is_empty() else "试试同一种食材，分别用铸铁锅煎和石臼捣。切配可以跳过，每一步也能重来。"
+  if not pinned_clue.is_empty() and not Farm.recipe_book.has(pinned_clue):result_text.text="手账线索  ·  "+Farm.kitchen.CLUES[pinned_clue]
  elif not pinned_clue.is_empty() and not Farm.recipe_book.has(pinned_clue):
   result_art.texture=Art.texture("leaf")
   result_text.text="手账线索  ·  "+Farm.kitchen.CLUES[pinned_clue]
@@ -558,8 +640,23 @@ func refresh(force: bool=false):
 func _refresh_pantry(busy: bool) -> void:
  for b in pantry_tabs.get_children():
   if b is Button:b.set_pressed_no_signal(b.name=="PantryFilter_"+pantry_group)
- for n in batch_buttons:batch_buttons[n].set_pressed_no_signal(n==batch)
+ var portions:=1 if practice else batch
+ practice_button.set_pressed_no_signal(practice)
+ service_button.set_pressed_no_signal(not practice)
+ practice_button.disabled=busy
+ service_button.disabled=busy
+ quality_toggle.visible=not practice
+ batch_row.visible=not practice
+ practice_note.visible=practice
+ practice_ideas.visible=practice
+ supply_title.text="练习用量  /  任选 1–6 种，每种 1–9 个" if practice else "整锅用量  /  每份 2–6 种，每种 1–9 个"
+ _batch_limits(batch_row,"CookBatch")
+ for n in batch_buttons:
+  batch_buttons[n].set_pressed_no_signal(n==batch)
+  batch_buttons[n].disabled=busy
  order_quantity.visible=not batch_buttons.has(batch)
+ if order_quantity.visible:
+  batch_row.move_child(order_quantity,4 if batch<5 else 5)
  order_quantity.text=str(batch)
  order_quantity.set_pressed_no_signal(order_quantity.visible)
  pot_art.texture=Art.texture("veg_soup") if method.is_empty() else Icons.cookware(method)
@@ -567,7 +664,7 @@ func _refresh_pantry(busy: bool) -> void:
  for key in Farm.kitchen.INGREDIENTS:
   if pantry_group!="all" and preload("res://scripts/market_catalog.gd").group_for(key)!=pantry_group:continue
   var active:=selected.has(key)
-  var shortfall: int=int(selected.get(key,0))*batch-int(Farm.inventory.get(key,0))
+  var shortfall: int=0 if practice else int(selected.get(key,0))*batch-int(Farm.inventory.get(key,0))
   var card: PanelContainer=hud.panel(pantry,Vector2(0,73))
   card.size_flags_horizontal=Control.SIZE_EXPAND_FILL
   var fill:=Color("f8e8d7") if shortfall>0 else (SAGE if active else CREAM)
@@ -578,8 +675,10 @@ func _refresh_pantry(busy: bool) -> void:
   card.add_child(row)
   Art.picture(row,key,Vector2(44,44))
   var supply: String="还缺 %d"%shortfall if shortfall>0 else "库存 %d"%int(Farm.inventory.get(key,0))
+  if practice:
+   supply="可切配" if Steps.Worktop.CUT_ART.has(key) else ("敲蛋入锅" if key in ["egg","duck_egg"] else "直接投料")
   var label: Label=hud.text(row,"%s\n%s"%[Farm.PRODUCTS[key]["name"],supply],18,RUST if shortfall>0 else INK)
-  label.tooltip_text=Farm.lots.note(key)
+  label.tooltip_text="练习食材不扣库存" if practice else Farm.lots.note(key)
   label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
   var less:=_skin(hud.button(row,"−",adjust.bind(key,-1),"",Vector2(40,40)),"quiet",22)
   less.disabled=busy or not active
@@ -588,17 +687,17 @@ func _refresh_pantry(busy: bool) -> void:
   count.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
   var more:=_skin(hud.button(row,"+",adjust.bind(key,1),"",Vector2(40,40)),"quiet",22)
   more.name="AddIngredient_"+key
-  more.disabled=busy or (not active and selected.size()>=6) or int(selected.get(key,0))>=9 or int(Farm.inventory.get(key,0))<(int(selected.get(key,0))+1)*batch
+  more.disabled=busy or (not active and selected.size()>=6) or int(selected.get(key,0))>=9 or (not practice and int(Farm.inventory.get(key,0))<(int(selected.get(key,0))+1)*batch)
   if not active and selected.size()>=6:more.tooltip_text="这一锅已满六种，先减去一种食材。"
  _clear(pot_rows)
- pot_title.text="%d 种食材 · %d 份"%[selected.size(),batch] if not selected.is_empty() else "今天试什么？"
+ pot_title.text="%d 种食材 · %d 份"%[selected.size(),portions] if not selected.is_empty() else "今天试什么？"
  clear_pot.disabled=selected.is_empty() or busy
  for key in selected:
   var row:=HBoxContainer.new()
   pot_rows.add_child(row)
   row.custom_minimum_size=Vector2(149,34)
   Art.picture(row,key,Vector2(29,29))
-  hud.text(row,"%s × %d"%[Farm.PRODUCTS[key]["name"],int(selected[key])*batch],17,INK)
+  hud.text(row,"%s × %d"%[Farm.PRODUCTS[key]["name"],int(selected[key])*portions],17,INK)
  rack.choose(method)
  for b: Button in rack.labels.values():
   if not b.has_theme_stylebox_override("normal"):_skin(b,"tab")
@@ -611,13 +710,15 @@ func _refresh_pantry(busy: bool) -> void:
  var missing:=PackedStringArray()
  for key in selected:
   var need: int=int(selected[key])*batch-int(Farm.inventory.get(key,0))
-  if need>0:missing.append("%s × %d"%[Farm.PRODUCTS[key]["name"],need])
+  if not practice and need>0:missing.append("%s × %d"%[Farm.PRODUCTS[key]["name"],need])
  if not missing.is_empty():pot_hint.text="还缺 "+"、".join(missing)+"。可以减少份数。"
  pot_hint.add_theme_color_override("font_color",RUST if not missing.is_empty() else NOTE)
- cook_button.disabled=busy or method.is_empty() or selected.size()<2 or selected.size()>6 or not missing.is_empty()
+ var minimum:=1 if practice else 2
+ cook_button.disabled=busy or method.is_empty() or selected.size()<minimum or selected.size()>6 or not missing.is_empty()
  if not missing.is_empty():cook_button.text="库存不足 · 已选 %d 份"%batch
  elif method.is_empty():cook_button.text="先选择厨具"
- elif selected.size()<2:cook_button.text="再选 %d 种食材"%(2-selected.size())
+ elif selected.size()<minimum:cook_button.text="再选 %d 种食材"%(minimum-selected.size())
+ elif practice:cook_button.text="开始练习 · 不扣库存"
  else:cook_button.text="进入操作台 · %d 份"%batch
 
 func _process(_delta: float) -> void:
@@ -631,6 +732,7 @@ func _refresh_countdown() -> void:
  if Farm.kitchen_data.is_empty():
   var current_order: String=Farm.dish_mail.progress(Farm)
   status.text=current_order if not current_order.is_empty() else "炉火空闲 · 找到的配方会自动记进手账"
+  if practice and pages[0].visible:status.text="创意练习  ·  不消耗库存，不入仓，不解锁食谱与熟练度"
   if not _notice.is_empty():status.text=_notice
   progress.value=0.
   return
