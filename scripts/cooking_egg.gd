@@ -8,6 +8,7 @@ const COOKED_WHITE := Color("fff1d6")
 const YOLK := Color("f8a638")
 
 static var _white_mesh: ArrayMesh
+static var _fold_mesh: ArrayMesh
 static var _shell_meshes: Array[ArrayMesh]=[]
 
 var root: Node3D
@@ -30,6 +31,7 @@ func _init(table: Worktop,item: String,build_shell: bool=true) -> void:
  contents=table.holder(Vector3.ZERO,root)
  contents.name="CrackedContents"
  if not _white_mesh:_white_mesh=_white_shape()
+ if not _fold_mesh:_fold_mesh=_fold_shape(table)
  edge=table._mesh(contents,_white_mesh,Vector3(0,.008,0),Color("be823f"),.77)
  edge.name="FriedEdge"
  edge.hide()
@@ -42,10 +44,14 @@ func _init(table: Worktop,item: String,build_shell: bool=true) -> void:
  for i in 6:
   var angle:=i*TAU/6.+.24
   var tint:=YOLK.lerp(COOKED_WHITE,.15+.17*(i%4))
-  var clump:=table.orb(contents,Vector3(.218*cos(angle),.05+.018*(i%3),.183*sin(angle)),Vector3(.168+.025*sin(angle*3.5),.086,.098+.035*cos(angle*2.3)),tint,.49)
+  var center:=Vector3(.189*cos(angle),.014+.019*(i%3),.137*sin(angle))
+  if i==4:center=Vector3(.014,.089,.025)
+  var clump:=table._mesh(contents,_fold_mesh,center,tint,.54)
   clump.name="Curd%d"%i
-  clump.rotation=Vector3(.27*sin(angle*1.3),angle,.39*cos(angle*1.8))
+  clump.scale=Vector3(.221+.031*sin(angle*3.5),.086,.136+.025*cos(angle*2.3))
+  clump.rotation=Vector3(.11*sin(angle*1.3),angle+.71,.14*cos(angle*1.8))
   clump.material_override=clump.material_override.duplicate()
+  clump.material_override.vertex_color_use_as_albedo=true
   clump.hide()
   clumps.append(clump)
  if not build_shell:return
@@ -118,7 +124,8 @@ func cook(progress: float,scorch: float,stirred: bool,dry_heat: bool) -> void:
   if not stirred:continue
   curd.scale.y=.086*lerpf(.42,1.18,set)
   var paint:=curd.material_override as StandardMaterial3D
-  paint.albedo_color=YOLK.lerp(COOKED_WHITE,.12+.15*(i%4)+.12*set).lerp(Color("ad6d36"),browned*.45)
+  paint.albedo_color=YOLK.lerp(COOKED_WHITE,.12+.15*(i%4)+.16*set).lerp(Color("bd723c"),browned*.26)
+  paint.roughness=lerpf(.24,.58,set)
 
 func caption() -> String:
  if not separated:return "蛋液拌匀" if readiness<.27 else "蛋液凝成小块"
@@ -134,6 +141,29 @@ static func serve(table: Worktop,item: String,finish: Dictionary,dry_heat: bool)
    egg.contents.remove_child(mesh)
    mesh.queue_free()
  return egg.root
+
+# A shared rolled, scalloped egg curd. Thin edges catch light while the
+# center rises as the egg sets; the same fold is used again when served.
+static func _fold_shape(table: Worktop) -> ArrayMesh:
+ var surface:=SurfaceTool.new()
+ surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+ var ring:=table.food_ring(Vector3.ZERO,Vector2.ZERO,24)
+ var palette:=[Color("da9853"),Color("f5c67c"),Color("fff2c8"),Color("fffdf4"),Color("fce6c1"),Color.WHITE]
+ var profile:=[Vector2(.75,.03),Vector2(1.,.24),Vector2(.96,.61),Vector2(.83,.93),Vector2(.62,.57),Vector2(0.,.82)]
+ for k in profile.size():
+  var next:=PackedVector3Array()
+  for i in 24:
+   var a:=TAU*i/24.
+   var r: float=profile[k].x*(1.+.12*sin(5.*a)+.18*cos(3.*a+.75))
+   var p:=Vector3(r*cos(a),profile[k].y,r*sin(a))
+   p.z+=p.x*p.x*.29
+   if k>0:p.y+=.34*r*sin(a*3.+.68)+.23*sin(6.*p.x)
+   next.append(p)
+  table._band(surface,ring,next,palette[k])
+  ring=next
+ surface.generate_normals()
+ surface.index()
+ return surface.commit()
 
 static func _outline(angle: float) -> Vector3:
  var curve:=1.+.10*sin(3.*angle+.7)+.056*cos(5.*angle)+.025*sin(11.*angle+.4)

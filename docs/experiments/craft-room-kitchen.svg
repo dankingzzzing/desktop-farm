@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="330" viewBox="0 0 1040 330" role="img" aria-labelledby="title desc">
+<title id="title">打开工坊与厨房烹饪反馈</title><desc id="desc">左边是一间取下屋顶的工坊，右边展示一个食材从备料、烹饪到上桌的概念流程，不是游戏截图。</desc>
+<defs>
+ <pattern id="dots" width="14" height="14" patternUnits="userSpaceOnUse"><circle cx="3" cy="2" r=".65" fill="#9a8a73" opacity=".22"/></pattern>
+ <style>text{font-family:"Microsoft YaHei","Noto Sans CJK SC","PingFang SC",sans-serif;fill:#3d453f}.label{font-size:17px;font-weight:bold}.tag{font-size:13px;fill:#637366}.head{font-size:28px;font-weight:700}.line{stroke:#424b40;stroke-width:2.6;stroke-linejoin:round;stroke-linecap:round}.seam{stroke:#7b7e66;stroke-width:1.4;fill:none;stroke-linecap:round}</style>
+</defs>
+<rect width="1040" height="330" rx="22" fill="#f7f5e9"/><rect width="1040" height="330" rx="22" fill="url(#dots)"/>
+<text x="30" y="33" class="tag">桌面农场 / 工坊与厨房</text><text x="30" y="67" class="head">能看清的房间，能看见变化的一锅菜</text>
+<g transform="translate(30 90)">
+ <rect width="475" height="215" rx="14" fill="#fffdf4" stroke="#e2dcc9"/>
+ <path d="M81 130 244 82 394 118 223 177Z" fill="#dec39c" class="line"/>
+ <path d="M81 130V67l163-40v55L81 130M244 27l150 37v54L244 82Z" fill="#d2b68b" class="line"/>
+ <path d="m111 122 145 43m-109-54 141 44m-103-55 144 38m-106-51 144 38" class="seam"/>
+ <path d="M100 79l39-10v23l-39 10Z" fill="#dde5ce" class="line"/><path d="M119 74v23" class="seam"/>
+ <path d="M120 117v-18l58-16 29 8v18l-58 16Z" fill="#ac7954" class="line"/><path d="m120 99 29 8 58-16m-58 16v18" class="seam"/>
+ <path d="M230 125l39-12 24 7-38 12zM242 128v15l30-8v-8" fill="#6f7c72" class="line"/>
+ <path d="M320 110V78l47 11v32Z" fill="#9b6b50" class="line"/><path d="m324 95 39 10m-37 4 37 9" stroke="#d3b893" stroke-width="2.5" stroke-linecap="round"/>
+ <path d="M345 57q28-3 44 12m-3-11 6 13-13-1" class="seam"/>
+ <text x="20" y="192" class="label">01　看房间，不只看一个工位</text>
+</g>
+<g transform="translate(535 90)">
+ <rect width="475" height="215" rx="14" fill="#fffdf4" stroke="#e2dcc9"/>
+ <path d="M52 126q186-35 370 0" fill="none" stroke="#ede7cf" stroke-width="3" stroke-linecap="round"/>
+ <path d="M53 107l52-14 50 12-50 18z" fill="#d6a16c" class="line"/>
+ <path d="M84 104q-15-26 13-32 23-1 26 23l-15 12Z" fill="#cf7357" class="line"/>
+ <path d="m104 72 9-9-1 9 8 1-9 5" fill="#768a56" class="line"/>
+ <path d="M164 103h22m-8-7 9 7-9 7" class="seam"/>
+ <path d="M208 103q26-20 63 0l34-13 4 5-34 17q-36 23-67-9Z" fill="#59665e" class="line"/>
+ <path d="M220 104q19-10 41-2" fill="none" stroke="#e0a878" stroke-width="7" stroke-linecap="round"/>
+ <path d="M238 89q-8-8 0-19m13 17q10-8 0-20" fill="none" stroke="#aebd9f" stroke-width="2.4" stroke-linecap="round"/>
+ <path d="M307 112h20m-7-7 8 7-8 7" class="seam"/>
+ <ellipse cx="382" cy="105" rx="41" ry="19" fill="#e1ebd8" class="line"/><ellipse cx="382" cy="105" rx="30" ry="11" fill="#f7f5df" stroke="#869875"/>
+ <path d="M362 105q17-21 37-5l4 8q-27 8-41-3Z" fill="#d49369" class="line"/>
+ <path d="m379 101 6-8m-2 8 9-3" stroke="#6a8a58" stroke-width="3" stroke-linecap="round"/>
+ <text x="94" y="150" class="tag">备料</text><text x="226" y="150" class="tag">受热</text><text x="369" y="150" class="tag">上桌</text>
+ <text x="20" y="192" class="label">02　不用只看数字，也能看出变化</text>
+</g>
+</svg>

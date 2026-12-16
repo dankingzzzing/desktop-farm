@@ -94,6 +94,7 @@ func build(land: Node3D) -> void:
  _carpentry()
  _build_roof()
  _fit_wings(land)
+ preload("res://scripts/forge_room.gd").dress(self)
  _build_appraisal()
  _hearth()
  _anvil()
@@ -775,6 +776,15 @@ func _frame_view(at: Vector3,aim: Vector3) -> void:
 func frame_finished_work() -> Tween:
  _frame_view(Vector3(.17,1.58,.38),BENCH+Vector3.UP*.11)
  return _camera_tween
+
+# A tour re-frames the existing workshop; no duplicate scene, hidden colliders
+# or additional cameras. Each new request replaces the in-flight transition.
+func frame_interior(view: int=0) -> void:
+ if not _focused:return
+ match view:
+  0:_frame_view(Vector3(.03,3.89,4.68),Vector3(0.,.78,.56))
+  1:_frame_view(Vector3(-1.17,1.89,1.51),Vector3(-2.72,.81,.37))
+  2:_frame_view(Vector3(1.56,1.83,1.08),Vector3(2.71,.88,.135))
 
 func frame_workbench() -> void:
  _frame_view(CLOSE_VIEW,SIGHT)

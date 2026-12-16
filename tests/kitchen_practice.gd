@@ -52,7 +52,7 @@ func photo(label: String) -> void:
  check(root.get_texture().get_image().save_png(farm.save_dir.path_join(label+".png"))==OK,"photo "+label)
 
 func snapshot() -> Array:
- return [farm.inventory,farm.inventory_lots,farm.kitchen_data,farm.progress_data.get("xp",0),farm.recipe_book,farm.recipe_mastery,farm.cooking_trials].duplicate(true)
+ return [farm.inventory,farm.inventory_lots,farm.kitchen_data,farm.progress_data.get("xp",0),farm.recipe_book,farm.recipe_mastery,farm.cooking_trials,farm.tasks,farm.coins].duplicate(true)
 
 func wait_stove() -> void:
  var end:=Time.get_ticks_msec()+6000
@@ -178,6 +178,126 @@ func practice_lesson() -> void:
  ui.selected.clear()
  ui.refresh(true)
 
+func remix_lesson() -> void:
+ var before:=snapshot()
+ ui._set_practice(true)
+ ui.selected={"tomato":1}
+ ui.method="wok"
+ ui.refresh(true)
+ await settle()
+ click(ui.cook_button)
+ await settle()
+ key(KEY_SPACE)
+ await create_timer(.40).timeout
+ key(KEY_ENTER)
+ key(KEY_ENTER)
+ await settle()
+ if not steps.visible or not steps.remix_button.is_visible_in_tree():
+  check(false,"remix entry on practice stove")
+  return
+ var ticket: RefCounted=steps.ticket
+ var old_cuts: Dictionary=steps.cuts_for_plate.duplicate(true)
+ var prep: int=steps.marks.get("prep",-1)
+ check(prep==70 and old_cuts.has("tomato"),"practice knife work")
+ key(KEY_P)
+ key(KEY_M)
+ check(steps.remix==null and farm.paused,"no hidden menu while paused")
+ key(KEY_P)
+ for i in 13:key(KEY_RIGHT)
+ check(is_equal_approx(steps.game.state.power,.65),"medium-high wok heat")
+ key(KEY_A)
+ key(KEY_M)
+ check(steps.remix==null and steps.game._loading_food,"no edits during transfer")
+ await wait_stove()
+ key(KEY_1)
+ await wait_stove()
+ var state: RefCounted=steps.game.state
+ # Window focus legitimately stops the stove. Advance real heat rules in
+ # fixed ticks so headless or background runs also test a hot wok.
+ for tick in 90:state.update(.02)
+ steps.game.tools.update(state,.02)
+ check(state.cooked.x>0.,"first portion has cooked before remix")
+ var tomato: Node3D=steps.game.tools.ingredients[0]
+ var entry: Vector2=steps.game.tools.entered_at[0]
+ check(state.loaded and state.doses.salt==1,"prior seasoning")
+ click(steps.remix_button)
+ await settle()
+ if steps.remix==null:
+  check(false,"open remix")
+  return
+ var hold: float=state.clock
+ check(steps.remix.confirm.disabled and steps.remix.foods.tomato.disabled,"fixed ingredients and no-op")
+ check(steps.remix.foods.size()==23 and steps.remix.cookware.size()==10,"all cooking options")
+ check(rect(steps).grow(1.).encloses(rect(steps.card)),"remix fits")
+ for b in steps.remix.foods.values()+steps.remix.cookware.values():
+  check(rect(steps.card).encloses(rect(b)),"all palette buttons fit "+str(b.name))
+ click(steps.remix.foods.egg)
+ click(steps.remix.cookware.oven)
+ await settle()
+ key(KEY_SPACE)
+ key(KEY_A)
+ key(KEY_1)
+ check(steps.remix.note.text.contains("清空") and state.clock==hold and state.doses.salt==1,"switch warning, real pause")
+ key(KEY_ESCAPE)
+ await settle()
+ check(steps.remix==null and steps.game.state==state and steps.method=="wok" and steps.ingredients=={"tomato":1},"discard draft")
+ key(KEY_M)
+ await settle()
+ for id in ["egg","cabbage","corn","beef","carrot"]:click(steps.remix.foods[id])
+ check(steps.remix.foods.fish.disabled and steps.remix.selected.size()==6,"limit sixth ingredient")
+ click(steps.remix.reset)
+ check(steps.remix.selected=={"tomato":1} and steps.remix.confirm.disabled,"undo all additions")
+ for id in ["egg","cabbage","corn"]:click(steps.remix.foods[id])
+ await settle()
+ await photo("remix")
+ var retained: Vector2=state.cooked
+ var temperature: float=state.temperature
+ click(steps.remix.confirm)
+ check(steps.remix==null and state==steps.game.state and state.cooked==retained and state.temperature==temperature,"preserve cooking simulation")
+ await settle()
+ var tools: RefCounted=steps.game.tools
+ check(tools.ingredients.size()==4 and tools.installed.size()==1 and tools.ingredients[0]==tomato,"old portion survives tray reflow")
+ check(tools.entered_at[0]==entry and state.doses.salt==1 and state.target_spices.vinegar==1,"timing, doses and new seasoning")
+ check(steps.game.plate_button.disabled and not steps.game.load_button.disabled,"additions must actually enter pan")
+ key(KEY_ENTER)
+ check(not steps.waiting,"no serving unseated food")
+ key(KEY_A)
+ await wait_stove()
+ check(tools.installed.size()==4 and tools.egg_results().has("egg"),"A loads only new portions")
+ check(tools.entered_at[0]==entry and tools.entered_at[1].x>entry.x,"late addition has its own cooking start")
+ key(KEY_M)
+ await settle()
+ click(steps.remix.cookware.oven)
+ key(KEY_ENTER)
+ await settle()
+ check(steps.game.state!=state and not steps.game.state.loaded and steps.game.state.doses.salt==0 and steps.game.state.cooked==Vector2.ZERO,"switch resets stove")
+ check(steps.method=="oven" and steps.game.tools.profile=="oven" and ui.method=="oven","new cookware")
+ check(steps.marks=={"prep":prep} and steps.cuts_for_plate==old_cuts,"keep knife work on switch")
+ check(steps.ticket==ticket and farm.kitchen.manual_active(ticket) and ui.selected==steps.ingredients,"one session retains revised selection")
+ check(not farm.kitchen.submit_manual_score(farm,ticket,100).accepted,"no reward on revised practice")
+ check(not farm.kitchen.submit_manual_result(farm,ticket,{"done":100,"flavor":100,"handling":100,"plate":100}).accepted,"no revised dish claim")
+ key(KEY_A)
+ await wait_stove()
+ key(KEY_ENTER)
+ key(KEY_ENTER)
+ await settle()
+ check(steps.sequence[steps.stage].kind=="plate" and steps.game.items.has("cabbage") and steps.game.cooked_eggs.has("egg") and steps.game.visual_finish.has("corn"),"revised ingredients reach plating")
+ key(KEY_ESCAPE)
+ await settle()
+ check(not steps.visible and not farm.kitchen.manual_active(ticket) and snapshot()==before,"no practice ledger changes")
+ click(ui.cook_button)
+ await settle()
+ key(KEY_S)
+ await settle()
+ key(KEY_M)
+ await settle()
+ check(steps.remix!=null and steps.ticket!=ticket,"reopen a new practice lock")
+ farm.kitchen.cancel_manual(steps.ticket)
+ await settle()
+ check(not steps.visible and steps.remix==null and snapshot()==before,"expired draft released")
+ ui.selected.clear()
+ ui._set_practice(false)
+
 func real_retry() -> void:
  ui.open_order_recipe("mortar_jam",2)
  await settle()
@@ -203,6 +323,9 @@ func real_retry() -> void:
  key(KEY_ENTER)
  await settle()
  var old_cuts: Dictionary=steps.cuts_for_plate.duplicate()
+ key(KEY_M)
+ check(not steps.remix_button.is_visible_in_tree() and steps.remix==null,"no remix in service")
+ check(not farm.kitchen.revise_practice(steps.ticket,steps.ingredients,"pot"),"service ticket cannot switch tools")
  key(KEY_A)
  await wait_stove()
  key(KEY_ENTER)
@@ -228,7 +351,12 @@ func test_tickets() -> void:
  var recipe: Dictionary=farm.kitchen.RECIPES["mortar_jam"].ingredients
  var session: RefCounted=farm.kitchen.begin_practice(farm,recipe,"mortar")
  check(session!=null and not farm.kitchen.submit_manual_result(farm,session,good).accepted,"known ingredients also blocked")
+ for invalid in [{"honey":1},{"honey":1,"strawberry":1},{"honey":1,"strawberry":2,"corn":2},{"honey":1,"strawberry":2,"salt":1},{"honey":1,"strawberry":2,"corn":1,"beef":1,"fish":1,"milk":1,"egg":1}]:
+  check(not farm.kitchen.revise_practice(session,invalid,"mix"),"reject illegal remix "+str(invalid))
+ check(not farm.kitchen.revise_practice(session,recipe,"bad"),"reject unknown cookware")
+ check(not farm.kitchen.revise_practice(session,recipe,"mortar"),"reject unchanged ticket")
  farm.kitchen.cancel_manual(session)
+ check(not farm.kitchen.revise_practice(session,recipe,"wok"),"expired ticket cannot edit")
  check(snapshot()==economy,"no practice side effects")
  for item in recipe:farm.lots.add(item,30,{"stars":5})
  await real_retry()
@@ -241,6 +369,7 @@ func test_tickets() -> void:
  farm.lots.add("honey",22,{"stars":5})
  var real: RefCounted=farm.kitchen.begin_experiment(farm,recipe,10,"mortar")
  check(real!=null and not farm.kitchen.submit_manual_result(farm,session,good).accepted,"stale ticket cannot settle real order")
+ check(not farm.kitchen.revise_practice(real,recipe,"mix") and not farm.kitchen.revise_practice(session,recipe,"mix"),"no practice edits in a real batch")
  check(farm.kitchen.submit_manual_result(farm,real,good).accepted,"ordinary high batch works")
  check(not farm.kitchen.submit_manual_result(farm,real,good).accepted,"no duplicate")
  check(farm.inventory["strawberry"]==10 and farm.inventory["honey"]==20 and farm.kitchen_data.amount==10,"high batch exact stock debit")
@@ -278,6 +407,7 @@ func run() -> void:
  check(ui.panel.visible and not ui.practice,"normal kitchen through menu")
  if not ui.panel.visible:quit(3);return
  await practice_lesson()
+ await remix_lesson()
  ui._set_practice(true)
  ui.open_order_recipe("tomato_eggs",3)
  await settle()

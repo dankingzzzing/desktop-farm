@@ -1,6 +1,7 @@
 extends ColorRect
 
 const Kitchen := preload("res://scripts/farm_kitchen.gd")
+const Remix := preload("res://scripts/cooking_remix.gd")
 const PlatingIdeas := preload("res://scripts/plating_ideas.gd")
 const Rules := preload("res://scripts/cooking_methods.gd")
 const Worktop := preload("res://scripts/cooking_worktop.gd")
@@ -36,6 +37,7 @@ var sequence: Array=[]
 var marks: Dictionary={}
 var cuts_for_plate: Dictionary={}
 var cooked_eggs: Dictionary={}
+var visual_finish: Dictionary={}
 var browning := 0.
 var content: VBoxContainer
 var card: PanelContainer
@@ -48,6 +50,8 @@ var shortcuts: Label
 var directions: HBoxContainer
 var result_panel: PanelContainer
 var result_label: Label
+var remix_button: Button
+var remix: Remix
 var pause_button: Button
 var paused_here := false
 var instructions: Label
@@ -92,6 +96,9 @@ func setup(host: CanvasLayer) -> void:
  chapters.add_theme_constant_override("separation",5)
  chapters.size_flags_vertical=Control.SIZE_SHRINK_CENTER
  tools.add_child(chapters)
+ remix_button=hud.button(tools,"加菜换锅 · M",_open_remix,"",Vector2(142,34))
+ remix_button.name="CookingRemix"
+ remix_button.tooltip_text="加菜保留火候，换锅重新烹调。选择期间灶台暂停。"
  pause_button=hud.button(tools,"暂停 · P",_toggle_pause,"",Vector2(90,34))
  pause_button.focus_mode=Control.FOCUS_NONE
  var exit_button: Button=hud.button(tools,"退出 · Esc",cancel,"",Vector2(108,34))
@@ -204,6 +211,8 @@ func _open(key: String,count: int,selection: Dictionary,choice: String,reveal_di
  stage=0
  marks.clear()
  cooked_eggs.clear()
+ visual_finish={}
+ cuts_for_plate={}
  show()
  _show_stage()
  return visible
@@ -228,6 +237,7 @@ func _show_stage() -> void:
  var spec: Dictionary=sequence[stage]
  retry_button.hide()
  reheat_button.hide()
+ remix_button.visible=practice and spec.kind=="stove"
  skip_button.visible=practice and spec.kind=="prep"
  stage_actions.visible=skip_button.visible or spec.kind=="plate"
  var tool: Dictionary=Rules.TOOLS[method]
@@ -251,6 +261,7 @@ func _show_stage() -> void:
    game.recipe=recipe
    game.method=method
    game.contents=ingredients
+   game.prepared=cuts_for_plate
    game.practice=practice
    instructions.text=tool["hint"]
    shortcuts.text="A 下料 · 空格操作 · 1～%d 调味 · 回车出锅"%tool["spices"].size()
@@ -262,6 +273,7 @@ func _show_stage() -> void:
    game.method=method
    game.browning=browning
    game.cooked_eggs=cooked_eggs
+   game.visual_finish=visual_finish
    for item in ingredients:
     if cuts_for_plate.has(item) and recipe!="mortar_jam":
      for piece in cuts_for_plate[item]:
@@ -296,9 +308,11 @@ func _stage_finished(added: Dictionary) -> void:
  if waiting or not visible:return
  if sequence[stage].kind=="stove":
   cooked_eggs=game.tools.egg_results()
+  visual_finish=game.tools.finish_states(game.state)
   taste_note=game.taste()
   browning=clampf(game.state.completion()*.28+game.state.scorch*.42,0.,.85) if game.state.mode!="mix" else 0.
  waiting=true
+ remix_button.hide()
  if ideas:ideas.hide()
  marks.merge(added,true)
  directions.hide()
@@ -364,6 +378,7 @@ func _retry(back_to_stove:=false) -> void:
   if kind=="prep":cuts_for_plate.clear()
   elif prep>=0:marks["prep"]=prep
   cooked_eggs.clear()
+  visual_finish={}
   browning=0.
   taste_note=""
  _show_stage()
@@ -422,10 +437,59 @@ func _next() -> void:
   hud.show_toast("总成绩 %d 分 · 厨房收尾中"%summary)
  else:hud.show_toast("出品中断，可重新选择食材试做。")
 
+func _open_remix() -> void:
+ if remix or not visible or waiting or not practice or sequence[stage].kind!="stove":return
+ if Farm.paused or not Farm.kitchen.manual_active(ticket):return
+ if not game.can_remix():
+  hud.show_toast("先放下手里的食材，等动作结束再加菜换锅。")
+  return
+ game.set_process(false)
+ game.sizzle.stop()
+ content.hide()
+ remix=Remix.new()
+ remix.name="CookingRemixPanel"
+ card.add_child(remix)
+ remix.setup(hud,ingredients,method)
+ remix.dismissed.connect(_close_remix)
+ remix.applied.connect(_commit_remix)
+ call_deferred("_fit_card")
+
+func _close_remix() -> void:
+ if not remix:return
+ card.remove_child(remix)
+ remix.queue_free()
+ remix=null
+ content.show()
+ if is_instance_valid(game):game.set_process(true)
+ call_deferred("_fit_card")
+
+func _commit_remix(selection: Dictionary,choice: String) -> void:
+ if not remix or not practice or Farm.paused or not visible or waiting:return
+ if not Farm.kitchen.revise_practice(ticket,selection,choice):return
+ _close_remix()
+ var switching:=choice!=method
+ method=choice
+ ingredients=selection.duplicate()
+ recipe=Farm.kitchen.match_recipe(ingredients,method)
+ hud.kitchen_ui.selected=ingredients.duplicate()
+ hud.kitchen_ui.method=method
+ hud.kitchen_ui.refresh(true)
+ if switching:
+  _show_stage()
+ else:
+  game.add_practice_food(ingredients,recipe)
+  heading.text="练习 · "+_practice_dish()
+  heading_icon.texture=Art.texture(recipe) if Farm.kitchen.is_known(Farm,recipe) else Craft.cookware(method)
+
 func handle_key(event: InputEventKey) -> void:
  if not visible or not event.pressed or event.alt_pressed or event.ctrl_pressed or event.meta_pressed:return
  if event.echo and event.keycode not in [KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN]:return
+ if remix:
+  if event.keycode in [KEY_M,KEY_ESCAPE]:_close_remix()
+  elif event.keycode in [KEY_ENTER,KEY_KP_ENTER]:remix.apply()
+  return
  if event.keycode==KEY_ESCAPE:cancel()
+ elif event.keycode==KEY_M:_open_remix()
  elif event.keycode==KEY_P:_toggle_pause()
  elif Farm.paused:return
  elif waiting and event.keycode==KEY_R:_retry()
@@ -470,6 +534,7 @@ func cancel() -> void:
  hide()
 
 func _clear_game() -> void:
+ _close_remix()
  if ideas:
   stage_host.remove_child(ideas)
   ideas.queue_free()

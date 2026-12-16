@@ -6,7 +6,9 @@ const Craft := preload("res://scripts/craft_icons.gd")
 const LIGHT := Color("f4e7cc")
 const SOFT := Color("bacdbe")
 const GOLD := Color("efc984")
-const ICON_SIZE := 40
+const ICON_SIZE := 45
+const Paper := preload("res://scripts/ui_motion.gd")
+var purse: Label
 
 var station: CanvasLayer
 var body: VBoxContainer
@@ -23,11 +25,13 @@ func setup(owner: CanvasLayer) -> void:
  size=Vector2(1440,810)
  mouse_filter=Control.MOUSE_FILTER_STOP
  var frame:=PanelContainer.new()
- frame.position=Vector2(357,99)
- frame.size=Vector2(726,615)
+ frame.size=Vector2(816,672)
  var card:=StyleBoxFlat.new()
- card.bg_color=Color("263b32")
- card.border_color=Color("617661")
+ card.bg_color=Color("203331")
+ card.border_color=Color("ad9468")
+ card.shadow_color=Color("141e1980")
+ card.shadow_size=13
+ card.shadow_offset=Vector2(0,5)
  card.set_border_width_all(1)
  card.set_corner_radius_all(15)
  card.content_margin_left=23
@@ -36,14 +40,19 @@ func setup(owner: CanvasLayer) -> void:
  card.content_margin_bottom=17
  frame.add_theme_stylebox_override("panel",card)
  add_child(frame)
+ frame.set_anchors_and_offsets_preset(Control.PRESET_CENTER,Control.PRESET_MODE_KEEP_SIZE)
  var layout:=VBoxContainer.new()
  layout.add_theme_constant_override("separation",11)
  frame.add_child(layout)
  var top:=HBoxContainer.new()
  layout.add_child(top)
+ top.add_theme_constant_override("separation",19)
  var title:=station._line(top,"溪谷工匠公会",28,LIGHT) as Label
  title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
- station._key(top,"关闭 · Esc","CloseForgeLedger",hide,Vector2(113,43))
+ purse=station._line(top,"",19,GOLD)
+ purse.autowrap_mode=TextServer.AUTOWRAP_OFF
+ purse.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+ station._key(top,"关闭 · Esc","CloseForgeLedger",hide,Vector2(124,43))
  tabs=HBoxContainer.new()
  tabs.add_theme_constant_override("separation",8)
  layout.add_child(tabs)
@@ -52,6 +61,8 @@ func setup(owner: CanvasLayer) -> void:
  station._key(tabs,"成品结算","ForgeSaleTab",_switch.bind("sale"),Vector2(132,43))
  scroll=ScrollContainer.new()
  scroll.custom_minimum_size.y=480
+ scroll.follow_focus=true
+ scroll.mouse_force_pass_scroll_events=false
  scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
  scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
  layout.add_child(scroll)
@@ -65,6 +76,7 @@ func open(section: String="guild") -> void:
  reserve=105
  Farm.smithy.guild.close_auctions(Farm)
  show()
+ Paper.paper(self)
  _switch(section)
 
 func _switch(section: String) -> void:
@@ -74,6 +86,7 @@ func _switch(section: String) -> void:
 
 func refresh() -> void:
  if not visible:return
+ purse.text="%s 金币"%station._coins(Farm.coins)
  for child in body.get_children():
   body.remove_child(child)
   child.queue_free()
@@ -85,7 +98,7 @@ func refresh() -> void:
   button.disabled=tab==sections[i]
   button.add_theme_color_override("font_disabled_color",GOLD)
   var mark:=StyleBoxFlat.new()
-  mark.bg_color=Color("354e40")
+  mark.bg_color=Color("58452f")
   mark.border_color=GOLD
   mark.border_width_bottom=2
   mark.set_corner_radius_all(7)
@@ -95,13 +108,13 @@ func refresh() -> void:
   "sale":_sale()
   "auction":_auctions()
 
-func _line(copy: String,point_size: int=17,tint: Color=SOFT) -> Label:
+func _line(copy: String,point_size: int=18,tint: Color=SOFT) -> Label:
  return station._line(body,copy,point_size,tint)
 
-func _item_row(icon: Texture2D,copy: String,point_size: int=17,tint: Color=LIGHT) -> HBoxContainer:
+func _item_row(icon: Texture2D,copy: String,point_size: int=18,tint: Color=LIGHT) -> HBoxContainer:
  var row:=HBoxContainer.new()
  row.add_theme_constant_override("separation",10)
- row.custom_minimum_size.y=49
+ row.custom_minimum_size.y=55
  body.add_child(row)
  Craft.picture(row,icon,ICON_SIZE)
  var label:=station._line(row,copy,point_size,tint) as Label

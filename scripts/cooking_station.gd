@@ -13,6 +13,7 @@ const SIZZLE_SOUND := preload("res://assets/audio/kitchen_sizzle.ogg")
 var recipe := ""
 var method := "pan"
 var contents: Dictionary={}
+var prepared: Dictionary={}
 var hud: CanvasLayer
 var view: Control
 var worktop: Worktop
@@ -63,7 +64,7 @@ func _ready() -> void:
  worktop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
  worktop.camera.keep_aspect=Camera3D.KEEP_WIDTH
  worktop.camera.size=9.26
- tools=Tools.new(worktop,method,recipe,contents.keys())
+ tools=Tools.new(worktop,method,recipe,contents.keys(),false,prepared)
  var sidebar:=hud.panel(station_row,Vector2(254,0)) as PanelContainer
  var controls:=VBoxContainer.new()
  controls.add_theme_constant_override("separation",7)
@@ -219,6 +220,21 @@ func _controls(parent: VBoxContainer) -> void:
  egg_note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
  egg_note.visible=not tools.eggs.is_empty()
 
+func can_remix() -> bool:
+ return practice and _can_act() and _held<0 and not _sweeping and not tools.is_moving() and not _pouring()
+
+# Keep the original simulation and all its timings. Only the seasoning target
+# depends on the revised mix; previous doses still count when you taste it.
+func add_practice_food(items: Dictionary,key: String) -> void:
+ if not practice:return
+ contents=items
+ recipe=key
+ state.recipe=key
+ state.target_spices=Rules.new(method,recipe,contents).target_spices
+ if key=="hodgepodge":_practice_flavor()
+ tools.append_practice_food(contents.keys(),key)
+ _refresh()
+
 func _can_act() -> bool:
  return is_processing() and not Farm.paused and not _loading_food
 
@@ -342,7 +358,7 @@ func _crack_egg(index: int) -> void:
 
 func _seat_ingredient(index: int) -> void:
  if not state.load_food():state.note_addition()
- tools.place_ingredient(index,state.cooked,state.moves)
+ tools.place_ingredient(index,state.cooked,state.moves,state.scorch)
  _play(WATER_SOUND if tools.eggs.has(index) else CHOP_SOUND)
 
 func _operate() -> void:

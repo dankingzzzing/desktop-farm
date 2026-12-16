@@ -19,6 +19,7 @@ const INK := Color("fff1d5")
 var items: Array=[]
 var sliced: Dictionary={}
 var cooked_eggs: Dictionary={}
+var visual_finish: Dictionary={}
 var browning := 0.
 var recipe := ""
 var method := ""
@@ -61,10 +62,12 @@ func _ready() -> void:
   room.ssao_radius=.23
   room.ssao_intensity=2.4
   room.ssao_power=1.36
+ ServingArt.setting(worktop,DISH)
  Tools.serve(worktop,DISH,method,recipe)
  worktop.board(TRAY,TRAY_SIZE)
  for i in items.size():
   var model: Node3D
+  var finish: Dictionary=visual_finish.get(items[i],{})
   if sliced.has(i):
    model=Slice.serve(worktop,sliced[i],items[i],browning)
   elif cooked_eggs.has(items[i]):
@@ -73,7 +76,8 @@ func _ready() -> void:
    model=worktop.holder(Vector3.ZERO)
    var steak:=Tools.steak_piece(worktop)
    steak.reparent(model,false)
-   steak.get_node("FaceA").show()
+   steak.get_node("FaceA").visible=finish.get("side_a",true)
+   steak.get_node("FaceB").visible=finish.get("side_b",false)
    steak.scale=Vector3.ONE*.82
    steak.position.y=.102
   elif items[i]=="fish" and method in ["steam","fry"]:model=Tools.fish_piece(worktop,method,true)
@@ -87,12 +91,14 @@ func _ready() -> void:
    slice.rotation.z=PI*.5
    slice.position.y=.183
   else:model=worktop.garnish(items[i],i)
+  if not finish.is_empty():ServingArt.apply_finish(ServingArt.paints(model),items[i],finish)
   var points:=_mesh_points(model)
   var extent:=_outline(points,Basis.IDENTITY)
   var cap:=minf(.74,_slot_size().x*.82)
   if recipe=="moon_pie":cap=minf(.48,cap)
   var width:=maxf(extent.size.x,extent.size.z)
   model.scale=Vector3.ONE*minf(1.,cap/maxf(.01,width))
+  model.scale.y*=1.-float(finish.get("squeeze",0.))
   bounds.append(extent)
   dishes.append(model)
   vertices.append(points)
@@ -102,7 +108,7 @@ func _ready() -> void:
   model.position=tray(i)
  if recipe=="moon_pie":
   ServingArt.moon_pie(worktop,DISH,Tools.serving_floor(method),_plate_floor()-DISH.y)
- elif recipe=="tomato_eggs":
+ elif recipe=="tomato_eggs" or (method=="wok" and visual_finish.get("tomato",{}).get("heat",0.)>.45):
   ServingArt.tomato_glaze(worktop,DISH,Tools.serving_floor(method))
  placement_audio=AudioStreamPlayer.new()
  placement_audio.stream=DISH_SOUND
@@ -234,6 +240,7 @@ func _hover_drop(point: Vector2) -> void:
   dishes[held].position=Vector3(clampf(surface_point.x,-3.8,4.),.60,clampf(surface_point.z,-1.45,2.35))
 
 func _drop(point: Vector2) -> void:
+ queue_redraw()
  var index:=held
  var on_plate:=_drop_position(index,point)
  if not on_plate.is_finite():

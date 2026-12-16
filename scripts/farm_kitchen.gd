@@ -138,6 +138,21 @@ func _begin(farm: Node,key: String,selection: Dictionary,amount: int,method: Str
 func manual_active(ticket: RefCounted) -> bool:
  return ticket!=null and ticket==_manual_ticket
 
+# One practice lock covers the entire lesson. Changing pans never reopens the
+# stove, removes an ingredient already prepared, or creates an inventory claim.
+func revise_practice(ticket: RefCounted,selection: Dictionary,method: String) -> bool:
+ if not _practice or not manual_active(ticket) or not Methods.TOOLS.has(method):return false
+ if not _valid_selection(selection,1):return false
+ for id in _manual_food:
+  if selection.get(id)!=_manual_food[id]:return false
+ for id in selection:
+  if not _manual_food.has(id) and selection[id]!=1:return false
+ if method==_manual_method and selection.size()==_manual_food.size():return false
+ _manual_food=selection.duplicate()
+ _manual_method=method
+ _manual_recipe=match_recipe(selection,method)
+ return true
+
 func cancel_manual(ticket: RefCounted=null) -> void:
  if ticket!=null and ticket!=_manual_ticket:return
  _manual_ticket=null

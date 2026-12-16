@@ -12,6 +12,8 @@ const GOLD := Color("efc482")
 const RUST := Color("fa9c82")
 const DESIGN_SIZE := Vector2(1440,810)
 const HOLD_DELAY := .17
+const ROOM_VIEWS := ["工坊全景","备料台","陈列架"]
+const Paper := preload("res://scripts/ui_motion.gd")
 
 var active := false
 var game: Node3D
@@ -21,6 +23,20 @@ var choices: VBoxContainer
 var choice_scroll: ScrollContainer
 var weapon_filter: OptionButton
 var guild_ledger: Ledger
+var guild_button: Button
+var tour_button: Button
+var room_strip: Control
+var room_tabs: Array[Button]=[]
+var _tour_view:=-1
+var _restore_supplies:=false
+var ready_filter: Button
+var stock_count: Label
+var stock_hint: Label
+var reset_stock: Button
+var work_title: Label
+var work_count: Label
+var work_strip: HBoxContainer
+var morph_progress: ProgressBar
 var stock_panel: Control
 var supply_panel: Control
 var supply_toggle: Button
@@ -105,35 +121,48 @@ func setup(host: Node3D) -> void:
  hide()
 
 func _build() -> void:
- var header:=_panel(Vector2(24,23),Vector2(226,0))
+ var header:=_panel(Vector2(24,22),Vector2(320,0))
  var brand:=HBoxContainer.new()
  brand.add_theme_constant_override("separation",8)
  header.add_child(brand)
- _image(brand,"anvil",31)
+ _image(brand,"anvil",35)
  var heading:=VBoxContainer.new()
  brand.add_child(heading)
- _line(heading,"溪谷铸剑工坊",22).autowrap_mode=TextServer.AUTOWRAP_OFF
+ _line(heading,"溪谷铸剑工坊",24).autowrap_mode=TextServer.AUTOWRAP_OFF
  exam_clock=_line(heading,"",16,GOLD)
  exam_clock.hide()
- exit_button=_key(screen,"退出工位 · Esc","ForgeExit",leave,Vector2(168,44))
- exit_button.position=Vector2(1248,24)
- var guild_button:=_key(screen,"工匠公会","ForgeOpenGuild",_open_guild,Vector2(154,44))
- guild_button.position=Vector2(1080,24)
+ exit_button=_key(screen,"退出工位 · Esc","ForgeExit",leave,Vector2(174,50))
+ exit_button.position=Vector2(1242,24)
+ guild_button=_key(screen,"工匠公会","ForgeOpenGuild",_open_guild,Vector2(142,50))
+ guild_button.position=Vector2(1090,24)
  _build_chain()
+ _build_room_controls()
 
- var left:=_panel(Vector2(24,114),Vector2(288,0))
+ var left:=_panel(Vector2(24,116),Vector2(320,0))
  stock_panel=left.get_parent()
- _line(left,"坯料与锻造记录",22)
- weapon_filter=_option(left,"ForgeWeaponFilter",0.)
- weapon_filter.custom_minimum_size.y=40
- weapon_filter.add_item("所有武器")
+ stock_panel.name="ForgeStock"
+ var title_row:=HBoxContainer.new()
+ left.add_child(title_row)
+ _line(title_row,"选择坯料",22).size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ stock_count=_line(title_row,"",18,GOLD)
+ stock_count.autowrap_mode=TextServer.AUTOWRAP_OFF
+ stock_count.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+ var filters:=HBoxContainer.new()
+ filters.add_theme_constant_override("separation",8)
+ left.add_child(filters)
+ weapon_filter=_option(filters,"ForgeWeaponFilter",144.)
+ weapon_filter.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ weapon_filter.custom_minimum_size.y=43
+ weapon_filter.add_item("全部造型")
  weapon_filter.set_item_metadata(0,"")
  for kind in Rules.Guild.TYPES:
   weapon_filter.add_icon_item(Craft.kind(kind,27),Rules.Guild.TYPES[kind])
   weapon_filter.set_item_metadata(weapon_filter.item_count-1,kind)
  weapon_filter.item_selected.connect(func(_i: int):choice_scroll.scroll_vertical=0;_refresh())
+ ready_filter=_key(filters,"只看可选","ForgeAvailableOnly",_filter_stock,Vector2(117,43))
+ ready_filter.toggle_mode=true
+ ready_filter.tooltip_text="只列出当前金币和材料都够的坯料"
  choice_scroll=ScrollContainer.new()
- choice_scroll.custom_minimum_size.y=280.
  choice_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
  choice_scroll.follow_focus=true
  left.add_child(choice_scroll)
@@ -142,14 +171,14 @@ func _build() -> void:
  choices.add_theme_constant_override("separation",6)
  choice_scroll.add_child(choices)
  for key in Rules.STOCK:
-  pick[key]=_key(choices,"","ForgePick_"+key,_begin.bind(key),Vector2(0,56))
-  pick[key].icon=Craft.weapon(key)
-  pick[key].add_theme_constant_override("icon_max_width",33)
-  pick[key].alignment=HORIZONTAL_ALIGNMENT_LEFT
+  var choice:=_key(choices,"","ForgePick_"+key,_begin.bind(key),Vector2(0,72))
+  pick[key]=choice
+  _stock_card(choice,key)
+ stock_hint=_line(choices,"",18,MUTED)
+ reset_stock=_key(choices,"显示全部坯料","ForgeResetFilter",_reset_stock,Vector2(0,47))
  left.add_child(HSeparator.new())
  book_title=_line(left,"",19,GOLD)
  book_scroll=ScrollContainer.new()
- book_scroll.custom_minimum_size.y=118.
  book_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
  left.add_child(book_scroll)
  book=VBoxContainer.new()
@@ -157,10 +186,10 @@ func _build() -> void:
  book.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  book_scroll.add_child(book)
 
- supply_toggle=_key(screen,"坯料与补给","ForgeSupplies",func():supply_panel.visible=supply_toggle.button_pressed,Vector2(161,38))
- supply_toggle.position=Vector2(24,106)
+ supply_toggle=_key(screen,"工件与补给","ForgeSupplies",_toggle_supplies,Vector2(174,43))
+ supply_toggle.position=Vector2(24,118)
  supply_toggle.toggle_mode=true
- var materials:=_panel(Vector2(24,150),Vector2(288,0))
+ var materials:=_panel(Vector2(24,171),Vector2(308,0))
  supply_panel=materials.get_parent()
  material_note=_line(materials,"",17,GOLD)
  attribute_note=_line(materials,"",15,MUTED)
@@ -171,6 +200,24 @@ func _build() -> void:
  var footer:=_panel(Vector2(348,673),Vector2(744,0))
  bench_panel=footer.get_parent()
  bench_panel.resized.connect(func():bench_panel.position.y=DESIGN_SIZE.y-bench_panel.size.y-18.)
+ work_strip=HBoxContainer.new()
+ footer.add_child(work_strip)
+ work_title=_line(work_strip,"",19,PAPER)
+ work_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ work_title.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+ work_title.max_lines_visible=1
+ work_count=_line(work_strip,"",18,GOLD)
+ work_count.autowrap_mode=TextServer.AUTOWRAP_OFF
+ work_strip.add_theme_constant_override("separation",12)
+ morph_progress=ProgressBar.new()
+ morph_progress.name="ForgeEvolution"
+ morph_progress.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+ morph_progress.custom_minimum_size=Vector2(105,8)
+ morph_progress.show_percentage=false
+ morph_progress.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ morph_progress.add_theme_stylebox_override("background",_flat(Color("132322"),4))
+ morph_progress.add_theme_stylebox_override("fill",_flat(GOLD,4))
+ work_strip.add_child(morph_progress)
  _build_odds(footer)
  bench_actions=HBoxContainer.new()
  bench_actions.alignment=BoxContainer.ALIGNMENT_CENTER
@@ -183,9 +230,9 @@ func _build() -> void:
  hammer_button.button_up.connect(func():_on_button=false)
  finish_button=_key(bench_actions,"收工结算","ForgeFinish",_finish,Vector2(158,40))
  scrap_button=_key(bench_actions,"回收坯料","ForgeScrap",_scrap,Vector2(132,40))
- action_hint=_line(footer,"",16,MUTED)
+ action_hint=_line(footer,"",18,MUTED)
  action_hint.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
- result=_line(footer,"",16,GOLD)
+ result=_line(footer,"",18,GOLD)
  result.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
  _build_treatment()
  burst=_line(screen,"",36)
@@ -204,6 +251,101 @@ func _build() -> void:
  guild_ledger.visibility_changed.connect(func():
   if active and not guild_ledger.visible:workshop.frame_workbench()
  )
+
+func _build_room_controls() -> void:
+ tour_button=_key(screen,"环顾工坊 · I","ForgeTour",_show_room.bind(0),Vector2(171,50))
+ tour_button.position=Vector2(909,24)
+ tour_button.tooltip_text="不消耗材料，随时回到当前工件"
+ var box:=_panel(Vector2(328,715),Vector2(784,0))
+ room_strip=box.get_parent()
+ room_strip.name="ForgeRoomControls"
+ room_strip.resized.connect(func():room_strip.position.y=DESIGN_SIZE.y-room_strip.size.y-16.)
+ var row:=HBoxContainer.new()
+ row.alignment=BoxContainer.ALIGNMENT_CENTER
+ row.add_theme_constant_override("separation",9)
+ box.add_child(row)
+ var hint:=_line(row,"←  视角  →",17,MUTED)
+ hint.autowrap_mode=TextServer.AUTOWRAP_OFF
+ hint.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+ for i in ROOM_VIEWS.size():
+  var tab:=_key(row,ROOM_VIEWS[i],"ForgeRoom%d"%i,_show_room.bind(i),Vector2(136,46))
+  tab.toggle_mode=true
+  room_tabs.append(tab)
+ var back:=_key(row,"回到工位 · Esc","ForgeRoomBack",_show_room.bind(-1),Vector2(190,46))
+ back.tooltip_text="返回原工位 · I 或 Esc"
+ room_strip.hide()
+
+func _can_tour() -> bool:
+ return active and not guild_ledger.visible and not _locked and not _pointer and not _queued and not _on_button and not _dragging and _treatment.is_empty() and not workshop.workpiece_moving() and not Farm.smithy.is_frenzy(Farm.smithy.draft(Farm))
+
+# The room uses the original farm, not a copy. Only the camera and HUD change.
+func _show_room(index: int) -> void:
+ if not active or index< -1 or index>=ROOM_VIEWS.size():return
+ var was_inside:=_tour_view>=0
+ if not was_inside and (index<0 or not _can_tour()):return
+ if not was_inside:
+  _restore_supplies=supply_panel.visible
+  _close_supplies()
+  _clear_press()
+  burst.hide()
+  bench_panel.hide()
+  stock_panel.hide()
+  supply_toggle.hide()
+  guild_button.hide()
+  exit_button.hide()
+  tour_button.hide()
+  room_strip.show()
+  Paper.paper(room_strip)
+ _tour_view=index
+ if index>=0:
+  for i in room_tabs.size():room_tabs[i].set_pressed_no_signal(i==index)
+  workshop.frame_interior(index)
+  return
+ room_strip.hide()
+ guild_button.show()
+ exit_button.show()
+ tour_button.show()
+ workshop.frame_workbench()
+ _refresh()
+ if _restore_supplies and supply_toggle.visible:
+  supply_toggle.set_pressed_no_signal(true)
+  _toggle_supplies()
+ _restore_supplies=false
+
+func _toggle_supplies() -> void:
+ supply_panel.visible=supply_toggle.button_pressed
+ if supply_panel.visible:Paper.paper(supply_panel)
+
+func _filter_stock() -> void:
+ choice_scroll.scroll_vertical=0
+ _refresh()
+
+func _reset_stock() -> void:
+ weapon_filter.select(0)
+ ready_filter.set_pressed_no_signal(false)
+ _filter_stock()
+
+func _stock_card(button: Button,id: String) -> void:
+ var art:=TextureRect.new()
+ art.name="Sketch"
+ art.texture=Craft.weapon(id)
+ art.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+ art.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+ art.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ art.position=Vector2(9,10)
+ art.size=Vector2(51,51)
+ button.add_child(art)
+ for i in 2:
+  var line:=_line(button,"",20 if i==0 else 17)
+  line.name="Title" if i==0 else "Cost"
+  line.autowrap_mode=TextServer.AUTOWRAP_OFF
+  line.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+  line.anchor_right=1.
+  line.offset_left=67.
+  line.offset_right=-6.
+  line.offset_top=6. if i==0 else 37.
+  line.offset_bottom=36. if i==0 else 63.
+  line.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
 
 func _build_odds(parent: VBoxContainer) -> void:
  odds_board=GridContainer.new()
@@ -229,7 +371,7 @@ func _build_odds(parent: VBoxContainer) -> void:
   result_row.add_theme_constant_override("separation",7)
   stack.add_child(result_row)
   _image(result_row,outcome,21)
-  _line(result_row,Rules.OUTCOME_NAMES[outcome],15,MUTED).autowrap_mode=TextServer.AUTOWRAP_OFF
+  _line(result_row,Rules.OUTCOME_NAMES[outcome],17,MUTED).autowrap_mode=TextServer.AUTOWRAP_OFF
   odds_labels[outcome]=_line(result_row,"—",20,Color(Rules.OUTCOME_COLORS[outcome]))
   odds_labels[outcome].autowrap_mode=TextServer.AUTOWRAP_OFF
   var meter:=ProgressBar.new()
@@ -243,7 +385,7 @@ func _build_odds(parent: VBoxContainer) -> void:
   odds_bars[outcome]=meter
 
 func _build_chain() -> void:
- var panel:=_panel(Vector2(470,24),Vector2(500,78))
+ var panel:=_panel(Vector2(386,24),Vector2(455,78))
  chain_panel=panel.get_parent()
  chain_panel.name="ForgeFrenzy"
  var row:=HBoxContainer.new()
@@ -324,10 +466,12 @@ func _option(parent: Node,id: String,width: float) -> OptionButton:
  button.fit_to_longest_item=false
  button.clip_text=true
  button.add_theme_constant_override("icon_max_width",21)
- button.add_theme_font_size_override("font_size",15)
- button.add_theme_stylebox_override("normal",_flat(Color("41554a"),6))
- button.add_theme_stylebox_override("hover",_flat(Color("566955"),6))
- button.add_theme_stylebox_override("disabled",_flat(Color("344039"),6))
+ button.add_theme_font_size_override("font_size",17)
+ for state in ["normal","hover","disabled","pressed"]:
+  var shade:=_flat(Color("41554a") if state=="normal" else Color("55695a"),7)
+  shade.content_margin_left=9.
+  shade.content_margin_right=8.
+  button.add_theme_stylebox_override(state,shade)
  button.add_theme_color_override("font_color",PAPER)
  button.add_theme_color_override("font_disabled_color",MUTED)
  var menu:=button.get_popup()
@@ -347,9 +491,12 @@ func _panel(at: Vector2,extent: Vector2) -> VBoxContainer:
  panel.position=at
  panel.size=extent
  panel.custom_minimum_size=extent
- var trim:=_flat(Color("293531f0"),13)
+ var trim:=_flat(Color("203331f6"),13)
  trim.set_border_width_all(1)
- trim.border_color=Color("a1aa8e")
+ trim.border_color=Color("ad9468")
+ trim.shadow_color=Color("16181252")
+ trim.shadow_size=7
+ trim.shadow_offset=Vector2(0,3)
  trim.content_margin_left=15.
  trim.content_margin_right=15.
  trim.content_margin_top=13.
@@ -381,23 +528,31 @@ func _image(parent: Node,icon: String,size: float) -> TextureRect:
 func _key(parent: Node,copy: String,id: String,callback: Callable,extent: Vector2) -> Button:
  var button: Button=game.hud.button(parent,copy,callback,"",extent)
  button.name=id
+ button.set_meta("fixed_hit_area",true)
  var icons: Dictionary={"ForgeHeat":"heat","ForgeCool":"quench","ForgeBellows":"heat","ForgeTurnFace":"return","ForgeSwing":"hammer","ForgeFinish":"sell",
   "ForgeScrap":"scrap","ForgeExit":"return","ForgePull":"return","ForgeInfuse":"star","ForgeEat":"buff"}
  if icons.has(id):
   button.icon=Icons.icon(icons[id])
   button.add_theme_constant_override("icon_max_width",23)
   button.add_theme_constant_override("h_separation",4)
- button.add_theme_font_size_override("font_size",17)
- var shades: Dictionary={"normal":Color("46564b"),"hover":Color("61705b"),"pressed":Color("788164"),"disabled":Color("374239")}
+ button.add_theme_font_size_override("font_size",18)
+ var accent:=id in ["ForgeSwing","ForgeRoomBack","ForgeDeliverContract"]
+ var shades: Dictionary={"normal":Color("38514b"),"hover":Color("4d6960"),"pressed":Color("6e5739"),"disabled":Color("2b403e")}
+ if accent:
+  shades.merge({"normal":Color("f1c588"),"hover":Color("ffe1a5"),"pressed":Color("dcb078")},true)
  for state in shades:
   var frame:=_flat(shades[state],7)
   frame.set_border_width_all(1)
-  frame.border_color=Color("697865")
+  frame.border_color=GOLD if state=="pressed" else Color("657863")
+  if id.begins_with("ForgePick_"):
+   frame.border_color=Color("52655e") if state=="disabled" else GOLD
+   frame.border_width_left=1 if state=="disabled" else 4
   button.add_theme_stylebox_override(state,frame)
- button.add_theme_color_override("font_color",PAPER)
- button.add_theme_color_override("font_hover_color",PAPER)
- button.add_theme_color_override("font_pressed_color",PAPER)
- button.add_theme_color_override("font_disabled_color",Color("9ca89b"))
+ var ink:=Color("35291e") if accent else PAPER
+ for state in ["font_color","font_hover_color","font_pressed_color","font_hover_pressed_color"]:
+  button.add_theme_color_override(state,ink)
+ button.add_theme_stylebox_override("hover_pressed",button.get_theme_stylebox("pressed"))
+ button.add_theme_color_override("font_disabled_color",Color("aebdb1"))
  return button
 
 func _fit() -> void:
@@ -405,6 +560,9 @@ func _fit() -> void:
  var zoom:=minf(available.x/DESIGN_SIZE.x,available.y/DESIGN_SIZE.y)
  screen.position=(available-DESIGN_SIZE*zoom)*.5
  screen.scale=Vector2.ONE*zoom
+ if zoom>0.:
+  guild_ledger.position=-screen.position/zoom
+  guild_ledger.size=available/zoom
 
 func enter(from_panorama: bool=false) -> bool:
  if active or game.moon_expedition.active:return false
@@ -432,11 +590,14 @@ func enter(from_panorama: bool=false) -> bool:
  workshop.focus(true)
  _scrap_pending=false
  _close_supplies()
+ weapon_filter.select(0)
+ ready_filter.set_pressed_no_signal(false)
+ choice_scroll.scroll_vertical=0
  show()
  _fit()
  set_process(true)
  _refill_supplies()
- _notice("剑坯会保存，回来可以接着锻打。" if not Farm.smithy.draft(Farm).is_empty() else "先从左边选一块坯料。")
+ _notice("剑坯会保存，回来可以接着锻打。" if not Farm.smithy.draft(Farm).is_empty() else "从左侧选坯，或按 I 环顾工坊。")
  _refresh()
  if not Farm.smithy.draft(Farm).is_empty():
   workshop.place_workpiece()
@@ -445,6 +606,7 @@ func enter(from_panorama: bool=false) -> bool:
 
 func leave() -> void:
  if not active or _locked:return
+ if _tour_view>=0:_show_room(-1)
  guild_ledger.hide()
  if _treatment!="":
   _take_out()
@@ -494,6 +656,8 @@ func _process(delta: float) -> void:
  if guild_ledger.visible:
   if guild_ledger.exam_open and remaining<=0.:guild_ledger.refresh()
   return
+ if _tour_view>=0:return
+ tour_button.disabled=not _can_tour()
  odds_board.visible=_on_anvil(job)
  workshop.hold_tongs(_dragging or _treatment!="")
  if not get_window().has_focus():
@@ -580,7 +744,7 @@ func _refresh_supplies(job: Dictionary) -> void:
 
 
 func _busy() -> bool:
- return not active or _locked or _dragging or _treatment!=""
+ return _tour_view>=0 or not active or _locked or _dragging or _treatment!=""
 
 func _clear_press() -> void:
  if _dragging:
@@ -596,6 +760,19 @@ func handle_input(event: InputEvent) -> void:
  if guild_ledger.visible:
   if event is InputEventKey and event.pressed and event.keycode==KEY_ESCAPE:
    guild_ledger.hide()
+   get_viewport().set_input_as_handled()
+  return
+ if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_I:
+  _show_room(-1 if _tour_view>=0 else 0)
+  get_viewport().set_input_as_handled()
+  return
+ if _tour_view>=0:
+  if event is InputEventKey and event.pressed and not event.echo:
+   match event.keycode:
+    KEY_LEFT:_show_room(posmod(_tour_view-1,ROOM_VIEWS.size()))
+    KEY_RIGHT:_show_room(posmod(_tour_view+1,ROOM_VIEWS.size()))
+    KEY_ESCAPE:_show_room(-1)
+    KEY_F11:game.toggle_fullscreen()
    get_viewport().set_input_as_handled()
   return
  if event is InputEventKey and _treatment=="heat" and event.keycode==KEY_SPACE:
@@ -644,7 +821,7 @@ func handle_input(event: InputEvent) -> void:
    get_viewport().set_input_as_handled()
 
 func click_bench(event: InputEvent) -> void:
- if guild_ledger.visible:return
+ if _tour_view>=0 or guild_ledger.visible:return
  if not event is InputEventMouseButton or not event.pressed or event.button_index!=MOUSE_BUTTON_LEFT:return
  if _treatment!="":
   if _treatment=="quench" and workshop.device_at(event.position)==_treatment:
@@ -663,6 +840,7 @@ func click_bench(event: InputEvent) -> void:
  get_viewport().set_input_as_handled()
 
 func _tool_down() -> void:
+ if _tour_view>=0:return
  _held_swing=_tap_only(Farm.smithy.draft(Farm))
  _on_button=not _held_swing
  _press_wait=0.
@@ -779,7 +957,7 @@ func _swing() -> void:
  if not _held_swing:_request_swing()
 
 func _request_swing(deliberate: bool=true) -> void:
- if not active or _dragging or _treatment!="":return
+ if not active or _tour_view>=0 or _dragging or _treatment!="":return
  if _locked:
   if deliberate:_queued=true
   return
@@ -913,6 +1091,7 @@ func _scrap() -> void:
  _refresh()
 
 func _refresh() -> void:
+ if _tour_view>=0:return
  var forge=Farm.smithy
  var job: Dictionary=forge.draft(Farm)
  var working:=not job.is_empty()
@@ -922,6 +1101,14 @@ func _refresh() -> void:
  var can_story: bool=forge.story_available(Farm)
  bench_panel.visible=on_bench
  bench_actions.visible=working
+ tour_button.disabled=not _can_tour()
+ work_strip.visible=working
+ if working:
+  work_title.text="%s  ·  %s 级"%[forge.title(job),Rules.GRADES[forge.grade(job)]]
+  morph_progress.visible=forge.can_strike(job)
+  morph_progress.max_value=forge.next_morph(job)
+  morph_progress.value=job.hits
+  work_count.text="下次异变   %d / %d"%[job.hits,int(morph_progress.max_value)] if morph_progress.visible else "已碎裂"
  stock_panel.visible=not working and on_bench
  supply_toggle.visible=working and on_bench
  if not supply_toggle.visible:_close_supplies()
@@ -996,15 +1183,41 @@ func _refresh_appraisal(job: Dictionary) -> void:
 func _refresh_stock(book_data: Dictionary,can_story: bool) -> void:
  var forge=Farm.smithy
  var filter: String=weapon_filter.get_selected_metadata()
+ var total:=0
+ var available:=0
  for key in pick:
   var spec: Dictionary=Rules.STOCK[key]
   var row: Button=pick[key]
-  row.visible=(key!=Rules.STORY_BLANK or can_story) and (filter=="" or forge.weapon_kind({"id":key})==filter)
-  row.disabled=_busy() or not forge.can_begin(Farm,key)
-  var materials: String="" if spec["item"]=="" else " + "+String(Farm.PRODUCTS[spec["item"]]["name"])
-  row.text="%s\n%s"%[spec["name"],"主线" if key==Rules.STORY_BLANK else "%d 金币%s"%[spec["cost"],materials]]
-  row.tooltip_text=spec["lore"]
- book_title.text="完成 %d / %d · 金币 %s"%[book_data.size(),Rules.STOCK.size()+Rules.GIANTS.size(),_coins(Farm.coins)]
+  var eligible: bool=forge.can_begin(Farm,key)
+  var matches: bool=(key!=Rules.STORY_BLANK or can_story) and (filter=="" or forge.weapon_kind({"id":key})==filter)
+  row.visible=matches and (eligible or not ready_filter.button_pressed)
+  if not matches:continue
+  total+=1
+  if eligible:available+=1
+  row.disabled=_busy() or not eligible
+  var price:=int(spec.cost)
+  var cost: String="主线 · 无需金币" if key==Rules.STORY_BLANK else "%d 金币"%price
+  if spec.item!="":
+   var item: String=Farm.PRODUCTS[spec.item]["name"]
+   cost+="  ·  "+("缺"+item if int(Farm.inventory.get(spec.item,0))<1 else item+" ×1")
+  var title_line:=row.get_node("Title") as Label
+  var price_line:=row.get_node("Cost") as Label
+  title_line.text=spec.name
+  title_line.add_theme_color_override("font_color",PAPER if eligible else MUTED)
+  price_line.text=cost
+  price_line.add_theme_color_override("font_color",GOLD if eligible else RUST)
+  row.get_node("Sketch").modulate.a=1. if eligible else .65
+  row.accessibility_name=spec.name+" · "+cost
+  row.tooltip_text=String(spec.lore)
+  if Farm.coins<price:row.tooltip_text+="\n还差 %d 金币"%(price-Farm.coins)
+ stock_count.text="可选 %d / %d"%[available,total]
+ stock_hint.visible=total==0 or (ready_filter.button_pressed and available==0)
+ stock_hint.text="没有匹配的坯料，试试其他造型。" if total==0 else "暂时没有可选的坯料。查看全部，看看还差什么。"
+ reset_stock.visible=stock_hint.visible
+ # Keep complete cards in view and give the fifth slot back to the record book as it fills.
+ choice_scroll.custom_minimum_size.y=384. if book_data.is_empty() else 306.
+ book_scroll.custom_minimum_size.y=43. if book_data.is_empty() else 121.
+ book_title.text="图鉴 %d / %d · 金币 %s"%[book_data.size(),Rules.STOCK.size()+Rules.GIANTS.size(),_coins(Farm.coins)]
  for child in book.get_children():
   book.remove_child(child)
   child.queue_free()

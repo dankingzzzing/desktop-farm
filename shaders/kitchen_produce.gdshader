@@ -7,6 +7,8 @@ uniform vec3 flesh : source_color;
 uniform vec3 accent : source_color;
 uniform vec3 to_unit;
 uniform float toast : hint_range(0.0, 1.0);
+uniform float glaze : hint_range(0.0, 1.0);
+uniform float charred : hint_range(0.0, 1.0);
 uniform int kind : hint_enum("Meat", "Tomato", "Carrot", "Squash", "Moon squash", "Cabbage", "Berry", "Starberry", "Fish", "Truffle");
 const int TOMATO = 1;
 const int CARROT = 2;
@@ -117,6 +119,11 @@ void fragment() {
 	} else {
 		c = peel(x, a);
 	}
-	ALBEDO = mix(c, vec3(0.287, 0.095, 0.042), toast);
-	ROUGHNESS = mix(fresh ? 0.43 : 0.51, 0.72, toast);
+	// Keep seeds and veins legible; the exposed rim takes colour first.
+	float rim = smoothstep(0.45, 1.0, length(local.yz));
+	float fleck = sin(dot(local, vec3(11.0, 23.0, 47.0))) * cos(dot(local, vec3(29.0, 13.0, 7.0)));
+	float crust = clamp(toast * (0.65 + 0.70 * rim + 0.23 * fleck), 0.0, 1.0);
+	vec3 warm = mix(c * vec3(0.85, 0.59, 0.45), vec3(0.29, 0.086, 0.023), 0.58);
+	ALBEDO = mix(mix(c, warm, crust), vec3(0.037, 0.019, 0.009), charred);
+	ROUGHNESS = clamp((fresh ? 0.43 : 0.51) + 0.24 * crust + 0.14 * charred - 0.29 * glaze, 0.17, 0.85);
 }

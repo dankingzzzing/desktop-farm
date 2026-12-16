@@ -1,6 +1,8 @@
 extends RefCounted
 
 const Worktop := preload("res://scripts/cooking_worktop.gd")
+const Slice := preload("res://scripts/cooking_slice_mesh.gd")
+const Contact := preload("res://scripts/model_contact.gd")
 const BROTH := {
  "beef_stew":Color("a54b28"),"fish_soup":Color("cb6134"),"veg_soup":Color("d9ab59"),
  "pumpkin_soup":Color("e8882e"),"corn_chowder":Color("f5cf73"),"honey_milk":Color("f6db9d"),
@@ -137,3 +139,123 @@ static func tomato_glaze(table: Worktop,at: Vector3,floor_y: float) -> void:
   var p:=Vector3(.93*cos(a),0.,.73*sin(a))
   table.food_dot(surface,p,Vector2(.052+.017*(i%3),.026),Color("dd7436"),a+1.5,.003)
  table._finish_craft(glaze,surface,.34)
+
+# Keep the player's actual cut surfaces in a single draggable portion. One
+# scale per ingredient keeps a small offcut smaller than its neighbouring half.
+static func cut_group(table: Worktop,item: String,slices: Array) -> Node3D:
+ var group:=table.holder(Vector3.ZERO)
+ var columns:=ceili(sqrt(float(slices.size())))
+ var rows:=ceili(slices.size()/float(columns))
+ var cell:=minf(1.16/columns,.94/rows)
+ var diameter:=.01
+ var sizes: Array[AABB]=[]
+ for faces in slices:
+  var slice:=Slice.serve(table,faces,item,0.)
+  slice.reparent(group,false)
+  var extent:=Contact.bounds(slice)
+  diameter=maxf(diameter,maxf(extent.size.x,extent.size.z))
+  sizes.append(extent)
+ var unit:=cell*.94/diameter
+ for i in slices.size():
+  var piece:=group.get_child(i) as Node3D
+  var row:=floori(i/float(columns))
+  var count:=mini(columns,slices.size()-row*columns)
+  var center:=sizes[i].get_center()
+  center.y=sizes[i].position.y
+  piece.scale=Vector3.ONE*unit
+  piece.rotation.y=sin(i*2.31)*.19
+  piece.position=Vector3(i%columns-(count-1)*.5,0.,row-(rows-1)*.5+sin(i*3.7)*.075)*cell-piece.basis*center
+ group.rotation.y=-.19
+ return group
+
+# Cache each material once. Table paints are shared, whereas cut shaders are
+# already unique. Only the food changes colour, not its tray or the pantry.
+static func paints(piece: Node3D) -> Array[Dictionary]:
+ var result: Array[Dictionary]=[]
+ for mesh: MeshInstance3D in piece.find_children("*","MeshInstance3D",true,false):
+  var shader:=mesh.material_override as ShaderMaterial
+  if shader and shader.shader==Slice.PRODUCE:
+   result.append({"shader":shader})
+   continue
+  var paint:=mesh.material_override as StandardMaterial3D
+  if paint==null:continue
+  paint=paint.duplicate()
+  mesh.material_override=paint
+  result.append({"paint":paint,"raw":paint.albedo_color,"roughness":paint.roughness})
+ return result
+
+static func apply_finish(coatings: Array,item: String,finish: Dictionary) -> void:
+ for entry in coatings:
+  if entry.has("shader"):
+   var shader: ShaderMaterial=entry.shader
+   shader.set_shader_parameter("toast",finish.toast)
+   shader.set_shader_parameter("glaze",finish.glaze)
+   shader.set_shader_parameter("charred",finish.charred)
+   continue
+  var raw: Color=entry.raw
+  var color:=raw.lerp(_cooked_color(item,raw),finish.toast)
+  entry.paint.albedo_color=color.lerp(Color("352922"),finish.charred)
+  entry.paint.roughness=clampf(entry.roughness+finish.toast*.15+finish.charred*.12-finish.glaze*.32,.18,.92)
+
+static func _cooked_color(item: String,raw: Color) -> Color:
+ match item:
+  "cabbage":return raw.lerp(Color("637247"),.68)
+  "tomato","strawberry","starberry":return raw.darkened(.30).lerp(Color("af4833"),.42)
+  "carrot","pumpkin","moonpumpkin":return raw.lerp(Color("d76b25"),.63)
+  "milk","milk_tea_tree","honey","flour","wheat","corn","bread_tree":return raw.lerp(Color("c48344"),.64)
+  _:return raw.lerp(Color("934c36"),.78)
+
+# A stitched table setting below the existing plate; no new pick targets.
+static func setting(table: Worktop,dish: Vector3) -> void:
+ var mat:=table.holder(dish-Vector3.UP*.010)
+ mat.name="HarvestLinen"
+ var surface:=_start()
+ var linen:=Color("eed6a8")
+ var edge:=Color("b27950")
+ var thread:=Color("faf0cd")
+ var radius:=Vector2(1.96,1.88)
+ var ring:=table.food_ring(Vector3.ZERO,radius,120,.018,20)
+ for layer in [1.,.975,.939,.928,.865,0.]:
+  var next:=table.food_ring(Vector3.UP*.003,radius*layer,120,.018*layer,20)
+  var tone:=edge if layer in [1.,.928] else (thread if layer in [.975,.865] else linen)
+  table._band(surface,ring,next,tone)
+  ring=next
+ for n in 40:
+  var a:=TAU*(n+.5)/40.
+  var p:=Vector2.from_angle(a)*radius*.959
+  table.food_dot(surface,Vector3(p.x,.003,p.y),Vector2(.063,.011),edge,a+PI*.5,.0015)
+ table._finish_craft(mat,surface,.94)
+ _spoon(table)
+
+# A honeywood spoon on a folded, striped napkin. One vertex-colour batch.
+static func _spoon(table: Worktop) -> void:
+ var napkin:=table.holder(Vector3(-3.72,.161,.50))
+ napkin.rotation.y=-.11
+ var surface:=_start()
+ var flax:=Color("4e807b")
+ var half:=Vector2(.438,1.13)
+ var ring:=table._board_ring(half,.018,0.)
+ for layer: Vector2 in [Vector2(0.,.028),Vector2(.032,.051),Vector2(.052,.055)]:
+  var next:=table._board_ring(half,layer.x,layer.y)
+  table._band(surface,ring,next,flax.lightened(layer.y*1.6))
+  ring=next
+ table._band(surface,ring,table.food_ring(Vector3.UP*.055,Vector2.ZERO,16),flax)
+ for side in [-1.,1.]:
+  for offset in [.87,.98]:
+   table.food_dot(surface,Vector3(0,.055,offset*side),Vector2(.385,.022),Color("e2d3a3"),0.,.003)
+ var honey:=Color("b06838")
+ var handle:=Vector3(.01,.116,.374)
+ ring=table.food_ring(handle-Vector3.UP*.058,Vector2.ZERO,20)
+ for layer: Vector3 in [Vector3(.064,-.034,.614),Vector3(.071,.019,.634),Vector3(.056,.041,.625),Vector3(0.,.042,0.)]:
+  var next:=table.food_ring(handle+Vector3.UP*layer.y,Vector2(layer.x,layer.z),20)
+  table._band(surface,ring,next,honey.lightened(layer.y*3.))
+  ring=next
+ var bowl:=Vector3(.01,.061,-.501)
+ ring=table.food_ring(bowl,Vector2.ZERO,24)
+ for layer: Vector2 in [Vector2(.63,.015),Vector2(1.,.128),Vector2(.94,.145),Vector2(.85,.143),Vector2(.46,.052),Vector2(0.,.047)]:
+  var next:=table.food_ring(bowl+Vector3.UP*layer.y,Vector2(.243,.316)*layer.x,24)
+  table._band(surface,ring,next,honey.lightened(.26) if layer.y>.13 else honey.darkened(.16))
+  ring=next
+ for i in 3:
+  table.food_dot(surface,Vector3(.01,.158,.665+.057*i),Vector2(.061,.011),Color("efc282"),0.,.004)
+ table._finish_craft(napkin,surface,.67)

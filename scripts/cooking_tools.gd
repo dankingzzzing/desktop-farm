@@ -42,7 +42,11 @@ var eggs: Dictionary={}
 var prep_spots: Array[Vector3]=[]
 var meal_spots: Array[Vector3]=[]
 var installed: Dictionary={}
-var coatings: Array[Dictionary]=[]
+var _bottoms: Array[float]=[]
+var coatings: Dictionary={}
+var _prepared: Dictionary={}
+var _entry_scorch: Dictionary={}
+var _broth_tint: Color
 var ingredient_ids: Array=[]
 var entered_at: Dictionary={}
 var film: MeshInstance3D
@@ -56,10 +60,11 @@ var cooking_surface: MeshInstance3D
 var puree: MeshInstance3D
 var pestle_contact:=Vector3.ZERO
 var _action_motion: Tween
-var _last_heat_mark := -1
+var _last_heat_mark:=Vector4i(-1,-1,-1,-1)
 
-func _init(worktop: Worktop,method: String,recipe: String,items: Array,showcase: bool=false) -> void:
+func _init(worktop: Worktop,method: String,recipe: String,items: Array,showcase: bool=false,prepared: Dictionary={}) -> void:
  table=worktop
+ _prepared=prepared
  profile=method
  mode=Methods.family(method)
  tool=table.holder(CENTER)
@@ -81,57 +86,86 @@ func _init(worktop: Worktop,method: String,recipe: String,items: Array,showcase:
    moving.rotation.x=.81
    oven_tray.position.z=OVEN_BACK
   return
+ if mode=="pot":
+  liquid.material_override=liquid.material_override.duplicate()
+  _broth_tint=ServingArt.BROTH.get(recipe,Color("cf9a57"))
  if mode=="oven":table.camera.look_at_from_position(Vector3(0,3.52,6.48),Vector3(0,.32,.24))
  tray=table.board(TRAY,Vector2(2.54,2.04))
  food=table.holder(food_center())
  ingredient_ids=items.duplicate()
  if mode in ["pan","wok"]:_build_oil()
- for i in items.size():
-  var id: String=items[i]
-  var piece: Node3D
-  if id=="beef" and (recipe in ["pepper_steak","roast_beef"] or mode=="pan"):
-   piece=steak_piece(table)
-   steaks=piece
-  elif id in ["egg","duck_egg"]:
-   var egg:=Egg.new(table,id)
-   eggs[i]=egg
-   piece=egg.root
-  elif id=="fish" and mode in ["steam","fry"]:piece=fish_piece(table,mode,false)
-  else:piece=table.garnish(id,i)
-  var size_factor:=.70 if items.size()<=3 else .57
-  if mode=="steam":size_factor=minf(.64,size_factor)
-  if mode=="mix" and (items.size()>3 or profile=="mortar"):size_factor=.48
-  var extents:=Egg.WHOLE_BOUNDS if eggs.has(i) else Contact.bounds(piece)
-  piece.scale=Vector3.ONE*size_factor
-  var prep:=_portion_slot(i,items.size(),1.25)
-  prep.y=.078-extents.position.y*size_factor
-  piece.reparent(tray,false)
-  piece.position=prep
-  prep_spots.append(prep)
-  var meal:=_portion_slot(i,items.size(),.80 if mode in ["oven","fry","mix"] else 1.)
-  if mode=="oven":meal.z*=.65
-  elif profile=="griddle":
-   meal.x*=1.40
-   meal.z*=.77
-  meal.y=.006-extents.position.y*size_factor
-  meal_spots.append(meal)
-  ingredients.append(piece)
-  if eggs.has(i):continue
-  for mesh: MeshInstance3D in piece.find_children("*","MeshInstance3D",true,false):
-   var paint:=mesh.material_override as StandardMaterial3D
-   if paint==null:continue
-   paint=paint.duplicate()
-   mesh.material_override=paint
-   coatings.append({"slot":i,"paint":paint,"raw":paint.albedo_color,"roughness":paint.roughness})
+ for i in items.size():_add_portion(items[i],i,items.size(),recipe)
+ # A shared soft falloff keeps the food visible through rising steam.
+ var veil:=GradientTexture2D.new()
+ veil.fill=GradientTexture2D.FILL_RADIAL
+ veil.fill_from=Vector2(.5,.5)
+ veil.fill_to=Vector2(1.,.5)
+ veil.gradient=Gradient.new()
+ veil.gradient.colors=PackedColorArray([Color.WHITE,Color(1.,1.,1.,0.)])
+ var quad:=QuadMesh.new()
+ quad.size=Vector2(1.87,3.64)
  for i in 6:
-  var puff:=table.orb(tool,Vector3.ZERO,Vector3(.14,.12,.14),Color("f1e9d6"))
+  var puff:=table._mesh(tool,quad,Vector3.ZERO,Color.WHITE)
   var vapor:=puff.material_override.duplicate() as StandardMaterial3D
+  vapor.albedo_texture=veil
+  vapor.billboard_mode=BaseMaterial3D.BILLBOARD_ENABLED
+  vapor.billboard_keep_scale=true
   vapor.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
   vapor.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
   puff.material_override=vapor
   puff.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
   puff.hide()
   steam.append(puff)
+
+# Existing pieces retain heat, egg state, rotation and entry marks when a new tray slot opens.
+func append_practice_food(items: Array,recipe: String) -> void:
+ if mode=="pot":_broth_tint=ServingArt.BROTH.get(recipe,Color("cf9a57"))
+ _last_heat_mark=Vector4i(-1,-1,-1,-1)
+ var before:=ingredient_ids.size()
+ for i in before:_seat_portion(i,items.size())
+ ingredient_ids=items.duplicate()
+ for i in range(before,items.size()):_add_portion(items[i],i,items.size(),recipe)
+
+func _add_portion(id: String,i: int,count: int,recipe: String) -> void:
+ var piece: Node3D
+ if _prepared.has(id) and not _prepared[id].is_empty() and profile!="mortar":
+  piece=ServingArt.cut_group(table,id,_prepared[id])
+ elif id=="beef" and (recipe in ["pepper_steak","roast_beef"] or mode=="pan"):
+  piece=steak_piece(table)
+  steaks=piece
+ elif id in ["egg","duck_egg"]:
+  var egg:=Egg.new(table,id)
+  eggs[i]=egg
+  piece=egg.root
+ elif id=="fish" and mode in ["steam","fry"]:piece=fish_piece(table,mode,false)
+ else:piece=table.garnish(id,i)
+ var extents:=Egg.WHOLE_BOUNDS if eggs.has(i) else Contact.bounds(piece)
+ piece.reparent(tray,false)
+ ingredients.append(piece)
+ prep_spots.append(Vector3.ZERO)
+ meal_spots.append(Vector3.ZERO)
+ _bottoms.append(extents.position.y)
+ _seat_portion(i,count)
+ if eggs.has(i):return
+ coatings[i]=ServingArt.paints(piece)
+
+func _seat_portion(i: int,count: int) -> void:
+ var piece:=ingredients[i]
+ var size_factor:=.70 if count<=3 else .57
+ if mode=="steam":size_factor=minf(.64,size_factor)
+ if mode=="mix" and (count>3 or profile=="mortar"):size_factor=.48
+ piece.scale=Vector3.ONE*size_factor
+ var prep:=_portion_slot(i,count,1.25)
+ prep.y=.078-_bottoms[i]*size_factor
+ prep_spots[i]=prep
+ var meal:=_portion_slot(i,count,.80 if mode in ["oven","fry","mix"] else 1.)
+ if mode=="oven":meal.z*=.65
+ elif profile=="griddle":
+  meal.x*=1.40
+  meal.z*=.77
+ meal.y=.006-_bottoms[i]*size_factor
+ meal_spots[i]=meal
+ piece.position=meal if installed.has(i) else prep
 
 func _build_oil() -> void:
  var at:=food.position-tool.position
@@ -394,12 +428,13 @@ func food_center() -> Vector3:
   "mix":at.y-=.073
  return at
 
-func place_ingredient(index: int,progress: Vector2=Vector2.ZERO,moves: int=0) -> void:
+func place_ingredient(index: int,progress: Vector2=Vector2.ZERO,moves: int=0,scorch: float=0.) -> void:
  var piece:=ingredients[index]
  piece.reparent(food,false)
  piece.position=meal_spots[index]
  installed[index]=true
  entered_at[index]=progress
+ _entry_scorch[index]=scorch
  if eggs.has(index):eggs[index].seat(moves)
 
 func egg_results() -> Dictionary:
@@ -529,7 +564,7 @@ func update(current: Methods,delta: float=.016) -> void:
   var z:=sin(i*1.7)*.51
   if current.covered and mode=="steam":z=.94+.10*sin(i)
   if mode=="oven":z=(.91 if current.covered else 1.14)+.15*sin(i)
-  puff.position=Vector3(cos(i*2.2)*.58+passing*.14,origin+passing*.84,z)
+  puff.position=Vector3(cos(i*2.2)*.58+passing*.14+.074*sin(time*2.8+i),origin+passing*.84,z)
   puff.scale=Vector3.ONE*(.041+passing*.142)
   var vapor:=puff.material_override as StandardMaterial3D
   vapor.albedo_color=Color(.98,.94,.86,sin(passing*PI)*.37)
@@ -545,40 +580,57 @@ func update(current: Methods,delta: float=.016) -> void:
   if not installed.has(slot):continue
   var egg: Egg=eggs[slot]
   var elapsed: Vector2=current.cooked-entered_at[slot]
-  var cooked_for:=maxf(elapsed.x,elapsed.y)
+  # A mixing stroke blends the egg; it is not a heat source.
+  var cooked_for:=0. if mode=="mix" else maxf(elapsed.x,elapsed.y)
   if mode=="pan":cooked_for+=minf(elapsed.x,elapsed.y)*.28
   var stirred:=mode in ["wok","mix","pot"] and current.moves>egg.mixed_at
-  egg.cook(cooked_for,current.scorch,stirred,mode in ["pan","wok","fry","oven"])
- var browning:=maxf(current.cooked.x,current.cooked.y)
- var mark:=roundi((browning+current.scorch)*45.)+installed.size()*400+int(_oil_size*100.)*4000
+  egg.cook(cooked_for,maxf(0.,current.scorch-_entry_scorch[slot]),stirred,mode in ["pan","wok","fry","oven"])
+ # Keep both sides in the key. Heating a cooler second side used to leave
+ # the old paint frozen until that side overtook the hotter one.
+ var mark:=Vector4i(roundi(current.cooked.x*50.),roundi(current.cooked.y*50.),
+  roundi(current.scorch*50.),installed.size()+roundi(_oil_size*100.)*10)
  if mark==_last_heat_mark:return
  _last_heat_mark=mark
- for entry in coatings:
-  var slot: int=entry["slot"]
-  if not installed.has(slot):continue
-  var baseline: Vector2=entered_at[slot]
-  var elapsed:=current.cooked-baseline
-  var toast:=clampf(maxf(elapsed.x,elapsed.y)*.86+current.scorch*.48,0.,1.)
-  var raw: Color=entry["raw"]
-  var color:=raw.lerp(_cooked_color(ingredient_ids[slot],raw),toast)
-  var burnt:=smoothstep(.45,1.0,current.scorch)
-  entry["paint"].albedo_color=color.lerp(Color("352922"),burnt)
-  entry["paint"].roughness=clampf(float(entry["roughness"])+toast*.13-_oil_size*.35,.21,.92)
+ if mode=="pot":
+  var broth:=liquid.material_override as StandardMaterial3D
+  broth.albedo_color=Color("ccac76").lerp(_broth_tint,smoothstep(0.,.92,current.completion()))
  for slot in installed:
-  if ingredient_ids[slot] not in ["tomato","cabbage","carrot","strawberry"] or mode=="mix":continue
+  if eggs.has(slot):continue
+  var item: String=ingredient_ids[slot]
+  var finish:=_portion_finish(current,slot)
+  ServingArt.apply_finish(coatings[slot],item,finish)
   var piece:=ingredients[slot]
-  var baseline: Vector2=entered_at[slot]
-  piece.scale.y=piece.scale.x*(1.-clampf((browning-maxf(baseline.x,baseline.y))*.32,0.,.35))
- if steaks:
-  steaks.get_node("FaceA").visible=current.cooked.x>.37
-  steaks.get_node("FaceB").visible=current.cooked.y>.37
+  if finish.squeeze>0.:
+   piece.scale.y=piece.scale.x*(1.-finish.squeeze)
+   if not _action_motion or not _action_motion.is_running():
+    piece.position.y=.006-_bottoms[slot]*piece.scale.y
+  if piece==steaks:
+   piece.get_node("FaceA").visible=finish.side_a
+   piece.get_node("FaceB").visible=finish.side_b
 
-func _cooked_color(item: String,raw: Color) -> Color:
- match item:
-  "cabbage":return raw.lerp(Color("637247"),.68)
-  "tomato","strawberry":return raw.darkened(.30).lerp(Color("af4833"),.42)
-  "egg","duck_egg","flour","wheat","corn","bread_tree":return raw.lerp(Color("c48344"),.64)
-  _:return raw.lerp(Color("934c36"),.78)
+# Visual state only: the score remains entirely in Methods. An ingredient
+# joins at its own time, never inheriting burnt edges from an earlier batch.
+func _portion_finish(current: Methods,slot: int) -> Dictionary:
+ var elapsed: Vector2=(current.cooked-entered_at[slot]).max(Vector2.ZERO)
+ var progress:=maxf(elapsed.x,elapsed.y)
+ if mode=="pan":progress=progress*.66+minf(elapsed.x,elapsed.y)*.34
+ var heat:=0. if mode=="mix" else clampf(progress,0.,1.)
+ var scorch:=0. if mode=="mix" else maxf(0.,current.scorch-_entry_scorch[slot])
+ var wet:=mode in ["pot","steam"]
+ var toast:=smoothstep(.07,1.09,heat)*(.30 if wet else .87)
+ var glaze:=_oil_size*.86
+ if mode=="mix":glaze=smoothstep(0.,1.,elapsed.x)*.73
+ elif wet or mode=="fry":glaze=heat*.87
+ else:glaze+=heat*.32
+ var soft: bool=ingredient_ids[slot] in ["tomato","cabbage","carrot","strawberry","starberry","pumpkin","moonpumpkin"]
+ return {"heat":heat,"toast":toast,"glaze":minf(glaze,1.),"charred":smoothstep(.28,.98,scorch),
+  "squeeze":heat*(.32 if soft else 0.),"side_a":elapsed.x>.37,"side_b":elapsed.y>.37}
+
+func finish_states(current: Methods) -> Dictionary:
+ var result: Dictionary={}
+ for slot in installed:
+  if not eggs.has(slot):result[ingredient_ids[slot]]=_portion_finish(current,slot)
+ return result
 
 static func steak_piece(work_surface: Worktop) -> Node3D:
  var piece:=work_surface.holder(Vector3.ZERO)
