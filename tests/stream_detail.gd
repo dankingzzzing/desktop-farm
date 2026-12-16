@@ -39,7 +39,7 @@ func _aim(index: int,pitch: float) -> void:
  game._camera_yaw=rad_to_deg(atan2(-delta.x,-delta.z))
  field.first_person.pitch=pitch
  game._update_camera()
- check(field.first_person.active and world.camera.global_position.distance_to(field.position+Vector3.UP*.70)<.0001 and world.camera.fov==63.,"stream camera at walking height")
+ check(field.first_person.active and world.camera.global_position.distance_to(field.position+Vector3.UP*field.first_person.EYE_HEIGHT)<.0001 and world.camera.fov==field.first_person.FOV,"stream camera at walking height")
 
 func _photo(label: String) -> Image:
  if not review:return null

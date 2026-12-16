@@ -40,6 +40,39 @@ func aim_at(point: Vector3,kind: String,id: Variant) -> bool:
   if choice.get("kind")==kind and choice.get("id")==id and field.prompt.visible:return true
  return false
 
+func inspect_fittings(home: Node3D) -> void:
+ var silhouettes: Dictionary={}
+ for id in home.sites:
+  var table: Node3D=home.sites[id].marker
+  var lid:=table.get_node("PlanBenchLid") as MeshInstance3D
+  check(table.find_children("*","MeshInstance3D",true,false).size()==1 and lid.mesh.get_surface_count()==1,"one painted table batch: "+id)
+  var box:=lid.get_aabb()
+  check(box.position.is_equal_approx(Vector3(-.2835,0,-.1985)) and box.end.x<=.2836 and box.end.z<=.1986 and box.end.y<.523,"planned footprint retained: "+id)
+  var item: Dictionary=home.interaction(id)
+  if not item.is_empty():
+   var paper:=table.global_position+Vector3(0,.497,0)
+   check(home.hit(paper+Vector3.UP,Vector3.DOWN).get("id")==id,"blueprint remains selectable: "+id)
+  silhouettes[hash(lid.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX])]=true
+ check(silhouettes.size()==home.sites.size(),"site-specific drawings")
+ for id in ["cat","dog"]:
+  var hut: Node3D=game.world.pet_home_nodes[id]
+  var bed:=hut.get_node("PlushSleepingCushion") as MeshInstance3D
+  var detail:=hut.get_node("Craft_"+id) as MeshInstance3D
+  var shell:=AABB()
+  var first:=true
+  for child in hut.find_children("SM_home_*","MeshInstance3D",true,false):
+   var box: AABB=(hut.global_transform.affine_inverse()*child.global_transform)*child.get_aabb()
+   shell=box if first else shell.merge(box)
+   first=false
+  check(shell.grow(.0001).encloses(detail.get_aabb()) and shell.encloses(bed.get_aabb()),"pet fittings stay within imported shell: "+id)
+  check(is_equal_approx(bed.get_aabb().end.y,hut.get_meta("plush_sleep_surface")),"sleep height retained: "+id)
+  check(detail.mesh.get_surface_count()==1 and bed.mesh.get_surface_count()==1 and bed.mesh.surface_get_array_index_len(0)<2100,"single-surface bedding below 700 triangles: "+id)
+  var faces:=bed.mesh.get_faces()
+  var collapsed:=0
+  for j in range(0,faces.size(),3):
+   if (faces[j+1]-faces[j]).cross(faces[j+2]-faces[j]).length_squared()<1e-16:collapsed+=1
+  check(collapsed==0,"no collapsed faces in seat fan: "+id)
+
 func run() -> void:
  farm=root.get_node("Farm")
  if not farm.test_mode or not Array(OS.get_cmdline_user_args()).any(func(x):return x.begins_with("--save-dir=")) or FileAccess.file_exists(farm.save_dir.path_join("farm.json")):
@@ -71,6 +104,7 @@ func run() -> void:
  for id in home.sites:
   var table: Node3D=home.sites[id].marker
   check(not table.get_node("Label").visible and table.has_node("PlanBenchLid"),"non-working site keeps a table without a label")
+ inspect_fittings(home)
  var construction: Dictionary=home.interaction("house")
  check(not construction.is_empty(),"construction table stays actionable")
  if not construction.is_empty():

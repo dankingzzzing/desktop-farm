@@ -79,26 +79,37 @@ func _pet_cushions():
   for node in home.find_children("*","MeshInstance3D",true,false):
    var label=String(node.name).to_lower()
    if "continuous" in label or "straw" in label:node.hide()
-  var dimensions=Vector2(1.56,1.35) if type=="cat" else Vector2(1.75,1.40)
-  var top=.23 if type=="cat" else .19;var centre=Vector3(0,0,Layout.PET_HOMES[type]["depth"]*.5)
-  var c=Craft.new();var st=SurfaceTool.new();st.begin(Mesh.PRIMITIVE_TRIANGLES)
-  for ring in 5:
+  # Keep the surveyed sleep height, but turn the floating lip down to meet the floor.
+  # A continuous piped edge replaces 48 cylinders and 48 tiny spheres per bed.
+  var size:=Vector2(1.56,1.35) if type=="cat" else Vector2(1.75,1.40)
+  var top:=.23 if type=="cat" else .19
+  var centre:=Vector3(0,top,Layout.PET_HOMES[type].depth*.5)
+  var profile:=[Vector2(0,0),Vector2(.54,-.002),Vector2(.81,-.013),
+   Vector2(.94,-.026),Vector2(1,-.036),Vector2(1.014,-.044),Vector2(1,-.054),Vector2(.992,-.072)]
+  var st:=SurfaceTool.new()
+  st.begin(Mesh.PRIMITIVE_TRIANGLES)
+  for ring in profile.size()-1:
    for segment in 48:
-    var points=[];var uvs=[]
-    for cell in [[ring,segment],[ring+1,segment],[ring+1,segment+1],[ring,segment+1]]:
-     var r=float(cell[0])/5.;var angle=float(cell[1])*TAU/48.;var x=signf(cos(angle))*sqrt(absf(cos(angle)));var z=signf(sin(angle))*sqrt(absf(sin(angle)))
-     var p=centre+Vector3(x*dimensions.x*.5*r,top-.045*pow(r,5.),z*dimensions.y*.5*r)
-     points.append(p);uvs.append(Vector2(x*r,z*r)*.5+Vector2(.5,.5))
-    for i in [0,1,2,0,2,3]:st.set_uv(uvs[i]);st.add_vertex(points[i])
-  st.generate_normals();c.add(st.commit(),Transform3D.IDENTITY,"PlushSleepingCushion",Color.WHITE)
-  for i in 48:
-   var a=i*TAU/48.;var b=(i+1)*TAU/48.
-   var p=centre+Vector3(signf(cos(a))*sqrt(absf(cos(a)))*dimensions.x*.5,top-.045,signf(sin(a))*sqrt(absf(sin(a)))*dimensions.y*.5)
-   var q=centre+Vector3(signf(cos(b))*sqrt(absf(cos(b)))*dimensions.x*.5,top-.045,signf(sin(b))*sqrt(absf(sin(b)))*dimensions.y*.5)
-   c.rod(p,q,.013,"CushionPiping",Color("c0a788") if type=="cat" else Color("b59476"),.013,8)
-   c.egg((p+q)*.5+Vector3.UP*.013,Vector3(.026,.021,.023),"CushionSoftTufts",Color("d4c6b0") if type=="cat" else Color("b5c0a5"),Basis.IDENTITY,8)
-  var material=ShaderMaterial.new();material.shader=load("res://shaders/plush.gdshader");material.set_shader_parameter("fabric_color",Color("d5c6b0") if type=="cat" else Color("b4c0a3"))
-  c.mount(home,{"PlushSleepingCushion":material});home.set_meta("plush_sleep_surface",top)
+    # The centre is a fan: emitting a second triangle would collapse it.
+    for i in ([0,1,2] if ring==0 else [0,1,2,0,2,3]):
+     var sample: Vector2=profile[ring+int(i==1 or i==2)]
+     var angle:=float((segment+int(i>=2))%48)*TAU/48.
+     var d:=Vector2.from_angle(angle)
+     var point:=Vector2(signf(d.x)*sqrt(absf(d.x)),signf(d.y)*sqrt(absf(d.y)))*sample.x
+     st.set_uv(point*.5+Vector2(.5,.5))
+     st.add_vertex(centre+Vector3(point.x*size.x*.5,sample.y,point.y*size.y*.5))
+  st.generate_normals()
+  st.index()
+  var material:=ShaderMaterial.new()
+  material.shader=load("res://shaders/plush.gdshader")
+  material.set_shader_parameter("fabric_color",Color("f0d1a2") if type=="cat" else Color("bbceac"))
+  material.set_shader_parameter("thread_color",Color("c06d4e") if type=="cat" else Color("396f72"))
+  var cushion:=MeshInstance3D.new()
+  cushion.name="PlushSleepingCushion"
+  cushion.mesh=st.commit()
+  cushion.material_override=material
+  home.add_child(cushion)
+  home.set_meta("plush_sleep_surface",top)
 
 func _mill_forecourt(blockers: Array[Vector3]):
  var frontage=Rect2(Layout.MILL+Vector2(-1.55,.25),Vector2(3.10,3.20))

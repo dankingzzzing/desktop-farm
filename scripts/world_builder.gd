@@ -101,7 +101,11 @@ var forge_workshop: Node3D
 var lake_harbor: Node3D
 var _plot_positions := PackedVector3Array()
 var _facilities_by_zone: Dictionary = {}
-var _distant_grass_meshes: Dictionary = {}
+var _grass_lod_tiles: Array[Dictionary]=[]
+var _grass_lod_origin:=Vector3.ZERO
+var _grass_lod_view:=Vector3.ZERO
+var _grass_lod_scale:=-1.
+var _grass_lod_ortho:=false
 var _distant_grass := false
 var apiary: Node3D
 var homestead: Node3D
@@ -116,29 +120,38 @@ var shrub_cells: Dictionary={}
 var fishing_exclusions: Array[Rect2]=[]
 var buildings=preload("res://scripts/ranch_buildings.gd").new()
 
-func height_at(x: float,z: float) -> float:
- var value := _unleveled_height(x,z)
- for pad in _facility_pad_cells.get(Vector2i(floori(x/2.0),floori(z/2.0)),[]):
-  var point: Vector2 = pad["position"]
-  var half: Vector2 = pad["half"]
-  var distance := maxf(absf(x-point.x)/half.x,absf(z-point.y)/half.y)
-  if distance < 1.5:value = lerpf(pad["height"],value,smoothstep(1.0,1.5,distance))
- value=Stream.ground_level(Vector2(x,z),value)
- var pond_distance:=Layout.pond_distance(Vector2(x,z))
+# An aquatic caller can pass the exact samples already used for clearance.
+# Never quantize coordinates: the inlet, pond and stream overlap at the edge.
+func height_at(x: float,z: float,channel: Vector2=Vector2.INF,pond_distance: float=INF) -> float:
+ var at:=Vector2(x,z)
+ if pond_distance==INF:pond_distance=Layout.pond_distance(at)
+ var value:=0.
+ # Inside the pond, bed weight is exactly 1. In the channel, the bank
+ # weight on the original terrain is zero. Keep all later modifiers.
+ if pond_distance>0.:
+  if channel==Vector2.INF:channel=Stream.sample(at)
+  if channel.x>Stream.BANK_BLEND_START:
+   value=_unleveled_height(x,z,pond_distance)
+   for pad in _facility_pad_cells.get(Vector2i(floori(x/2.0),floori(z/2.0)),[]):
+    var point: Vector2 = pad["position"]
+    var half: Vector2 = pad["half"]
+    var distance := maxf(absf(x-point.x)/half.x,absf(z-point.y)/half.y)
+    if distance < 1.5:value = lerpf(pad["height"],value,smoothstep(1.0,1.5,distance))
+  value=Stream.ground_level(at,value,channel)
  if pond_distance<.65:
   var bed:=lerpf(-.84,-.205,smoothstep(-1.30,0.0,pond_distance))
   value=lerpf(bed,value,smoothstep(0.0,.65,pond_distance))
- value=Stream.inlet_ground(Vector2(x,z),value)
+ value=Stream.inlet_ground(at,value)
  var mill_distance:=Vector2(x-Layout.MILL.x,z-Layout.MILL.y).length()
  if mill_distance<4.0:
-  var distance_to_creek:=Stream.sample(Vector2(x,z)).x
+  var distance_to_creek:=channel.x if channel!=Vector2.INF else Stream.sample(at).x
   var hill: float=(1.-smoothstep(.88,4.0,mill_distance))*smoothstep(.10,.75,distance_to_creek)
   value=lerpf(value,maxf(value,5.25),hill)
  var expansion:=wilds_lift(x,z)
  if z<-43.0:
   expansion+=5.5*exp(-pow((x-10.5)/15.0,2.)-pow((z+53.0)/6.0,2.))*(1.-smoothstep(-48.,-43.,z))
  value=_outlet_channel(x,z,value)+expansion
- return Wilds.shape_bed(Vector2(x,z),value)
+ return Wilds.shape_bed(at,value)
 
 func _outlet_channel(x: float,z: float,current: float) -> float:
  # Cheap bounds first: this runs inside height_at(), which the terrain, grass and
@@ -310,7 +323,7 @@ func chicken_sand_weight(x: float,z: float) -> float:
  distance *= 1.0+.11*sin(x*4.3+z*3.7)+.06*sin(x*8.7-z*6.2)
  return 1.0-smoothstep(.80,1.01,distance)
 
-func _unleveled_height(x: float,z: float) -> float:
+func _unleveled_height(x: float,z: float,pond_distance: float=INF) -> float:
  # Wide, shallow folds remain readable from the low camera without steep slopes.
  var base := sin(x*.23+z*.12)*.19 + cos(z*.34-x*.09)*.14
  base+=Stream.valley_hills(Vector2(x,z))
@@ -326,7 +339,7 @@ func _unleveled_height(x: float,z: float) -> float:
  base = lerpf(.16,base,smoothstep(.95,1.8,house_pad))
  var mill_pad := Vector2(x-Layout.MILL.x,z-Layout.MILL.y).length()
  base = lerpf(4.46,base,smoothstep(1.12,2.15,mill_pad))
- var r := Layout.pond_distance(Vector2(x,z))
+ var r := Layout.pond_distance(Vector2(x,z)) if pond_distance==INF else pond_distance
  base *= smoothstep(-1.0,.90,r)
  base -= (1.0-smoothstep(-.80,.36,r))*.52
  return base
@@ -1724,11 +1737,14 @@ func _bake_mesh(node: Node3D,parent_transform: Transform3D = Transform3D.IDENTIT
  return null
 
 func _grass(rng: RandomNumberGenerator) -> void:
+ # Follow the same centreline that paints the trail. Trim only after all RNG
+ # draws for a clump, leaving every off-trail blade and wilds seed unchanged.
+ var trail:=Wilds.harbor_route()
  var blade_scene: Node3D = load("res://assets/grass_blade.glb").instantiate()
  var border_blade := _bake_mesh(blade_scene)
  blade_scene.free()
  var blade := _short_grass_mesh()
- _distant_grass_meshes[blade] = _short_grass_mesh(12,2)
+ var pasture_tiers:Array[Mesh]=[blade,_short_grass_mesh(12,2),_short_grass_mesh(12,1)]
  grass_material = ShaderMaterial.new()
  grass_material.shader = load("res://shaders/grass.gdshader")
  _configure_meadow(grass_material)
@@ -1748,11 +1764,13 @@ func _grass(rng: RandomNumberGenerator) -> void:
     var lawn_blend := smoothstep(.5,3.3,maxf(absf(x+.45)-6.1,absf(z-1.2)-2.5))
     var s := rng.randf_range(.72,1.14)*lerpf(1.0,1.28,lawn_blend)
     var b := Basis(Vector3.UP,rng.randf()*TAU).scaled(Vector3(s,s*rng.randf_range(.75,1.05),s))
+    if z < -6. and x > -10. and x < 1. and Wilds.harbor_route_distance(Vector2(x,z),trail)<.58:continue
     transforms.append(Transform3D(b,Vector3(x,height_at(x,z)-.006,z)))
    var chunk := _instances(transforms,blade,grass_material,false)
    chunk.name = "Grass_%d_%d" % [cx,cz]
    chunk.extra_cull_margin = .50
    grass_chunks.append(chunk)
+   _register_grass_lod(chunk,pasture_tiers)
  # Keep the tutorial's long blades as accents at the woodland edge.
  var edge_grass: Array[Transform3D] = []
  for i in 3400:
@@ -1761,7 +1779,9 @@ func _grass(rng: RandomNumberGenerator) -> void:
   if absf(x)<11.8 and z > -8.7:continue
   if not grass_allowed(x,z):continue
   var s := rng.randf_range(.18,.30)
-  edge_grass.append(Transform3D(Basis(Vector3.UP,rng.randf()*TAU).scaled(Vector3(s,s*.82,s)),Vector3(x,height_at(x,z)-.01,z)))
+  var blade_turn:=Basis(Vector3.UP,rng.randf()*TAU)
+  if z < -6. and x > -10. and x < 1. and Wilds.harbor_route_distance(Vector2(x,z),trail)<.63:continue
+  edge_grass.append(Transform3D(blade_turn.scaled(Vector3(s,s*.82,s)),Vector3(x,height_at(x,z)-.01,z)))
  var edge_chunk := _instances(edge_grass,border_blade,grass_material,false)
  edge_chunk.name = "WoodlandGrass"
  edge_chunk.extra_cull_margin = .50
@@ -1772,7 +1792,7 @@ func _grass(rng: RandomNumberGenerator) -> void:
  forest_grass_material.set_shader_parameter("contact_field",forest_grass_contacts.texture)
  forest_grass_material.set_shader_parameter("contact_bounds",forest_grass_contacts.bounds)
  var forest_blade:=_short_grass_mesh(8)
- _distant_grass_meshes[forest_blade] = _short_grass_mesh(8,2)
+ var forest_tiers:Array[Mesh]=[forest_blade,_short_grass_mesh(8,2),_short_grass_mesh(8,1)]
  for cz in 8:
   for cx in 7:
    var transforms: Array[Transform3D]=[]
@@ -1785,10 +1805,13 @@ func _grass(rng: RandomNumberGenerator) -> void:
     var habitat:float=.5+.5*sin(p.x*.83+p.y*.46)*cos(p.y*.77-p.x*.29)
     if rng.randf()>lerpf(.27+.28*habitat,.95,transition):continue
     var s:=rng.randf_range(.92,1.42)
-    transforms.append(Transform3D(Basis(Vector3.UP,rng.randf()*TAU).scaled(Vector3(s,s*.84,s)),Vector3(p.x,height_at(p.x,p.y)-.006,p.y)))
+    var blade_turn:=Basis(Vector3.UP,rng.randf()*TAU)
+    if p.y < -6. and p.x > -10. and p.x < 1. and Wilds.harbor_route_distance(p,trail)<.58:continue
+    transforms.append(Transform3D(blade_turn.scaled(Vector3(s,s*.84,s)),Vector3(p.x,height_at(p.x,p.y)-.006,p.y)))
    if transforms.is_empty():continue
    var chunk:=_instances(transforms,forest_blade,forest_grass_material,false);chunk.name="ForestSward_%d_%d"%[cx,cz];chunk.extra_cull_margin=.5
    grass_chunks.append(chunk)
+   _register_grass_lod(chunk,forest_tiers)
  _grass_verge_groups(rng)
 
 func _grass_verge_groups(rng: RandomNumberGenerator) -> void:
@@ -1804,16 +1827,52 @@ func _grass_verge_groups(rng: RandomNumberGenerator) -> void:
  var group:=_instances(transforms,_short_grass_mesh(9),grass_material,false)
  group.name="LivedInVergeGrass";group.extra_cull_margin=.5;grass_chunks.append(group)
 
+func _register_grass_lod(chunk: MultiMeshInstance3D, meshes: Array) -> void:
+ if chunk.multimesh.instance_count==0:return
+ # These terrain tiles never move, even when a user moves a building. The
+ # building/path masks still use the same instance roots in every tier.
+ var box:=chunk.global_transform*chunk.get_aabb()
+ _grass_lod_tiles.append({"chunk":chunk,"center":box.get_center(),"half":box.size*.5+Vector3.ONE*.5,"meshes":meshes,"tier":0})
+
 func _update_grass_mesh_detail() -> void:
- var distant := camera.size >= (20. if _distant_grass else 22.)
- if distant == _distant_grass:return
- _distant_grass = distant
- for chunk in grass_chunks:
-  for near_mesh in _distant_grass_meshes:
-   var far_mesh: Mesh = _distant_grass_meshes[near_mesh]
-   if chunk.multimesh.mesh == (near_mesh if distant else far_mesh):
-    chunk.multimesh.mesh = far_mesh if distant else near_mesh
-    break
+ var distant:=camera.size>=(20. if _distant_grass else 22.)
+ var ortho:=camera.projection==Camera3D.PROJECTION_ORTHOGONAL
+ var viewport:=camera.get_viewport()
+ # Stretch reports canvas coordinates, and ViewportTexture.size can be
+ # smaller than the exported frame on Windows. Use the live window size.
+ var viewport_size:=Vector2(viewport.size) if viewport is Window else viewport.get_texture().get_size()
+ if viewport_size.y<=0.:viewport_size=viewport.get_visible_rect().size
+ var pixels:=viewport_size.y if camera.keep_aspect==Camera3D.KEEP_HEIGHT else viewport_size.x
+ var camera_scale:=pixels/(2.*tan(deg_to_rad(camera.fov)*.5))
+ var cam:=camera.global_transform
+ var view:=-cam.basis.z.normalized()
+ # Do not revisit all tiles for tiny follow-camera changes. Hysteresis below
+ # is larger than this gate to keep the silhouette stable while walking.
+ if (ortho==_grass_lod_ortho and distant==_distant_grass and is_equal_approx(camera_scale,_grass_lod_scale)
+  and (ortho or (_grass_lod_origin.distance_squared_to(cam.origin)<.20 and _grass_lod_view.dot(view)>.9994))):return
+ _distant_grass=distant
+ _grass_lod_ortho=ortho
+ _grass_lod_origin=cam.origin
+ _grass_lod_view=view
+ _grass_lod_scale=camera_scale
+ var weights:=view.abs()
+ # Root and tip positions match exactly between tiers. Only the curve
+ # between them changes, so compare that error in screen space rather than
+ # dropping instances. Use the nearest corner of the whole wind-expanded
+ # tile to keep nearby tips detailed, not merely the tile's center.
+ var middle:=maxf(13.,camera_scale*.007/.62)
+ var shallow:=maxf(24.,camera_scale*.019/.62)
+ for tile in _grass_lod_tiles:
+  var tier:int=tile.tier
+  var aim:int=1 if distant else 0
+  if not ortho:
+   var depth:float=(Vector3(tile.center)-cam.origin).dot(view)-Vector3(tile.half).dot(weights)
+   if depth>shallow+(0. if tier==2 else 3.):aim=2
+   elif depth>middle+(0. if tier>=1 else 2.):aim=1
+   else:aim=0
+  if tier==aim:continue
+  tile.tier=aim
+  tile.chunk.multimesh.mesh=tile.meshes[aim]
 
 func _short_grass_mesh(leaf_count: int=12,segments: int=3) -> ArrayMesh:
  var st := SurfaceTool.new()

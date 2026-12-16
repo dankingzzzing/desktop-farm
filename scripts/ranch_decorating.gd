@@ -186,7 +186,7 @@ func _update_mask() -> void:
  if _mask:_mask.update(image)
  else:
   _mask=ImageTexture.create_from_image(image)
-  for mat in [game.world.grass_material,game.world.forest_grass_material]:
+  for mat in [game.world.grass_material,game.world.forest_grass_material,game.world.details.margin_material if game.world.details else null]:
    if mat:mat.set_shader_parameter("yard_mask",_mask)
 
 func _update_visibility() -> void:

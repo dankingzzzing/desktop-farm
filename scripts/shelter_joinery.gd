@@ -99,6 +99,7 @@ static func _king_post(c: Craft) -> void:
 
 # A short rain hood and a second climbing step serve the cat's existing side shelf.
 static func _lookout(c: Craft) -> void:
+ _cat_perch(c)
  for i in 6:
   var z:=.107+i*.139
   _board(c,Vector3(-1.132,1.128,z),Vector3(.405,.038,.138),Basis(Vector3.BACK,.27),MOSS if i in [0,1,3,4] else LINEN)
@@ -121,6 +122,8 @@ static func _lookout(c: Craft) -> void:
  c.rod(cord-Vector3.UP*.015,cord+Vector3.UP*.013,.069,"String",LINEN,-1.,10)
 
 static func _leash(c: Craft) -> void:
+ _dog_towel(c)
+ _rain_chain(c)
  # Elongated loop and a snap hook kept to one side of the clear arch.
  var peg:=Vector3(-.924,1.073,1.994)
  c.rod(peg-Vector3.BACK*.169,peg,.037,"Hook",BRASS,.043)
@@ -139,6 +142,72 @@ static func _leash(c: Craft) -> void:
    _board(c,Vector3(.602*s,1.625,z),Vector3(1.063,.055,.087),Basis(Vector3.BACK,-.36*s),Color("873e2d"))
   var p:=Vector3(.828*s,1.397,1.996)
   c.rod(p,p+Vector3.BACK*.025,.036,"Hook",BRASS)
+
+# The rear board is 4 cm inside the origin. Leave the entire cushion (z >= .214)
+# and the surveyed entrances clear; neither the vent nor towel claims a bed.
+static func _cat_perch(c: Craft) -> void:
+ var vent:=Vector3(.177,.754,.063)
+ c.box(vent,Vector3(.85,.47,.069),"Recess",Color("354545"))
+ for i in 5:
+  var centre:=vent+Vector3(0,.16-i*.082,.047)
+  _board(c,centre,Vector3(.77,.082,.026),Basis(Vector3.RIGHT,-.48),Color("7a9b78") if i%2 else Color("8aa780"))
+ for x in [-.403,.403]:
+  c.box(vent+Vector3(x,0,.023),Vector3(.059,.48,.115),"Rim",PINE)
+ c.box(vent+Vector3(0,.242,.032),Vector3(.92,.061,.133),"Rim",PINE)
+ c.box(vent+Vector3(0,-.24,.05),Vector3(.97,.054,.162),"Sill",LINEN)
+ # A bound scratch pad on the outer jamb, just below the hanging lamp.
+ var pad:=Vector3(.848,.575,1.873)
+ c.box(pad,Vector3(.189,.584,.083),"Pad",OAK)
+ for i in 11:
+  var at:=pad+Vector3(0,.211-i*.043,.045)
+  _board(c,at,Vector3(.175,.040,.029),Basis(Vector3.BACK,.015*sin(i)),LINEN if i%3 else PINE)
+ for end in [-.242,.242]:
+  c.box(pad+Vector3(0,end,.061),Vector3(.198,.056,.025),"Tape",MOSS)
+  c.rod(pad+Vector3(0,end,.064),pad+Vector3(0,end,.085),.017,"Peg",BRASS,-1.,6)
+
+static func _dog_towel(c: Craft) -> void:
+ for x in [-.64,.46]:
+  c.box(Vector3(x,1.026,.087),Vector3(.058,.122,.113),"RailMount",PINE)
+ c.rod(Vector3(-.71,1.038,.115),Vector3(.53,1.038,.115),.026,"Rail",OAK)
+ # The hem drops lower on one side. Follow the folds with real woven bands.
+ var levels:=[0.,.09,.69,.73,.81,.94,1.]
+ var weave:=[Color("be7250"),Color("cb8359"),LINEN,CLAY,LINEN,Color("d69763")]
+ for i in 7:
+  var left:=Vector3(-.531+i*.112,1.065,.172+.023*sin(2.34*i))
+  var right:=Vector3(-.531+(i+1)*.112,1.065,.172+.023*sin(2.34*(i+1)))
+  var hem_a:=left+Vector3(.029,-.562-.012*i+.009*sin(i),-.027)
+  var hem_b:=right+Vector3(.029,-.562-.012*(i+1)+.009*sin(i+1),-.027)
+  for j in weave.size():
+   var tint: Color=weave[j]
+   Trim._quad(c,left.lerp(hem_a,levels[j]),right.lerp(hem_b,levels[j]),
+    right.lerp(hem_b,levels[j+1]),left.lerp(hem_a,levels[j+1]),tint.darkened(.036*(i%3)))
+  Trim._quad(c,left,right,Vector3(right.x,1.065,.084),Vector3(left.x,1.065,.084),CLAY)
+
+static func _rain_chain(c: Craft) -> void:
+ # Tucked below the long terracotta eave, within the old overhang (x <= 1.165).
+ var front:=Vector3(1.103,1.292,1.811)
+ var drain:=Vector3(1.103,1.243,.232)
+ var metal:=Color("4a7369")
+ c.rod(front,drain,.048,"Copper",metal,.053,8)
+ for t in [.12,.73,.97]:
+  var bracket:=front.lerp(drain,t)
+  c.box(bracket-Vector3(.041,.005,0),Vector3(.153,.116,.048),"Brackets",OAK)
+ var base:=Vector3(1.101,.165,.232)
+ c.rod(drain,base,.036,"Copper",metal,-1.,8)
+ c.rod(base,base+Vector3(0,-.066,-.128),.036,"Copper",metal,.047,8)
+ for y in [.296,.949,1.192]:
+  c.box(Vector3(1.055,y,.232),Vector3(.076,.048,.074),"Brackets",OAK)
+  c.rod(Vector3(1.101,y-.024,.232),Vector3(1.101,y+.024,.232),.045,"Clips",BRASS,-1.,8)
+ # Side ventilation: crossed hatch lifted above the bedding.
+ c.box(Vector3(1.054,.793,1.094),Vector3(.03,.463,.686),"Recess",Color("355759"))
+ for i in 5:
+  var z:=.864+i*.115
+  c.box(Vector3(1.073,.787,z),Vector3(.04,.39,.092),"Vent",Color("688c79"))
+ for z in [.761,1.428]:
+  c.box(Vector3(1.087,.784,z),Vector3(.072,.488,.057),"Jamb",PINE)
+ for y in [.563,1.016]:
+  c.box(Vector3(1.087,y,1.09),Vector3(.093,.061,.785),"Cap",LINEN)
+ _board(c,Vector3(1.101,.785,1.094),Vector3(.023,.05,.698),Basis(Vector3.RIGHT,.558),PINE)
 
 static func _windbreak(c: Craft) -> void:
  # Split reed laths stand on the front tie; avoid the ramp and the duck nests.

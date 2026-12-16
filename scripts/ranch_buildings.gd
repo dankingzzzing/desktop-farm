@@ -363,6 +363,9 @@ func _update_ground_materials() -> void:
   var rect:=translated_rect(id,sites[id].foundation_rect)
   rectangles.append(Vector4(rect.get_center().x,rect.get_center().y,rect.size.x*.5,rect.size.y*.5))
  rectangles.resize(15)
+ if world.details and world.details.margin_material:
+  world.details.margin_material.set_shader_parameter("relocated_ground",rectangles)
+  world.details.margin_material.set_shader_parameter("relocated_ground_count",_offsets.size())
  for material in [world.ground_material,world.grass_material,world.forest_grass_material]:
   if not material is ShaderMaterial:continue
   material.set_shader_parameter("relocated_ground",rectangles)

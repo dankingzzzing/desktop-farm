@@ -10,6 +10,7 @@ var glass: ShaderMaterial
 var background_props: Array[Node3D]=[]
 var stream_mesh: MeshInstance3D
 var background_layer: Node3D
+var margin_material: ShaderMaterial
 var stream_fish: MultiMeshInstance3D
 var stream_school: RefCounted
 var wildlife: Node3D
@@ -52,6 +53,7 @@ func setup(land: Node3D,paced: bool=false) -> void:
  stamp=Time.get_ticks_msec()
  if paced:await get_tree().process_frame
  _batch_background();_night_lanterns();_stream_fish()
+ margin_material=preload("res://scripts/meadow_margins.gd").new().build(world,background_layer)
  turtles=preload("res://scripts/river_turtles.gd").new();turtles.setup(world)
  if profile:print("STARTUP batch and aquatics ",Time.get_ticks_msec()-stamp," ms")
  stamp=Time.get_ticks_msec()

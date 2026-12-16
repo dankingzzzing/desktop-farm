@@ -51,8 +51,7 @@ static func _quad(c: Craft,a: Vector3,b: Vector3,d: Vector3,e: Vector3,tint: Col
   strip.add_vertex(p)
  c.add(strip.commit(),Transform3D.IDENTITY,"Fold"+tint.to_html(),tint)
 
-static func camp(tent: Node3D) -> void:
- var c:=Craft.new()
+static func camp(tent: Node3D,c: Craft) -> void:
  _flysheet(c)
  _rear_canvas(c)
  for side in [-1.,1.]:

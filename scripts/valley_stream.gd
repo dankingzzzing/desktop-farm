@@ -66,12 +66,17 @@ static func valley_hills(point: Vector2) -> float:
  var shoulder:=exp(-pow((point.x+22.8)/2.0,2)-pow((point.y+15.5)/3.5,2))*.65
  return west+east+shoulder
 
-static func ground_level(point: Vector2,current: float) -> float:
- var field:=sample(point);var d:=field.x
+# Below the start of the bank blend the ground is determined solely by
+# the channel. Callers can skip terrain and pad evaluation there.
+const BANK_BLEND_START:=.10
+
+static func ground_level(point: Vector2,current: float,field: Vector2=Vector2.INF) -> float:
+ if field==Vector2.INF:field=sample(point)
+ var d:=field.x
  if d>=2.6:return current
  # A broad bank connects the excavated bed to the hill. Blending directly
  # into the full hill height within 62 cm made an almost vertical green wall.
- var bank:=lerpf(field.y+.14,current,smoothstep(.10,2.6,d))
+ var bank:=lerpf(field.y+.14,current,smoothstep(BANK_BLEND_START,2.6,d))
  # The bank has full weight beyond the channel blend.
  if d>=.62:return bank
  # A rounded deep channel with shallow margins. Keep the authored descending

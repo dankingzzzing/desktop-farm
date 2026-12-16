@@ -191,9 +191,10 @@ func _new_roam(a: Dictionary):
 func _duck_clear(p: Vector2) -> bool:
  var residents=world.get_parent().get("residents")
  if not residents:return true
- var top=floor_height(p)+.42
+ var top:=INF
  for duck in residents.get_children():
   if duck.data["type"]!="duck":continue
+  if top==INF:top=floor_height(p)+.42
   # Bottom-dwelling turtles and surface-swimming ducks occupy separate
   # vertical layers. On the shallow shore both use a real body clearance.
   if top<duck.position.y-.04:continue

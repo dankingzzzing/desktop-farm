@@ -209,7 +209,7 @@ static func build(world: Node3D) -> void:
  node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
  world.ground_root.add_child(node)
  _rim_wall(world,outline,outside_heights)
- _lake(world)
+ _lake(world,vertices)
 
 static func _rim_wall(world: Node3D,outline: PackedVector2Array,heights: PackedFloat32Array) -> void:
  var tool:=SurfaceTool.new()
@@ -245,7 +245,10 @@ static func _rim_wall(world: Node3D,outline: PackedVector2Array,heights: PackedF
  edge.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
  world.ground_root.add_child(edge)
 
-static func _lake(world: Node3D) -> void:
+static func _lake_bank(theta: float,offset: float) -> Vector2:
+ return LAKE_CENTRE+Vector2.from_angle(theta)*(lake_radius(theta)+offset)
+
+static func _lake(world: Node3D,land: PackedVector3Array) -> void:
  var st:=SurfaceTool.new()
  st.begin(Mesh.PRIMITIVE_TRIANGLES)
  var steps:=160
@@ -275,12 +278,14 @@ static func _lake(world: Node3D) -> void:
  node.material_override=world.lake_water_material
  node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
  world.add_child(node)
- _lake_shore(world)
+ var margin:=preload("res://scripts/lake_margins.gd").new(_lake_bank,LAKE_Y,CENTRE,rim(),land)
+ _lake_shore(world,margin)
+ margin.mount(node)
  _natural_bend(world)
  _mill_terrace(world)
 
 # A pebbly, planted shoreline sells the water edge better than a bare cut.
-static func _lake_shore(world: Node3D) -> void:
+static func _lake_shore(world: Node3D,margin: RefCounted) -> void:
  var rng := RandomNumberGenerator.new()
  rng.seed = 771203
  for i in 44:
@@ -299,6 +304,7 @@ static func _lake_shore(world: Node3D) -> void:
     world.ground_position(p) - Vector3(0, .05, 0), rng.randf_range(.30, .68), rng.randf() * TAU)
    rock.scale.y *= .72
    rock.name = "LakeStone%d" % i
+   if p.distance_to(shore_point())>8. and p.distance_to(OUTLET)>6.:margin.socket(theta,rock)
 
 # Bend the GLB at its root as a single silhouette. The trunk and the two leaf
 # meshes must agree; the gameplay parent retains its exact position and radius.

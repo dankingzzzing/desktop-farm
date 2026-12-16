@@ -145,7 +145,7 @@ func eye_height(images: bool) -> void:
   game._camera_yaw=[0.,-7.,12.][i]
   player.first_person.pitch=[-20.,-17.,-19.][i]
   game._update_camera()
-  check(camera.global_position.distance_to(player.position+Vector3.UP*.70)<.001 and camera.fov==63.,"eye-level view: "+SITES[i])
+  check(camera.global_position.distance_to(player.position+Vector3.UP*player.first_person.EYE_HEIGHT)<.001 and camera.fov==player.first_person.FOV,"eye-level view: "+SITES[i])
   if images:
    game.hud.root.hide()
    for k in 5:await process_frame

@@ -114,7 +114,7 @@ func _shift_blocks(blocks: Array,start: int,shift: Vector3) -> void:
 func setup() -> void:
  for id in Rules.ORDER:
   var sign:=_at(MARKS[id],id.capitalize()+"Plans")
-  _work_table(sign)
+  _work_table(sign,id)
   world.buildings.track(building_id(id),sign)
   sites[id]={"marker":sign,"variants":Node3D.new(),"blockers":[],"stamp":""}
   add_child(sites[id]["variants"])
@@ -309,20 +309,59 @@ func _at(p: Vector2,label: String,parent: Node3D=null) -> Node3D:
  anchor.position=world.ground_position(p)
  return anchor
 
-func _work_table(parent: Node3D) -> void:
+# Each builder carries a different elevation on the same portable trestle.
+# Stroke pairs are centimetres on the worktop; no atlas or floating signs.
+const DRAWINGS:={
+ "house":[[-11,0,-1,-7,10,0],[-9,-1,-9,6,8,6,8,-1],[-5,6,-5,0,-1,0,-1,6],[2,1,5,1,5,4,2,4,2,1],[4,-4,4,-7,6,-7,6,-3]],
+ "kitchen":[[-11,6,-11,-1,-5,-4,4,-4,10,-1,10,6,-11,6],[-3,6,-3,2,-1,0,1,0,3,2,3,6],[-6,-4,-6,-8,-3,-8,-3,-4],[-10,-1,9,-1],[5,2,8,2]],
+ "coop":[[-10,-2,-3,-7,5,-2],[-8,-3,-8,3,3,3,3,-3],[-7,3,-7,7],[2,3,2,7],[-3,3,-3,-1,1,-1,1,3],[1,3,10,7],[0,3,9,7],[4,4,3,5],[7,5,6,6]],
+ "fields":[[-11,6,-8,-6,10,-6,8,6,-11,6],[-5,-6,-8,6],[0,-6,-2,6],[5,-6,3,6],[-8,-3,9,-3],[-10,3,8,3],[-8,0,9,0]],
+ "warehouse":[[-11,-1,-6,-5,6,-5,11,-1,-11,-1],[-9,-1,-9,6,9,6,9,-1],[-6,6,-6,1,6,1,6,6],[-6,1,0,6,6,1],[0,1,0,6]],
+ "barns":[[-11,6,-11,0,-7,-5,0,-7,7,-5,11,0,11,6,-11,6],[-5,6,-5,2,-3,0,3,0,5,2,5,6],[-2,-2,-2,-4,2,-4,2,-2,-2,-2]],
+ "mill":[[-6,7,-3,-2,0,-5,4,-2,6,7,-6,7],[-8,-7,8,5],[-8,5,8,-7],[-8,-7,-10,-5,-6,-2,-4,-4],[8,-7,10,-5,6,-2,4,-4],[-8,5,-10,3,-6,0,-4,2],[8,5,10,3,6,0,4,2]]
+}
+
+func _blueprint(c: Craft,id: String) -> void:
+ var tilt:=Basis(Vector3.UP,.125*sin(Rules.ORDER.find(id)*1.8+.6))
+ var pose:=Transform3D(tilt,Vector3(-.044,.492,0))
+ var sheet:=BoxMesh.new()
+ sheet.size=Vector3(.285,.005,.234)
+ c.add(sheet,pose,"Paper",Color("386782"))
+ c.rod(pose*Vector3(-.141,.014,-.121),pose*Vector3(-.141,.014,.121),.017,"Curl",Color("648b9e"),.017,7)
+ var lines:=SurfaceTool.new()
+ lines.begin(Mesh.PRIMITIVE_TRIANGLES)
+ lines.set_normal(Vector3.UP)
+ for path in DRAWINGS[id]:
+  var a:=Vector3(path[0]*.01,.0045,path[1]*.01)
+  for j in range(2,path.size(),2):
+   var b:=Vector3(path[j]*.01,.0045,path[j+1]*.01)
+   var normal:=Vector3.UP.cross(b-a).normalized()*.0036
+   for point in [a-normal,a+normal,b+normal,a-normal,b+normal,b-normal]:lines.add_vertex(point)
+   a=b
+ lines.index()
+ c.add(lines.commit(),pose,"Chalk",Color("ffebc8"))
+
+func _work_table(parent: Node3D,id: String) -> void:
  var c:=Craft.new()
  for x in [-.211,.211]:
   for z in [-.137,.137]:
    c.box(Vector3(x,.235,z),Vector3(.055,.47,.058),"PlanBenchFrame",WOOD)
+   c.box(Vector3(x,.046,z),Vector3(.060,.068,.062),"Foot",Color("76513c"))
   c.box(Vector3(x,.203,0),Vector3(.052,.053,.324),"PlanBenchFrame",WOOD)
  for z in [-.135,0.,.135]:
-  c.box(Vector3(0,.463,z),Vector3(.567,.053,.127),"PlanBenchLid",PALE)
+  var tint:=PALE.lightened(z*.7)
+  c.box(Vector3(0,.463,z),Vector3(.567,.053,.127),tint.to_html(),tint)
  c.box(Vector3(0,.278,.137),Vector3(.448,.066,.041),"PlanBenchFrame",WOOD)
- # A folded plan and a bronze ruler, not a label or a banner.
- c.box(Vector3(-.048,.496,0),Vector3(.255,.011,.226),"FoldedPlans",BLUE.lightened(.18))
- c.rod(Vector3(-.177,.506,-.107),Vector3(-.177,.506,.109),.017,"FoldedPlans",BLUE.lightened(.18),.017,7)
- c.box(Vector3(.168,.499,-.011),Vector3(.026,.015,.252),"DraftingRule",Color("b99660"))
- c.mount(parent)
+ c.rod(Vector3(-.197,.282,.135),Vector3(.12,.446,.135),.023,"PlanBenchFrame",WOOD,-1.,4)
+ _blueprint(c,id)
+ # A small brass square with a contrasting stock and a carpenter's pencil.
+ c.box(Vector3(.179,.496,-.015),Vector3(.026,.013,.246),"Rule",Color("b99660"))
+ c.box(Vector3(.202,.498,.109),Vector3(.104,.017,.024),"Stock",Color("88583d"))
+ for i in 6:
+  c.box(Vector3(.172,.503,-.119+i*.035),Vector3(.012,.002,.004),"Mark",Color("734432"))
+ c.rod(Vector3(-.038,.498,.16),Vector3(.106,.498,.144),.009,"Pencil",Color("b3482d"),-1.,6)
+ c.rod(Vector3(-.061,.498,.163),Vector3(-.037,.498,.16),.002,"Wood",Color("ecce9c"),.009,6)
+ Trim._mount(parent,c,"PlanBenchLid")
  var letters:=Label3D.new()
  letters.name="Label"
  letters.font=FONT
@@ -350,7 +389,7 @@ func _stakes(parent: Node3D,at: Vector2,size: Vector2,prepared: bool=false) -> v
   # Furrows are only a visual marker. The real plot still opens at the roof milestone.
   for row in [-1,0,1]:
    c.box(Vector3(row*size.x*.25,.012,0),Vector3(size.x*.19,.074,size.y*.75),"PreparedRows",Color("956245"))
- c.mount(anchor)
+ Trim._mount(anchor,c,"SurveyStake")
 
 func _camp(parent: Node3D,blocks: Array,at: Vector2) -> void:
  var tent:=_at(at,"CanvasCamp",parent)
@@ -371,8 +410,7 @@ func _camp(parent: Node3D,blocks: Array,at: Vector2) -> void:
  c.rod(Vector3(-.70,.194,.58),Vector3(-.14,.194,.58),.09,"WovenBedroll",SAGE)
  for x in [-.596,-.244]:
   c.rod(Vector3(x-.027,.194,.58),Vector3(x+.027,.194,.58),.096,"GuyRope",Color("dfcfaa"))
- c.mount(tent)
- Trim.camp(tent)
+ Trim.camp(tent,c)
  _surface_block(blocks,at,Vector2(1.10,.83),1.15)
 
 func _stockyard(parent: Node3D,blocks: Array,at: Vector2) -> void:
@@ -387,7 +425,7 @@ func _stockyard(parent: Node3D,blocks: Array,at: Vector2) -> void:
    c.box(spot+Vector3(x,.189,0),Vector3(.073,.028,.68),"CrateBraces",PALE)
   var slant: float=.13 if i%2 else -.13
   c.rod(spot+Vector3(-.20,-slant,.344),spot+Vector3(.20,slant,.344),.029,"CrateBraces",PALE,-1.,4)
- c.mount(yard)
+ Trim._mount(yard,c,"ShippingSlab")
  _surface_block(blocks,at-Vector2(0,.13),Vector2(.60,.36),.87)
 
 # Lay full courses with a constant reveal, even on the narrow mill extension.
