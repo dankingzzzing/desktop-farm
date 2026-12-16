@@ -37,6 +37,19 @@ var book_key := "cow"
 var _sketches:=preload("res://scripts/field_sketchbook.gd").new()
 var _sketch_tab: Button
 var _book_hint: Label
+var _book_pages: HBoxContainer
+var _book_tabs: Dictionary={}
+var _book_filters: Array[Button]=[]
+var _book_filter:=0
+var _book_cards: Dictionary={}
+var _book_snapshot: Dictionary={}
+var _book_empty: VBoxContainer
+var _book_missing: Label
+var _book_summary: Label
+var _book_frame: PanelContainer
+var _book_select: Button
+const BOOK_MUTED:=Color("566b55")
+const BOOK_OCHRE:=Color("8b552b")
 
 func build(owner_hud: CanvasLayer) -> void:
  hud=owner_hud;crop_keys=Farm.CROP_DATA.keys()
@@ -86,23 +99,61 @@ func build(owner_hud: CanvasLayer) -> void:
  book_panel=hud.panel(hud.root,Vector2(1060,680));book_panel.name="FieldGuide"
  book_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
  book_panel.offset_left=-530;book_panel.offset_right=530;book_panel.offset_top=-340;book_panel.offset_bottom=340
- var book:=VBoxContainer.new();book.add_theme_constant_override("separation",16);book_panel.add_child(book)
+ book_panel.grow_horizontal=Control.GROW_DIRECTION_BOTH
+ book_panel.grow_vertical=Control.GROW_DIRECTION_BOTH
+ var book:=VBoxContainer.new();book.add_theme_constant_override("separation",12);book_panel.add_child(book)
  var title:=HBoxContainer.new();book.add_child(title)
  var label: Label=hud.text(title,"牧场图鉴",28);label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
- hud.button(title,"",hud.close_modals,"close",Vector2(36,36))
- var tabs:=HBoxContainer.new();tabs.add_theme_constant_override("separation",12);book.add_child(tabs)
- hud.button(tabs,"动物 · %d 种"%Farm.CATALOG.size(),func():book_tab="animals";book_key="cow";_book_refresh(),"paw",Vector2(230,43))
- hud.button(tabs,"异色手帐",func():hud.actions.open_guide(),"heart",Vector2(230,43))
- hud.button(tabs,"作物 · %d种"%Farm.CROP_DATA.size(),func():book_tab="crops";book_key=Farm.selected_crop;_book_refresh(),"seed",Vector2(230,43))
- _sketch_tab=hud.button(tabs,"溪谷写生",func():book_tab="sketches";_book_refresh(),"leaf",Vector2(230,43))
+ _book_summary=hud.text(title,"",17,BOOK_MUTED)
+ title.add_theme_constant_override("separation",20)
+ _guide_button(title,"",hud.close_modals,"close",38).tooltip_text="关闭图鉴 · Esc"
+ var tabs:=HBoxContainer.new();tabs.add_theme_constant_override("separation",10);book.add_child(tabs)
+ _book_tabs.animals=_guide_button(tabs,"动物 · %d 种"%Farm.CATALOG.size(),_book_switch.bind("animals"),"paw")
+ _guide_button(tabs,"异色手帐",func():hud.actions.open_guide(),"heart")
+ _book_tabs.crops=_guide_button(tabs,"作物 · %d 种"%Farm.CROP_DATA.size(),_book_switch.bind("crops"),"seed")
+ _sketch_tab=_guide_button(tabs,"溪谷写生",_book_switch.bind("sketches"),"leaf")
  _sketch_tab.name="ValleySketchTab"
- _sketch_tab.toggle_mode=true
- var content:=HBoxContainer.new();content.add_theme_constant_override("separation",20);content.size_flags_vertical=Control.SIZE_EXPAND_FILL;book.add_child(content)
- book_grid=GridContainer.new();book_grid.columns=4;book_grid.custom_minimum_size=Vector2(640,450);book_grid.add_theme_constant_override("h_separation",9);book_grid.add_theme_constant_override("v_separation",9);content.add_child(book_grid)
- book_detail=VBoxContainer.new();book_detail.custom_minimum_size=Vector2(300,450);book_detail.add_theme_constant_override("separation",13);content.add_child(book_detail)
+ _book_tabs.sketches=_sketch_tab
+ for tab in _book_tabs.values():tab.toggle_mode=true
+ _book_pages=HBoxContainer.new()
+ _book_pages.add_theme_constant_override("separation",18)
+ _book_pages.size_flags_vertical=Control.SIZE_EXPAND_FILL
+ book.add_child(_book_pages)
+ var index:=VBoxContainer.new()
+ index.custom_minimum_size.x=612
+ index.add_theme_constant_override("separation",10)
+ _book_pages.add_child(index)
+ var filters:=HBoxContainer.new()
+ filters.add_theme_constant_override("separation",8)
+ index.add_child(filters)
+ for i in 3:
+  var chip:=_guide_button(filters,"",_book_filter_changed.bind(i),"",38)
+  chip.toggle_mode=true
+  _book_filters.append(chip)
+ book_grid=GridContainer.new()
+ book_grid.columns=4
+ book_grid.add_theme_constant_override("h_separation",8)
+ book_grid.add_theme_constant_override("v_separation",8)
+ index.add_child(book_grid)
+ _book_empty=VBoxContainer.new()
+ _book_empty.alignment=BoxContainer.ALIGNMENT_CENTER
+ _book_empty.size_flags_vertical=Control.SIZE_EXPAND_FILL
+ _book_empty.add_theme_constant_override("separation",16)
+ _book_empty.visible=false
+ index.add_child(_book_empty)
+ hud.icon(_book_empty,"leaf",70)
+ _book_missing=hud.text(_book_empty,"",19,BOOK_MUTED)
+ _book_missing.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+ _guide_button(_book_empty,"查看全部",_book_filter_changed.bind(0)).size_flags_horizontal=Control.SIZE_SHRINK_CENTER
+ _book_frame=hud.panel(_book_pages)
+ _book_frame.add_theme_stylebox_override("panel",hud.style(Color("fffbed"),15,Color("daceb0")))
+ _book_frame.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ book_detail=VBoxContainer.new()
+ book_detail.add_theme_constant_override("separation",9)
+ _book_frame.add_child(book_detail)
  book.add_child(_sketches)
  _sketches.build(hud)
- _book_hint=hud.text(book,"",15,hud.MUTED)
+ _book_hint=hud.text(book,"",16,BOOK_MUTED)
  book_panel.hide();Farm.changed.connect(refresh)
 
 func _build_field_panel() -> void:
@@ -289,8 +340,8 @@ func open_plot(i: int) -> void:
 func open_book(tab: String = "animals") -> void:
  hud.root.show()
  hud.toast.hide()
- hud.close_modals();book_tab=tab;book_key="cow" if tab=="animals" else Farm.selected_crop
- book_panel.show();hud._modal_backdrop.show();_book_refresh()
+ hud.close_modals()
+ book_panel.show();hud._modal_backdrop.show();_book_switch(tab)
 
 func close() -> void:
  plot_panel.hide();book_panel.hide();field_panel.hide()
@@ -303,6 +354,7 @@ func act(action: String) -> void:
  refresh()
 
 func refresh() -> void:
+ _refresh_guide()
  _refresh_field_panel()
  if not plot_panel.visible or plot_index<0 or plot_index>=Farm.plots.size():return
  var p: Dictionary=Farm.plots[plot_index];var crop: String=p["crop"]
@@ -351,10 +403,7 @@ func _clear(parent: Node) -> void:
  for child in parent.get_children():parent.remove_child(child);child.queue_free()
 
 func _picture(parent: Node,key: String,size: int) -> void:
- var path: String="res://assets/ui/animals/%s.png"%Farm.animal_model(key)
- var image:=TextureRect.new();image.expand_mode=TextureRect.EXPAND_IGNORE_SIZE;image.texture=hud.Cartoon.texture(key) if book_tab=="crops" else load(path) if ResourceLoader.exists(path) else hud.Cartoon.texture("animal_"+key)
- image.expand_mode=TextureRect.EXPAND_IGNORE_SIZE;image.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
- image.custom_minimum_size=Vector2(size,size);parent.add_child(image)
+ hud.Cartoon.picture(parent,key if book_tab=="crops" else "animal_"+key,Vector2(size,size))
 
 func _unhandled_key_input(event: InputEvent) -> void:
  if not event is InputEventKey or event.keycode!=KEY_N or event.echo or not event.pressed:return
@@ -363,48 +412,206 @@ func _unhandled_key_input(event: InputEvent) -> void:
  if focus is LineEdit or focus is TextEdit:return
  if _sketches.try_sketch(hud.get_parent()):get_viewport().set_input_as_handled()
 
-func _book_refresh() -> void:
- var drawing:=book_tab=="sketches"
- _sketch_tab.set_pressed_no_signal(drawing)
- book_grid.get_parent().visible=not drawing
- _sketches.visible=drawing
- if drawing:
+func _guide_button(parent: Node,label: String,action: Callable,icon: String="",height: int=44) -> Button:
+ var b: Button=hud.button(parent,label,action,icon,Vector2(height,height))
+ b.focus_mode=Control.FOCUS_ALL
+ b.add_theme_color_override("font_focus_color",hud.INK)
+ b.add_theme_font_size_override("font_size",17)
+ if icon!="close":b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ if icon!="" and icon!="close":
+  b.icon=null
+  b.accessibility_name=label
+  b.text=""
+  var caption:=HBoxContainer.new()
+  b.add_child(caption)
+  caption.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+  caption.mouse_filter=Control.MOUSE_FILTER_IGNORE
+  caption.alignment=BoxContainer.ALIGNMENT_CENTER
+  caption.add_theme_constant_override("separation",8)
+  hud.icon(caption,icon,22)
+  hud.text(caption,label,18)
+ var selected: StyleBoxFlat=hud.style(Color("e0edd6"),11,Color("608357"))
+ selected.shadow_size=0
+ selected.set_border_width_all(2)
+ selected.set_content_margin_all(5)
+ for state in ["normal","hover"]:
+  var frame: StyleBoxFlat=b.get_theme_stylebox(state).duplicate()
+  frame.set_content_margin_all(5)
+  b.add_theme_stylebox_override(state,frame)
+ b.add_theme_stylebox_override("pressed",selected)
+ b.add_theme_stylebox_override("hover_pressed",selected)
+ b.add_theme_color_override("font_hover_pressed_color",hud.INK)
+ var ring: StyleBoxFlat=selected.duplicate()
+ ring.draw_center=false
+ ring.border_color=BOOK_OCHRE
+ ring.set_expand_margin_all(3)
+ b.add_theme_stylebox_override("focus",ring)
+ return b
+
+func _book_switch(tab: String) -> void:
+ book_tab=tab
+ book_key="cow" if tab=="animals" else Farm.selected_crop
+ _book_filter=0
+ for key in _book_tabs:_book_tabs[key].set_pressed_no_signal(key==tab)
+ _book_pages.visible=tab!="sketches"
+ _sketches.visible=tab=="sketches"
+ _book_summary.visible=tab!="sketches"
+ _book_tabs[tab].grab_focus()
+ if tab=="sketches":
   _book_hint.text="步行近看按 N 写生 · 同一题材只留第一幅     /     %s     /     Esc 返回"%_sketches.Sights.clue()
   _sketches.open_pages()
-  return
- _book_hint.text="观察陪伴的动物、种过的作物与累计收获。步行近看野生动物、花间蝶或雨中泊舟，按 N 留下溪谷写生。"
- _clear(book_grid);_clear(book_detail)
- var data: Dictionary=Farm.CATALOG if book_tab=="animals" else Farm.CROP_DATA
- for key in data:
-  var card: PanelContainer=hud.panel(book_grid,Vector2(150,140))
-  card.add_theme_stylebox_override("panel",hud.style(Color("e8efda") if key==book_key else Color("f5eedc"),12))
-  var body:=VBoxContainer.new();body.add_theme_constant_override("separation",2);card.add_child(body)
-  _picture(body,key,64)
-  var discovered: bool=Farm.discovered_animals.get(key,false) if book_tab=="animals" else Farm.discovered_crops.get(key,false)
-  hud.button(body,data[key]["name"]+(" · 已记录" if discovered else ""),func():book_key=key;_book_refresh(),"",Vector2(112,34))
- _picture(book_detail,book_key,180)
- var item: Dictionary=data[book_key]
- hud.text(book_detail,item["name"],25)
- if book_tab=="animals":
-  var count:=0
-  for a in Farm.animals:
-   if a["type"]==book_key:count+=1
-  hud.text(book_detail,"正在陪伴：%d 位"%count,17)
-  hud.text(book_detail,"野生动物 · 请保持自然栖息地" if book_key=="goata" else ("长大后才会产蛋" if book_key=="chick" else "产出："+Farm.PRODUCTS[item["product"]]["name"]),17)
-  var zones:= {"cow":"牛棚","sheep":"羊舍","milk_goat":"与绵羊共住羊舍","pig":"猪舍","chicken":"鸡舍","chick":"鸡舍","rabbit":"兔子繁育小院","duck":"池塘岸边鸭窝","cat":"猫舍","dog":"狗舍","alpaca":"双羊驼小木屋","goata":"野生溪谷与岩坡"}
-  hud.text(book_detail,"住处："+zones[book_key],16)
-  var note: Label=hud.text(book_detail,"饿了会去吃东西，口渴会喝水；雨天回自己的小屋休息。鸭子会上岸进窝，雨停后再回池塘游泳。",16,hud.MUTED)
-  note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;note.custom_minimum_size=Vector2(285,90)
-  if book_key in ["chick","duck"]:note.text="黄鸭是宝宝鸭，会和小鸡一样跟着家长活动，累计在线约 2 小时长大。鸡鸭小屋各有 8 个床位。窝里的蛋可点击收取，每只成年鸡鸭每天最多一枚；留蛋游玩约 8 分钟尝试孵化，满员时保留蛋。"
-  elif book_key=="goata":note.text="山羊是野生动物，不占家养名额，也不能购买或采奶。它们在溪谷岩坡觅食、喝水，并按各自节律休息。"
-  elif book_key=="milk_goat":note.text="扩建田开放后可在小商店领养。保持食水充足，每天最多产奶 %d 次。"%Farm.DAILY_QUOTA.milk_goat
  else:
-  var note: Label=hud.text(book_detail,item["tip"],16,hud.MUTED);note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;note.custom_minimum_size=Vector2(285,92)
-  var cfg: Dictionary=Farm.cultivation.PROFILES[book_key];var span: Vector2i=cfg["range"]
-  hud.text(book_detail,"基础 %d 秒 · 产量 %d–%d 份"%[item["grow_seconds"],span.x,span.y],16)
-  hud.text(book_detail,"湿润生长 +%d%% · 单次供水约 %d 秒"%[int(cfg["bonus"]*100),cfg["water"]],15)
-  var unlock: String="开垦扩建田后解锁" if item.has("element") else "Lv.%d 解锁"%int(item.get("level",1))
-  hud.text(book_detail,"%s · 基础 %d 颗种子"%[unlock,int(item.get("seed_cost",1))],15)
-  hud.text(book_detail,"今日售价 %d 金币 / 份 · 每天浮动"%Farm.unit_price(book_key),16)
-  hud.text(book_detail,"累计收获 %d 份"%int(Farm.harvest_records.get(book_key,0)),16)
-  hud.button(book_detail,"选为下次播种的种子",func():Farm.selected_crop=book_key;hud.show_toast("下次播种："+item["name"]),"seed",Vector2(285,42))
+  _book_hint.text="方向键移动 · 回车选中 · Esc 返回          散步时近看野生动物、花间蝶或雨中泊舟，按 N 写生。"
+  _book_snapshot={}
+  _refresh_guide()
+ hud.call_deferred("_fit_layout")
+
+# Farm.changed also fires for the clock and other unrelated changes. Keep the
+# focused controls intact until something visible on this spread really changes.
+func _refresh_guide() -> void:
+ if not book_panel.visible or book_tab=="sketches":return
+ var crops:=book_tab=="crops"
+ var data: Dictionary=Farm.CROP_DATA if crops else Farm.CATALOG
+ var records: Dictionary=Farm.discovered_crops if crops else Farm.discovered_animals
+ var counts: Dictionary={}
+ if not crops:
+  for a in Farm.animals:counts[a.type]=int(counts.get(a.type,0))+1
+ var state: Dictionary={}
+ for key in data:
+  var seen:=bool(records.get(key,false))
+  var info:={"new":not seen,"ready":false,"caption":"已记录" if seen else "未记录"}
+  if crops:
+   info.lock=Farm.crop_lock_reason(key)
+   info.cost=Farm.cultivation.seed_cost(key)
+   info.ready=info.lock.is_empty() and Farm.seeds>=info.cost
+   if not info.lock.is_empty():info.caption="待解锁"
+   elif not info.ready:info.caption="还差 %d 颗"%[info.cost-Farm.seeds]
+   elif key==Farm.selected_crop:info.caption="下次播种"
+  elif key=="goata":
+   info.caption="野生"
+   info.new=false
+  else:
+   info.count=counts.get(key,0)
+   info.ready=info.count>0
+   if info.ready:info.caption="陪伴中 · %d 位"%info.count
+  state[key]=info
+ var snapshot:={"cards":state}
+ if crops:snapshot.crop=[Farm.day,Farm.seeds,Farm.planting_mode,Farm.selected_crop,Farm.harvest_records.duplicate()]
+ else:snapshot.homes=[Farm.construction.level("barns"),Farm.construction.level("coop")]
+ if snapshot==_book_snapshot:return
+ _book_snapshot=snapshot
+ _book_summary.text="种子 %d 颗   /   下次播种 · %s"%[Farm.seeds,Farm.CROP_DATA[Farm.selected_crop].name] if crops else "正在陪伴 · %d 位伙伴"%Farm.animals.size()
+ if _book_cards.keys()!=data.keys():
+  _clear(book_grid)
+  _book_cards.clear()
+  for key in data:
+   var card:=_guide_button(book_grid,"",_book_pick.bind(key),"",104 if crops else 138)
+   card.custom_minimum_size.x=147
+   card.toggle_mode=true
+   var face:=VBoxContainer.new()
+   card.add_child(face)
+   face.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+   face.mouse_filter=Control.MOUSE_FILTER_IGNORE
+   face.alignment=BoxContainer.ALIGNMENT_CENTER
+   face.add_theme_constant_override("separation",0)
+   _picture(face,key,51 if crops else 79)
+   var title: Label=hud.text(face,data[key].name,18)
+   title.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+   var status: Label=hud.text(face,"",16)
+   status.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+   _book_cards[key]={"button":card,"status":status}
+ for key in state:
+  var row: Dictionary=_book_cards[key]
+  row.status.text=state[key].caption
+  row.status.add_theme_color_override("font_color",BOOK_OCHRE if crops and not state[key].ready else BOOK_MUTED)
+  row.button.accessibility_name=data[key].name+" · "+state[key].caption
+ var available:=0
+ var missing:=0
+ for info in state.values():
+  if info.ready:available+=1
+  if info.new:missing+=1
+ _book_filters[0].text="全部 · %d"%data.size()
+ _book_filters[1].text=("种子就绪 · %d" if crops else "陪伴中 · %d")%available
+ _book_filters[2].text="未记录 · %d"%missing
+ _book_filter_changed(_book_filter)
+
+func _book_filter_changed(index: int) -> void:
+ _book_filter=index
+ for i in _book_filters.size():_book_filters[i].set_pressed_no_signal(i==index)
+ var first: String=""
+ for key in _book_cards:
+  var info: Dictionary=_book_snapshot.cards[key]
+  var shown: bool=index==0 or (info.ready if index==1 else info.new)
+  _book_cards[key].button.visible=shown
+  if shown and first.is_empty():first=key
+ _book_empty.visible=first.is_empty()
+ _book_frame.visible=not first.is_empty()
+ book_grid.visible=not first.is_empty()
+ if first.is_empty():
+  _book_missing.text="这一册都记录好了。" if index==2 else ("还没有备好种子，到小商店补给吧。" if book_tab=="crops" else "暂时没有伙伴入住。")
+  _book_filters[index].grab_focus()
+  return
+ if not _book_cards.has(book_key) or not _book_cards[book_key].button.visible:book_key=first
+ _book_pick(book_key)
+ if not get_viewport().gui_get_focus_owner():_book_filters[index].grab_focus()
+
+func _book_pick(key: String) -> void:
+ book_key=key
+ for id in _book_cards:_book_cards[id].button.set_pressed_no_signal(id==key)
+ var selecting:=is_instance_valid(_book_select) and _book_select.has_focus()
+ _clear(book_detail)
+ var crops:=book_tab=="crops"
+ var item: Dictionary=Farm.CROP_DATA[key] if crops else Farm.CATALOG[key]
+ var info: Dictionary=_book_snapshot.cards[key]
+ var hero:=VBoxContainer.new()
+ hero.alignment=BoxContainer.ALIGNMENT_CENTER
+ hero.size_flags_vertical=Control.SIZE_EXPAND_FILL
+ book_detail.add_child(hero)
+ _picture(hero,key,108 if crops else 154)
+ var title: Label=hud.text(hero,item.name,25)
+ title.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+ if crops:
+  _crop_page(item,info)
+  if selecting:_book_select.grab_focus()
+ else:_animal_page(item,info)
+
+func _guide_note(value: String,tint: Color=BOOK_MUTED) -> void:
+ var note: Label=hud.text(book_detail,value,17,tint)
+ note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+
+func _animal_page(item: Dictionary,info: Dictionary) -> void:
+ if book_key=="goata":
+  hud.text(book_detail,"野生 · 溪谷岩坡",18)
+  _guide_note("山羊沿着岩坡觅食，渴了会走到溪边。它们不占家养名额，也不能领养或采奶。想留个纪念，步行靠近按 N 写生。")
+  return
+ var zone: String=Layout.ZONES[Layout.zone_for(book_key)].name
+ var capacity: int=Farm.habitat_capacity(book_key)
+ var home: String="%s · 已住 %d / %d 位"%[zone,Farm.habitat_count(book_key),capacity] if capacity else "%s · 先建好%s"%[zone,Farm.construction.site_name(Farm.construction.habitat_site(book_key))]
+ hud.text(book_detail,"陪伴中 %d 位   /   %s"%[info.count,"长大后产蛋" if book_key=="chick" else "产出 · "+Farm.PRODUCTS[item.product].name],18)
+ hud.text(book_detail,home,17)
+ if book_key in ["chicken","chick","duck"]:
+  _guide_note("幼崽跟着家长活动，在线约 %d 小时长大。窝里的蛋可以收取，也可留约 %d 分钟尝试孵化。满员时蛋会留在窝里。"%[Farm.BABY_GROW_SECONDS/3600.,Farm.EGG_HATCH_SECONDS/60.])
+ elif book_key=="milk_goat":_guide_note("开垦扩建田后可在小商店领养，和绵羊共住。食水充足时，每天最多产奶 %d 次。"%Farm.DAILY_QUOTA.milk_goat)
+ elif book_key in ["cat","dog"]:_guide_note("白天会出门探索，一天带回一份小收获。雨天可以到小屋附近找它。")
+ else:_guide_note("饿了会自己走向食槽，渴了就去喝水。下雨时，记得去小屋看看它。")
+
+func _crop_page(item: Dictionary,info: Dictionary) -> void:
+ var cfg: Dictionary=Farm.cultivation.PROFILES[book_key]
+ var span: Vector2i=cfg.range
+ var mode: int=Farm.cultivation.seed_mode(book_key,Farm.planting_mode)
+ _guide_note(item.tip)
+ hud.text(book_detail,"基础 %d 秒   /   产量 %d–%d 份"%[item.grow_seconds,span.x,span.y],17)
+ hud.text(book_detail,"湿润生长 +%d%%   /   供水约 %d 秒"%[roundi(cfg.bonus*100),cfg.water],17)
+ hud.text(book_detail,"今日 %d 金币 / 份   /   累计收获 %d 份"%[Farm.unit_price(book_key),int(Farm.harvest_records.get(book_key,0))],17)
+ var budget: String="%s · 每畦 %d 颗"%[Farm.cultivation.MODES[mode].name,info.cost]
+ if not info.lock.is_empty():budget+="   /   待解锁"
+ elif not info.ready:budget+="   /   还差 %d 颗"%(info.cost-Farm.seeds)
+ else:budget+="   /   种子够用"
+ hud.text(book_detail,budget,17,hud.INK if info.ready else BOOK_OCHRE)
+ if not info.lock.is_empty():_guide_note(info.lock,BOOK_OCHRE)
+ _book_select=_guide_button(book_detail,"已设为下次播种" if Farm.selected_crop==book_key else ("预选 · 解锁后播种" if not info.lock.is_empty() else "设为下次播种"),_plan_crop,"seed")
+ _book_select.name="PlanNextCrop"
+
+func _plan_crop() -> void:
+ Farm.selected_crop=book_key
+ _refresh_guide()

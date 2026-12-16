@@ -1,4 +1,5 @@
 extends CanvasLayer
+signal completed
 
 var active=true
 var game: Node3D
@@ -87,3 +88,4 @@ func finish():
  if _tween:_tween.kill()
  score.stop();game.world.visible=_saved_world;game.residents.visible=_saved_animals;game.hud.root.modulate.a=1.;Farm.paused=_saved_pause
  game._update_camera();game._audio();game.hud.refresh();screen.queue_free();set_process(false)
+ completed.emit()

@@ -147,6 +147,11 @@ func _ready() -> void:
   play_prologue()
  Farm.skip_next_intro=false
  await get_tree().process_frame
+ if intro and intro.active:
+  intro.completed.connect(_show_farm_arrival.bind(creator_reload),CONNECT_ONE_SHOT)
+ else:_show_farm_arrival(creator_reload)
+
+func _show_farm_arrival(creator_reload: bool) -> void:
  if creator_reload:hud.show_toast("创建者数据已保存并加载。")
  elif Farm.offline_report != "":hud.show_toast(Farm.offline_report)
  elif not Farm.construction.built("house"):hud.show_toast("从三畦小田开荒。按 B 建房，按 G 布置庭院。")

@@ -65,7 +65,7 @@ func clear_farm_gesture() -> void:
  gestures.clear()
 
 func farm_gesture(verb: String,point: Vector3,actor: Node3D=null) -> void:
- gestures.play(verb,global_position,point,actor)
+ gestures.play(verb,self,point,actor)
 
 func _exit_tree() -> void:
  gestures.dispose()
@@ -483,6 +483,7 @@ func animate(delta: float,motion: Vector3,carrying: bool,gesture: String,action:
   if knife_drawn and not carrying and not fishing and not seated and index==1:
    arms[index].rotation=Vector3(-.96-.43*pose,0.,-.25)
    elbows[index].rotation.x=-1.32
+ gestures.paint_water(self)
  if gesture=="rowboat" and oar_grips.size()==2:
   for i in 2:_grip(i,oar_grips[i].global_position)
  rod.visible=fishing

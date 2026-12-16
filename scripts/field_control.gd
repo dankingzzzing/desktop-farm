@@ -39,6 +39,7 @@ var held_origin:=Vector3.ZERO
 var arcs: Array[Dictionary]=[]
 var gesture: String=""
 var action_left:=0.
+var hand_water_plot:=-1
 var last_action: String=""
 var _turn_view: Dictionary={}
 var prompt: PanelContainer
@@ -405,6 +406,18 @@ func step(axis: Vector2,delta: float,sprint: bool=false) -> void:
  if first_person.active:first_person.sync_camera()
  _update_prompt()
 
+# Both viewpoints should offer exactly the action the soil accepts.
+func plot_prompt(index: int,point: Vector3) -> Dictionary:
+ var plot: Dictionary=Farm.plots[index]
+ var kind: String=plot.crop
+ var crop: String=Farm.PRODUCTS[kind if kind!="" else Farm.selected_crop].name
+ var action: String="播种" if kind=="" else ("收割" if plot.progress>=1. else "浇水")
+ var item:={"kind":"plot","id":index,"point":point,"reach":1.70,"label":action+" "+crop}
+ if action=="浇水" and float(plot.get("moisture",0.))>82.:
+  item["enabled"]=false
+  item.label=crop+" · 水分充足"
+ return item
+
 func _nearest_interaction() -> Dictionary:
  if is_instance_valid(held) or _pending.is_valid():return {}
  if first_person.active:return first_person.target.find()
@@ -490,9 +503,8 @@ func _nearest_interaction() -> Dictionary:
   if not can_reach(point,1.70):continue
   var rank:=_rank(point)
   if rank>=score:continue
-  var plot: Dictionary=Farm.plots[index]
-  var label: String="播种" if plot["crop"]=="" else ("收割" if float(plot["progress"])>=1. else "浇水")
-  best={"kind":"plot","id":index,"point":point+Vector3.UP*.22,"label":label};score=rank
+  best=plot_prompt(index,point+Vector3.UP*.22)
+  score=rank
  for animal in game.residents.get_children():
   var point: Vector3=animal.position
   if not can_reach(point,1.64) or animal.field_handled or int(animal.data.get("ready",0))<=0 or Farm.is_baby(animal.data):continue
@@ -546,7 +558,8 @@ func _update_prompt() -> void:
  if world.camera.is_position_behind(point):
   prompt.hide()
   return
- var caption: String=("R   " if _interactable["kind"]=="mount" else "" if _interactable["kind"] in ["boat_hint","knife_hint"] else "E   ")+_interactable["label"]
+ var hint: bool=not _interactable.get("enabled",true) or _interactable["kind"] in ["boat_hint","knife_hint"]
+ var caption: String=("R   " if _interactable["kind"]=="mount" else "" if hint else "E   ")+_interactable["label"]
  if not mount.is_empty() and _interactable["kind"]=="animal":caption+="    R 骑乘"
  if prompt_text.text!=caption:prompt_text.text=caption
  var fit: Vector2=prompt.get_combined_minimum_size()
@@ -554,6 +567,14 @@ func _update_prompt() -> void:
  var local: Vector2=game.hud.root.get_global_transform_with_canvas().affine_inverse()*world.camera.unproject_position(point)
  var horizontal: float=fit.x+31. if _interactable["kind"]=="animal" else fit.x*.5
  prompt.position=(local-Vector2(horizontal,fit.y+27.)).clamp(Vector2(12,112),game.hud.root.size-fit-Vector2(86,142))
+ var receipt: Control=game.hud.toast
+ # The receipt already confirms a successful pour. Don't cover the spray
+ # with the redundant wet-soil hint; a nearby usable action still wins.
+ if hint and _interactable.kind=="plot" and avatar.gestures.kind=="water" and receipt.is_visible_in_tree():
+  prompt.hide()
+  return
+ if receipt.is_visible_in_tree() and prompt.get_rect().intersects(receipt.get_rect()):
+  prompt.position.y=maxf(112.,receipt.position.y-fit.y-9.)
  prompt.show()
 
 func interact(pet_only: bool=false) -> void:
@@ -562,10 +583,10 @@ func interact(pet_only: bool=false) -> void:
   resource_work.hit()
   return
  var item:=_nearest_interaction()
- if item.is_empty():return
+ if item.is_empty() or not item.get("enabled",true):return
  if first_person.active:
   if not first_person.can_walk() or not prompt.is_visible_in_tree():return
-  if not first_person.target.same(item,_interactable) or not item.get("enabled",true):return
+  if not first_person.target.same(item,_interactable):return
   if pet_only and item.kind not in ["animal","pet"]:return
   if pet_only:item.kind="pet"
   if item.kind not in ["gate","plot","animal","pet","nest","care","hive"]:first_person.leave()
@@ -750,7 +771,10 @@ func tend(index: int,action: String) -> bool:
   if not _queue_gather("harvest",func():Farm.tend_plot(index,"harvest")):return false
   avatar.farm_gesture("harvest",world.plot_position(index))
   return true
+ # farm_action is synchronous. Only replace the generic rain for this hand pour.
+ hand_water_plot=index if action=="water" else -1
  var ok: bool=Farm.plant_plot(index) if action=="seed" else Farm.tend_plot(index,action)
+ hand_water_plot=-1
  if ok:
   _face(world.plot_position(index))
   _play("work")

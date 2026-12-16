@@ -77,12 +77,7 @@ func _plots() -> void:
   if at.distance_squared_to(Vector2(soil.x,soil.z))>1.7*1.7:continue
   var plot: Dictionary=Farm.plots[index]
   var kind: String=plot.crop
-  var name: String=Farm.PRODUCTS[kind].name if kind!="" else Farm.PRODUCTS[Farm.selected_crop].name
-  var action: String="播种" if kind=="" else ("收割" if plot.progress>=1. else "浇水")
-  var item:={"kind":"plot","id":index,"point":soil+Vector3.UP*.12,"reach":1.70,"label":action+" "+name}
-  if action=="浇水" and float(plot.get("moisture",0.))>82.:
-   item["enabled"]=false
-   item.label=name+" · 水分充足"
+  var item: Dictionary=field.plot_prompt(index,soil+Vector3.UP*.12)
   var scale:=Layout.plot_scale(index)
   var half:=Vector3(.95*scale.x,.07,.99*scale.y)
   _hit(item,half,Vector3.DOWN*.04)

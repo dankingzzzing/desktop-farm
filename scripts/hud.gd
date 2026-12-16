@@ -64,6 +64,12 @@ var shop_footer: VBoxContainer
 var shop_body: VBoxContainer
 var settings: PanelContainer
 var settings_body: VBoxContainer
+var settings_scroll: ScrollContainer
+var _settings_notice: Label
+var _save_slot: Label
+var _save_status: Label
+var _save_stamp: Label
+var _save_action: Button
 var selected_id: int = -1
 var _shop_tab: int = 0
 var _shop_stamp:=""
@@ -189,6 +195,7 @@ func build() -> void:
   creator_ui.build(self)
  Farm.changed.connect(refresh)
  Farm.message.connect(show_toast)
+ Farm.save_status_changed.connect(_refresh_save_status)
  refresh()
  get_viewport().size_changed.connect(_fit_layout)
  call_deferred("_fit_layout")
@@ -217,6 +224,7 @@ func _fit_layout() -> void:
  root.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
  root.position=margin;root.scale=Vector2.ONE*fit;root.size=available/fit
  if detail:detail.custom_minimum_size.y=0.;detail.size=Vector2(316,minf(590.,root.size.y-260.))
+ if toast and toast.visible:_position_toast()
  _fit_management()
 
 func _fit_management() -> void:
@@ -407,6 +415,7 @@ func toggle_watch() -> void:
  var enable:=not watching()
  dashboard.visible=not enable
  _watch_bar.visible=enable
+ if toast and toast.visible:_position_toast()
  if enable:
   _sync_watch(Farm.supply_warning())
   preload("res://scripts/ui_motion.gd").reveal(_watch_bar)
@@ -588,16 +597,7 @@ func _modals() -> void:
  shop_footer=VBoxContainer.new();shop_footer.add_theme_constant_override("separation",8);v.add_child(shop_footer)
  text(v,"不赶时间。用今天的小小收获，换一点新的期待。",13,MUTED)
  shop.hide()
- settings = panel(root,Vector2(500,720))
- settings.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
- settings.offset_left = -250
- settings.offset_right = 250
- settings.offset_top = -360
- settings.offset_bottom = 360
- settings_body = VBoxContainer.new()
- settings_body.add_theme_constant_override("separation",13)
- settings.add_child(settings_body)
- settings.hide()
+ _build_settings()
  help_panel = panel(root,Vector2(570,480))
  help_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
  help_panel.offset_left = -285
@@ -721,15 +721,99 @@ func _supply_row(title: String,description: String,price: int,action: Callable,i
  var b := button(row,"已摆好" if owned else "%d 金币" % price,func():action.call();_refresh_shop(),"coin",Vector2(124,40))
  b.disabled = owned
 
+func _build_settings() -> void:
+ settings=panel(root,Vector2(522,682))
+ settings.name="FarmSettings"
+ settings.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+ settings.offset_left=-261;settings.offset_right=261
+ settings.offset_top=-341;settings.offset_bottom=341
+ var shell:=VBoxContainer.new()
+ shell.add_theme_constant_override("separation",12)
+ settings.add_child(shell)
+ var header:=HBoxContainer.new()
+ shell.add_child(header)
+ var title:=text(header,"牧场设置",26)
+ title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ var close:=button(header,"",close_modals,"close",Vector2(36,36))
+ close.name="CloseFarmSettings"
+ close.tooltip_text="关闭设置 · Esc"
+ close.focus_mode=Control.FOCUS_ALL
+ var divider:=HSeparator.new()
+ var rule:=StyleBoxLine.new()
+ rule.color=Color("d8ddc7")
+ divider.add_theme_stylebox_override("separator",rule)
+ shell.add_child(divider)
+ settings_scroll=ScrollContainer.new()
+ settings_scroll.name="FarmPreferencesScroll"
+ settings_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+ settings_scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
+ settings_scroll.follow_focus=true
+ shell.add_child(settings_scroll)
+ var bar:=settings_scroll.get_v_scroll_bar()
+ for state in ["scroll","grabber","grabber_highlight","grabber_pressed"]:
+  var rail:=StyleBoxFlat.new()
+  rail.set_corner_radius_all(3)
+  rail.content_margin_left=3.;rail.content_margin_right=3.
+  rail.bg_color=Color("e9ecd9") if state=="scroll" else (Color("afbd9d") if state=="grabber" else Color("8eaa77"))
+  bar.add_theme_stylebox_override(state,rail)
+ settings_body=VBoxContainer.new()
+ settings_body.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ settings_body.add_theme_constant_override("separation",11)
+ settings_scroll.add_child(settings_body)
+ _settings_notice=text(shell,"",14,Color("785034"))
+ _settings_notice.name="FarmSettingsNotice"
+ _settings_notice.custom_maximum_size.x=456.
+ _settings_notice.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ _settings_notice.hide()
+ var save_card:=panel(shell)
+ var skin:=style(Color("f0f2e2"),14,Color("d5dec4"))
+ skin.shadow_size=0;skin.content_margin_top=10;skin.content_margin_bottom=10
+ save_card.add_theme_stylebox_override("panel",skin)
+ var notes:=VBoxContainer.new()
+ notes.add_theme_constant_override("separation",4)
+ save_card.add_child(notes)
+ var actions_row:=HBoxContainer.new()
+ actions_row.add_theme_constant_override("separation",8)
+ notes.add_child(actions_row)
+ _save_slot=text(actions_row,"",17)
+ _save_slot.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ _save_slot.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+ _save_action=button(actions_row,"保存进度",_save_from_settings,"basket",Vector2(127,34))
+ _save_action.name="SaveGameNow"
+ _save_action.focus_mode=Control.FOCUS_ALL
+ _save_status=text(notes,"",16)
+ _save_status.name="SaveGameStatus"
+ _save_status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ _save_status.custom_maximum_size.x=432.
+ _save_stamp=text(notes,"",14,Color("506448"))
+ _save_stamp.name="SaveGameStamp"
+ settings.hide()
+
+func _save_from_settings() -> void:
+ Farm.save_game()
+ _refresh_save_status()
+
+func _refresh_save_status() -> void:
+ if not is_instance_valid(_save_status):return
+ _save_slot.text="存档  ·  "+("开荒档" if Farm.homestead_slot() else "日常档")
+ # Save state is read directly from the active slot.
+ var blocked:=Farm.save_blocked()
+ _save_action.disabled=blocked
+ _save_status.text=Farm.save_status_text()
+ _save_status.add_theme_color_override("font_color",Color("8b5037") if blocked else INK)
+ var epoch:=Farm.last_saved_at
+ if blocked:
+  _save_stamp.text="本次进度不写入原档。请检查存档文件和游戏版本。"
+ elif epoch>0.:
+  var stamp:=Time.get_datetime_dict_from_unix_time(int(epoch)+int(Time.get_time_zone_from_system()["bias"])*60)
+  _save_stamp.text="上次写入  %02d-%02d  %02d:%02d:%02d"%[stamp.month,stamp.day,stamp.hour,stamp.minute,stamp.second]
+ else:
+  _save_stamp.text="尚无可显示的保存时间"
+
 func _refresh_settings() -> void:
  for c in settings_body.get_children():
   settings_body.remove_child(c)
   c.queue_free()
- var row := HBoxContainer.new()
- settings_body.add_child(row)
- var t := text(row,"牧场偏好",25)
- t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
- button(row,"",close_modals,"close",Vector2(34,34))
  text(settings_body,"画面与声音",13,MUTED)
  button(settings_body,"重看开场 · 风从溪谷来",func():close_modals();get_parent().play_prologue(),"play",Vector2(450,44)).name="ReplayPrologue"
  button(settings_body,"画面：高清 / 立体光照 / 细腻抗锯齿" if Farm.quality == 1 else "画面：轻盈 / 节省功耗",func():Farm.quality=1-Farm.quality;quality_changed.emit();_refresh_settings(),"leaf",Vector2(450,44))
@@ -769,8 +853,6 @@ func _refresh_settings() -> void:
  settings_body.add_child(wind)
  wind.value_changed.connect(func(value):Farm.rain_direction=value;wind_label.text="雨线方向：%d°"%value)
  wind.drag_ended.connect(func(_changed):Farm.save_game())
- text(settings_body,"每 30 秒自动存档 · 退出时再保存一次",12,MUTED)
- button(settings_body,"保存当前进度",func():show_toast("这一刻的小牧场，已经记好了" if Farm.save_game() else "暂时没能写入存档，请检查磁盘空间"),"basket",Vector2(450,42))
  if creator_ui:
   button(settings_body,"创建者模式 · F10",creator_ui.open,"",Vector2(450,42)).name="OpenCreatorMode"
 
@@ -783,23 +865,31 @@ func _set_frame_limit(cap: int) -> void:
  _refresh_settings()
 
 func _toast() -> void:
- toast = panel(root,Vector2(360,47))
+ toast = panel(root)
+ toast.name = "FieldReceipt"
+ var skin:=style(Color("fff9e9"),14,Color("cdd6b7"))
+ skin.content_margin_left=16.;skin.content_margin_right=16.
+ skin.content_margin_top=9.;skin.content_margin_bottom=9.
+ toast.add_theme_stylebox_override("panel",skin)
  toast.mouse_filter = Control.MOUSE_FILTER_IGNORE
  toast.anchor_left = .5
  toast.anchor_right = .5
  toast.anchor_top = 1
  toast.anchor_bottom = 1
- toast.offset_left = -270
- toast.offset_right = 270
- toast.offset_top = -185
- toast.offset_bottom = -136
- toast_label = text(toast,"",15)
+ toast_label = text(toast,"",17)
  toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
  toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+ toast_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+ toast_label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ toast_label.add_theme_constant_override("line_spacing",3)
  toast.hide()
 
 func show_toast(value: String) -> void:
  if creator_ui and creator_ui.is_open():return
+ if settings.visible:
+  _settings_notice.text=value
+  _settings_notice.show()
+  return
  if outpost_ui and outpost_ui.panel.is_visible_in_tree():
   outpost_ui.notice(value)
   return
@@ -817,17 +907,34 @@ func show_toast(value: String) -> void:
  if garage and garage.panel.visible:
   garage.notice(value)
   return
- _position_toast()
  toast_label.text = value
- toast_timer = 4.0
+ _position_toast()
+ toast_timer = 4.+minf(2.,maxf(0.,value.length()-32.)*.032)
  toast.show()
  toast.modulate.a = 1.0
 
 func _position_toast() -> void:
- # Keep result feedback separate from the live first-person target.
- var at_bottom: bool=is_instance_valid(buildings) and buildings.panel.visible
- toast.offset_top = -94 if field_walk_active else (-51 if at_bottom else -185)
- toast.offset_bottom = -45 if field_walk_active else (-2 if at_bottom else -136)
+ # Measure the same font and wrapping used by the notice. Grow up from
+ # the safe lower anchor, clear of the hands, care bar and live target.
+ var in_building: bool=is_instance_valid(buildings) and buildings.panel.visible
+ var bottom: float=-45. if field_walk_active else (-2. if in_building else (-43. if watching() else -136.))
+ var skin:=toast.get_theme_stylebox("panel")
+ var margins:=skin.get_minimum_size()
+ var font:=toast_label.get_theme_font("font")
+ var size:=toast_label.get_theme_font_size("font_size")
+ var flags:=TextServer.BREAK_MANDATORY|TextServer.BREAK_WORD_BOUND|TextServer.BREAK_ADAPTIVE|toast_label.autowrap_trim_flags
+ var natural:=font.get_multiline_string_size(toast_label.text,HORIZONTAL_ALIGNMENT_CENTER,-1.,size,-1,flags)
+ var limit:=maxf(180.,minf(490.,root.size.x-48.))
+ var width:=clampf(ceilf(natural.x)+margins.x+6.,minf(166.,limit),limit)
+ var content_width:=width-margins.x
+ toast_label.custom_maximum_size.x=content_width
+ var wrapped:=font.get_multiline_string_size(toast_label.text,HORIZONTAL_ALIGNMENT_CENTER,content_width,size,-1,flags)
+ var lines:=maxf(1.,ceilf(wrapped.y/maxf(1.,font.get_height(size))))
+ var height:=maxf(40.,ceilf(wrapped.y+margins.y+(lines-1.)*3.+4.))
+ toast.offset_left=-width*.5
+ toast.offset_right=width*.5
+ toast.offset_top=bottom-height
+ toast.offset_bottom=bottom
 
 func select_animal(id: int) -> void:
  selected_id = id
@@ -913,9 +1020,14 @@ func toggle_settings() -> void:
  var show_now := not settings.visible
  close_modals()
  if show_now:
+  toast_timer=0.
+  toast.hide()
+  _settings_notice.hide()
   settings.show()
   _modal_backdrop.show()
+  settings_scroll.scroll_vertical=0
   _refresh_settings()
+  _refresh_save_status()
 
 func set_field_mode(active: bool, first_person: bool=false) -> void:
  # The pointer is reserved for looking; stop advertising clickable controls.

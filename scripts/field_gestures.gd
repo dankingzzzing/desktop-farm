@@ -4,6 +4,8 @@ extends RefCounted
 # A gather reaches contact at the controller's .57 mark. Nothing in this
 # visual clock can harvest, pay a reward, alter the camera or steer a resident.
 const LENGTH:={"gate":.53,"seed":.57,"water":.76,"pet":.94,"harvest":.62,"gather":.62}
+const Watering=preload("res://scripts/field_watering.gd")
+var watering: Watering
 var kind:=""
 var progress:=0.
 var reach:=0.
@@ -54,6 +56,10 @@ func set_camera(camera: Camera3D,hands: Array[Node3D]) -> void:
   sleeve.position=Vector3(.037 if i==0 else -.037,.257,0.)
 
 func dispose() -> void:
+ if is_instance_valid(watering):
+  watering.hide()
+  watering.queue_free()
+  watering=null
  if is_instance_valid(_sleeves):
   _sleeves.hide()
   _sleeves.queue_free()
@@ -61,6 +67,7 @@ func dispose() -> void:
  _sleeves=null
 
 func clear() -> void:
+ if is_instance_valid(watering):watering.hide()
  kind=""
  progress=0.
  reach=0.
@@ -69,10 +76,17 @@ func clear() -> void:
  low=0.
  if is_instance_valid(_sleeves):_sleeves.hide()
 
-func play(verb: String,origin: Vector3,point: Vector3,actor: Node3D) -> void:
+func paint_water(avatar: Node3D) -> void:
+ if kind=="water":watering.pose(avatar,_camera,_gloves,progress,reach)
+
+func play(verb: String,avatar: Node3D,point: Vector3,actor: Node3D) -> void:
  if not LENGTH.has(verb) or not point.is_finite():return
  clear()
  kind=verb
+ var origin:=avatar.global_position
+ if kind=="water":
+  if not is_instance_valid(watering):watering=Watering.new()
+  watering.prepare(_camera if is_instance_valid(_camera) else avatar,origin,point)
  var height:=point.y-origin.y
  if is_instance_valid(actor):
   height=actor.global_position.y-origin.y+actor.height*(.74 if kind=="pet" else .46)
@@ -186,6 +200,7 @@ func _paint_sleeves() -> void:
     y+=.15*lift+(.08*reach if kind=="gather" else -.08*reach)
     roll=-side*.28*lift
   var wrist:=Vector3(side*.49,-.84,.37).normalized().rotated(Vector3.BACK,roll)
+  if kind=="water":wrist=Vector3(side*.26,-.95,.32).normalized()
   var tangent:=wrist.cross(Vector3.BACK).normalized()
   var frame:=Basis(tangent,wrist,tangent.cross(wrist))
   hand.transform=Transform3D(frame.scaled(Vector3.ONE*half_height*2.35),Vector3(x*half_height,y*half_height,-depth))

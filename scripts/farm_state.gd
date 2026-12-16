@@ -1,6 +1,7 @@
 extends Node
 
 signal changed
+signal save_status_changed
 signal message(text: String)
 signal harvested(item: Dictionary)
 signal delivery_completed(value: int)
@@ -294,7 +295,10 @@ var skip_next_intro := false
 var test_mode: bool = false
 var offline_report: String = ""
 var _save_timer: float = 0.0
-var _protect_backup:=false
+const SaveSlot=preload("res://scripts/farm_storage.gd")
+var _save_slot:=SaveSlot.new()
+var last_saved_at: float:
+ get:return _save_slot.saved_at
 var _weather_timer: float = 0.0
 var next_id: int = 1
 var selected_crop := "carrot"
@@ -338,20 +342,26 @@ func homestead_slot() -> bool:
 func switch_homestead_slot() -> void:
  var previous:=save_dir
  var target:=primary_save_dir if homestead_slot() else primary_save_dir.path_join("homestead")
- if DirAccess.make_dir_recursive_absolute(target)!=OK or not save_game():
+ if not save_game():
   message.emit("当前存档没有写入，稍后再切换。")
   return
+ if DirAccess.make_dir_recursive_absolute(target)!=OK:
+  message.emit("无法打开目标存档目录，已留在当前农场。")
+  return
+ # Inspect the target before moving either the live farm or its write guard.
+ var slot:=SaveSlot.new()
+ var data:=slot.read(target,SAVE_SCHEMA,_saved_data_valid,true)
+ if slot.blocked():
+  message.emit("目标存档暂时无法安全写入，已留在当前农场。")
+  return
+ var original_report:=offline_report
  save_dir=target
- offline_report=""
- if not load_game():
-  if FileAccess.file_exists(target.path_join("farm.json")) or FileAccess.file_exists(target.path_join("farm.backup.json")):
-   save_dir=previous
-   message.emit("目标存档暂时无法读取，已留在当前农场。")
-   return
+ _adopt_slot(slot,data,true)
+ if data.is_empty():
   new_farm(false)
   if not save_game():
    save_dir=previous
-   load_game()
+   if load_game() and not save_blocked():offline_report=original_report
    changed.emit()
    message.emit("新农场没有写入，已回到原来的农场。")
    return
@@ -923,28 +933,28 @@ func _save_data() -> Dictionary:
 func save_snapshot() -> Dictionary:
  return _save_data().duplicate(true)
 
+func save_status_text() -> String:
+ return _save_slot.label()
+
+func save_blocked() -> bool:
+ return _save_slot.blocked()
+
 func save_game() -> bool:
+ if save_blocked():return false
  lots.reconcile()
- return _write_save(_save_data(),"farm.json",not _protect_backup)
+ return _write_save(_save_data(),SaveSlot.MAIN,true)
 
 func _write_save(data: Dictionary,filename: String,rotate_backup: bool=false) -> bool:
- var pending := save_dir.path_join("%s.%d.pending"%[filename.get_basename(),OS.get_process_id()])
- var file := FileAccess.open(pending,FileAccess.WRITE)
- if file == null:return false
- file.store_string(JSON.stringify(data))
- file.flush()
- var written:=file.get_error()==OK
- file.close()
- if not written:
-  DirAccess.remove_absolute(pending)
-  return false
- var target := save_dir.path_join(filename)
- if rotate_backup and FileAccess.file_exists(target):
-  DirAccess.copy_absolute(target,save_dir.path_join("farm.backup.json"))
- var saved:=DirAccess.rename_absolute(pending,target)==OK
- if not saved:DirAccess.remove_absolute(pending)
- if saved and filename=="farm.json":_protect_backup=false
- return saved
+ var ok:=_save_slot.write(save_dir,data,filename,rotate_backup,_saved_data_valid)
+ save_status_changed.emit()
+ return ok
+
+func _save_numbers_valid(values: Dictionary,keys: Array) -> bool:
+ for key in keys:
+  if not values.has(key):continue
+  var value: Variant=values[key]
+  if not (value is int or value is float) or not is_finite(float(value)):return false
+ return true
 
 func _save_containers_valid(data: Dictionary) -> bool:
  for key in ["inventory","inventory_lots","tasks","decorations","discovered_animals","discovered_crops",
@@ -953,6 +963,10 @@ func _save_containers_valid(data: Dictionary) -> bool:
   if data.has(key) and not data[key] is Dictionary:return false
  for key in ["wild_residents","cooking_trials"]:
   if data.has(key) and not data[key] is Array:return false
+ for key in ["inventory","pen_supplies"]:
+  if data.has(key) and not _save_numbers_valid(data[key],data[key].keys()):return false
+ for key in data.get("tasks",{}):
+  if not data.tasks[key] is bool:return false
  var cargo: Dictionary=data.get("delivery",{})
  if not cargo.is_empty() and (not cargo.has_all(["value","seconds","cargo"]) or not cargo["cargo"] is Dictionary):return false
  var pot: Dictionary=data.get("kitchen_data",{})
@@ -972,7 +986,15 @@ func _saved_data_valid(data: Variant) -> bool:
  var version: Variant=data.get("schema")
  if not (version is int or version is float) or not is_finite(float(version)):return false
  var schema:=int(version)
- if schema<1 or schema>SAVE_SCHEMA or not _save_containers_valid(data):return false
+ if schema!=version or schema<1 or schema>SAVE_SCHEMA or not _save_containers_valid(data):return false
+ if schema>=14:
+  if not data.has_all(["coins","day","minute","inventory","tasks","progress_data","saved_at"]):return false
+  if not data.tasks.has_all(["feed","water","harvest","reward"]):return false
+ if data.has("muted") and not data.muted is bool:return false
+ if not _save_numbers_valid(data,["saved_at","coins","day","minute","active_seconds","market_seed","food","water",
+  "feed","seeds","quality","rain_direction","plant_serial","planting_mode","rabbit_breed_day","next_id"]):return false
+ for key in ["weather","weather_mode","selected_crop"]:
+  if data.has(key) and not data[key] is String:return false
  var plot_count: int=data["plots"].size()
  if schema<14:
   if plot_count<6 or plot_count>PLOT_COUNT:return false
@@ -980,83 +1002,103 @@ func _saved_data_valid(data: Variant) -> bool:
  var animal_ids: Dictionary={}
  for a in data["animals"]:
   if not a is Dictionary or not CATALOG.has(a.get("type","")) or not a.has_all(["id","hunger","thirst","bond","progress","ready"]):return false
+  if not _save_numbers_valid(a,["hunger","thirst","bond","progress","ready"]):return false
   var number: Variant=a["id"]
   if not (number is int or number is float) or not is_finite(float(number)):return false
   var id:=int(number)
-  if id<1 or animal_ids.has(id):return false
+  if id!=number or id<1 or animal_ids.has(id):return false
   animal_ids[id]=true
  for p in data["plots"]:
   if not p is Dictionary or not p.has_all(["crop","progress","watered"]) or (p["crop"] != "" and not CROP_DATA.has(p["crop"])):return false
+  if not p.watered is bool or not _save_numbers_valid(p,["progress","care_clock","moisture"]):return false
  return true
 
 func load_game(simulate_offline: bool=true,allow_backup: bool=true) -> bool:
- _protect_backup=true
- var paths: Array[String]=[save_dir.path_join("farm.json")]
- if allow_backup:paths.append(save_dir.path_join("farm.backup.json"))
- for path in paths:
-  if not FileAccess.file_exists(path):continue
-  var parser := JSON.new()
-  if parser.parse(FileAccess.get_file_as_string(path)) != OK:continue
-  var data = parser.data
-  if not _saved_data_valid(data):continue
-  _protect_backup=path.ends_with("farm.backup.json")
-  inventory_lots=data.get("inventory_lots",{}).duplicate(true) if data.get("inventory_lots",{}) is Dictionary else {}
-  planting_mode=clampi(int(data.get("planting_mode",0)),0,2);plant_serial=int(data.get("plant_serial",0));cooking_best=bool(data.get("cooking_best",false))
-  recipe_book=data.get("recipe_book",{}).duplicate(true) if data.get("recipe_book",{}) is Dictionary else {}
-  cooking_trials=data.get("cooking_trials",[]).duplicate(true) if data.get("cooking_trials",[]) is Array else []
-  dish_mail.data=data.get("dish_mail",{}).duplicate(true) if data.get("dish_mail",{}) is Dictionary else {}
-  kitchen.cancel_manual()
-  kitchen.restore_mastery(self,data.get("recipe_mastery",null))
-  kitchen_data=data.get("kitchen_data",{}).duplicate(true)
-  apiary_data=data.get("apiary_data",{}).duplicate(true) if data.get("apiary_data",{}) is Dictionary else {}
-  market_data=data.get("market_data",{}).duplicate(true)
-  rabbit_breed_day=int(data.get("rabbit_breed_day",-1))
-  for key in ["market_data","rabbit_breed_day","active_seconds","market_seed","coat_samples","coins","feed","seeds","food","water","minute","day","weather","weather_mode","quality","muted","animals","plots","inventory","tasks","decorations","next_id","selected_crop","discovered_animals","discovered_crops","harvest_records","discovered_coats","wild_residents","gates","rain_direction"]:
-   if data.has(key):set(key,data[key])
-  if data.has("pen_supplies"):pen_supplies=data["pen_supplies"]
-  progress_data=data.get("progress_data",{})
-  delivery=data.get("delivery",{})
-  construction.setup(self)
-  pickup.setup(self)
-  for animal in animals:next_id=maxi(next_id,int(animal["id"])+1)
-  campaign.setup(self)
-  moon_story.setup(self)
-  var old_smithy: Variant=progress_data.get("smithy")
-  var legacy_rate: Variant=old_smithy.get("fps",60) if old_smithy is Dictionary else 60
-  var rate: Variant=data.get("frame_limit",legacy_rate)
-  frame_limit=int(rate) if (rate is int or rate is float) and is_finite(float(rate)) and int(rate) in FRAME_LIMITS else 60
-  smithy.setup(self)
-  for a in animals:a["pet_at"] = -999.0
-  lots.setup(self);cultivation.setup(self)
-  var elapsed := clampf(Time.get_unix_time_from_system() - float(data.get("saved_at",Time.get_unix_time_from_system())),0.0,28800.0)
-  offline_report=""
-  if simulate_offline and elapsed>120. and not test_mode:
-   for a in animals:
-    if a["type"] in ["sheep","alpaca"]:a["fleece_age"]=minf(1200.,float(a.get("fleece_age",1200.))+elapsed)
-    if is_baby(a) or a["type"] not in ["cow","sheep","alpaca","milk_goat","chicken","duck"]:continue
-    var period: float=CATALOG[a["type"]]["period"]
-    var quota: int=DAILY_QUOTA[a["type"]]
-    if elapsed>=period and int(a["ready"])==0 and int(a.get("produced_today",0))<quota and minf(float(a["hunger"]),float(a["thirst"]))>=45.:
-     a["ready"]=1;a["progress"]=0.;a["produced_today"]=int(a.get("produced_today",0))+1;a["last_produced"]=active_seconds
-   for p in plots:
-    if p["crop"]!="":cultivation.tick(p,minf(elapsed,1800.),weather)
-   offline_report="离开期间每只朋友最多备好一份，收取后仍要等待下一次产出。"
-  if int(data.get("schema",0))<4:ensure_pond_ducks()
-  if int(data.get("schema",0))<3:enrich_ranch()
-  _upgrade_families(int(data.get("schema",0))<4)
-  _upgrade_garden()
-  fields.setup(self)
-  elements.setup(self)
-  _upgrade_ranch(int(data.get("schema",0)))
-  outposts.setup(self)
-  _sync_supplies()
-  journey.setup(self)
-  yard.setup(self)
-  if simulate_offline and not test_mode:yard.nursery.resume_after(elapsed)
-  lots.setup(self);cultivation.setup(self)
-  market.setup(self)
-  return true
- return false
+ var slot:=SaveSlot.new()
+ var data:=slot.read(save_dir,SAVE_SCHEMA,_saved_data_valid,allow_backup)
+ # Creator mode can still roll back a failed draft verification.
+ if data.is_empty() and not allow_backup:return false
+ _adopt_slot(slot,data,simulate_offline)
+ return not data.is_empty()
+
+func _adopt_slot(slot: SaveSlot,data: Dictionary,simulate_offline: bool) -> void:
+ _save_slot=slot
+ offline_report=""
+ if not data.is_empty():_restore_save(data,simulate_offline)
+ if save_blocked():
+  offline_report=save_status_text()+"。本次进度不会保存，请检查存档和版本后重启。"
+ elif slot.status==SaveSlot.Status.RECOVERED:
+  offline_report="主存档无法读取，已从上一份有效存档恢复。"+offline_report
+ save_status_changed.emit()
+
+func _restore_save(data: Dictionary,simulate_offline: bool) -> void:
+ inventory_lots=data.get("inventory_lots",{}).duplicate(true) if data.get("inventory_lots",{}) is Dictionary else {}
+ planting_mode=clampi(int(data.get("planting_mode",0)),0,2);plant_serial=int(data.get("plant_serial",0));cooking_best=bool(data.get("cooking_best",false))
+ recipe_book=data.get("recipe_book",{}).duplicate(true) if data.get("recipe_book",{}) is Dictionary else {}
+ cooking_trials=data.get("cooking_trials",[]).duplicate(true) if data.get("cooking_trials",[]) is Array else []
+ dish_mail.data=data.get("dish_mail",{}).duplicate(true) if data.get("dish_mail",{}) is Dictionary else {}
+ kitchen.cancel_manual()
+ kitchen.restore_mastery(self,data.get("recipe_mastery",null))
+ kitchen_data=data.get("kitchen_data",{}).duplicate(true)
+ apiary_data=data.get("apiary_data",{}).duplicate(true) if data.get("apiary_data",{}) is Dictionary else {}
+ market_data=data.get("market_data",{}).duplicate(true)
+ rabbit_breed_day=int(data.get("rabbit_breed_day",-1))
+ # Legacy saves may omit fields. Never inherit a different farm's resources
+ # or task progress when changing slots.
+ var defaults:={"active_seconds":0.0,"market_seed":826413,"coat_samples":{},"coins":260,"feed":120,
+  "seeds":24,"minute":620.,"day":1,"weather":"sun","weather_mode":"auto","quality":1,"muted":false,
+  "inventory":{},"next_id":1,"selected_crop":"carrot","discovered_animals":{},"discovered_crops":{},
+  "harvest_records":{},"discovered_coats":{},"wild_residents":[],"gates":{},"rain_direction":-22.}
+ for key in defaults:set(key,data.get(key,defaults[key]))
+ animals=data.animals
+ plots=data.plots
+ tasks={"feed":false,"water":false,"harvest":false,"reward":false}
+ tasks.merge(data.get("tasks",{}),true)
+ decorations={"lanterns":false,"garden":false}
+ decorations.merge(data.get("decorations",{}),true)
+ pen_supplies={}
+ food=float(data.get("food",75.));water=float(data.get("water",80.))
+ if data.has("pen_supplies"):pen_supplies=data["pen_supplies"]
+ progress_data=data.get("progress_data",{})
+ delivery=data.get("delivery",{})
+ construction.setup(self)
+ pickup.setup(self)
+ for animal in animals:next_id=maxi(next_id,int(animal["id"])+1)
+ campaign.setup(self)
+ moon_story.setup(self)
+ var old_smithy: Variant=progress_data.get("smithy")
+ var legacy_rate: Variant=old_smithy.get("fps",60) if old_smithy is Dictionary else 60
+ var rate: Variant=data.get("frame_limit",legacy_rate)
+ frame_limit=int(rate) if (rate is int or rate is float) and is_finite(float(rate)) and int(rate) in FRAME_LIMITS else 60
+ smithy.setup(self)
+ for a in animals:a["pet_at"] = -999.0
+ lots.setup(self);cultivation.setup(self)
+ var elapsed := clampf(Time.get_unix_time_from_system() - float(data.get("saved_at",Time.get_unix_time_from_system())),0.0,28800.0)
+ if simulate_offline and elapsed>120. and not test_mode:
+  for a in animals:
+   if a["type"] in ["sheep","alpaca"]:a["fleece_age"]=minf(1200.,float(a.get("fleece_age",1200.))+elapsed)
+   if is_baby(a) or a["type"] not in ["cow","sheep","alpaca","milk_goat","chicken","duck"]:continue
+   var period: float=CATALOG[a["type"]]["period"]
+   var quota: int=DAILY_QUOTA[a["type"]]
+   if elapsed>=period and int(a["ready"])==0 and int(a.get("produced_today",0))<quota and minf(float(a["hunger"]),float(a["thirst"]))>=45.:
+    a["ready"]=1;a["progress"]=0.;a["produced_today"]=int(a.get("produced_today",0))+1;a["last_produced"]=active_seconds
+  for p in plots:
+   if p["crop"]!="":cultivation.tick(p,minf(elapsed,1800.),weather)
+  offline_report="离开期间每只朋友最多备好一份，收取后仍要等待下一次产出。"
+ if int(data.get("schema",0))<4:ensure_pond_ducks()
+ if int(data.get("schema",0))<3:enrich_ranch()
+ _upgrade_families(int(data.get("schema",0))<4)
+ _upgrade_garden()
+ fields.setup(self)
+ elements.setup(self)
+ _upgrade_ranch(int(data.get("schema",0)))
+ outposts.setup(self)
+ _sync_supplies()
+ journey.setup(self)
+ yard.setup(self)
+ if simulate_offline and not test_mode:yard.nursery.resume_after(elapsed)
+ lots.setup(self);cultivation.setup(self)
+ market.setup(self)
 
 func _demo_plot(i: int) -> Dictionary:
  var progress: float = 1.0 if i<2 else (.12+i*.10 if i<6 else [.22,.57,.80,1.0,.42,.72][i-6])

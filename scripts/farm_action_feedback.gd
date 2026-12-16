@@ -20,7 +20,7 @@ func launch(kind: String,index: int) -> void:
    if child is MultiMeshInstance3D and not child.get_meta("fixed_growth",false):
     var copy =MultiMeshInstance3D.new();copy.multimesh=child.multimesh;copy.material_override=child.material_override;crop.add_child(copy)
   effects.append({"node":crop,"start":Vector3.ZERO,"age":0.,"life":.46,"kind":"crop","origin":centre})
- else:
+ elif kind!="water" or game.field_control.hand_water_plot!=index:
   var count =18 if kind=="water" else 10
   var material =StandardMaterial3D.new();material.albedo_color=Color("c7a365") if kind=="seed" else Color("8ac8d1") if kind=="water" else Color("88a95d");material.roughness=.8
   for i in count:

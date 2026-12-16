@@ -40,9 +40,12 @@ void fragment(){
  if(all(greaterThanEqual(field_uv,vec2(0.)))&&all(lessThanEqual(field_uv,vec2(1.))))river_shore=(texture(stream_field,field_uv).r-.5)*4.0;
  float pond_shore=coast_distance(world.xz);
  float running=(1.-smoothstep(.10,.65,river_shore))*smoothstep(-.85,.75,pond_shore)*(1.-container_mode);
- vec4 flow_a=texture(water_flow,vec2(turn.x*.23+a.r*.18,turn.y*.11-t*.035));
- vec4 flow_b=texture(water_flow,vec2(p.x*.31+flow_a.g*.28,p.y*.14-t*.052));
- a=mix(a,flow_a,running);b=mix(b,flow_b,running);
+ // The creek mesh has bank-to-bank U and downstream metres in V. Advect
+ // along its bends, not downhill in world XZ (which reversed at the rapids).
+ float reach=running*smoothstep(.15,1.1,UV.y)*(1.-smoothstep(-3.,-1.15,world.z));
+ vec4 flow_a=texture(water_flow,vec2(UV.x*.52,UV.y*.110-t*.037));
+ vec4 flow_b=texture(water_flow,vec2(UV.x*.79+(flow_a.r-.5)*.038,UV.y*.266-t*.119));
+ a=mix(a,flow_a,reach);b=mix(b,flow_b,reach);
  vec2 slope=((a.rg-.5)*.065+(b.gr-.5)*.035+(c.rg-.5)*.009)*wind_strength;
  slope*=mix(1.0,.95,container_mode);
  float rain_crest=0.0;
@@ -92,7 +95,17 @@ void fragment(){
  float shore_sheen=exp(-pow((shore+.055)/.065,2.0))*(.3+.7*b.a)*(1.0-container_mode);
  // Rapids occur at a few existing gradient changes, with independently advected foam.
  float shoal=exp(-pow((world.z+19.3)/.55,2.0))+exp(-pow((world.z+14.1)/.40,2.0))+exp(-pow((world.z+9.7)/.36,2.0));
- float foam=running*clamp(shoal,0.,1.)*smoothstep(.56,.80,flow_a.b*.57+flow_b.a*.43)*smoothstep(.0,.24,-shore);
+ float foam=clamp(shoal,0.,1.)*smoothstep(.56,.80,flow_a.b*.57+flow_b.a*.43);
+ // A broken, curling glint follows one side of a wave. Soften tiny strokes
+ // before they reach a pixel, leaving only the broad wash in the aerial view.
+ float line=flow_a.b-.554;
+ float aa=fwidth(line);
+ float resolved=1.-smoothstep(.06,.19,aa);
+ float stroke=(1.-smoothstep(.006,.026+aa*.54,abs(line)))*smoothstep(.52,.73,flow_b.a)*resolved;
+ float rim=(1.-smoothstep(.004,.024,abs(column-.053)))*smoothstep(.38,.74,flow_b.b);
+ float whitewater=reach*smoothstep(.015,.18,-shore)*clamp(stroke*(.45+.22*shoal)+rim*.24+foam*.42,0.,.82);
+ float pool=reach*smoothstep(.10,.52,column);
+ body=mix(body,mix(vec3(.052,.30,.32),vec3(.011,.193,.28),depth)*(.84+.38*flow_a.b),reach);
  vec3 sky_colour=mix(vec3(.11,.19,.22),vec3(.31,.41,.43),smoothstep(.26,.76,b.a*.65+a.b*.35));
  vec3 reflected=sky_colour;
  if(has_scene_reflection){vec3 scene=texture(surface_reflection,clamp(SCREEN_UV+slope*.065,vec2(.002),vec2(.998))).rgb;reflected=mix(scene,sky_colour,smoothstep(.02,1.1,pond_shore));}
@@ -100,12 +113,16 @@ void fragment(){
  // Clear water reads brighter and bluer at the surface, quieter underneath.
  body=mix(body,vec3(.34,.60,.66),lake_mode*fresnel*.18);
  ALBEDO=body+vec3(.13,.20,.21)*fresnel*.40+vec3(.18,.24,.23)*spark*mix(.28,.48,container_mode)+vec3(.055,.075,.061)*shore_sheen+vec3(.12,.20,.21)*rain_crest;
- ALBEDO=mix(ALBEDO,vec3(.41,.52,.47),foam*.55);
+ ALBEDO=mix(ALBEDO,vec3(.53,.78,.74),whitewater);
  EMISSION=vec3(.38,.52,.51)*spark*.085*daylight+vec3(.045,.075,.08)*rain_crest*(.3+daylight*.7);
+ EMISSION+=vec3(.10,.15,.14)*whitewater*daylight;
  ROUGHNESS=mix(.27,.20,container_mode)+b.a*.035;
  SPECULAR=.48;
  float contact_fade=mix(smoothstep(.002,.045,column),1.,container_mode);
  float alpha_mode=mix(mix(.20,mix(.61,.36,running),smoothstep(.015,.65,column)),.76,container_mode);
  float lake_alpha=mix(.30,.52,smoothstep(.03,.85,column));
- ALPHA=mix(alpha_mode,lake_alpha,lake_mode)*contact_fade;
+ // Avoid a cut-glass edge where the surface ends just above the bank.
+ contact_fade*=1.-reach*smoothstep(.79,.996,COLOR.r);
+ alpha_mode=mix(alpha_mode,.52,pool);
+ ALPHA=mix(mix(alpha_mode,lake_alpha,lake_mode),.79,whitewater)*contact_fade;
 }

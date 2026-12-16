@@ -130,5 +130,9 @@ func prompt(item: Dictionary) -> void:
  if field.prompt_text.text!=caption:field.prompt_text.text=caption
  var fit: Vector2=field.prompt.get_combined_minimum_size()
  field.prompt.size=fit
- field.prompt.position=game.hud.root.size*Vector2(.5,.755)-fit*.5
+ var position: Vector2=game.hud.root.size*Vector2(.5,.755)-fit*.5
+ var notice: Control=game.hud.toast
+ if notice.is_visible_in_tree() and Rect2(position,fit).intersects(Rect2(notice.position,notice.size).grow(9.)):
+  position.y=maxf(12.,notice.position.y-fit.y-10.)
+ field.prompt.position=position
  field.prompt.show()
