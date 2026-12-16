@@ -223,6 +223,7 @@ func _catalog() -> void:
 
 func _settings() -> void:
  if not hud.settings.visible:hud.toggle_settings()
+ hud.settings.find_child("FarmSettingsTab1",true,false).pressed.emit()
  var b:=hud.settings.find_child("ToggleMeadowComics",true,false) as Button
  check(b and b.is_visible_in_tree(),"visible preference")
  b.pressed.emit()

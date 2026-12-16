@@ -1,11 +1,10 @@
 extends Node
 
+const Paper:=preload("res://scripts/ledger_paper.gd")
 const Rules := preload("res://scripts/homestead_buildings.gd")
-const PAPER := Color("f9f3e5")
-const INK := Color("384f44")
-const MUTED := Color("687e70")
-const GREEN := Color("8daa79")
-const RUST := Color("9d6246")
+const INK:=Paper.INK
+const MUTED:=Paper.MUTED
+const RUST:=Paper.RUST
 const SERVICE_POINTS := {"fields":"sluice_north","warehouse":"packing","coop":"egg_cabinet",
  "barns":"feed_counter","kitchen":"serving","mill":"grist"}
 var hud: CanvasLayer
@@ -15,6 +14,13 @@ var selected := "house"
 var title: Label
 var status: Label
 var advice: Label
+var _notice_timer: Timer
+var _notice_text:=""
+var _packing_hint: Label
+var _packing_bar: ProgressBar
+var _packing_icon: TextureRect
+var _costs: HBoxContainer
+var _guide_panel: PanelContainer
 var phase_nodes: Array[Label]=[]
 var phase_styles: Array[StyleBoxFlat]=[]
 var construction_bar: ProgressBar
@@ -49,149 +55,155 @@ var packing_stamp := ""
 
 func build(owner_ui: CanvasLayer) -> void:
  hud=owner_ui
- panel=hud.panel(hud.root,Vector2(972,610))
+ panel=hud.panel(hud.root,Vector2(978,660))
  panel.name="HomesteadConstruction"
  panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
- panel.offset_left=-486
- panel.offset_right=486
+ panel.grow_horizontal=Control.GROW_DIRECTION_BOTH
  panel.grow_vertical=Control.GROW_DIRECTION_BOTH
- panel.offset_top=-305
- panel.offset_bottom=305
- var flow:=VBoxContainer.new()
- build_view=flow
- flow.add_theme_constant_override("separation",13)
- panel.add_child(flow)
+ panel.offset_left=-489;panel.offset_right=489;panel.offset_top=-330;panel.offset_bottom=330
+ build_view=VBoxContainer.new()
+ build_view.add_theme_constant_override("separation",12)
+ panel.add_child(build_view)
  var head:=HBoxContainer.new()
- head.add_theme_constant_override("separation",14)
- flow.add_child(head)
- var heading: Label=hud.text(head,"开荒手账",32,INK)
+ head.add_theme_constant_override("separation",12)
+ build_view.add_child(head)
+ var heading: Label=hud.text(head,"开荒手账",29,INK)
  heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL
- hud.button(head,"庭院精修",func():hud.get_parent().building_editor.open_yard(2,selected),"leaf",Vector2(139,42)).name="OpenYardFinish"
- route_toggle=hud.button(head,"升级路线",_toggle_route,"",Vector2(136,42))
+ route_toggle=Paper.button(hud.button(head,"升级路线",_toggle_route,"",Vector2(124,44)))
  route_toggle.name="ToggleUpgradeRoute"
  route_toggle.tooltip_text="按目标等级查看前置工程与材料预算，不会自动开工。"
  route_toggle.toggle_mode=true
- hud.button(head,"皮卡车库",func():hud.garage.open(),"coin",Vector2(134,42)).name="BuildJournalGarage"
- hud.button(head,"",hud.close_modals,"close",Vector2(43,43)).name="CloseHomestead"
+ Paper.button(hud.button(head,"庭院精修",func():hud.get_parent().building_editor.open_yard(2,selected),"leaf",Vector2(132,44))).name="OpenYardFinish"
+ Paper.button(hud.button(head,"皮卡车库",func():hud.garage.open(),"coin",Vector2(132,44))).name="BuildJournalGarage"
+ var close:=Paper.button(hud.button(head,"",hud.close_modals,"close",Vector2(46,44)))
+ close.name="CloseHomestead"
+ close.tooltip_text="合上开荒手账"
  var resources:=HBoxContainer.new()
- resources.add_theme_constant_override("separation",12)
- flow.add_child(resources)
+ resources.add_theme_constant_override("separation",14)
+ Paper.group(build_view,Paper.LINEN,15,4).add_child(resources)
  receipt=hud.text(resources,"",18,INK)
  receipt.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  for material in Rules.MATERIALS:
   var id: String=material
-  var find: Button=hud.button(resources,"",func():_locate(Farm.construction.best_source(id)),"",Vector2(152,39))
+  var find:=Paper.button(hud.button(resources,"",func():_locate(Farm.construction.best_source(id)),"",Vector2(144,38)))
   find.name="LocateBuildSupply_"+id
   find.tooltip_text="在地图上查看%s的位置"%Rules.MATERIALS[id]["name"]
   supply_buttons[id]=find
  var body:=HBoxContainer.new()
  body.size_flags_vertical=Control.SIZE_EXPAND_FILL
- body.add_theme_constant_override("separation",14)
- flow.add_child(body)
+ body.add_theme_constant_override("separation",16)
+ build_view.add_child(body)
  var list:=VBoxContainer.new()
- list.add_theme_constant_override("separation",6)
- body.add_child(list)
+ list.add_theme_constant_override("separation",5)
+ Paper.group(body,Paper.LINEN,8,8).add_child(list)
  for id in Rules.ORDER:
   var key: String=id
-  var entry: Button=hud.button(list,"",_select.bind(key),Rules.SITES[id]["icon"],Vector2(238,51))
+  var entry:=Paper.button(hud.button(list,"",_select.bind(key),Rules.SITES[id]["icon"],Vector2(192,44)))
   entry.name="BuildSite_"+key
+  entry.size_flags_vertical=Control.SIZE_EXPAND_FILL
   entry.alignment=HORIZONTAL_ALIGNMENT_LEFT
   entry.toggle_mode=true
   rows[key]=entry
- var details: PanelContainer=hud.panel(body,Vector2(636,0))
+ var details:=Paper.group(body,Paper.PAGE,18,14)
  details.size_flags_horizontal=Control.SIZE_EXPAND_FILL
- var frame: StyleBoxFlat=hud.style(PAPER,15,Color("dcdeca"))
- frame.shadow_size=0
- details.add_theme_stylebox_override("panel",frame)
  details.add_child(route)
  route.build(hud,_return_to_site)
  spec=VBoxContainer.new()
- spec.add_theme_constant_override("separation",11)
+ spec.add_theme_constant_override("separation",10)
  details.add_child(spec)
- title=hud.text(spec,"",30,INK)
- current_benefit=hud.text(spec,"",16,MUTED)
+ _build_stages()
+ _build_actions()
+ var footer:=HBoxContainer.new()
+ footer.add_theme_constant_override("separation",12)
+ build_view.add_child(footer)
+ advice=hud.text(footer,"",17,MUTED)
+ advice.name="HomesteadAdvice"
+ advice.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ advice.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ slot_button=Paper.button(hud.button(footer,"",_switch_slot,"",Vector2(170,40)))
+ slot_button.name="SwitchHomesteadSave"
+ slot_button.tooltip_text="开荒农场独立存档。切换前会保存当前农场。"
+ _build_packing()
+ _notice_timer=Timer.new()
+ _notice_timer.one_shot=true
+ _notice_timer.wait_time=4.
+ _notice_timer.timeout.connect(refresh)
+ panel.add_child(_notice_timer)
+ panel.hide()
+ Farm.changed.connect(refresh)
+
+func _build_stages() -> void:
+ title=hud.text(spec,"",26,INK)
+ current_benefit=hud.text(spec,"",17,MUTED)
  current_benefit.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
  benefit=hud.text(spec,"",19,INK)
  benefit.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
- benefit.custom_minimum_size.y=53.
  var steps:=HBoxContainer.new()
  steps.add_theme_constant_override("separation",7)
  spec.add_child(steps)
- for tone in [Color("eee9dc"),Color("dce6cc"),Color("eadab5")]:
-  var stage_style: StyleBoxFlat=hud.style(tone,9,tone)
-  stage_style.shadow_size=0
-  phase_styles.append(stage_style)
+ for tone in [Paper.LINEN,Paper.HERB,Color("f3dfb2")]:
+  phase_styles.append(Paper.sheet(tone,6,7))
  for i in Rules.FIELD_COUNTS.size():
-  var label: Label=hud.text(steps,"",16,INK)
+  var label: Label=hud.text(steps,"",17,INK)
   label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
   label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
   label.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
-  label.custom_minimum_size=Vector2(139,52)
+  label.custom_minimum_size.y=63
   phase_nodes.append(label)
- var guidance: PanelContainer=hud.panel(spec,Vector2(0,66))
- var leaf_style: StyleBoxFlat=hud.style(Color("e9eddd"),10,Color("d5dfc7"))
- leaf_style.shadow_size=0
- guidance.add_theme_stylebox_override("panel",leaf_style)
+ _guide_panel=Paper.group(spec,Paper.LEAF,15,10)
  var guide_row:=HBoxContainer.new()
  guide_row.add_theme_constant_override("separation",12)
- guidance.add_child(guide_row)
+ _guide_panel.add_child(guide_row)
  var guide_text:=VBoxContainer.new()
  guide_text.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  guide_row.add_child(guide_text)
  guide_title=hud.text(guide_text,"",18,INK)
- guide_copy=hud.text(guide_text,"",14,MUTED)
+ guide_copy=hud.text(guide_text,"",16,MUTED)
  guide_copy.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
  guide_button=hud.button(guide_row,"",_guide,"",Vector2(138,40))
  guide_button.name="FarmGrowthNextStep"
+ guide_button.focus_mode=Control.FOCUS_ALL
+ guide_button.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+
+func _build_actions() -> void:
  var gap:=Control.new()
  gap.size_flags_vertical=Control.SIZE_EXPAND_FILL
  spec.add_child(gap)
- var costs:=HBoxContainer.new()
- costs.add_theme_constant_override("separation",18)
- spec.add_child(costs)
+ _costs=HBoxContainer.new()
+ _costs.add_theme_constant_override("separation",16)
+ spec.add_child(_costs)
+ hud.text(_costs,"本次用料",17,MUTED)
  for key in ["coins","wood","stone"]:
-  var label: Label=hud.text(costs,"",19,INK)
+  var label: Label=hud.text(_costs,"",19,INK)
   label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+  label.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
   cost_nodes[key]=label
  status=hud.text(spec,"",17,MUTED)
  status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
- status.custom_minimum_size.y=27.
- var bar_style: StyleBoxFlat=hud.style(Color("e4e6d6"),6,Color("e4e6d6"))
- var fill: StyleBoxFlat=hud.style(GREEN,6,GREEN)
- bar_style.shadow_size=0
- fill.shadow_size=0
- construction_bar=ProgressBar.new()
+ construction_bar=Paper.meter()
  construction_bar.name="BuildingProgress"
- construction_bar.custom_minimum_size.y=9
  construction_bar.max_value=1.
  construction_bar.step=0.
- construction_bar.show_percentage=false
- construction_bar.add_theme_stylebox_override("background",bar_style)
- construction_bar.add_theme_stylebox_override("fill",fill)
  spec.add_child(construction_bar)
  construction_note=hud.text(spec,"",17,MUTED)
  var buttons:=HBoxContainer.new()
- buttons.add_theme_constant_override("separation",9)
+ buttons.add_theme_constant_override("separation",12)
  spec.add_child(buttons)
- locate_button=hud.button(buttons,"看工地",func():_locate(selected),"",Vector2(164,49))
+ locate_button=Paper.button(hud.button(buttons,"看工地",func():_locate(selected),"",Vector2(128,48)))
  locate_button.name="ViewConstructionSite"
- service_button=hud.button(buttons,"看设备",func():_locate(SERVICE_POINTS[selected]),"",Vector2(143,49))
+ service_button=Paper.button(hud.button(buttons,"看设备",func():_locate(SERVICE_POINTS[selected]),"",Vector2(128,48)))
  service_button.name="ViewBuildingService"
- start_button=hud.button(buttons,"开工",_start,"",Vector2(273,49))
+ var space:=Control.new()
+ space.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ buttons.add_child(space)
+ start_button=Paper.button(hud.button(buttons,"开工",_start,"",Vector2(234,48)),true)
  start_button.name="StartConstruction"
- start_button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
- var footer:=HBoxContainer.new()
- footer.add_theme_constant_override("separation",12)
- flow.add_child(footer)
- advice=hud.text(footer,"",16,MUTED)
- advice.size_flags_horizontal=Control.SIZE_EXPAND_FILL
- advice.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
- slot_button=hud.button(footer,"",_switch_slot,"",Vector2(192,43))
- slot_button.name="SwitchHomesteadSave"
- slot_button.tooltip_text="开荒农场独立存档。切换前会保存当前农场。"
- _build_packing()
- panel.hide()
- Farm.changed.connect(refresh)
+
+func notice(value: String) -> void:
+ _notice_text=value
+ _notice_timer.start()
+ if packing_view.visible:_packing_hint.text=value
+ else:advice.text=value
 
 func open(site: String="") -> void:
  if Rules.SITES.has(site):selected=site
@@ -205,6 +217,7 @@ func open(site: String="") -> void:
      break
  hud.close_modals()
  hud.toast.hide()
+ _notice_timer.stop()
  packing_view.hide()
  _set_route(false)
  build_view.show()
@@ -260,7 +273,7 @@ func refresh() -> void:
  var working: bool=job.get("id","")==selected
  var waiting: bool=working and rules.awaiting_materials()
  var planned: Dictionary=rules.next_stage(selected)
- receipt.text="%d 金币     木料 %d     石料 %d"%[Farm.coins,rules.stock("wood"),rules.stock("stone")]
+ receipt.text="持有    %d 金币     ·     木料 %d     ·     石料 %d"%[Farm.coins,rules.stock("wood"),rules.stock("stone")]
  for id in Rules.MATERIALS:
   var source: String=rules.best_source(id)
   var remaining: float=rules.ready_in(source)
@@ -273,7 +286,7 @@ func refresh() -> void:
   row.set_pressed_no_signal(id==selected)
  if route.visible:
   route.refresh(selected)
-  advice.text="按图示顺序估算未付工程，图纸须另取。查看路线不会扣款或开工。"
+  advice.text="这里只估算未付工程。图纸需另取，查看不会扣款或开工。" if _notice_timer.is_stopped() else _notice_text
   slot_button.text="返回原农场" if Farm.homestead_slot() else "切换到开荒档"
   return
  title.text=rules.site_name(selected)+"  /  "+rules.stage_name(selected,installed)
@@ -285,15 +298,15 @@ func refresh() -> void:
  for i in phase_nodes.size():
   var label:=phase_nodes[i]
   label.text=("%s\n%s")%["待建" if i==0 else "Lv.%d"%i,rules.stage_name(selected,i)]
-  label.add_theme_color_override("font_color",INK if i==installed else MUTED)
+  label.add_theme_color_override("font_color",Paper.PAGE if i==installed else MUTED)
   label.add_theme_stylebox_override("normal",phase_styles[1 if i==installed else (2 if working and i==preview_tier else 0)])
  var budget: Dictionary={"coins":Farm.coins,"wood":rules.stock("wood"),"stone":rules.stock("stone")}
+ _costs.visible=not planned.is_empty() and not working
  for key in cost_nodes:
   var amount: int=planned.get(key,0)
   var unit: String="金币" if key=="coins" else Rules.MATERIALS[key]["name"]
   var label: Label=cost_nodes[key]
   label.text="%s  %d"%[unit,amount]
-  label.visible=not planned.is_empty() and not working
   label.add_theme_color_override("font_color",RUST if int(budget[key])<amount else INK)
  construction_bar.visible=working and not waiting
  construction_note.visible=working and not waiting
@@ -310,8 +323,9 @@ func refresh() -> void:
  start_button.disabled=not waiting and not rules.get_block_reason(selected).is_empty()
  var service_id: String=SERVICE_POINTS.get(selected,"")
  service_button.visible=not service_id.is_empty() and not hud.get_parent().world.homestead.interaction(service_id).is_empty()
- advice.text=rules.advice()
+ advice.text=rules.advice() if _notice_timer.is_stopped() else _notice_text
  slot_button.text="返回原农场" if Farm.homestead_slot() else "切换到开荒档"
+ _guide_panel.visible=not waiting
  _refresh_guide()
 
 func _refresh_guide() -> void:
@@ -357,45 +371,73 @@ func _guide() -> void:
 func _build_packing() -> void:
  packing_view=VBoxContainer.new()
  packing_view.name="PackingLedger"
- packing_view.add_theme_constant_override("separation",16)
+ packing_view.add_theme_constant_override("separation",17)
  panel.add_child(packing_view)
  var header:=HBoxContainer.new()
+ header.add_theme_constant_override("separation",10)
  packing_view.add_child(header)
- var title_text: Label=hud.text(header,"仓库装货台",32,INK)
+ var title_text: Label=hud.text(header,"仓库装货台",29,INK)
  title_text.size_flags_horizontal=Control.SIZE_EXPAND_FILL
- hud.button(header,"返回工地",func():open("warehouse"),"",Vector2(132,43))
- hud.button(header,"",hud.close_modals,"close",Vector2(44,43))
- packing_summary=hud.text(packing_view,"",19,MUTED)
+ packing_summary=hud.text(header,"",18,INK)
+ Paper.button(hud.button(header,"返回工地",func():open("warehouse"),"",Vector2(132,44))).name="PackingBack"
+ var close:=Paper.button(hud.button(header,"",hud.close_modals,"close",Vector2(46,44)))
+ close.tooltip_text="关闭装货台"
+ _packing_bar=Paper.meter()
+ packing_view.add_child(_packing_bar)
  var layout:=HBoxContainer.new()
  layout.size_flags_vertical=Control.SIZE_EXPAND_FILL
- layout.add_theme_constant_override("separation",15)
+ layout.add_theme_constant_override("separation",16)
  packing_view.add_child(layout)
  var scroll:=ScrollContainer.new()
- scroll.custom_minimum_size=Vector2(440,385)
+ scroll.custom_minimum_size.x=435
  scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
- layout.add_child(scroll)
+ scroll.follow_focus=true
+ Paper.group(layout,Paper.LINEN,8,8).add_child(scroll)
  packing_goods=VBoxContainer.new()
  packing_goods.size_flags_horizontal=Control.SIZE_EXPAND_FILL
- packing_goods.add_theme_constant_override("separation",7)
+ packing_goods.add_theme_constant_override("separation",6)
  scroll.add_child(packing_goods)
- var card: PanelContainer=hud.panel(layout,Vector2(460,0))
+ var card:=Paper.group(layout,Paper.PAGE,24,24)
  card.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  var stack:=VBoxContainer.new()
- stack.add_theme_constant_override("separation",14)
+ stack.add_theme_constant_override("separation",16)
  card.add_child(stack)
- packing_title=hud.text(stack,"",24,INK)
- packing_quantities=hud.text(stack,"",18,MUTED)
- var instructions: Label=hud.text(stack,"分箱时优先保存高星与稀有货物。预留箱独立于皮卡散卖，取回后就能交单、投料或出售。",17,MUTED)
+ var highlight:=HBoxContainer.new()
+ highlight.add_theme_constant_override("separation",16)
+ stack.add_child(highlight)
+ _packing_icon=hud.icon(highlight,"basket",88)
+ var selection:=VBoxContainer.new()
+ selection.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+ selection.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ selection.add_theme_constant_override("separation",7)
+ highlight.add_child(selection)
+ packing_title=hud.text(selection,"",26,INK)
+ packing_quantities=hud.text(selection,"",18,INK)
+ packing_quantities.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ var instructions: Label=hud.text(stack,"分箱时优先保留高星与稀有货物。预留的货物不会随皮卡散卖，取回后才能交单、投料或出售。",18,MUTED)
  instructions.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
- pack_one=hud.button(stack,"预留 1 份",func():_pack(1),"basket",Vector2(0,48))
- pack_five=hud.button(stack,"最多预留 5 份",func():_pack(5),"basket",Vector2(0,48))
- unpack=hud.button(stack,"取回这类货物",func():_pack(-Farm.construction.operations.kept(packing_key)),"",Vector2(0,48))
+ instructions.size_flags_vertical=Control.SIZE_EXPAND_FILL
+ instructions.vertical_alignment=VERTICAL_ALIGNMENT_TOP
+ var actions:=HBoxContainer.new()
+ actions.add_theme_constant_override("separation",12)
+ stack.add_child(actions)
+ pack_one=Paper.button(hud.button(actions,"预留 1 份",_pack.bind(1),"",Vector2(0,48)),true)
+ pack_one.name="ReserveOne"
+ pack_one.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ pack_five=Paper.button(hud.button(actions,"最多预留 5 份",_pack.bind(5),"",Vector2(0,48)),true)
+ pack_five.name="ReserveFive"
+ pack_five.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ unpack=Paper.button(hud.button(stack,"取回本类全部货物",func():_pack(-Farm.construction.operations.kept(packing_key)),"",Vector2(0,46)))
+ unpack.name="ReleaseReserved"
+ _packing_hint=hud.text(packing_view,"",17,MUTED)
+ _packing_hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
  packing_view.hide()
 
 func open_packing() -> void:
  if Farm.construction.operations.capacity()==0:return
  hud.close_modals()
  hud.toast.hide()
+ _notice_timer.stop()
  build_view.hide()
  packing_view.show()
  panel.show()
@@ -420,7 +462,9 @@ func _refresh_packing() -> void:
   if current>0 or reserved>0:stock[key]=[current,reserved]
  if not stock.has(packing_key):packing_key="" if stock.is_empty() else stock.keys()[0]
  packing_summary.text="已预留 %d / %d 份  ·  %s"%[total,capacity,"装卸货架" if capacity>8 else "预留木箱"]
- var stamp:=str([stock,packing_key])
+ _packing_bar.max_value=capacity
+ _packing_bar.value=total
+ var stamp:=str(stock)
  if stamp!=packing_stamp:
   packing_stamp=stamp
   for child in packing_goods.get_children():
@@ -428,16 +472,23 @@ func _refresh_packing() -> void:
    child.queue_free()
   if stock.is_empty():hud.text(packing_goods,"有了收成，就能在这里分箱。",18,MUTED)
   for key in stock:
-   var row: Button=hud.button(packing_goods,"%s   现货 %d · 预留 %d"%[Farm.PRODUCTS[key]["name"],stock[key][0],stock[key][1]],_choose_goods.bind(key),key,Vector2(420,48))
+   var row:=Paper.button(hud.button(packing_goods,"%s     现货 %d  ·  预留 %d"%[Farm.PRODUCTS[key]["name"],stock[key][0],stock[key][1]],_choose_goods.bind(key),key,Vector2(0,51)))
+   row.name="PackingGood_"+key
    row.alignment=HORIZONTAL_ALIGNMENT_LEFT
    row.toggle_mode=true
-   row.set_pressed_no_signal(key==packing_key)
+ for row in packing_goods.get_children():
+  if row is Button:row.set_pressed_no_signal(row.name=="PackingGood_"+packing_key)
  var cached: Array=stock.get(packing_key,[0,0])
  packing_title.text=Farm.PRODUCTS[packing_key]["name"] if not packing_key.is_empty() else "等待入库"
- packing_quantities.text="普通仓库存 %d 份   ·   已预留 %d 份"%[cached[0],cached[1]]
+ _packing_icon.texture=hud.Cartoon.texture("basket" if packing_key.is_empty() else packing_key)
+ packing_quantities.text="现货 %d 份   ·   已预留 %d 份"%[cached[0],cached[1]]
  pack_one.disabled=Farm.paused or cached[0]==0 or total>=capacity
  pack_five.disabled=pack_one.disabled
  unpack.disabled=Farm.paused or cached[1]==0
+ if not _notice_timer.is_stopped():_packing_hint.text=_notice_text
+ elif Farm.paused:_packing_hint.text="恢复农场时间后可以分箱和取回。"
+ elif total>=capacity:_packing_hint.text="预留箱已满。先取回部分货物，再存入新收成。"
+ else:_packing_hint.text="剩余 %d 个预留位置。选择左侧货物，可按库存与空位分箱。"%(capacity-total)
 
 func _choose_goods(key: String) -> void:
  packing_key=key

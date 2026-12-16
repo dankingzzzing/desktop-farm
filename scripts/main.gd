@@ -478,7 +478,6 @@ func _input(event: InputEvent) -> void:
    get_viewport().set_input_as_handled()
   return
  if intro and intro.active:return
- if get_viewport().gui_get_focus_owner() is LineEdit:return
  if fishing.stage!=fishing.Stage.IDLE:
   if event is InputEventKey and fishing.stage==fishing.Stage.PREP and event.keycode in [KEY_E,KEY_ENTER] and not event.echo:
    if event.pressed:fishing.begin_charge()
@@ -503,6 +502,20 @@ func _input(event: InputEvent) -> void:
    elif event.button_index==MOUSE_BUTTON_RIGHT and event.pressed:fishing.stop()
    get_viewport().set_input_as_handled()
   return
+ # While a farm paper panel is open only window-level shortcuts bypass it.
+ # Return unhandled for GUI text editing and Tab focus traversal.
+ if hud.modal_open():
+  if event is InputEventKey and event.pressed and not event.echo:
+   match event.keycode:
+    KEY_ESCAPE:hud.close_modals()
+    KEY_F8:
+     hud.close_modals()
+     toggle_desktop()
+    KEY_F11:toggle_fullscreen()
+    _:return
+   get_viewport().set_input_as_handled()
+  return
+ if get_viewport().gui_get_focus_owner() is LineEdit:return
  if walk.active and event is InputEventMouse:
   walk.mouse(event)
   get_viewport().set_input_as_handled()
@@ -533,7 +546,7 @@ func _input(event: InputEvent) -> void:
      hud.root.show()
      get_viewport().set_input_as_handled()
     elif not hud.root.visible:hud.root.show()
-    elif hud.modal_open() or hud.management_scroll.visible:hud.close_modals()
+    elif hud.modal_open() or hud.navigation_open():hud.close_modals()
     elif hud.watching():hud.toggle_watch()
     elif desktop_mode:toggle_desktop()
     else:_select(null)
@@ -549,9 +562,13 @@ func _input(event: InputEvent) -> void:
    KEY_F1:set_view(0)
    KEY_F2:set_view(1)
    KEY_F3:set_view(2)
-   KEY_F4:hud.field_ui.open_book()
+   KEY_F4:
+    hud.root.show()
+    hud.field_ui.open_book()
+    get_viewport().set_input_as_handled()
    KEY_B:
-    if not hud.modal_open() or hud.buildings.panel.visible:hud.buildings.open()
+    hud.root.show()
+    hud.buildings.open()
     get_viewport().set_input_as_handled()
    KEY_F5:set_view(3)
    KEY_F6:set_view(4)

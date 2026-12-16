@@ -116,7 +116,7 @@ func _gui_input(event: InputEvent) -> void:
   accept_event()
 
 func _text(s: String,x: float,y: float,pt: int,color: Color,width: float=-1.,align: int=HORIZONTAL_ALIGNMENT_LEFT) -> void:
- draw_string(FONT,Vector2(x,y),s,align,width,pt,color)
+ draw_string(FONT,Vector2(x,y),s,align,width,pt,color,TextServer.JUSTIFICATION_KASHIDA|TextServer.JUSTIFICATION_WORD_BOUND,TextServer.DIRECTION_AUTO,TextServer.ORIENTATION_HORIZONTAL,1.5)
 
 func _delta(i: int) -> String:
  var before: Dictionary=rows[i-1] if i>0 else _previous

@@ -43,6 +43,8 @@ class ValleyPrint extends Control:
    draw_line(Vector2(70.+(i-5)*8.,42),Vector2(70.+(i-5)*13.,54),pale,1.25,true)
 
 var _tabs: Dictionary={}
+var _market_tabs: Dictionary={}
+var _zoom_value: Label
 var _sections: Dictionary={}
 var _story_starts: Dictionary={}
 var _jumpbar: HBoxContainer
@@ -77,16 +79,18 @@ var _rendering=false
 var serif: Font
 
 func build(owner_hud: CanvasLayer):
- hud=owner_hud;serif=load("res://assets/ui/fonts/LXGWWenKaiScreen.ttf");headline_font=load("res://assets/ui/fonts/ZCOOLKuaiLe-Regular.ttf")
- panel=_window("NewspaperReader","溪谷市 · 信箱与报纸")
+ hud=owner_hud
+ serif=hud.root.get_theme_default_font()
+ var newspaper_face:=load("res://assets/ui/fonts/ZCOOLKuaiLe-Regular.ttf").duplicate() as FontFile
+ newspaper_face.oversampling=1.5
+ headline_font=newspaper_face
+ panel=_window("NewspaperReader","溪谷信箱",Vector2(1040,720))
  var body=panel.get_child(0)
  moon_letter.setup(hud)
- var tabs:=HBoxContainer.new()
- tabs.add_theme_constant_override("separation",9)
- body.add_child(tabs)
+ var tabs: HBoxContainer=body.get_node("Mast/Tabs")
  for spec in [["moon","月亮来信"],["dish","料理委托"],["daily","每日晨报"],["weekly","经营周刊"],["archive","往期报纸"]]:
   var key: String=spec[0]
-  var b:=_button(tabs,spec[1],func():_read_tab(key),165.)
+  var b:=_button(tabs,spec[1],func():_read_tab(key),104.,false,true)
   b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
   b.name="Read_"+key
   _tabs[key]=b
@@ -95,47 +99,72 @@ func build(owner_hud: CanvasLayer):
  dish_tab=_tabs.dish
  newspaper_tools=HBoxContainer.new()
  body.add_child(newspaper_tools)
+ newspaper_tools.add_theme_constant_override("separation",6)
+ hud.text(newspaper_tools,"版面",16,GREY).size_flags_vertical=Control.SIZE_SHRINK_CENTER
  _jumpbar=HBoxContainer.new()
  _jumpbar.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  _jumpbar.add_theme_constant_override("separation",7)
  newspaper_tools.add_child(_jumpbar)
- _zoom_out=_button(newspaper_tools,"字小一点",func():_zoom(-.1),108.)
- _zoom_in=_button(newspaper_tools,"字大一点",func():_zoom(.1),108.)
+ _zoom_out=_button(newspaper_tools,"缩小",func():_zoom(-.1),60.)
+ _zoom_out.tooltip_text="缩小报纸字号"
+ _zoom_value=hud.text(newspaper_tools,"100%",16,GREY)
+ _zoom_value.custom_minimum_size.x=50
+ _zoom_value.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+ _zoom_value.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+ _zoom_in=_button(newspaper_tools,"放大",func():_zoom(.1),60.)
+ _zoom_in.tooltip_text="放大报纸字号"
  paper_content=_scroll(body)
- market_panel=_window("CommodityMarket","溪谷市集 · 每日行情")
- market_panel.custom_minimum_size=Vector2(1180,766)
- market_panel.offset_left=-590
- market_panel.offset_right=590
- market_panel.offset_top=-383
- market_panel.offset_bottom=383
- market_content=_scroll(market_panel.get_child(0))
- market_content.custom_minimum_size.x=1116
+ market_panel=_window("CommodityMarket","溪谷市集",Vector2(1144,704))
+ var market_body:=market_panel.get_child(0)
+ var categories: HBoxContainer=market_body.get_node("Mast/Tabs")
+ for group in Catalog.GROUPS:
+  var id: String=group.id
+  var first: String=group["keys"][0]
+  var b:=_button(categories,group.name,func():_pick_item(first),104.,false,true)
+  b.name="MarketCategory_"+id
+  b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+  _market_tabs[id]=b
+ market_content=_scroll(market_body)
+ market_content.size_flags_vertical=Control.SIZE_EXPAND_FILL
  panel.hide()
  market_panel.hide()
  Farm.changed.connect(refresh)
 
-func _button(parent: Node,label: String,action: Callable,width: float,active:=false) -> Button:
+func _button(parent: Node,label: String,action: Callable,width: float,active:=false,quiet:=false) -> Button:
  var b: Button=hud.button(parent,label,action,"",Vector2(width,36))
  b.focus_mode=Control.FOCUS_ALL
  b.add_theme_font_size_override("font_size",17)
- _tint(b,active)
+ _tint(b,active,quiet)
  return b
 
-func _tint(b: Button,active: bool) -> void:
- for state in ["normal","hover","pressed","focus"]:
-  var fill: Color={"normal":BOARD if active else Color("f8f4e7"),"hover":Color("e3ead7"),"pressed":Color("d6e1cd"),"focus":Color.TRANSPARENT}[state]
-  var frame: StyleBoxFlat=hud.style(fill,8,Color("ab623f") if state=="focus" else (BOARD if active else Color("dbdbc9")))
+# Keep the two navigation levels distinct: ink tabs in the masthead, plain
+# links for a page, and solid ink only for actions, not every navigation item.
+func _tint(b: Button,active: bool,quiet:=false) -> void:
+ for state in ["normal","hover","pressed","focus","disabled"]:
+  var fill: Color={"normal":BOARD if active else (Color.TRANSPARENT if quiet else Color("f8f4e7")),"hover":Color("e3ead7"),"pressed":Color("d6e1cd"),"focus":Color.TRANSPARENT,"disabled":Color("efefdf")}[state]
+  var frame: StyleBoxFlat=hud.style(fill,8,Color("ab623f") if state=="focus" else Color("dbdbc9"))
   frame.shadow_size=0
-  if state=="focus":frame.set_border_width_all(2)
+  frame.set_border_width_all(2 if state=="focus" else (0 if quiet or active else 1))
   frame.content_margin_left=10
   frame.content_margin_right=10
-  frame.content_margin_top=6
-  frame.content_margin_bottom=6
+  frame.content_margin_top=5
+  frame.content_margin_bottom=5
   b.add_theme_stylebox_override(state,frame)
  b.add_theme_color_override("font_color",FOLIO if active else BOARD)
  b.add_theme_color_override("font_focus_color",FOLIO if active else BOARD)
  b.add_theme_color_override("font_hover_color",BOARD)
  b.add_theme_color_override("font_hover_pressed_color",BOARD)
+ b.add_theme_color_override("font_pressed_color",BOARD)
+ b.add_theme_color_override("font_disabled_color",Color("737967"))
+
+func _mark_tab(b: Button,selected: bool) -> void:
+ for state in ["normal","hover","pressed"]:
+  var skin:=b.get_theme_stylebox(state) as StyleBoxFlat
+  skin.set_corner_radius_all(0)
+  skin.border_width_bottom=3 if selected else 1
+  skin.border_color=BOARD if selected else Color("d6d8bf")
+ b.add_theme_color_override("font_color",BOARD if selected else GREY)
+ b.add_theme_font_size_override("font_size",18)
 
 func _zoom(amount: float) -> void:
  print_zoom=clampf(print_zoom+amount,.95,1.25)
@@ -152,15 +181,36 @@ func _reset_scroll(box: Control) -> void:
  var scroll:=box.get_parent() as ScrollContainer
  scroll.scroll_vertical=0
 
-func _window(label: String,title: String) -> PanelContainer:
- var p=hud.panel(hud.root,Vector2(1040,720));p.name=label;p.set_anchors_and_offsets_preset(Control.PRESET_CENTER);p.offset_left=-520;p.offset_right=520;p.offset_top=-360;p.offset_bottom=360
- var body=VBoxContainer.new();body.add_theme_constant_override("separation",12);p.add_child(body)
- var row=HBoxContainer.new();body.add_child(row);var heading=hud.text(row,title,25);heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL;hud.button(row,"",hud.close_modals,"close",Vector2(36,36))
+func _window(label: String,title: String,dimensions: Vector2) -> PanelContainer:
+ var p: PanelContainer=hud.panel(hud.root,dimensions)
+ p.name=label
+ p.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+ p.size=dimensions
+ p.position=(hud.root.size-dimensions)*.5
+ var body:=VBoxContainer.new()
+ body.add_theme_constant_override("separation",10)
+ p.add_child(body)
+ var row:=HBoxContainer.new()
+ row.name="Mast"
+ row.add_theme_constant_override("separation",24)
+ body.add_child(row)
+ var heading: Label=hud.text(row,title,26,BOARD)
+ heading.add_theme_font_override("font",headline_font)
+ heading.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+ var tabs:=HBoxContainer.new()
+ tabs.name="Tabs"
+ tabs.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ tabs.add_theme_constant_override("separation",5)
+ row.add_child(tabs)
+ var close: Button=hud.button(row,"",hud.close_modals,"close",Vector2(44,42))
+ close.tooltip_text="关闭"
+ close.focus_mode=Control.FOCUS_ALL
+ _tint(close,false,true)
  return p
 
 func _scroll(parent: Node) -> VBoxContainer:
  var scroll=ScrollContainer.new();scroll.follow_focus=true;scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL;scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;parent.add_child(scroll)
- var box=VBoxContainer.new();box.size_flags_horizontal=Control.SIZE_EXPAND_FILL;box.custom_minimum_size.x=984;box.add_theme_constant_override("separation",12);scroll.add_child(box);return box
+ var box=VBoxContainer.new();box.size_flags_horizontal=Control.SIZE_EXPAND_FILL;box.add_theme_constant_override("separation",12);scroll.add_child(box);return box
 
 func open_mailbox() -> void:
  open("moon" if not Farm.moon_story.shortcut_text(Farm).is_empty() else "daily")
@@ -191,7 +241,11 @@ func refresh(force: bool=false):
  else:
   stamp=JSON.stringify([dish_id,Farm.dish_mail.data if tab=="dish" else {},Farm.inventory_lots if tab=="dish" or market_panel.visible else {},Farm.delivery.is_empty(),Farm.day,Farm.coins if market_panel.visible else -1,tab,commodity,category,chart_span,issue_id,Farm.market.unread() if tab=="archive" else -1,Farm.inventory if market_panel.visible else {},Farm.delivery.is_empty() if market_panel.visible else false,print_zoom])
  if not force and stamp==_stamp:return
- for key in _tabs:_tint(_tabs[key],tab==key or (key=="archive" and tab=="extra"))
+ if market_panel.visible:
+  for key in _market_tabs:_mark_tab(_market_tabs[key],key==category)
+ else:
+  for key in _tabs:_mark_tab(_tabs[key],tab==key or (key=="archive" and tab=="extra"))
+ _zoom_value.text="%d%%"%roundi(print_zoom*100.)
  _zoom_out.disabled=print_zoom<=.95
  _zoom_in.disabled=print_zoom>=1.25
  _sections.clear()
@@ -201,6 +255,7 @@ func refresh(force: bool=false):
   item.queue_free()
  dish_clock=null
  _stamp=stamp;_rendering=true;content=market_content if market_panel.visible else paper_content
+ if content==paper_content:content.size_flags_vertical=Control.SIZE_SHRINK_BEGIN
  for c in content.get_children():content.remove_child(c);c.queue_free()
  if market_panel.visible:_market()
  elif tab=="moon":moon_letter.build(content)
@@ -234,24 +289,25 @@ func _pick_item(key: String) -> void:
  commodity=key
  refresh(true)
 
+func _reveal_item(scroll: ScrollContainer,item: Button) -> void:
+ # Let the list settle after it is rebuilt (especially the long recipe shelf).
+ await get_tree().process_frame
+ if is_instance_valid(scroll) and is_instance_valid(item) and item.is_visible_in_tree():
+  scroll.ensure_control_visible(item)
+
 func _market() -> void:
- var tabs:=HBoxContainer.new()
- tabs.add_theme_constant_override("separation",8)
- content.add_child(tabs)
- for group in Catalog.GROUPS:
-  var id: String=group.id
-  var first: String=group["keys"][0]
-  var b:=_button(tabs,group.name,func():_pick_item(first),170.,id==category)
-  b.name="MarketCategory_"+id
-  b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  var layout:=HBoxContainer.new()
  layout.add_theme_constant_override("separation",18)
+ layout.size_flags_vertical=Control.SIZE_EXPAND_FILL
  content.add_child(layout)
- var side:=_surface(layout,Vector2(228,576),Color("f2eddd"))
+ var side:=_surface(layout,Vector2(250,576),Color("f2eddd"))
  var list:=VBoxContainer.new()
  list.add_theme_constant_override("separation",10)
  side.add_child(list)
- hud.text(list,Catalog.group(category).caption+"  /  今价",17,BOARD)
+ var caption:=HBoxContainer.new()
+ list.add_child(caption)
+ hud.text(caption,Catalog.group(category).caption,17,BOARD).size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ hud.text(caption,"今价",16,GREY)
  _item_scroll=ScrollContainer.new()
  _item_scroll.custom_minimum_size=Vector2(192,475)
  _item_scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
@@ -260,18 +316,36 @@ func _market() -> void:
  list.add_child(_item_scroll)
  var entries:=VBoxContainer.new()
  entries.size_flags_horizontal=Control.SIZE_EXPAND_FILL
- entries.add_theme_constant_override("separation",7)
+ entries.add_theme_constant_override("separation",4)
  _item_scroll.add_child(entries)
  for key in Catalog.group(category)["keys"]:
   var item: String=key
-  var label: String=Farm.PRODUCTS[key].name+"   "+str(Farm.unit_price(key))
-  var b:=_button(entries,label,func():_pick_item(item),178.,key==commodity)
+  var label: String=Farm.PRODUCTS[key].name
+  var price:=str(Farm.unit_price(key))
+  var b:=_button(entries,label,func():_pick_item(item),178.,false,true)
+  b.tooltip_text=label+" · 今日收购 "+price+" 金币 / 份"
+  b.custom_minimum_size.y=44
+  if item==commodity:
+   var selected:=b.get_theme_stylebox("normal") as StyleBoxFlat
+   selected.bg_color=Color("dce7ce")
+   selected.border_width_left=3
+   selected.border_color=BOARD
+  var cost: Label=hud.text(b,price,17,BOARD)
+  cost.mouse_filter=Control.MOUSE_FILTER_IGNORE
+  cost.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
+  cost.grow_horizontal=Control.GROW_DIRECTION_BEGIN
+  cost.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+  cost.offset_right=-10
+  cost.offset_left=-10-cost.get_minimum_size().x
+  for state in ["normal","hover","pressed","disabled"]:
+   var skin:=b.get_theme_stylebox(state) as StyleBoxFlat
+   skin.content_margin_right=22+cost.get_minimum_size().x
   b.name="MarketItem_"+key
   b.alignment=HORIZONTAL_ALIGNMENT_LEFT
   b.icon=Art.texture(key)
   b.add_theme_constant_override("icon_max_width",29)
   b.add_theme_constant_override("h_separation",8)
-  if item==commodity:_item_scroll.call_deferred("ensure_control_visible",b)
+  if item==commodity:_reveal_item(_item_scroll,b)
  var main:=VBoxContainer.new()
  main.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  main.add_theme_constant_override("separation",9)
@@ -300,21 +374,23 @@ func _market() -> void:
  main.add_child(row)
  for count in [7,21,60]:
   var period:=str(count)
-  var b:=_button(row,"近 %d 天"%count,func():chart_span=period;refresh(true),88.,chart_span==period)
+  var b:=_button(row,"近 %d 天"%count,func():chart_span=period;refresh(true),88.,false,true)
+  _mark_tab(b,chart_span==period)
   b.name="ChartSpan_"+period
- var hint: Label=hud.text(row,"悬停读价 · 单击锁定 · 方向键逐日翻看",16,BOARD)
+ var hint: Label=hud.text(row,"悬停读价 · 点选后用左右键翻日",16,GREY)
  hint.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  hint.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
  _news_button=_button(row,"翻晨报",func():open("daily","daily/%d"%_selected_day),170.)
  _news_button.name="ReadQuoteIssue"
  var chart:=preload("res://scripts/market_chart.gd").new()
  chart.name="DailyPriceChart"
+ chart.size_flags_vertical=Control.SIZE_EXPAND_FILL
  main.add_child(chart)
  chart.set_commodity(commodity,chart_span,_selected_day,_linked_headline)
  chart.day_selected.connect(_set_day)
  if chart.selected>=0:_set_day(int(chart.rows[chart.selected].day))
  else:_news_button.disabled=true
- hud.text(main,"实物收购价     红涨 · 绿跌      虚线为均价      三角标记为相关报道，价格也受供需影响。",16,BOARD)
+ hud.text(main,"收购价    红涨 · 绿跌      虚线是均价，三角是相关报道。价格也受供需影响。",16,GREY)
  _trade(main,bid,ask)
 
 func _trade(main: Control,bid: int,ask: int) -> void:
@@ -326,8 +402,8 @@ func _trade(main: Control,bid: int,ask: int) -> void:
   var quantity: int=n;_button(amounts,str(n),func():number.value=quantity,50.)
  var inventory=hud.text(amounts,"仓库 %d 份 · 金币 %d"%[Farm.inventory.get(commodity,0),Farm.coins],16,BOARD);inventory.size_flags_horizontal=Control.SIZE_EXPAND_FILL;inventory.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
  var actions=HBoxContainer.new();actions.add_theme_constant_override("separation",10);controls.add_child(actions)
- var buy=_button(actions,"",func():Farm.market.buy_goods(commodity,trade_amount);refresh(true),365.);buy.name="BuyCommodity"
- var sell=_button(actions,"",func():Farm.market.sell_goods(commodity,trade_amount);refresh(true),365.);sell.name="SellCommodity"
+ var buy=_button(actions,"",func():Farm.market.buy_goods(commodity,trade_amount);refresh(true),365.,true);buy.name="BuyCommodity"
+ var sell=_button(actions,"",func():Farm.market.sell_goods(commodity,trade_amount);refresh(true),365.,true);sell.name="SellCommodity"
  buy.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  sell.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  var update_quote=func():
@@ -342,7 +418,7 @@ func _trade(main: Control,bid: int,ask: int) -> void:
   elif net<=0:sell.text="货款不足以抵扣油费"
   sell.disabled=not Farm.delivery.is_empty() or trade_amount>cap or net<=0 or int(Farm.inventory.get(commodity,0))<trade_amount
  number.value_changed.connect(func(v):trade_amount=int(v);update_quote.call());update_quote.call()
- hud.text(controls,"按今价交易（收购 %d / 买入 %d），不按选中日成交。卖出普通批次优先，到账已扣油费。"%[bid,ask],16,BOARD)
+ hud.text(controls,"只按今价成交（收购 %d / 买入 %d）。卖出先发普通批次，净收已扣油费。"%[bid,ask],16,GREY)
  var note:=str(Farm.lots.note(commodity))
  if not note.is_empty():
   var quality_note: Label=hud.text(main,note,16,BOARD)
@@ -361,7 +437,10 @@ func _archive() -> void:
   if kind=="weekly" and issue.has("revenue"):
    headline="账房回信 · 过去七日到账 %d 金币"%int(issue.revenue) if int(issue.day)>1 else "账房开张 · 第一页账本"
   var label:="%s    %s    %s    %s"%["已读" if read else "未读",Farm.market.calendar(issue.day),TITLES.get(kind,"号外"),headline]
-  var b:=_button(content,label,func():_read_tab(kind,id),950.)
+  var b:=_button(content,label,func():_read_tab(kind,id),950.,false,true)
+  var rule:=b.get_theme_stylebox("normal") as StyleBoxFlat
+  rule.set_corner_radius_all(0)
+  rule.border_width_bottom=1
   b.name="BackIssue_"+kind+"_"+str(issue.day)
   b.clip_text=true
   b.tooltip_text=label
@@ -400,7 +479,7 @@ func _scroll_to(marker: Control) -> void:
 
 func _section(title: String,anchor: Control) -> void:
  _sections[title]=anchor
- var b:=_button(_jumpbar,title,func():_jump_to(title),78.)
+ var b:=_button(_jumpbar,title,func():_jump_to(title),78.,false,true)
  b.name="PaperSection_"+str(_sections.size())
 
 func _mast(page: VBoxContainer,issue: Dictionary) -> void:
@@ -616,18 +695,33 @@ func _dish_mail() -> void:
  var orders: Dictionary=Farm.dish_mail.data.get("orders",{})
  var row: Dictionary=Farm.dish_mail.order(dish_id)
  if row.is_empty():
-  hud.text(content,"料理委托 · 每三个游戏日送达",24)
-  if orders.is_empty():hud.text(content,"第一封信将在第 3 天到达。",18)
+  if orders.is_empty():
+   content.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+   var art:=CenterContainer.new()
+   content.add_child(art)
+   Art.picture(art,"veg_soup",Vector2(112,112))
+   hud.text(content,"还没有料理委托",25,BOARD).horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+   hud.text(content,"每 %d 天收一次信。先学会一道菜，备好食材或买菜钱。"%Farm.dish_mail.PERIOD,18,GREY).horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+   return
+  hud.text(content,"料理委托",24,BOARD)
   var ids:=orders.keys()
   ids.reverse()
   for id in ids:
    var mail_id: String=id
    var mail: Dictionary=orders[id]
-   hud.button(content,"第 %d 天 · %s · %s"%[mail.issued,Farm.PRODUCTS[mail.recipe].name,_dish_status(mail.state)],func():
+   var envelope:=_button(content,"第 %d 天 · %s · %s"%[mail.issued,Farm.PRODUCTS[mail.recipe].name,_dish_status(mail.state)],func():
     dish_id=mail_id
     Farm.dish_mail.read_mail(Farm,mail_id)
     refresh(true)
-   ,"",Vector2(730,42))
+   ,730.,false,true)
+   envelope.alignment=HORIZONTAL_ALIGNMENT_LEFT
+   envelope.icon=Art.texture(mail.recipe)
+   envelope.add_theme_constant_override("icon_max_width",34)
+   envelope.add_theme_constant_override("h_separation",14)
+   envelope.custom_minimum_size.y=48
+   var rule_line:=envelope.get_theme_stylebox("normal") as StyleBoxFlat
+   rule_line.set_corner_radius_all(0)
+   rule_line.border_width_bottom=1
   return
  var rule: Dictionary=Farm.dish_mail.LEVELS[int(row.tier)]
  var bulk: bool=Farm.dish_mail.is_serving_order(row.id)

@@ -544,7 +544,7 @@ func _update_prompt() -> void:
   _interactable=_nearest_interaction() if first_person.can_walk() else {}
   first_person.prompt(_interactable)
   return
- if airborne or game.hud.modal_open() or game.decorating.active or resource_work.active():
+ if airborne or game.hud.modal_open() or game.hud.navigation_open() or game.decorating.active or resource_work.active():
   prompt.hide()
   return
  _interactable=_nearest_interaction()

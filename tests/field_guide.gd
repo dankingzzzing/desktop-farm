@@ -77,6 +77,78 @@ func pages() -> void:
   elif farm.habitat_capacity(key)>0:
    check(("已住 %d / %d"%[farm.habitat_count(key),farm.habitat_capacity(key)]) in detail(),"live housing "+key)
 
+func field_screen(panel: Control,label: String) -> void:
+ await create_timer(.27).timeout
+ await settle()
+ var area:=bounds(panel)
+ check(panel.is_visible_in_tree() and root.get_visible_rect().grow(1).encloses(area),"field panel onscreen: "+label)
+ var buttons: Array[Control]=[]
+ for button in panel.find_children("*","Button",true,false):
+  if not button.is_visible_in_tree():continue
+  var rect:=bounds(button)
+  if ui.field_scroll.is_ancestor_of(button) and not bounds(ui.field_scroll).encloses(rect):continue
+  check(area.grow(1).encloses(rect),"panel contains "+button.name)
+  for other in buttons:check(not bounds(other).intersects(rect),"overlap "+other.name+" and "+button.name)
+  buttons.append(button)
+ print("FIELD ",label," ",root.size," ",area)
+ if DisplayServer.get_name()=="headless":return
+ await RenderingServer.frame_post_draw
+ check(root.get_texture().get_image().save_png(farm.save_dir.path_join(label+".png"))==OK,"native capture "+label)
+
+func field_route() -> void:
+ if DisplayServer.get_name()!="headless":root.size=Vector2i(900,600)
+ press(KEY_F3)
+ await settle()
+ var plant: Button=game.hud.care_dock.find_child("Plant",true,false)
+ check(game._view_mode==2 and plant.is_visible_in_tree(),"F3 is a view; the sowing tool opens management")
+ click(plant)
+ await field_screen(ui.field_panel,"field-map")
+ check(ui.field_tabs[0].has_focus() and ui.field_tabs[0].button_pressed,"section focus")
+ check(bounds(ui.field_scroll).encloses(bounds(ui.field_plots[5])),"all six plots visible")
+ click(ui.field_tabs[2])
+ await settle()
+ check(ui.field_actions.story.is_visible_in_tree() and not ui.field_open_content.visible,"locked expansion opens the chapter link")
+ click(ui.field_tabs[0])
+ await settle()
+ click(ui.field_plots[2])
+ await field_screen(ui.plot_panel,"field-plant")
+ check(ui._seed_shelf.visible and not ui._gauges.visible and ui.seed_cards.pumpkin.has_focus(),"empty plot starts on the planned seed")
+ for key in ui.seed_cards:
+  check(bounds(ui.plot_panel).encloses(bounds(ui.seed_cards[key])),"seed in view "+key)
+ press(KEY_RIGHT)
+ press(KEY_ENTER)
+ await settle()
+ check(farm.selected_crop=="wheat" and ui.seed_cards.wheat.button_pressed,"keyboard selects the next seed")
+ click(ui.seed_cards.moonpumpkin,Vector2(.5,.86))
+ await settle()
+ check(ui.actions.plant.disabled and ui.actions.all.disabled and farm.crop_lock_reason("moonpumpkin") in ui._plant_note.text,"locked crop explains both disabled actions")
+ click(ui.seed_cards.carrot,Vector2(.5,.86))
+ click(ui.modes.get_child(1))
+ await settle()
+ var seeds: int=farm.seeds
+ var cost: int=farm.cultivation.seed_cost("carrot")
+ check(farm.selected_crop=="carrot" and farm.planting_mode==1 and not ui.actions.plant.disabled,"crop caption picks the card; quality mode still available")
+ click(ui.actions.plant)
+ await settle()
+ check(farm.plots[2].crop=="carrot" and farm.seeds==seeds-cost,"plant once with real seed cost")
+ check("胡萝卜" in ui._plot_tip.text and not game.hud.toast.visible,"plant feedback inline")
+ check(not ui._seed_shelf.is_visible_in_tree() and ui._gauges.is_visible_in_tree() and not ui.modes.visible,"growing without disabled seed grid")
+ await field_screen(ui.plot_panel,"field-growth")
+ click(ui._plot_return)
+ await settle()
+ check(ui.field_panel.visible and ui.field_index==0 and "胡萝卜" in ui.field_plots[2].text,"return to live field section")
+ if DisplayServer.get_name()!="headless":root.size=Vector2i(1440,900)
+ await field_screen(ui.field_panel,"field-map-wide")
+ click(ui.field_plots[0])
+ await settle()
+ check(ui.actions.harvest.has_focus() and not ui.actions.harvest.disabled,"ripe plot focuses the available harvest")
+ press(KEY_ENTER)
+ await field_screen(ui.plot_panel,"field-sow-wide")
+ check(farm.plots[0].crop=="" and ui._seed_shelf.is_visible_in_tree() and ui.seed_cards.carrot.has_focus(),"harvest returns to planting with focus")
+ check("仓库" in ui._plot_tip.text and not game.hud.toast.visible,"harvest does not cover planting actions")
+ press(KEY_ESCAPE)
+ check(not game.hud.modal_open() and root.gui_get_focus_owner()==null,"Esc closes field and releases focus")
+
 func run() -> void:
  farm=root.get_node("Farm")
  if not farm.test_mode or not Array(OS.get_cmdline_user_args()).has("--save-dir="+farm.save_dir) or not DirAccess.get_files_at(farm.save_dir).is_empty():
@@ -170,5 +242,6 @@ func run() -> void:
  press(KEY_F4)
  press(KEY_ESCAPE)
  check(not game.hud.modal_open() and root.gui_get_focus_owner()==null,"Esc releases guide focus")
+ await field_route()
  print("F4 GUIDE ",checks-failed,"/",checks)
  quit(0 if failed==0 else 1)

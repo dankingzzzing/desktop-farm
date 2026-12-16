@@ -24,7 +24,12 @@ var plot_state: Label
 var moisture: ProgressBar
 var modes: HBoxContainer
 var growth: ProgressBar
-var choose: OptionButton
+var _seed_shelf: GridContainer
+var _gauges: HBoxContainer
+var _plot_tip: Label
+var _notice_timer: Timer
+var _plant_note: Label
+var _plot_return: Button
 var actions: Dictionary = {}
 var crop_keys: Array = []
 var book_grid: GridContainer
@@ -54,74 +59,152 @@ const BOOK_OCHRE:=Color("8b552b")
 func build(owner_hud: CanvasLayer) -> void:
  hud=owner_hud;crop_keys=Farm.CROP_DATA.keys()
  _build_field_panel()
- plot_panel=hud.panel(hud.root,Vector2(820,760));plot_panel.name="FieldCare"
- plot_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
- plot_panel.offset_left=-410;plot_panel.offset_right=410;plot_panel.offset_top=-380;plot_panel.offset_bottom=380
- var body:=VBoxContainer.new();body.add_theme_constant_override("separation",12);plot_panel.add_child(body)
- var top:=HBoxContainer.new();body.add_child(top);hud.icon(top,"seed",32)
- plot_title=hud.text(top,"我的小菜园",25);plot_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
- hud.button(top,"回到田区",func():open_fields(Layout.field_for_plot(plot_index)),"seed",Vector2(112,38))
- hud.button(top,"",hud.close_modals,"close",Vector2(38,38))
- var summary:=HBoxContainer.new();summary.add_theme_constant_override("separation",16);body.add_child(summary)
- crop_art=hud.icon(summary,"carrot",82);crop_art.size_flags_vertical=Control.SIZE_SHRINK_CENTER
- var details:=VBoxContainer.new();details.size_flags_horizontal=Control.SIZE_EXPAND_FILL;summary.add_child(details)
- plot_state=hud.text(details,"",18);plot_state.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;plot_state.custom_minimum_size=Vector2(640,46)
- forecast=hud.text(details,"",14,hud.MUTED);forecast.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;forecast.custom_minimum_size.x=640
- growth=ProgressBar.new();growth.custom_minimum_size=Vector2(760,14);growth.show_percentage=false
- growth.add_theme_stylebox_override("background",hud.style(Color("e9e5d2"),8));growth.add_theme_stylebox_override("fill",hud.style(Color("a1bc7d"),8));body.add_child(growth)
- moisture=ProgressBar.new();moisture.show_percentage=false;moisture.custom_minimum_size=Vector2(760,8);body.add_child(moisture)
- moisture.add_theme_stylebox_override("background",hud.style(Color("e9eee7"),4));moisture.add_theme_stylebox_override("fill",hud.style(Color("91b9b5"),4))
- hud.text(body,"种子手账  /  菜园日常与幻想种植",18)
- var seed_scroll:=ScrollContainer.new();seed_scroll.custom_minimum_size.y=170;seed_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;body.add_child(seed_scroll)
- var seed_row:=GridContainer.new();seed_row.columns=6;seed_row.add_theme_constant_override("h_separation",12);seed_row.add_theme_constant_override("v_separation",6);seed_scroll.add_child(seed_row)
- choose=OptionButton.new();choose.hide();body.add_child(choose)
+ _build_plot_panel()
+ _build_guide()
+ Farm.changed.connect(refresh)
+
+func _build_plot_panel() -> void:
+ plot_panel=hud.panel(hud.root,Vector2(866,340))
+ plot_panel.name="FieldCare"
+ plot_panel.set_anchors_preset(Control.PRESET_CENTER)
+ plot_panel.grow_horizontal=Control.GROW_DIRECTION_BOTH
+ plot_panel.grow_vertical=Control.GROW_DIRECTION_BOTH
+ var body:=VBoxContainer.new()
+ body.add_theme_constant_override("separation",16)
+ plot_panel.add_child(body)
+ var top:=HBoxContainer.new()
+ top.add_theme_constant_override("separation",10)
+ body.add_child(top)
+ plot_title=hud.text(top,"我的小菜园",25)
+ plot_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ _plot_return=_field_button(top,"回到田区",func():open_fields(Layout.field_for_plot(plot_index)),"seed",Vector2(124,40))
+ _field_button(top,"作物图鉴",func():open_book("crops"),"leaf",Vector2(124,40)).tooltip_text="种植提示与今日价格"
+ _guide_button(top,"",hud.close_modals,"close",40).tooltip_text="关闭 · Esc"
+ _seed_shelf=GridContainer.new()
+ _seed_shelf.columns=7
+ _seed_shelf.add_theme_constant_override("h_separation",10)
+ _seed_shelf.add_theme_constant_override("v_separation",10)
+ body.add_child(_seed_shelf)
  for key in crop_keys:
-  choose.add_item(Farm.CROP_DATA[key]["name"])
-  var card:=VBoxContainer.new();seed_row.add_child(card);card.add_theme_constant_override("separation",3)
-  var pick:=Button.new();pick.custom_minimum_size=Vector2(112,52);pick.tooltip_text=Farm.CROP_DATA[key]["tip"];card.add_child(pick)
-  var icon:=TextureRect.new();icon.expand_mode=TextureRect.EXPAND_IGNORE_SIZE;icon.texture=hud.Cartoon.texture(key);icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);icon.offset_left=18;icon.offset_right=-18;icon.offset_top=6;icon.offset_bottom=-6;icon.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED;icon.mouse_filter=Control.MOUSE_FILTER_IGNORE;pick.add_child(icon)
-  pick.pressed.connect(func():Farm.selected_crop=key;refresh())
+  var pick:=_guide_button(_seed_shelf,"",_choose_crop.bind(key),"",94)
+  pick.toggle_mode=true
+  pick.accessibility_name=Farm.CROP_DATA[key].name
+  pick.tooltip_text=Farm.CROP_DATA[key].tip
+  var face:=_card_face(pick)
+  hud.Cartoon.picture(face,key,Vector2(60,60))
+  var crop_label: Label=hud.text(face,Farm.CROP_DATA[key].name,17)
+  crop_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
   seed_cards[key]=pick
-  var crop_label: Label=hud.text(card,Farm.CROP_DATA[key]["name"],13);crop_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
- choose.item_selected.connect(func(i):Farm.selected_crop=crop_keys[i];refresh())
- modes=HBoxContainer.new();modes.add_theme_constant_override("separation",10);body.add_child(modes)
+
+ var summary:=HBoxContainer.new()
+ summary.add_theme_constant_override("separation",18)
+ body.add_child(summary)
+ crop_art=hud.icon(summary,"carrot",92)
+ crop_art.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+ var details:=VBoxContainer.new()
+ details.add_theme_constant_override("separation",6)
+ details.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ details.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+ summary.add_child(details)
+ plot_state=hud.text(details,"",21)
+ forecast=hud.text(details,"",17,BOOK_MUTED)
+ forecast.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ _plant_note=hud.text(details,"",16,BOOK_OCHRE)
+ _plant_note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ _gauges=HBoxContainer.new()
+ _gauges.add_theme_constant_override("separation",14)
+ body.add_child(_gauges)
+ growth=_meter("生长",Color("81a465"))
+ moisture=_meter("水分",Color("679ca7"))
+ modes=HBoxContainer.new()
+ modes.add_theme_constant_override("separation",10)
+ body.add_child(modes)
  for i in Farm.cultivation.MODES.size():
-  var mode_index: int=i;var spec: Dictionary=Farm.cultivation.MODES[i]
-  var pick=hud.button(modes,spec["name"],func():Farm.planting_mode=mode_index;refresh(),"",Vector2(245,40));pick.name="CultivationMode%d"%i;pick.tooltip_text=spec["tip"]
- var grid:=GridContainer.new();grid.columns=2;grid.add_theme_constant_override("h_separation",12);grid.add_theme_constant_override("v_separation",10);body.add_child(grid)
+  var spec: Dictionary=Farm.cultivation.MODES[i]
+  var pick:=_field_button(modes,spec.name,_choose_mode.bind(i),"",Vector2(180,42))
+  pick.name="CultivationMode%d"%i
+  pick.toggle_mode=true
+  pick.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+  pick.tooltip_text=spec.tip
+ var grid:=GridContainer.new()
+ grid.columns=2
+ grid.add_theme_constant_override("h_separation",12)
+ grid.add_theme_constant_override("v_separation",10)
+ body.add_child(grid)
  for spec in [["plant","种下这一畦","seed"],["water","给菜苗喝水","water"],["weed","拔除杂草","leaf"],["pest","捉走小虫","paw"],["harvest","收下成熟蔬菜","basket"],["all","本区空田播同种","seed"]]:
   var action: String=spec[0]
-  actions[action]=hud.button(grid,spec[1],func():act(action),spec[2],Vector2(375,44))
- var spacer:=Control.new();spacer.size_flags_vertical=Control.SIZE_EXPAND_FILL;body.add_child(spacer)
- hud.text(body,"杂草与小虫也可直接点击清理。雨天会自动浇水。",13,hud.MUTED)
- hud.button(body,"打开作物手帐 · 查看种植与今日价格",func():open_book("crops"),"leaf",Vector2(760,40))
+  var button:=_field_button(grid,spec[1],act.bind(action),spec[2],Vector2(360,48))
+  button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+  if action in ["plant","harvest"]:
+   button.add_theme_stylebox_override("normal",hud.style(Color("dceace"),12,Color("8fae75")))
+  actions[action]=button
+ _plot_tip=hud.text(body,"",16,BOOK_MUTED)
+ _plot_tip.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+ _plot_tip.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ _notice_timer=Timer.new()
+ _notice_timer.one_shot=true
+ _notice_timer.timeout.connect(_show_plot_hint)
+ plot_panel.add_child(_notice_timer)
+ plot_panel.minimum_size_changed.connect(_fit_plot,CONNECT_DEFERRED)
  plot_panel.hide()
- book_panel=hud.panel(hud.root,Vector2(1060,680));book_panel.name="FieldGuide"
+
+func _meter(title: String,tint: Color) -> ProgressBar:
+ hud.text(_gauges,title,17,BOOK_MUTED)
+ var bar:=ProgressBar.new()
+ bar.accessibility_name=title
+ bar.custom_minimum_size.y=12
+ bar.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ bar.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+ bar.show_percentage=false
+ for style in ["background","fill"]:
+  var track: StyleBoxFlat=hud.style(Color("e5e8d7") if style=="background" else tint,6,Color.TRANSPARENT)
+  track.set_content_margin_all(0)
+  track.shadow_size=0
+  bar.add_theme_stylebox_override(style,track)
+ _gauges.add_child(bar)
+ return bar
+
+func _choose_crop(key: String) -> void:
+ Farm.selected_crop=key
+ refresh()
+
+func _choose_mode(mode_index: int) -> void:
+ Farm.planting_mode=mode_index
+ refresh()
+
+func _build_guide() -> void:
+ book_panel=hud.panel(hud.root,Vector2(1060,660))
+ book_panel.name="FieldGuide"
  book_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
- book_panel.offset_left=-530;book_panel.offset_right=530;book_panel.offset_top=-340;book_panel.offset_bottom=340
  book_panel.grow_horizontal=Control.GROW_DIRECTION_BOTH
  book_panel.grow_vertical=Control.GROW_DIRECTION_BOTH
- var book:=VBoxContainer.new();book.add_theme_constant_override("separation",12);book_panel.add_child(book)
- var title:=HBoxContainer.new();book.add_child(title)
- var label: Label=hud.text(title,"牧场图鉴",28);label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
- _book_summary=hud.text(title,"",17,BOOK_MUTED)
- title.add_theme_constant_override("separation",20)
- _guide_button(title,"",hud.close_modals,"close",38).tooltip_text="关闭图鉴 · Esc"
- var tabs:=HBoxContainer.new();tabs.add_theme_constant_override("separation",10);book.add_child(tabs)
- _book_tabs.animals=_guide_button(tabs,"动物 · %d 种"%Farm.CATALOG.size(),_book_switch.bind("animals"),"paw")
+ var book:=VBoxContainer.new()
+ book.add_theme_constant_override("separation",18)
+ book_panel.add_child(book)
+ var title:=HBoxContainer.new()
+ book.add_child(title)
+ title.add_theme_constant_override("separation",32)
+ hud.text(title,"牧场图鉴",26)
+ var tabs:=HBoxContainer.new()
+ tabs.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ tabs.add_theme_constant_override("separation",8)
+ title.add_child(tabs)
+ _book_tabs.animals=_guide_button(tabs,"动物",_book_switch.bind("animals"),"paw")
  _guide_button(tabs,"异色手帐",func():hud.actions.open_guide(),"heart")
- _book_tabs.crops=_guide_button(tabs,"作物 · %d 种"%Farm.CROP_DATA.size(),_book_switch.bind("crops"),"seed")
+ _book_tabs.crops=_guide_button(tabs,"作物",_book_switch.bind("crops"),"seed")
  _sketch_tab=_guide_button(tabs,"溪谷写生",_book_switch.bind("sketches"),"leaf")
  _sketch_tab.name="ValleySketchTab"
  _book_tabs.sketches=_sketch_tab
+ for tab in tabs.get_children():_navigation_style(tab)
  for tab in _book_tabs.values():tab.toggle_mode=true
+ _guide_button(title,"",hud.close_modals,"close",40).tooltip_text="关闭图鉴 · Esc"
  _book_pages=HBoxContainer.new()
  _book_pages.add_theme_constant_override("separation",18)
  _book_pages.size_flags_vertical=Control.SIZE_EXPAND_FILL
  book.add_child(_book_pages)
  var index:=VBoxContainer.new()
  index.custom_minimum_size.x=612
- index.add_theme_constant_override("separation",10)
+ index.add_theme_constant_override("separation",14)
  _book_pages.add_child(index)
  var filters:=HBoxContainer.new()
  filters.add_theme_constant_override("separation",8)
@@ -129,11 +212,13 @@ func build(owner_hud: CanvasLayer) -> void:
  for i in 3:
   var chip:=_guide_button(filters,"",_book_filter_changed.bind(i),"",38)
   chip.toggle_mode=true
+  _navigation_style(chip,true)
   _book_filters.append(chip)
+ _book_tabs.animals.focus_neighbor_bottom=_book_tabs.animals.get_path_to(_book_filters[0])
  book_grid=GridContainer.new()
  book_grid.columns=4
- book_grid.add_theme_constant_override("h_separation",8)
- book_grid.add_theme_constant_override("v_separation",8)
+ book_grid.add_theme_constant_override("h_separation",12)
+ book_grid.add_theme_constant_override("v_separation",12)
  index.add_child(book_grid)
  _book_empty=VBoxContainer.new()
  _book_empty.alignment=BoxContainer.ALIGNMENT_CENTER
@@ -153,84 +238,114 @@ func build(owner_hud: CanvasLayer) -> void:
  _book_frame.add_child(book_detail)
  book.add_child(_sketches)
  _sketches.build(hud)
- _book_hint=hud.text(book,"",16,BOOK_MUTED)
- book_panel.hide();Farm.changed.connect(refresh)
+ var footer:=HBoxContainer.new()
+ footer.add_theme_constant_override("separation",24)
+ book.add_child(footer)
+ _book_hint=hud.text(footer,"",16,BOOK_MUTED)
+ _book_hint.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ _book_hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ _book_summary=hud.text(footer,"",17,hud.INK)
+ book_panel.hide()
 
 func _build_field_panel() -> void:
- field_panel=hud.panel(hud.root,Vector2(940,590));field_panel.name="FieldManagement"
+ field_panel=hud.panel(hud.root,Vector2(998,620))
+ field_panel.name="FieldManagement"
  field_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
- field_panel.offset_left=-470;field_panel.offset_right=470
- field_panel.offset_top=-295;field_panel.offset_bottom=295
+ field_panel.grow_horizontal=Control.GROW_DIRECTION_BOTH
+ field_panel.grow_vertical=Control.GROW_DIRECTION_BOTH
+ field_panel.offset_left=-499;field_panel.offset_right=499
+ field_panel.offset_top=-310;field_panel.offset_bottom=310
  var body:=VBoxContainer.new()
- body.add_theme_constant_override("separation",12)
+ body.add_theme_constant_override("separation",16)
  field_panel.add_child(body)
  var heading:=HBoxContainer.new()
- body.add_child(heading);hud.icon(heading,"seed",30)
- var title: Label=hud.text(heading,"田区管理",25)
+ heading.add_theme_constant_override("separation",16)
+ body.add_child(heading)
+ hud.icon(heading,"seed",30)
+ var title: Label=hud.text(heading,"田区管理",26)
  title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
- field_total=hud.text(heading,"",15,hud.MUTED)
- hud.button(heading,"",hud.close_modals,"close",Vector2(38,38))
- var sections:=HBoxContainer.new()
+ field_total=hud.text(heading,"",17,BOOK_MUTED)
+ _guide_button(heading,"",hud.close_modals,"close",40).tooltip_text="关闭田区 · Esc"
+ var spread:=HBoxContainer.new()
+ spread.add_theme_constant_override("separation",20)
+ spread.size_flags_vertical=Control.SIZE_EXPAND_FILL
+ body.add_child(spread)
+ var sections:=VBoxContainer.new()
  sections.add_theme_constant_override("separation",8)
- body.add_child(sections)
+ spread.add_child(sections)
  for index in Layout.FIELD_SECTIONS.size():
-  var tab: Button=hud.button(sections,Layout.FIELD_SECTIONS[index].name,_select_field.bind(index),"",Vector2(130,52))
+  var tab:=_field_button(sections,Layout.FIELD_SECTIONS[index].name,_select_field.bind(index),"",Vector2(158,62))
   tab.name="FieldSection%d"%index
-  tab.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+  tab.toggle_mode=true
+  _navigation_style(tab)
   field_tabs.append(tab)
+ _divider(spread,true)
  field_scroll=ScrollContainer.new()
- field_scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
+ field_scroll.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  field_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
- body.add_child(field_scroll)
+ field_scroll.follow_focus=true
+ spread.add_child(field_scroll)
  var details:=VBoxContainer.new()
  details.size_flags_horizontal=Control.SIZE_EXPAND_FILL
- details.add_theme_constant_override("separation",12)
+ details.add_theme_constant_override("separation",14)
  field_scroll.add_child(details)
- field_title=hud.text(details,"",20)
- field_detail=hud.text(details,"",16,hud.MUTED)
+ var summary:=HBoxContainer.new()
+ summary.add_theme_constant_override("separation",20)
+ details.add_child(summary)
+ field_title=hud.text(summary,"",21)
+ field_detail=hud.text(summary,"",16,BOOK_MUTED)
  field_detail.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ field_detail.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  var opening:=HBoxContainer.new()
+ opening.add_theme_constant_override("separation",12)
  details.add_child(opening)
- field_actions["unlock"]=hud.button(opening,"开垦田地",func():
+ field_actions["unlock"]=_field_button(opening,"开垦田地",func():
   if field_index==1:hud.buildings.open("fields")
-  else:Farm.fields.unlock(field_index),"seed",Vector2(225,42))
+  else:Farm.fields.unlock(field_index),"seed",Vector2(225,44))
  field_actions["unlock"].name="UnlockField"
- field_actions["story"]=hud.button(opening,"查看溪谷复兴第 1 章",func():hud.journal_ui.open_campaign(1 if field_index==Farm.fields.DEW else 0),"app",Vector2(245,42))
+ field_actions["story"]=_field_button(opening,"查看溪谷复兴第 1 章",func():hud.journal_ui.open_campaign(1 if field_index==Farm.fields.DEW else 0),"app",Vector2(245,44))
  field_actions["story"].name="OpenFieldStory"
  field_open_content=VBoxContainer.new()
- field_open_content.add_theme_constant_override("separation",10)
+ field_open_content.add_theme_constant_override("separation",14)
  details.add_child(field_open_content)
  var grid:=GridContainer.new()
  grid.columns=3
- grid.add_theme_constant_override("h_separation",8);grid.add_theme_constant_override("v_separation",8)
+ grid.add_theme_constant_override("h_separation",10)
+ grid.add_theme_constant_override("v_separation",10)
  field_open_content.add_child(grid)
  for offset in Layout.PLOTS_PER_FIELD:
-  var plot: Button=hud.button(grid,"",_open_field_plot.bind(offset),"",Vector2(220,42))
+  var plot:=_field_button(grid,"",_open_field_plot.bind(offset),"",Vector2(196,64))
   plot.name="FieldPlot%d"%offset
   plot.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+  plot.add_theme_constant_override("icon_max_width",44)
   field_plots.append(plot)
  var care:=HBoxContainer.new()
+ care.add_theme_constant_override("separation",10)
  field_open_content.add_child(care)
- field_actions["harvest"]=hud.button(care,"收获本区",func():Farm.harvest_field(field_index),"basket",Vector2(156,42))
+ field_actions["harvest"]=_field_button(care,"收获本区",func():Farm.harvest_field(field_index),"basket",Vector2(146,44))
  field_actions["harvest"].name="HarvestField"
- field_actions["water"]=hud.button(care,"浇水本区",func():Farm.water_field(field_index),"water",Vector2(156,42))
- field_actions["replant"]=hud.button(care,"按上轮补种",func():Farm.replant_field(field_index),"seed",Vector2(280,42))
+ field_actions["water"]=_field_button(care,"浇水本区",func():Farm.water_field(field_index),"water",Vector2(146,44))
+ field_actions["replant"]=_field_button(care,"按上轮补种",func():Farm.replant_field(field_index),"seed",Vector2(266,44))
  field_actions["replant"].name="ReplantField"
- field_upgrade_hint=hud.text(field_open_content,"",15,hud.MUTED)
+ for action in ["harvest","water","replant"]:field_actions[action].size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ _divider(field_open_content)
+ field_upgrade_hint=hud.text(field_open_content,"",16,BOOK_MUTED)
  field_upgrade_hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
  var upgrades:=HBoxContainer.new()
+ upgrades.add_theme_constant_override("separation",10)
  field_open_content.add_child(upgrades)
  for row in [["","UpgradeFieldReservoir","water"],["quality","SpecializeFieldQuality","leaf"],["giant","SpecializeFieldGiant","seed"],["soil","UpgradeFieldSoil","leaf"],["conduit","UpgradeFieldConduit","seed"]]:
   var choice: String=row[0]
   var spec: Dictionary=Farm.fields.UPGRADES[choice]
-  var button: Button=hud.button(upgrades,"%s · %d 金币"%[spec.name,spec.coins],func():Farm.fields.upgrade(field_index,choice),row[2],Vector2(235,42))
+  var button:=_field_button(upgrades,"%s · %d 金币"%[spec.name,spec.coins],func():Farm.fields.upgrade(field_index,choice),row[2],Vector2(235,42))
   button.name=row[1]
   button.tooltip_text=spec.effect
   _upgrades[choice]=button
- details.add_child(HSeparator.new())
+ _divider(details)
  _element_prep=ElementPrep.new()
- details.add_child(_element_prep);_element_prep.build(hud)
- field_notice=hud.text(body,"",15,hud.GREEN)
+ details.add_child(_element_prep)
+ _element_prep.build(hud)
+ field_notice=hud.text(body,"",16,BOOK_MUTED)
  field_notice.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
  field_notice.hide()
  field_panel.hide()
@@ -247,16 +362,25 @@ func open_fields(section: int=-1) -> void:
  hud.toast.hide()
  field_panel.show();hud._modal_backdrop.show();hud.present_panel(field_panel)
  _select_field(clampi(section,0,Layout.FIELD_SECTIONS.size()-1))
+ field_tabs[field_index].grab_focus()
 
 func _select_field(section: int) -> void:
  field_index=section
  field_scroll.scroll_vertical=0
  field_notice.hide()
  for i in field_tabs.size():
-  field_tabs[i].add_theme_stylebox_override("normal",hud.style(Color("dde8d2") if i==section else Color("f6efd9"),10))
+  field_tabs[i].set_pressed_no_signal(i==section)
  _refresh_field_panel()
 
+func _show_plot_hint() -> void:
+ _plot_tip.text="方向键浏览     Enter 选择     Esc 返回" if _seed_shelf.visible else "杂草与小虫可直接点击清理，雨天会自动浇水。"
+
 func notice(value: String) -> void:
+ if plot_panel.visible:
+  _plot_tip.text=value
+  _notice_timer.start(4.)
+  return
+ if not field_panel.visible:return
  field_notice.text=value
  field_notice.show()
  hud.call_deferred("_fit_layout")
@@ -273,6 +397,7 @@ func _refresh_field_panel() -> void:
  for i in field_tabs.size():
   field_tabs[i].text="%s\n%s"%[Layout.FIELD_SECTIONS[i].name,"Lv.%d"%Farm.fields.level(i) if Farm.fields.is_open(i) else "待解锁"]
  field_title.text=field_name+(" · Lv.%d"%level if unlocked else " · 新增 %d 畦"%Layout.PLOTS_PER_FIELD)
+ field_actions["unlock"].get_parent().visible=not unlocked
  field_actions["unlock"].visible=not unlocked
  field_actions["story"].visible=not unlocked and field_index in [Farm.fields.EXTENSION,Farm.fields.DEW]
  field_actions["story"].text="查看溪谷复兴第 %d 章"%[2 if field_index==Farm.fields.DEW else 1]
@@ -300,7 +425,9 @@ func _refresh_field_panel() -> void:
    var grown: float=float(plot.progress)
    label=Farm.CROP_DATA[plot.crop].name+(" · 成熟" if grown>=1. else " · %d%%"%int(grown*100.))
    can_water=can_water or (grown<1. and float(plot.moisture)<=82.)
-  field_plots[index%Layout.PLOTS_PER_FIELD].text="%02d  %s"%[index+1,label]
+  var card:=field_plots[index%Layout.PLOTS_PER_FIELD]
+  card.text="%02d  %s"%[index+1,label]
+  card.icon=hud.Cartoon.texture(plot.crop) if plot.crop!="" else null
  field_actions["harvest"].disabled=Farm.paused or int(status.ripe)==0
  field_actions["water"].disabled=Farm.paused or not can_water
  var plan: Dictionary=Farm.fields.replant_plan(field_index)
@@ -329,13 +456,38 @@ func _refresh_upgrades(level: int) -> void:
   if not supplies.is_empty():next+="  所需材料 · "+"、".join(supplies)
   hint+="\n"+next if not hint.is_empty() else next
  field_upgrade_hint.text=hint
+ _upgrades[""].get_parent().visible=not options.is_empty()
 
 func open_plot(i: int) -> void:
  if i<0 or i>=Farm.plots.size():return
  if not Farm.construction.plot_open(i):
   hud.buildings.open("fields")
   return
- hud.close_modals();plot_index=i;plot_panel.show();hud._modal_backdrop.show();hud.present_panel(plot_panel);refresh()
+ hud.close_modals()
+ plot_index=i
+ hud.toast.hide()
+ _notice_timer.stop()
+ plot_panel.show()
+ hud._modal_backdrop.show()
+ refresh()
+ _fit_plot()
+ hud.present_panel(plot_panel)
+ _focus_plot()
+
+func _focus_plot() -> void:
+ if _seed_shelf.visible:seed_cards[Farm.selected_crop].grab_focus()
+ else:
+  for key in ["harvest","weed","pest","water"]:
+   if actions[key].visible and not actions[key].disabled:
+    actions[key].grab_focus()
+    return
+  _plot_return.grab_focus()
+
+func _fit_plot() -> void:
+ if not plot_panel.visible:return
+ plot_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER,Control.PRESET_MODE_MINSIZE)
+ hud._fit_layout()
+
 
 func open_book(tab: String = "animals") -> void:
  hud.root.show()
@@ -352,6 +504,7 @@ func act(action: String) -> void:
  elif action=="all":Farm.plant_empty(Layout.field_for_plot(plot_index))
  else:Farm.tend_plot(plot_index,action)
  refresh()
+ if plot_panel.visible and (not actions[action].visible or actions[action].disabled):_focus_plot()
 
 func refresh() -> void:
  _refresh_guide()
@@ -364,8 +517,8 @@ func refresh() -> void:
  if p.get("weeds",false):notes.append("需要除草")
  if p.get("pests",false):notes.append("叶间有小虫")
  if not p["watered"]:notes.append("土壤偏干")
- plot_state.text="选好种子，再种下一轮期待。" if empty else ("成熟了，可以收获。" if mature else "正在生长 · "+("照顾得很好" if notes.is_empty() else " / ".join(notes)))
  var selected: String=Farm.selected_crop if empty else crop
+ plot_state.text="%s    ·    剩余种子 %d 颗"%[Farm.CROP_DATA[selected].name,Farm.seeds] if empty else ("成熟了，可以收获。" if mature else "正在生长 · "+("照顾得很好" if notes.is_empty() else " / ".join(notes)))
  crop_art.texture=hud.Cartoon.texture(selected)
  if empty and Farm.planting_mode==2 and selected not in Farm.cultivation.GIANT_CROPS:Farm.planting_mode=0
  var info: Dictionary=Farm.CROP_DATA[selected]
@@ -375,22 +528,30 @@ func refresh() -> void:
  var span: Vector2i=cfg["range"]
  forecast.text=("基础 %d 秒 · 产量 %d–%d 份 · 湿润生长 +%d%% · 每次供水约 %d 秒"%[info["grow_seconds"],span.x,span.y,int(cfg["bonus"]*100),cfg["water"]]) if empty else ("进度 %d%% · 水分 %d%% · %s"%[int(p["progress"]*100),int(p.get("moisture",0.)),("★".repeat(int(result["stars"]))+" · %d 份"%int(result["amount"])) if mature else "按当前状态约 %d 秒"%remaining])
  var lock: String=Farm.crop_lock_reason(selected)
- if empty and not lock.is_empty():forecast.text+="\n"+lock
- if empty and info.has("element"):forecast.text+="\n"+Farm.elements.TYPES[info.element].skill+" · "+Farm.elements.TYPES[info.element].effect
+ var cost: int=Farm.cultivation.seed_cost(selected)
+ _plant_note.visible=empty
+ if empty:
+  if not lock.is_empty():_plant_note.text=lock
+  elif Farm.seeds<cost:_plant_note.text="还差 %d 颗种子，可以到小商店补给。"%(cost-Farm.seeds)
+  elif info.has("element"):_plant_note.text=Farm.elements.TYPES[info.element].skill+" · "+Farm.elements.TYPES[info.element].effect
+  else:_plant_note.text=Farm.cultivation.MODES[Farm.planting_mode].tip
  if not empty and p.get("giant",false):plot_title.text+=" · 巨果"
  if not empty and p.get("variant","plain")!="plain":plot_title.text+=" · 异色"
- moisture.value=float(p.get("moisture",0.));moisture.visible=not empty
+ _seed_shelf.visible=empty
+ _gauges.visible=not empty
+ if _notice_timer.is_stopped():_show_plot_hint()
+ moisture.value=float(p.get("moisture",0.))
  modes.visible=empty
  for i in modes.get_child_count():
-  var b=modes.get_child(i);b.add_theme_stylebox_override("normal",hud.style(Color("dde8d2") if Farm.planting_mode==i else Color("f5f4e9"),9))
+  var b=modes.get_child(i)
+  b.set_pressed_no_signal(Farm.planting_mode==i)
   b.disabled=i==2 and selected not in Farm.cultivation.GIANT_CROPS
  growth.value=0. if empty else float(p["progress"])*100
- choose.select(crop_keys.find(Farm.selected_crop));choose.disabled=not empty
- for key in seed_cards:
-  seed_cards[key].disabled=not empty
-  seed_cards[key].add_theme_stylebox_override("normal",hud.style(Color("dce8c8") if key==Farm.selected_crop else Color("f6efd9"),12))
- actions["plant"].visible=empty;actions["plant"].disabled=Farm.seeds<Farm.cultivation.seed_cost(selected) or not lock.is_empty()
- actions["plant"].text="种下"+info["name"]+" · 种子 -%d"%Farm.cultivation.seed_cost(selected)
+ if empty:
+  for key in seed_cards:seed_cards[key].set_pressed_no_signal(key==Farm.selected_crop)
+ actions["plant"].visible=empty
+ actions["plant"].disabled=Farm.seeds<cost or not lock.is_empty()
+ actions["plant"].text="种下%s · %d 颗种子"%[info["name"],cost]
  actions["all"].visible=empty;actions["all"].disabled=actions["plant"].disabled
  actions["water"].visible=not empty;actions["water"].disabled=float(p.get("moisture",0.))>82. or mature
  actions["water"].text="水分 %d%% · 暂时充足"%int(p.get("moisture",0.)) if float(p.get("moisture",0.))>82. else "补浇水 · 湿润生长 +%d%%"%int(cfg["bonus"]*100)
@@ -412,11 +573,71 @@ func _unhandled_key_input(event: InputEvent) -> void:
  if focus is LineEdit or focus is TextEdit:return
  if _sketches.try_sketch(hud.get_parent()):get_viewport().set_input_as_handled()
 
-func _guide_button(parent: Node,label: String,action: Callable,icon: String="",height: int=44) -> Button:
- var b: Button=hud.button(parent,label,action,icon,Vector2(height,height))
+func _divider(parent: Container,vertical: bool=false) -> void:
+ var rule:=ColorRect.new()
+ rule.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ rule.custom_minimum_size=Vector2(1,0) if vertical else Vector2(0,1)
+ rule.color=Color("d9d9c2")
+ parent.add_child(rule)
+
+func _field_button(parent: Node,label: String,action: Callable,icon: String,minimum: Vector2) -> Button:
+ var b: Button=hud.button(parent,label,action,icon,minimum)
  b.focus_mode=Control.FOCUS_ALL
- b.add_theme_color_override("font_focus_color",hud.INK)
  b.add_theme_font_size_override("font_size",17)
+ b.add_theme_color_override("font_focus_color",hud.INK)
+ b.add_theme_color_override("font_hover_pressed_color",hud.INK)
+ b.add_theme_color_override("font_disabled_color",Color("6d765f"))
+ var selected: StyleBoxFlat=hud.style(Color("e0edd6"),11,Color("608357"))
+ selected.shadow_size=0
+ selected.set_border_width_all(2)
+ selected.set_content_margin_all(5)
+ if icon!="" and icon!="close":
+  selected.content_margin_left=12
+  selected.content_margin_right=12
+ for state in ["normal","hover","disabled"]:
+  var frame: StyleBoxFlat=b.get_theme_stylebox(state).duplicate()
+  frame.set_content_margin_all(5)
+  if icon!="" and icon!="close":
+   frame.content_margin_left=12
+   frame.content_margin_right=12
+  b.add_theme_stylebox_override(state,frame)
+ b.add_theme_stylebox_override("pressed",selected)
+ b.add_theme_stylebox_override("hover_pressed",selected)
+ var ring: StyleBoxFlat=selected.duplicate()
+ ring.draw_center=false
+ ring.border_color=BOOK_OCHRE
+ ring.set_expand_margin_all(2)
+ b.add_theme_stylebox_override("focus",ring)
+ return b
+
+# One chrome-free navigation layer, above the illustrated action cards.
+func _navigation_style(b: Button,filter_chip: bool=false) -> void:
+ var plain:=StyleBoxEmpty.new()
+ plain.set_content_margin_all(5)
+ b.add_theme_stylebox_override("normal",plain)
+ var active: StyleBoxFlat=hud.style(Color("e4edd8"),10,Color.TRANSPARENT)
+ active.shadow_size=0
+ active.set_content_margin_all(5)
+ if filter_chip:
+  active.bg_color=Color.TRANSPARENT
+  active.border_color=Color("6b8a59")
+  active.set_border_width_all(0)
+  active.border_width_bottom=3
+  active.set_corner_radius_all(0)
+ b.add_theme_stylebox_override("pressed",active)
+ b.add_theme_stylebox_override("hover_pressed",active)
+
+func _card_face(card: Button) -> VBoxContainer:
+ var face:=VBoxContainer.new()
+ card.add_child(face)
+ face.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+ face.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ face.alignment=BoxContainer.ALIGNMENT_CENTER
+ face.add_theme_constant_override("separation",0)
+ return face
+
+func _guide_button(parent: Node,label: String,action: Callable,icon: String="",height: int=44) -> Button:
+ var b:=_field_button(parent,label,action,icon,Vector2(height,height))
  if icon!="close":b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  if icon!="" and icon!="close":
   b.icon=null
@@ -430,22 +651,6 @@ func _guide_button(parent: Node,label: String,action: Callable,icon: String="",h
   caption.add_theme_constant_override("separation",8)
   hud.icon(caption,icon,22)
   hud.text(caption,label,18)
- var selected: StyleBoxFlat=hud.style(Color("e0edd6"),11,Color("608357"))
- selected.shadow_size=0
- selected.set_border_width_all(2)
- selected.set_content_margin_all(5)
- for state in ["normal","hover"]:
-  var frame: StyleBoxFlat=b.get_theme_stylebox(state).duplicate()
-  frame.set_content_margin_all(5)
-  b.add_theme_stylebox_override(state,frame)
- b.add_theme_stylebox_override("pressed",selected)
- b.add_theme_stylebox_override("hover_pressed",selected)
- b.add_theme_color_override("font_hover_pressed_color",hud.INK)
- var ring: StyleBoxFlat=selected.duplicate()
- ring.draw_center=false
- ring.border_color=BOOK_OCHRE
- ring.set_expand_margin_all(3)
- b.add_theme_stylebox_override("focus",ring)
  return b
 
 func _book_switch(tab: String) -> void:
@@ -461,7 +666,7 @@ func _book_switch(tab: String) -> void:
   _book_hint.text="步行近看按 N 写生 · 同一题材只留第一幅     /     %s     /     Esc 返回"%_sketches.Sights.clue()
   _sketches.open_pages()
  else:
-  _book_hint.text="方向键移动 · 回车选中 · Esc 返回          散步时近看野生动物、花间蝶或雨中泊舟，按 N 写生。"
+  _book_hint.text="方向键浏览     Enter 选中     Esc 返回     ·     散步时按 N 写生"
   _book_snapshot={}
   _refresh_guide()
  hud.call_deferred("_fit_layout")
@@ -505,15 +710,10 @@ func _refresh_guide() -> void:
   _clear(book_grid)
   _book_cards.clear()
   for key in data:
-   var card:=_guide_button(book_grid,"",_book_pick.bind(key),"",104 if crops else 138)
-   card.custom_minimum_size.x=147
+   var card:=_guide_button(book_grid,"",_book_pick.bind(key),"",108 if crops else 146)
+   card.custom_minimum_size.x=144
    card.toggle_mode=true
-   var face:=VBoxContainer.new()
-   card.add_child(face)
-   face.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-   face.mouse_filter=Control.MOUSE_FILTER_IGNORE
-   face.alignment=BoxContainer.ALIGNMENT_CENTER
-   face.add_theme_constant_override("separation",0)
+   var face:=_card_face(card)
    _picture(face,key,51 if crops else 79)
    var title: Label=hud.text(face,data[key].name,18)
    title.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
@@ -587,7 +787,8 @@ func _animal_page(item: Dictionary,info: Dictionary) -> void:
  var zone: String=Layout.ZONES[Layout.zone_for(book_key)].name
  var capacity: int=Farm.habitat_capacity(book_key)
  var home: String="%s · 已住 %d / %d 位"%[zone,Farm.habitat_count(book_key),capacity] if capacity else "%s · 先建好%s"%[zone,Farm.construction.site_name(Farm.construction.habitat_site(book_key))]
- hud.text(book_detail,"陪伴中 %d 位   /   %s"%[info.count,"长大后产蛋" if book_key=="chick" else "产出 · "+Farm.PRODUCTS[item.product].name],18)
+ _guide_pair("陪伴中 %d 位"%info.count,"长大后产蛋" if book_key=="chick" else "产出 · "+Farm.PRODUCTS[item.product].name)
+ _divider(book_detail)
  hud.text(book_detail,home,17)
  if book_key in ["chicken","chick","duck"]:
   _guide_note("幼崽跟着家长活动，在线约 %d 小时长大。窝里的蛋可以收取，也可留约 %d 分钟尝试孵化。满员时蛋会留在窝里。"%[Farm.BABY_GROW_SECONDS/3600.,Farm.EGG_HATCH_SECONDS/60.])
@@ -595,18 +796,27 @@ func _animal_page(item: Dictionary,info: Dictionary) -> void:
  elif book_key in ["cat","dog"]:_guide_note("白天会出门探索，一天带回一份小收获。雨天可以到小屋附近找它。")
  else:_guide_note("饿了会自己走向食槽，渴了就去喝水。下雨时，记得去小屋看看它。")
 
+func _guide_pair(left: String,right: String) -> void:
+ var pair:=HBoxContainer.new()
+ pair.add_theme_constant_override("separation",14)
+ book_detail.add_child(pair)
+ var first: Label=hud.text(pair,left,17)
+ first.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ hud.text(pair,right,17)
+
 func _crop_page(item: Dictionary,info: Dictionary) -> void:
  var cfg: Dictionary=Farm.cultivation.PROFILES[book_key]
  var span: Vector2i=cfg.range
  var mode: int=Farm.cultivation.seed_mode(book_key,Farm.planting_mode)
  _guide_note(item.tip)
- hud.text(book_detail,"基础 %d 秒   /   产量 %d–%d 份"%[item.grow_seconds,span.x,span.y],17)
- hud.text(book_detail,"湿润生长 +%d%%   /   供水约 %d 秒"%[roundi(cfg.bonus*100),cfg.water],17)
- hud.text(book_detail,"今日 %d 金币 / 份   /   累计收获 %d 份"%[Farm.unit_price(book_key),int(Farm.harvest_records.get(book_key,0))],17)
+ _divider(book_detail)
+ _guide_pair("基础 %d 秒"%item.grow_seconds,"产量 %d–%d 份"%[span.x,span.y])
+ _guide_pair("湿润生长 +%d%%"%roundi(cfg.bonus*100),"供水约 %d 秒"%cfg.water)
+ _guide_pair("今日 %d 金币 / 份"%Farm.unit_price(book_key),"累计收获 %d 份"%int(Farm.harvest_records.get(book_key,0)))
  var budget: String="%s · 每畦 %d 颗"%[Farm.cultivation.MODES[mode].name,info.cost]
- if not info.lock.is_empty():budget+="   /   待解锁"
- elif not info.ready:budget+="   /   还差 %d 颗"%(info.cost-Farm.seeds)
- else:budget+="   /   种子够用"
+ if not info.lock.is_empty():budget+="   ·   待解锁"
+ elif not info.ready:budget+="   ·   还差 %d 颗"%(info.cost-Farm.seeds)
+ else:budget+="   ·   种子够用"
  hud.text(book_detail,budget,17,hud.INK if info.ready else BOOK_OCHRE)
  if not info.lock.is_empty():_guide_note(info.lock,BOOK_OCHRE)
  _book_select=_guide_button(book_detail,"已设为下次播种" if Farm.selected_crop==book_key else ("预选 · 解锁后播种" if not info.lock.is_empty() else "设为下次播种"),_plan_crop,"seed")

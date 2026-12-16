@@ -1,6 +1,8 @@
 extends Node
+
 signal placement_requested(key: String)
 const StoryJournal=preload("res://scripts/story_journal.gd")
+const Paper=preload("res://scripts/ledger_paper.gd")
 const STORY_TAB:=3
 
 var hud: CanvasLayer
@@ -8,42 +10,99 @@ var panel: PanelContainer
 var content: VBoxContainer
 var title: Label
 var progress: ProgressBar
+var milestone: Label
 var notes: Label
 var scroll: ScrollContainer
 var story_journal: VBoxContainer
 var _tabs: Array[Button]=[]
-var tab =0
-var _revision =""
+var tab:=0
+var _revision:=""
+var _tip:=""
+var _notice_timer: Timer
+var _page:=-1
 
 func build(owner_hud: CanvasLayer) -> void:
  hud=owner_hud
- panel=hud.panel(hud.root,Vector2(920,650));panel.name="RanchJournal";panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
- panel.offset_left=-460;panel.offset_right=460;panel.offset_top=-325;panel.offset_bottom=325
- var body =VBoxContainer.new();body.add_theme_constant_override("separation",14);panel.add_child(body)
- var top =HBoxContainer.new();body.add_child(top);hud.icon(top,"app",44)
- title=hud.text(top,"牧场小日记",26);title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
- hud.button(top,"",hud.close_modals,"close",Vector2(38,38))
- progress=ProgressBar.new();progress.show_percentage=false;progress.custom_minimum_size.y=10;progress.add_theme_stylebox_override("background",hud.style(Color("eae5d2"),5));progress.add_theme_stylebox_override("fill",hud.style(Color("a7bf80"),5));body.add_child(progress)
- var tabs =HBoxContainer.new();tabs.add_theme_constant_override("separation",12);body.add_child(tabs)
- for spec in [["邻里订单","basket"],["成长与陪伴","heart"],["布置","leaf"],["主线记录","app"]]:
+ panel=hud.panel(hud.root,Vector2(966,642))
+ panel.name="RanchJournal"
+ panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+ panel.grow_horizontal=Control.GROW_DIRECTION_BOTH
+ panel.grow_vertical=Control.GROW_DIRECTION_BOTH
+ panel.offset_left=-483;panel.offset_right=483;panel.offset_top=-321;panel.offset_bottom=321
+ var body:=VBoxContainer.new()
+ body.add_theme_constant_override("separation",14)
+ panel.add_child(body)
+ var top:=HBoxContainer.new()
+ top.add_theme_constant_override("separation",14)
+ body.add_child(top)
+ hud.icon(top,"app",47)
+ title=hud.text(top,"牧场小日记",29,Paper.INK)
+ title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ var level:=VBoxContainer.new()
+ level.custom_minimum_size.x=268
+ level.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+ level.add_theme_constant_override("separation",6)
+ top.add_child(level)
+ milestone=hud.text(level,"",17,Paper.INK)
+ milestone.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+ progress=Paper.meter()
+ level.add_child(progress)
+ var close:=Paper.button(hud.button(top,"",hud.close_modals,"close",Vector2(46,44)))
+ close.name="CloseRanchJournal"
+ close.tooltip_text="关闭日记"
+ var tabs:=HBoxContainer.new()
+ tabs.add_theme_constant_override("separation",5)
+ Paper.group(body,Paper.LINEN,4,4).add_child(tabs)
+ for spec in [["邻里订单","basket"],["成长与陪伴","heart"],["庭院布置","leaf"],["主线记录","app"]]:
   var index:=_tabs.size()
-  var button: Button=hud.button(tabs,spec[0],_switch_tab.bind(index),spec[1],Vector2(204,44))
+  var button:=Paper.button(hud.button(tabs,spec[0],_switch_tab.bind(index),spec[1],Vector2(0,44)))
+  button.name="RanchPage_%d"%index
+  button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
   button.toggle_mode=true
   _tabs.append(button)
  _tabs[STORY_TAB].name="StoryJournalTab"
- scroll=ScrollContainer.new();scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL;scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;body.add_child(scroll)
- content=VBoxContainer.new();content.custom_minimum_size.x=862;content.size_flags_horizontal=Control.SIZE_EXPAND_FILL;content.add_theme_constant_override("separation",13);scroll.add_child(content)
+ scroll=ScrollContainer.new()
+ scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
+ scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+ scroll.follow_focus=true
+ body.add_child(scroll)
+ content=VBoxContainer.new()
+ content.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ content.add_theme_constant_override("separation",12)
+ scroll.add_child(content)
  story_journal=StoryJournal.new()
- body.add_child(story_journal);story_journal.build(hud);story_journal.hide()
- notes=hud.text(body,"不赶时间。种下一点期待，收回一份陪伴。",13,hud.MUTED)
- panel.hide();Farm.changed.connect(refresh)
+ body.add_child(story_journal)
+ story_journal.build(hud)
+ story_journal.hide()
+ notes=hud.text(body,"",16,Paper.MUTED)
+ notes.name="RanchJournalNotice"
+ notes.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ _notice_timer=Timer.new()
+ _notice_timer.one_shot=true
+ _notice_timer.wait_time=4.
+ _notice_timer.timeout.connect(func():notes.text=_tip)
+ panel.add_child(_notice_timer)
+ panel.hide()
+ Farm.changed.connect(refresh)
 
 func open() -> void:
- hud.close_modals();panel.show();hud.present_panel(panel);hud._modal_backdrop.show();refresh(true)
+ hud.close_modals()
+ hud.toast.hide()
+ _notice_timer.stop()
+ panel.show()
+ hud.present_panel(panel)
+ hud._modal_backdrop.show()
+ refresh(true)
+
+func notice(value: String) -> void:
+ if tab==STORY_TAB:
+  story_journal.notice(value)
+  return
+ notes.text=value
+ _notice_timer.start()
 
 func open_story() -> void:
  tab=STORY_TAB
- hud.toast.hide()
  open()
 
 func open_moon_story() -> void:
@@ -60,10 +119,15 @@ func _switch_tab(index: int) -> void:
 
 func refresh(force: bool=false) -> void:
  if not panel or not panel.visible:return
- var is_story: bool=tab==STORY_TAB
+ var is_story:=tab==STORY_TAB
+ if _page!=tab:
+  _page=tab
+  _notice_timer.stop()
+  scroll.scroll_vertical=0
  for index in _tabs.size():_tabs[index].set_pressed_no_signal(index==tab)
  story_journal.visible=is_story
  progress.visible=not is_story
+ milestone.visible=not is_story
  scroll.visible=not is_story
  notes.visible=not is_story
  if is_story:
@@ -71,61 +135,185 @@ func refresh(force: bool=false) -> void:
   story_journal.refresh(force)
   return
  var d: Dictionary=Farm.progress_data
- var revision =JSON.stringify([d,Farm.inventory,Farm.coins,Farm.day,not Farm.delivery.is_empty(),Farm.paused])
+ # Background timers must not replace an order button between press and release.
+ var data: Array=[tab,d.xp]
+ match tab:
+  0:
+   data.append_array([d.orders,Farm.day,Farm.pickup.data(),not Farm.delivery.is_empty()])
+   for order in d.orders:
+    for key in order.cargo:data.append_array([Farm.inventory.get(key,0),Farm.inventory_lots.get(key,[])])
+  1:data.append_array([d.completed,d.harvests,d.cared_harvests,d.decor.size()])
+  2:data.append_array([d.decor,Farm.coins])
+ var revision:=JSON.stringify(data)
  if not force and revision==_revision:return
  _revision=revision
- title.text="牧场小日记 · Lv.%d · %d 经验"%[Farm.journey.level(),int(d["xp"])]
- var level: int=Farm.journey.level();progress.min_value=Farm.journey.THRESHOLDS[level-1];progress.max_value=maxf(progress.min_value+1,Farm.journey.next_xp());progress.value=d["xp"]
- for child in content.get_children():content.remove_child(child);child.queue_free()
+ title.text="牧场小日记"
+ var level: int=Farm.journey.level()
+ var xp:=int(d["xp"])
+ var full: bool=level==Farm.journey.THRESHOLDS.size()
+ var goal: int=Farm.journey.next_xp()
+ milestone.text="Lv.%d     %d 经验  ·  已满级"%[level,xp] if full else "Lv.%d     %d / %d 经验"%[level,xp,goal]
+ progress.max_value=maxi(1,goal-Farm.journey.THRESHOLDS[level-1])
+ progress.value=progress.max_value if full else xp-Farm.journey.THRESHOLDS[level-1]
+ for child in content.get_children():
+  content.remove_child(child)
+  child.queue_free()
  match tab:
   0:_orders()
   1:_growth()
   2:_decor()
+ if _notice_timer.is_stopped():notes.text=_tip
+
+func _heading(heading: String,caption: String) -> void:
+ var row:=HBoxContainer.new()
+ row.custom_minimum_size.y=42
+ content.add_child(row)
+ var lead: Label=hud.text(row,heading,23,Paper.INK)
+ lead.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ hud.text(row,caption,17,Paper.MUTED)
+
+func _column(parent: Control,width: int=0) -> VBoxContainer:
+ var col:=VBoxContainer.new()
+ col.add_theme_constant_override("separation",6)
+ col.custom_minimum_size.x=width
+ col.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+ if width==0:col.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ parent.add_child(col)
+ return col
 
 func _orders() -> void:
- hud.text(content,"直接卖出周转更快；精品与收藏委托有更高溢价，稀有收获也能留给主厨。",15)
- hud.text(content,"订单不催交、不扣分。未完成会保留，已完成的位置次日更新。",13,hud.MUTED)
- for i in Farm.progress_data["orders"].size():
-  var order: Dictionary=Farm.progress_data["orders"][i]
-  var card =hud.panel(content,Vector2(850,105));card.add_theme_stylebox_override("panel",hud.style(Color("edf0dd") if Farm.journey.can_deliver(i) else Color("f7efdc"),14))
-  var row =HBoxContainer.new();row.add_theme_constant_override("separation",16);card.add_child(row)
-  var key: String=order["cargo"].keys()[0];hud.icon(row,key,60)
-  var info =VBoxContainer.new();info.size_flags_horizontal=Control.SIZE_EXPAND_FILL;info.add_theme_constant_override("separation",7);row.add_child(info)
-  hud.text(info,order["name"],19)
-  if int(order.get("minimum_stars",1))>1 or order.get("feature","")!="":hud.text(info,"要求："+("至少三星" if int(order.get("minimum_stars",1))>1 else "异色或巨果")+" · 仅统计符合要求的库存",14,hud.GREEN)
-  hud.text(info,"%s  %d / %d · 仓库 / 所需"%[Farm.PRODUCTS[key]["name"],Farm.lots.eligible(key,int(order.get("minimum_stars",1)),order.get("feature","")),order["cargo"][key]],15)
+ var orders: Array=Farm.progress_data["orders"]
+ var ready:=0
+ var ready_flags: Array[bool]=[]
+ for i in orders.size():
+  ready_flags.append(Farm.journey.can_deliver(i))
+  if ready_flags[i]:ready+=1
+ _heading("第 %d 天的委托"%Farm.day,"可装车 %d 单   ·   载量 %d 份"%[ready,Farm.pickup.capacity()] if Farm.delivery.is_empty() else "运货车在路上，回程后再装车")
+ _tip="未完成的订单会保留，已完成的次日换新。净收已扣油费，装车时锁定。"
+ for i in orders.size():
+  var order: Dictionary=orders[i]
+  var key: String=order["cargo"].keys()[0]
+  var need:=int(order["cargo"][key])
+  var stars:=int(order.get("minimum_stars",1))
+  var feature: String=order.get("feature","")
+  var available: int=Farm.lots.eligible(key,stars,feature)
   var volume: int=Farm.pickup.cargo_units(order["cargo"])
-  var net: int=Farm.pickup.net(Farm.journey.order_value(order),volume)
-  hud.text(info,"净收 %d 金币（溢价 %d%%） · +%d 经验"%[order.get("locked_value",net),order["premium"],order["xp"]],14,hud.GREEN)
-  var label: String="装车送给邻居" if Farm.journey.can_deliver(i) else ("已完成，明天再来" if order["status"]=="done" else "运货车在路上" if order["status"]=="shipping" or not Farm.delivery.is_empty() else "换载量更大的车" if volume>Farm.pickup.capacity() else "等收获备齐")
-  var action =hud.button(row,label,func():Farm.journey.deliver(i);refresh(true),"basket",Vector2(180,46));action.disabled=not Farm.journey.can_deliver(i)
+  var net: int=order.locked_value if order.has("locked_value") else Farm.pickup.net(Farm.journey.order_value(order),volume)
+  var can_ship:=ready_flags[i]
+  var closed: bool=order.status!="open"
+  var card:=Paper.group(content,Paper.LEAF if can_ship else Paper.LINEN,20,14)
+  card.name="Order_%d"%i
+  card.custom_minimum_size.y=111
+  var row:=HBoxContainer.new()
+  row.add_theme_constant_override("separation",18)
+  card.add_child(row)
+  hud.icon(row,key,72)
+  var info:=_column(row)
+  hud.text(info,order.name,21,Paper.INK)
+  var quality: String="异色或巨果" if feature!="" else "至少 %d 星"%stars if stars>1 else "品质不限"
+  hud.text(info,"%s × %d  ·  %s"%[Farm.PRODUCTS[key].name,need,quality],17,Paper.MUTED)
+  var stock:=_column(row,143)
+  hud.text(stock,"已装车 %d 份"%need if closed else "合格库存 %d 份"%available,18,Paper.INK)
+  var meter:=Paper.meter()
+  meter.max_value=need
+  meter.value=need if closed else mini(available,need)
+  stock.add_child(meter)
+  var reward:=_column(row,181)
+  hud.text(reward,"净收 %d 金币"%net if closed else "预计净收 %d 金币"%net,18,Paper.INK)
+  hud.text(reward,"溢价 %d%%  ·  +%d 经验"%[order.premium,order.xp],16,Paper.MUTED)
+  if can_ship:
+   var action:=Paper.button(hud.button(row,"装车送货",_deliver.bind(i),"",Vector2(142,48)),true)
+   action.name="DeliverOrder_%d"%i
+   action.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+  else:
+   var caption: String="还差 %d 份"%maxi(0,need-available)
+   if order.status=="done":caption="已送达"
+   elif order.status=="shipping":caption="运送中"
+   elif volume>Farm.pickup.capacity():caption="需换大车"
+   elif available>=need:caption="等待车辆"
+   var state: Label=hud.text(row,caption,18,Paper.HERB if closed else Paper.RUST)
+   state.name="OrderState_%d"%i
+   state.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+   state.custom_minimum_size.x=142
+
+func _deliver(index: int) -> void:
+ if not Farm.journey.deliver(index):refresh(true)
 
 func _growth() -> void:
- hud.text(content,"每一次照料，都在长成你的牧场",23)
- hud.text(content,"种下一畦 +2 · 浇水/清理 +1～2 · 收获一畦 +14～18 · 动物产物每份 +5",15)
- hud.text(content,"摸摸每天每只前 3 次获得经验；亲密 20 / 50 / 80 时送来纪念种子。",15)
- hud.text(content,"细心照料：每第 5 次无草无虫、湿润土壤的收获，可额外找到 2 颗种子。",15)
- hud.text(content,"已完成 %d 份邻里订单 · 收获 %d 畦 · 已摆放 %d 件装饰"%[Farm.progress_data["completed"],Farm.progress_data["harvests"],Farm.progress_data["decor"].size()],17,hud.GREEN)
- for level in range(1,7):
+ var data: Dictionary=Farm.progress_data
+ _heading("牧场足迹","交付 %d 单    ·    收获 %d 畦    ·    摆设 %d 件"%[data.completed,data.harvests,data.decor.size()])
+ _tip="每升一级会收到 2 颗种子。新解锁的摆件可以在「庭院布置」里找到。"
+ var split:=HBoxContainer.new()
+ split.add_theme_constant_override("separation",18)
+ content.add_child(split)
+ var path:=_column(split)
+ for level in range(1,Farm.journey.THRESHOLDS.size()+1):
   var names: Array[String]=[]
   for key in Farm.journey.DECOR:
-   if Farm.journey.DECOR[key]["level"]==level and not Farm.journey.DECOR[key].has("blooms"):names.append(Farm.journey.DECOR[key]["name"])
-  hud.text(content,"Lv.%d · %d 经验 · %s"%[level,Farm.journey.THRESHOLDS[level-1],"、".join(names) if not names.is_empty() else "牧场成长纪念"],16,hud.INK if level<=Farm.journey.level() else hud.MUTED)
+   var item: Dictionary=Farm.journey.DECOR[key]
+   if item.level==level and not item.has("blooms"):names.append(item.name)
+  var current: bool=level==Farm.journey.level()
+  var line:=HBoxContainer.new()
+  line.add_theme_constant_override("separation",8)
+  Paper.group(path,Paper.LEAF if current else Paper.LINEN,12,9).add_child(line)
+  var grade: Label=hud.text(line,"Lv.%d"%level,18,Paper.HERB)
+  grade.custom_minimum_size.x=58
+  var threshold: Label=hud.text(line,"%d 经验"%Farm.journey.THRESHOLDS[level-1],17,Paper.MUTED)
+  threshold.custom_minimum_size.x=88
+  var caption: String="、".join(names) if not names.is_empty() else "牧场成长纪念"
+  if names.size()>4:caption="、".join(names.slice(0,3))+"\n"+"、".join(names.slice(3))
+  var gifts: Label=hud.text(line,caption,17,Paper.INK)
+  gifts.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+  gifts.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ var care:=Paper.group(split,Paper.LEAF,20,15)
+ care.custom_minimum_size.x=322
+ var lessons:=_column(care)
+ lessons.add_theme_constant_override("separation",10)
+ for pair in [["田间照料","种一畦 +2，浇水或清理 +1～2。收获一畦得 8 经验，每份作物再加 2。"],["细心收获","湿润、无草无虫的收获累计 5 次，就能找到 2 颗种子。下次还差 %d 次。"%(5-int(data.cared_harvests)%5)],["动物陪伴","每份产物 +5。每天每只动物前 3 次抚摸各 +3；亲密达到 20、50、80 时有纪念种子。"]]:
+  hud.text(lessons,pair[0],20,Paper.INK)
+  var copy: Label=hud.text(lessons,pair[1],17,Paper.MUTED)
+  copy.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 
 func _decor() -> void:
- hud.text(content,"把牧场慢慢布置成喜欢的样子",22)
- hud.text(content,"按 G 打开庭院工坊。选择摆件后点空地放置，蓝色可放，红色表示冲突。",14)
- hud.text(content,"R 旋转 · 右键 / Esc 取消 · 确认后扣款，挪动免费，收起退回金币。",13,hud.MUTED)
- for key in Farm.journey.DECOR:
-  var spec: Dictionary=Farm.journey.DECOR[key]
-  if spec.has("blooms") or key=="glasshouse":continue
-  var row =HBoxContainer.new();row.add_theme_constant_override("separation",14);content.add_child(row)
-  hud.icon(row,"leaf" if key=="flowers" else "warehouse",36)
-  var text: Label=hud.text(row,"%s · %d 金币 · Lv.%d"%[spec["name"],spec["price"],spec["level"]],17);text.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-  var button =hud.button(row,"选好，去摆放",func():hud.close_modals();placement_requested.emit(key),"leaf",Vector2(170,40));button.disabled=Farm.journey.level()<spec["level"] or Farm.coins<spec["price"]
+ _heading("挑选庭院摆件","持有 %d 金币   ·   合上日记后按 G 打开庭院工坊"%Farm.coins)
+ _tip="点空地放置，蓝色可放、红色冲突。R 旋转，右键或 Esc 取消。确认时扣款，移动免费。"
+ var grid:=GridContainer.new()
+ grid.columns=2
+ grid.add_theme_constant_override("h_separation",14)
+ grid.add_theme_constant_override("v_separation",9)
+ content.add_child(grid)
+ grid.name="RanchDecorCatalog"
+ var by_level: Array[String]=[]
+ for grade in range(1,Farm.journey.THRESHOLDS.size()+1):
+  for key in Farm.journey.DECOR:
+   var entry: Dictionary=Farm.journey.DECOR[key]
+   if entry.level==grade and key!="glasshouse" and not entry.has("blooms"):by_level.append(key)
+ for key in by_level:
+  var item: Dictionary=Farm.journey.DECOR[key]
+  var row:=HBoxContainer.new()
+  var tile:=Paper.group(grid,Paper.LINEN,14,7)
+  tile.custom_minimum_size.y=54
+  tile.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+  tile.add_child(row)
+  var heading: Label=hud.text(row,item.name,18,Paper.INK)
+  heading.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+  var price: Label=hud.text(row,"%d 金币"%item.price,17,Paper.MUTED)
+  price.custom_minimum_size.x=102
+  if Farm.journey.level()>=item.level and Farm.coins>=item.price:
+   var place:=Paper.button(hud.button(row,"去摆放",_place.bind(key),"leaf",Vector2(124,40)))
+   place.name="PlaceDecor_"+key
+  else:
+   var why: Label=hud.text(row,"Lv.%d 解锁"%item.level if Farm.journey.level()<item.level else "缺 %d 金币"%(item.price-Farm.coins),17,Paper.RUST)
+   why.custom_minimum_size=Vector2(124,40)
+   why.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+   why.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
  if not Farm.progress_data["decor"].is_empty():
-  hud.text(content,"已经摆好的小角落",18)
+  _heading("已经摆好的小角落","收起时退回原价或地基费")
   for placed in Farm.progress_data["decor"]:
    var spec: Dictionary=Farm.journey.DECOR[placed.key]
    var refund: String="退回地基费 %d 金币"%spec.price if placed.key=="glasshouse" else "退回 %d 金币"%spec.price
-   hud.button(content,"收起 %s #%d · %s"%[spec.name,placed.id,refund],func():Farm.journey.remove_decor(int(placed.id)),"basket",Vector2(820,38))
+   hud.button(content,"收起 %s #%d · %s"%[spec.name,placed.id,refund],Farm.journey.remove_decor.bind(int(placed.id)),"basket",Vector2(0,40))
+
+func _place(key: String) -> void:
+ hud.close_modals()
+ placement_requested.emit(key)

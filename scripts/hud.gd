@@ -62,9 +62,13 @@ var pause_button: Button
 var shop: PanelContainer
 var shop_footer: VBoxContainer
 var shop_body: VBoxContainer
+var _shop_notice: Label
 var settings: PanelContainer
 var settings_body: VBoxContainer
 var settings_scroll: ScrollContainer
+var _settings_tab:=0
+var _settings_tabs: Array[Button]=[]
+var _shop_tabs: Array[Button]=[]
 var _settings_notice: Label
 var _save_slot: Label
 var _save_status: Label
@@ -78,6 +82,7 @@ var help_panel: PanelContainer
 var tutorial: PanelContainer
 var _refresh_elapsed: float = 0.0
 var _modal_backdrop: ColorRect
+var _watch_mode:=false
 var journal_ui: Node
 var outpost_ui: Node
 var journal_button: Button
@@ -94,7 +99,7 @@ var side_tools: VBoxContainer
 var _hud_idle: float=0.0
 var _views_idle: float=0.0
 var lab_ui: Node
-var management: VBoxContainer
+var management: GridContainer
 var management_scroll: ScrollContainer
 var management_toggle: Button
 var yard_shortcut: Button
@@ -104,7 +109,7 @@ var _quiet_panels: Array[Control]=[]
 
 func build() -> void:
  root = Control.new()
- root.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+ root.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR
  root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
  # The fixed HUD lives in a CanvasLayer inside a safe rectangle. World camera
  # zoom/rotation never modifies this rectangle or its anchors.
@@ -112,18 +117,29 @@ func build() -> void:
  root.mouse_filter = Control.MOUSE_FILTER_IGNORE
  add_child(root)
  var theme := Theme.new()
- theme.default_font = load("res://assets/ui/fonts/LXGWWenKaiScreen.ttf")
+ # Keep the handwritten face crisp when the desktop viewport downsamples
+ # a 1920px canvas. Clone the HUD font; other scene fonts are untouched.
+ var ui_font:=load("res://assets/ui/fonts/LXGWWenKaiScreen.ttf").duplicate() as FontFile
+ ui_font.oversampling=1.5
+ theme.default_font=ui_font
  theme.default_font_size = 16
  theme.set_color("font_color","Label",INK)
  theme.set_color("font_color","Button",INK)
  theme.set_color("font_hover_color","Button",INK.darkened(.15))
  theme.set_color("font_pressed_color","Button",INK)
+ theme.set_color("font_focus_color","Button",INK)
  for state in ["normal","hover","pressed","focus"]:
   var fill={"normal":Color("f8f3e3"),"hover":Color("e8edda"),"pressed":Color("dce7cf"),"focus":Color(0,0,0,0)}[state]
   var frame=style(fill,11,Color("b0c19b") if state in ["hover","pressed","focus"] else Color("dddcc7"));frame.shadow_size=0
   theme.set_stylebox(state,"Button",frame)
  var disabled=style(Color("edeedf"),10,Color("dfe2d3"));disabled.shadow_size=0
  theme.set_stylebox("disabled","Button",disabled);theme.set_color("font_disabled_color","Button",Color("a2aa94"))
+ var tooltip:=style(Color("fff8e3"),8,Color("c8d2b6"))
+ tooltip.content_margin_left=10.;tooltip.content_margin_right=10.
+ tooltip.content_margin_top=6.;tooltip.content_margin_bottom=6.
+ theme.set_stylebox("panel","TooltipPanel",tooltip)
+ theme.set_color("font_color","TooltipLabel",INK)
+ theme.set_font_size("font_size","TooltipLabel",15)
  root.theme = theme
  # Keep the dashboard separate from prompts, confirmations and action feedback.
  # One parent visibility change preserves each tool's own visibility state.
@@ -147,13 +163,14 @@ func build() -> void:
  management_scroll.mouse_filter=Control.MOUSE_FILTER_STOP
  management_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
  dashboard.add_child(management_scroll)
- management=VBoxContainer.new()
+ management_scroll.add_theme_stylebox_override("panel",_shell_frame(HUD_PAPER,16,10,10))
+ management=GridContainer.new()
  management.name="ManagementMenu"
- management.add_theme_constant_override("separation",7)
+ management.columns=2
+ management.add_theme_constant_override("h_separation",8)
+ management.add_theme_constant_override("v_separation",7)
  management.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  management_scroll.add_child(management)
- management_toggle=button(dashboard,"经营手账  ▾",func():set_management(not management_scroll.visible),"leaf",Vector2(190,42))
- management_toggle.position=Vector2(26,197)
  set_management(false)
  journal_button=button(management,"牧场小日记",func():journal_ui.open(),"basket",Vector2(190,44))
  journal_button.name="OpenRanchJournal"
@@ -223,15 +240,34 @@ func _fit_layout() -> void:
  var fit:=minf(density*1.20,minf(available.x/required.x,available.y/required.y))
  root.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
  root.position=margin;root.scale=Vector2.ONE*fit;root.size=available/fit
+ # The scrim covers the safe margins too. In the transparent desktop
+ # mode it intercepts input without filling the alpha outside the farm.
+ _modal_backdrop.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+ _modal_backdrop.position=-margin/fit
+ _modal_backdrop.size=viewport_size/fit
+ _modal_backdrop.color=Color.TRANSPARENT if get_parent().get("desktop_mode")==true else Color("202c2380")
  if detail:detail.custom_minimum_size.y=0.;detail.size=Vector2(316,minf(590.,root.size.y-260.))
  if toast and toast.visible:_position_toast()
  _fit_management()
 
 func _fit_management() -> void:
  if not management_scroll or not management_toggle:return
- var toggle_bottom:=management_toggle.position.y+management_toggle.size.y
- management_scroll.position=Vector2(management_toggle.position.x,toggle_bottom+9.)
- management_scroll.size=Vector2(maxf(218.,management_toggle.size.x+16.),minf(management.get_combined_minimum_size().y,maxf(60.,root.size.y-toggle_bottom-107.)))
+ # Follow measured bounds, not requested sizes. Shared text/icon padding used
+ # to push the camera row across its own trigger in a 900 × 600 window.
+ var clock: Control=dashboard.get_node("PastureClock")
+ var top:=clock.position.y+clock.size.y+HUD_GAP
+ view_toggle.position=Vector2(HUD_EDGE,top)
+ management_toggle.position=Vector2(view_toggle.position.x+view_toggle.size.x+HUD_GAP,top)
+ var flyout_y:=top+maxf(view_toggle.size.y,management_toggle.size.y)+HUD_GAP
+ var fishing: Node3D=get_parent().fishing
+ if fishing and fishing.ui and fishing.ui.goal:
+  flyout_y=maxf(flyout_y,fishing.ui.goal.get_rect().end.y+HUD_GAP)
+ view_strip.position=Vector2(HUD_EDGE+5.,flyout_y+5.)
+ management_scroll.position=Vector2(HUD_EDGE,flyout_y)
+ var full:=management.get_combined_minimum_size()+management_scroll.get_theme_stylebox("panel").get_minimum_size()
+ var height:=minf(full.y,maxf(58.,care_dock.position.y-flyout_y-16.))
+ var overflow:=management_scroll.get_v_scroll_bar().get_combined_minimum_size().x if height<full.y else 0.
+ management_scroll.size=Vector2(full.x+overflow,height)
 
 func set_management(shown: bool) -> void:
  if not management_scroll:return
@@ -239,9 +275,50 @@ func set_management(shown: bool) -> void:
  management_toggle.text="经营手账  ▴" if shown else "经营手账  ▾"
  tutorial.visible=not shown
  if shown:
+  view_strip.hide()
   _yard_hint()
+  _shell_ledger()
   management_scroll.scroll_vertical=0
   _fit_management()
+  preload("res://scripts/ui_motion.gd").reveal(management_scroll)
+
+# Freeze the ledger's reading order on first opening, after the lab and
+# fishing routes register. Navigation still invokes the original buttons.
+func _shell_ledger() -> void:
+ if management.has_node("FarmColumn"):return
+ var farm_heading:=text(management,"  牧场经营",17,HUD_INK)
+ farm_heading.name="FarmColumn"
+ var valley_heading:=text(management,"  溪谷生活",17,Color("835728"))
+ for heading in [farm_heading,valley_heading]:
+  var ink:=_shell_frame(HUD_LEAF if heading==farm_heading else Color("faebc9"),9,4,5)
+  ink.set_border_width_all(0)
+  ink.shadow_size=0
+  heading.add_theme_stylebox_override("normal",ink)
+  heading.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ management.move_child(farm_heading,0)
+ management.move_child(valley_heading,1)
+ var routes: Array[String]=[
+  "OpenRanchJournal","OpenStoryJournal",
+  "OpenOutpostManagement","OpenValleyStory",
+  "OpenHomesteadJournal","OpenKitchen",
+  "OpenBuildingEditor","OpenValleyLab",
+  "OpenGardenStudio","LocateForgeWorkshop",
+  "OpenPickupGarage","OpenFishingBook",
+  "OpenMarketQuotes","OpenFishingMerchant",
+  "OpenTownNewspaper"]
+ var slot:=2
+ for route in routes:
+  var entry:=management.get_node_or_null(route) as Button
+  if not entry:continue
+  management.move_child(entry,slot)
+  entry.icon=null
+  _shell_button(entry,Vector2(182,38),Color("f3f2df") if slot%4<2 else Color.TRANSPARENT)
+  entry.alignment=HORIZONTAL_ALIGNMENT_LEFT
+  for state in ["normal","hover","pressed","focus","disabled"]:
+   entry.get_theme_stylebox(state).content_margin_left=13
+  slot+=1
+ var hint:=text(management,"   Esc  收起手账",14,INK)
+ hint.mouse_filter=Control.MOUSE_FILTER_IGNORE
 
 func _yard_hint() -> int:
  var editor=preload("res://scripts/yard_editor.gd")
@@ -320,66 +397,115 @@ func button(parent: Node,label: String,action: Callable,icon_name: String = "",m
  parent.add_child(b)
  return b
 
+# The permanent HUD is two short instrument strips, not another title screen.
+# All measurements here are in the safe canvas' logical coordinates.
+const HUD_EDGE:=18.
+const HUD_GAP:=10.
+const HUD_WIDTH:=266.
+const HUD_PAPER:=Color("fffbed")
+const HUD_LEAF:=Color("e4edcf")
+const HUD_INK:=Color("304c42")
+
+func _shell_frame(fill: Color,radius: int,pad_x: float,pad_y: float) -> StyleBoxFlat:
+ var skin:=style(fill,radius,Color("c6cfac"))
+ skin.content_margin_left=pad_x;skin.content_margin_right=pad_x
+ skin.content_margin_top=pad_y;skin.content_margin_bottom=pad_y
+ skin.shadow_color=Color("35452333")
+ skin.shadow_size=4
+ return skin
+
+func _shell_button(b: Button,minimum: Vector2,fill: Color=Color.TRANSPARENT) -> void:
+ # Shared dialog button padding is too generous for tool strips. Override every
+ # state, including focus and disabled, so hovering cannot resize a row.
+ b.custom_minimum_size=minimum
+ b.add_theme_font_size_override("font_size",16)
+ b.add_theme_color_override("font_color",HUD_INK)
+ b.add_theme_constant_override("h_separation",6)
+ b.add_theme_constant_override("icon_max_width",23)
+ for state in ["normal","hover","pressed","focus","disabled"]:
+  var tint: Color={"normal":fill,"hover":Color("dbeac4"),"pressed":Color("c8dca8"),"focus":Color.TRANSPARENT,"disabled":Color("f1f0de")}[state]
+  var skin:=_shell_frame(tint,11,6,4)
+  skin.set_border_width_all(0)
+  skin.shadow_size=0
+  b.add_theme_stylebox_override(state,skin)
+
+func _shell_divider(row: HBoxContainer) -> void:
+ var rule:=ColorRect.new()
+ rule.color=Color("cdd6b9")
+ rule.custom_minimum_size=Vector2(1,22)
+ rule.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+ rule.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ row.add_child(rule)
+
 func _top() -> void:
- var p := panel(dashboard,Vector2(210,64))
- _quiet_panels.append(p)
- p.position = Vector2(26,22)
- var row := HBoxContainer.new()
- row.add_theme_constant_override("separation",12)
- p.add_child(row)
- icon(row,"app",33)
- var v := VBoxContainer.new()
- row.add_child(v)
- text(v,"桌面农场",21)
- text(v,"A  L I T T L E  M E A D O W",9,MUTED)
- var time_panel := panel(dashboard,Vector2(204,64))
+ dashboard.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR
+ var time_panel:=panel(dashboard,Vector2(HUD_WIDTH,52))
+ time_panel.name="PastureClock"
+ time_panel.position=Vector2(HUD_EDGE,14)
+ time_panel.add_theme_stylebox_override("panel",_shell_frame(HUD_PAPER,18,14,8))
  _quiet_panels.append(time_panel)
- time_panel.anchor_left = .5
- time_panel.anchor_right = .5
- time_panel.grow_horizontal=Control.GROW_DIRECTION_BOTH
- time_panel.offset_left = -110
- time_panel.offset_right = 110
- time_panel.offset_top = 22
- var times := HBoxContainer.new()
- times.add_theme_constant_override("separation",14)
+ var times:=HBoxContainer.new()
+ times.add_theme_constant_override("separation",10)
+ times.alignment=BoxContainer.ALIGNMENT_CENTER
  time_panel.add_child(times)
- weather_icon = icon(times,"sun",32)
- var tv := VBoxContainer.new()
- times.add_child(tv)
- clock_label = text(tv,"10 : 20",21)
- day_label = text(tv,"第 1 天 · 晴朗的一天",11,MUTED)
- var resource_panel := panel(dashboard,Vector2(310,64))
+ weather_icon=icon(times,"sun",30)
+ clock_label=text(times,"10:20",21,HUD_INK)
+ clock_label.custom_minimum_size.x=57
+ clock_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+ _shell_divider(times)
+ day_label=text(times,"第 1 天 · 晴天",16,INK)
+ var resource_panel:=panel(dashboard,Vector2(264,52))
+ resource_panel.name="FarmStock"
+ resource_panel.add_theme_stylebox_override("panel",_shell_frame(HUD_PAPER,18,16,8))
  _quiet_panels.append(resource_panel)
  resource_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
  resource_panel.grow_horizontal=Control.GROW_DIRECTION_BEGIN
- resource_panel.offset_left = -336
- resource_panel.offset_right = -26
- resource_panel.offset_top = 22
- var rr := HBoxContainer.new()
- rr.add_theme_constant_override("separation",11)
- resource_panel.add_child(rr)
- icon(rr,"coin",30)
- money = text(rr,"260",21)
- var spacer := Control.new()
- spacer.custom_minimum_size.x = 7
- rr.add_child(spacer)
- icon(rr,"hay",25)
- supplies = text(rr,"120  ·  种子 24",14)
- view_toggle=button(dashboard,"视角 · 图鉴",_toggle_views,"leaf",Vector2(114,33))
- view_toggle.position=Vector2(26,99)
- view_toggle.tooltip_text="展开视角和图鉴 · F1 / F2 / F3 / F5 / F6 · V 静赏"
- var views := HBoxContainer.new();view_strip=views
- views.position = Vector2(26,141)
- views.add_theme_constant_override("separation",6)
- dashboard.add_child(views)
- for i in 3:
-  button(views,["牧场","近看","农田"][i],func():view_requested.emit(i),["leaf","paw","seed"][i],Vector2(83,35))
- button(views,"林间",func():view_requested.emit(3),"leaf",Vector2(83,35))
- button(views,"全景",func():view_requested.emit(4),"leaf",Vector2(83,35))
- button(views,"图鉴",func():field_ui.open_book(),"leaf",Vector2(83,35))
- var watch:=button(views,"静赏 · V",toggle_watch,"",Vector2(91,35))
+ resource_panel.offset_left=-282
+ resource_panel.offset_right=-HUD_EDGE
+ resource_panel.offset_top=14
+ var row:=HBoxContainer.new()
+ row.alignment=BoxContainer.ALIGNMENT_CENTER
+ row.add_theme_constant_override("separation",10)
+ resource_panel.add_child(row)
+ icon(row,"coin",28).texture=preload("res://assets/ui/coin.svg")
+ money=text(row,"260",21,Color("815423"))
+ _shell_divider(row)
+ icon(row,"hay",26).texture=preload("res://assets/ui/hay.svg")
+ supplies=text(row,"120  ·  种子 24",17,HUD_INK)
+ var tab_size:=Vector2((HUD_WIDTH-HUD_GAP)*.5,42)
+ view_toggle=button(dashboard,"视角 · 图鉴  ▾",_toggle_views)
+ view_toggle.name="ViewMenuToggle"
+ _shell_button(view_toggle,tab_size,HUD_PAPER)
+ view_toggle.tooltip_text="切换视角或打开图鉴 · F1 至 F6，静赏 · V"
+ management_toggle=button(dashboard,"经营手账  ▾",func():set_management(not management_scroll.visible))
+ management_toggle.name="ManagementToggle"
+ _shell_button(management_toggle,tab_size,HUD_PAPER)
+ management_toggle.tooltip_text="订单、建设、工坊与小镇消息"
+ view_strip=HBoxContainer.new()
+ view_strip.name="CameraChoices"
+ view_strip.add_theme_constant_override("separation",4)
+ dashboard.add_child(view_strip)
+ _shell_strip(view_strip)
+ for i in 5:
+  var option:=button(view_strip,["牧场","近看","农田","林间","全景"][i],func():view_requested.emit(i))
+  _shell_button(option,Vector2(63,39))
+  option.tooltip_text="切换到"+option.text+" · "+["F1","F2","F3","F5","F6"][i]
+ _shell_divider(view_strip)
+ var album:=button(view_strip,"图鉴",func():field_ui.open_book(),"leaf")
+ _shell_button(album,Vector2(82,39),HUD_LEAF)
+ album.tooltip_text="打开图鉴 · F4"
+ var watch:=button(view_strip,"静赏 · V",toggle_watch)
+ _shell_button(watch,Vector2(92,39),Color("f9e9c6"))
  watch.name="EnterWatch"
  watch.tooltip_text="只收起界面，牧场照常运转。按 V 或 Esc 返回。"
+ view_strip.hide()
+ view_strip.visibility_changed.connect(func():view_toggle.text="视角 · 图鉴  ▴" if view_strip.visible else "视角 · 图鉴  ▾")
+
+# Draw the shared paper on the strip itself. C, V and fishing can still
+# hide/restore the actual controls without leaving an empty frame behind.
+func _shell_strip(strip: BoxContainer) -> void:
+ var skin:=_shell_frame(HUD_PAPER,16,0,0)
+ strip.draw.connect(func():strip.draw_style_box(skin,Rect2(Vector2.ZERO,strip.size).grow(5.)))
 
 func _build_watch_bar() -> void:
  var center:=CenterContainer.new()
@@ -406,17 +532,34 @@ func _build_watch_bar() -> void:
  _watch_bar.hide()
 
 func watching() -> bool:
- return not dashboard.visible
+ return _watch_mode
+
+func _sync_navigation_layer() -> void:
+ var modal: bool=is_instance_valid(_modal_backdrop) and _modal_backdrop.visible
+ dashboard.visible=not modal and not _watch_mode
+ var fishing: Node3D=get_parent().fishing
+ _watch_bar.visible=_watch_mode and not modal and (not fishing or fishing.stage==fishing.Stage.IDLE)
+
+func _modal_layer_changed() -> void:
+ _sync_navigation_layer()
+ if _modal_backdrop.visible:
+  view_strip.hide()
+  if management_scroll and management_scroll.visible:set_management(false)
+  if toast:
+   toast_timer=0.
+   toast.hide()
+  var field:=get_parent().get("field_control") as Node3D
+  if field and field.prompt:field.prompt.hide()
+ call_deferred("_fit_layout")
 
 func toggle_watch() -> void:
  if not root.visible or modal_open():return
  if management_scroll.visible:set_management(false)
  view_strip.hide()
- var enable:=not watching()
- dashboard.visible=not enable
- _watch_bar.visible=enable
+ _watch_mode=not _watch_mode
+ _sync_navigation_layer()
  if toast and toast.visible:_position_toast()
- if enable:
+ if _watch_mode:
   _sync_watch(Farm.supply_warning())
   preload("res://scripts/ui_motion.gd").reveal(_watch_bar)
  _hud_idle=0.
@@ -432,19 +575,17 @@ func _sync_watch(warning: String) -> void:
  _watch_notice.visible=not notice.is_empty()
 
 func _toolbar() -> void:
- var dock := panel(dashboard,Vector2(648,74));care_dock=dock
- dock.name = "CareToolbar"
- dock.anchor_left = .5
- dock.anchor_right = .5
- dock.anchor_top = 1
- dock.anchor_bottom = 1
- dock.offset_left = -324
- dock.offset_right = 324
- dock.offset_top = -102
- dock.offset_bottom = -28
- var row := HBoxContainer.new()
- row.add_theme_constant_override("separation",8)
- dock.add_child(row)
+ care_dock=panel(dashboard)
+ care_dock.name="CareToolbar"
+ care_dock.add_theme_stylebox_override("panel",_shell_frame(HUD_PAPER,18,8,7))
+ care_dock.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+ care_dock.grow_horizontal=Control.GROW_DIRECTION_BOTH
+ care_dock.grow_vertical=Control.GROW_DIRECTION_BEGIN
+ care_dock.offset_top=-32
+ care_dock.offset_bottom=-32
+ var row:=HBoxContainer.new()
+ row.add_theme_constant_override("separation",5)
+ care_dock.add_child(row)
  var specs := [["摸摸","paw","点击小动物，看看它的心情"],["添粮","hay","按各圈食槽的缺口补充牧草；饲养越多，消耗越快"],["加水","water","补满各圈清水，也浇好菜园"],["播种","seed","打开田区管理 · 选种、补种、扩建与升级"],["收获","basket","成熟产出先入仓库，再到小商店的仓库与出售页换金币"],["小商店","shop","领养朋友、补给与装饰；仓库与出售页可卖出收获"]]
  for i in specs.size():
   var s: Array = specs[i]
@@ -456,69 +597,82 @@ func _toolbar() -> void:
    3:action = func():field_ui.open_fields()
    4:action = func():Farm.collect()
    _:action = toggle_shop
-  var b := button(row,s[0],action,s[1],Vector2(91,46))
-  b.tooltip_text = s[2]
-  b.name = ["Pet","Feed","Water","Plant","Harvest","Shop"][i]
- var tools := VBoxContainer.new();side_tools=tools
- tools.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
- tools.offset_left = -79
- tools.offset_right = -28
- tools.offset_top = -459
- tools.offset_bottom = -28
- tools.add_theme_constant_override("separation",9)
- dashboard.add_child(tools)
- button(tools,"",func():zoom_requested.emit(-2.0),"zoom_in",Vector2(46,43)).tooltip_text = "放大 · 滚轮向上"
- button(tools,"",func():zoom_requested.emit(2.0),"zoom_out",Vector2(46,43)).tooltip_text = "缩小 · 滚轮向下"
- button(tools,"",func():reset_requested.emit(),"reset",Vector2(46,43)).tooltip_text = "回到牧场全景 · Home"
- field_toggle=button(tools,"走",func():get_parent().toggle_field_mode(),"",Vector2(46,43))
+  if i in [3,5]:_shell_divider(row)
+  var b:=button(row,s[0],action,s[1])
+  if i in [1,4,5]:b.icon=load("res://assets/ui/%s.svg"%s[1])
+  _shell_button(b,Vector2(99 if i==5 else 83,43),Color("f8e8c2") if i==5 else Color.TRANSPARENT)
+  b.tooltip_text=s[2]
+  b.name=["Pet","Feed","Water","Plant","Harvest","Shop"][i]
+ side_tools=VBoxContainer.new()
+ side_tools.name="RanchTools"
+ dashboard.add_child(side_tools)
+ side_tools.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
+ side_tools.grow_horizontal=Control.GROW_DIRECTION_BEGIN
+ side_tools.grow_vertical=Control.GROW_DIRECTION_BEGIN
+ side_tools.offset_left=-HUD_EDGE
+ side_tools.offset_right=-HUD_EDGE
+ side_tools.offset_top=-32
+ side_tools.offset_bottom=-32
+ side_tools.add_theme_constant_override("separation",5)
+ _shell_strip(side_tools)
+ button(side_tools,"",func():zoom_requested.emit(-2.0),"zoom_in").tooltip_text="放大 · 滚轮向上"
+ button(side_tools,"",func():zoom_requested.emit(2.0),"zoom_out").tooltip_text="缩小 · 滚轮向下"
+ button(side_tools,"",func():reset_requested.emit(),"reset").tooltip_text="回到牧场全景 · Home"
+ field_toggle=button(side_tools,"走",func():get_parent().toggle_field_mode())
  field_toggle.name="FieldModeToggle"
  field_toggle.tooltip_text="实地操作 · F7"
- button(tools,"",func():desktop_requested.emit(),"pin",Vector2(46,43)).tooltip_text = "桌面陪伴模式 · F8"
- button(tools,"",toggle_settings,"gear",Vector2(46,43)).tooltip_text = "设置"
- button(tools,"",toggle_help,"help",Vector2(46,43)).tooltip_text = "怎么玩"
- pause_button = button(tools,"",toggle_pause,"pause",Vector2(46,43))
- pause_button.tooltip_text = "暂停牧场 · P"
- var hint := text(dashboard,"F7 实地操作 · 滚轮缩放 · 中键平移 · 右键旋转",12,Color("f9f4df"))
+ button(side_tools,"",func():desktop_requested.emit(),"pin").tooltip_text="桌面陪伴模式 · F8"
+ button(side_tools,"",toggle_settings,"gear").tooltip_text="设置"
+ button(side_tools,"",toggle_help,"help").tooltip_text="怎么玩"
+ pause_button=button(side_tools,"",toggle_pause,"pause")
+ pause_button.tooltip_text="暂停牧场 · P"
+ for tool in side_tools.get_children():
+  _shell_button(tool,Vector2(43,40),HUD_LEAF if tool==field_toggle else Color.TRANSPARENT)
+ var hint:=text(dashboard,"F7 实地操作 · 滚轮缩放 · 中键平移 · 右键旋转",15,Color("fffbe8"))
  control_hint=hint
- hint.anchor_left = .5
- hint.anchor_right = .5
- hint.anchor_top = 1
- hint.anchor_bottom = 1
- hint.offset_left = -330
- hint.offset_right = 330
- hint.offset_top = -23
- hint.offset_bottom = -3
- hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+ hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+ hint.offset_left=-320;hint.offset_right=320
+ hint.offset_top=-25;hint.offset_bottom=-3
+ hint.add_theme_color_override("font_shadow_color",Color("233528cf"))
+ hint.add_theme_constant_override("shadow_outline_size",3)
+ hint.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
 
 func _task_card() -> void:
- tutorial = panel(dashboard,Vector2(218,122))
- var compact:=style();compact.content_margin_left=12;compact.content_margin_right=12;compact.content_margin_top=10;compact.content_margin_bottom=10
- tutorial.add_theme_stylebox_override("panel",compact)
+ tutorial=panel(dashboard,Vector2(236,0))
+ tutorial.name="DailyNote"
+ tutorial.add_theme_stylebox_override("panel",_shell_frame(HUD_PAPER,16,12,12))
  tutorial.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT)
  tutorial.grow_vertical=Control.GROW_DIRECTION_BEGIN
- tutorial.offset_left = 26
- tutorial.offset_right = 244
- tutorial.offset_top = -248
- tutorial.offset_bottom = -126
- var v := VBoxContainer.new()
- v.add_theme_constant_override("separation",5)
+ tutorial.offset_left=HUD_EDGE
+ tutorial.offset_right=HUD_EDGE+236
+ tutorial.offset_top=-110
+ tutorial.offset_bottom=-110
+ var v:=VBoxContainer.new()
+ v.add_theme_constant_override("separation",6)
  tutorial.add_child(v)
- daily_heading=text(v,"慢慢来，就很好",16)
- build_shortcut=button(v,"开荒手账 · B",func():buildings.open(),"leaf",Vector2(0,30))
+ # New letters arrive and completed chores leave. Keep the bottom edge
+ # fixed rather than drifting upward a row each time a line disappears.
+ tutorial.minimum_size_changed.connect(func():
+  tutorial.offset_top=tutorial.offset_bottom-tutorial.get_combined_minimum_size().y
+ )
+ daily_heading=text(v,"今天的牧场",17,HUD_INK)
+ build_shortcut=button(v,"开荒手账 · B",func():buildings.open(),"leaf")
+ _shell_button(build_shortcut,Vector2(0,36),HUD_LEAF)
  build_shortcut.name="OpenStarterConstruction"
- moon_shortcut=button(v,"月亮来信",func():town_ui.open("moon"),"moon",Vector2(0,30))
+ moon_shortcut=button(v,"月亮来信",func():town_ui.open("moon"),"moon")
+ _shell_button(moon_shortcut,Vector2(0,36),Color("faebc9"))
  moon_shortcut.name="OpenMoonLetter"
- task_label = text(v,"今天的三件小事",12,MUTED)
- task_detail = text(v,"○ 添牧草   ○ 加清水   ○ 收一次获",11)
- ready_label = text(v,"9 份小确幸可以收获",12,GREEN)
- performance_label = text(dashboard,"",11,Color("e6efd8"))
- performance_label.position = Vector2(29,157)
+ task_label=text(v,"三件小事 · 奖励 80 金币",15,INK)
+ task_detail=text(v,"○ 添粮   ○ 加水   ○ 收获",15,HUD_INK)
+ ready_label=text(v,"可以收获啦",15,Color("4d6b40"))
+ performance_label=text(dashboard,"",13,Color("e6efd8"))
+ performance_label.position=Vector2(HUD_EDGE,214)
  performance_label.visible="--show-performance" in OS.get_cmdline_user_args()
 
 func _animal_card() -> void:
- detail=panel(root,Vector2(316,520));detail.name="AnimalCompanionCard"
+ detail=panel(dashboard,Vector2(316,0));detail.name="AnimalCompanionCard"
  detail.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT);detail.grow_horizontal=Control.GROW_DIRECTION_BEGIN
- detail.offset_left=-342;detail.offset_right=-26;detail.offset_top=120
+ detail.offset_left=-408;detail.offset_right=-92;detail.offset_top=153
  var scroll:=ScrollContainer.new();scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED;detail.add_child(scroll)
  var v:=VBoxContainer.new();v.custom_minimum_size.x=276;v.size_flags_horizontal=Control.SIZE_EXPAND_FILL;v.add_theme_constant_override("separation",10);scroll.add_child(v)
  var top:=HBoxContainer.new();top.add_theme_constant_override("separation",9);v.add_child(top)
@@ -526,7 +680,10 @@ func _animal_card() -> void:
  var name_column:=VBoxContainer.new();name_column.size_flags_horizontal=Control.SIZE_EXPAND_FILL;top.add_child(name_column)
  animal_title=text(name_column,"奶牛",24);animal_nickname=text(name_column,"名字：牛奶糖",13,MUTED)
  button(name_column,"改昵称",func():actions.open_rename(selected_id),"",Vector2(100,30))
- button(top,"",func():select_animal(-1),"close",Vector2(30,30))
+ var close:=button(top,"",func():select_animal(-1),"close",Vector2(33,33))
+ _shell_button(close,Vector2(33,33),HUD_LEAF)
+ close.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+ close.tooltip_text="收起伙伴资料"
  appearance_label=text(v,"",13,MUTED)
  activity=text(v,"",14,GREEN);activity.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;activity.custom_minimum_size.x=270
  hunger=_meter(v,"饱食",Color("b5bf81"));thirst=_meter(v,"饮水",Color("a4c7c5"));bond=_meter(v,"亲密",Color("d2aaa0"))
@@ -559,13 +716,19 @@ func _meter(parent: Node,label: String,color: Color) -> ProgressBar:
  return bar
 
 func _modals() -> void:
- _modal_backdrop = ColorRect.new()
+ _modal_backdrop=ColorRect.new()
+ _modal_backdrop.name="FarmModalScrim"
  _modal_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
- _modal_backdrop.color = Color(.15,.23,.14,.34)
+ _modal_backdrop.color=Color("202c2380")
+ _modal_backdrop.mouse_filter=Control.MOUSE_FILTER_STOP
+ _modal_backdrop.z_index=90
  root.add_child(_modal_backdrop)
  _modal_backdrop.hide()
+ _modal_backdrop.visibility_changed.connect(_modal_layer_changed)
  _modal_backdrop.gui_input.connect(func(e):
-  if e is InputEventMouseButton and e.pressed:close_modals())
+  if e is InputEventMouseButton and e.pressed and e.button_index==MOUSE_BUTTON_LEFT:
+   _modal_backdrop.accept_event()
+   close_modals())
  shop = panel(root,Vector2(790,610))
  shop.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
  shop.offset_left = -395
@@ -585,7 +748,8 @@ func _modals() -> void:
  tabs.add_theme_constant_override("separation",10)
  v.add_child(tabs)
  for i in 3:
-  button(tabs,["小伙伴","补给与装饰","仓库与出售"][i],func():_shop_tab=i;_refresh_shop(),["paw","seed","basket"][i],Vector2(235,43))
+  var tab:=_farm_tab(tabs,["领养伙伴","农场补给","货仓与出货"][i],func():_shop_tab=i;_refresh_shop())
+  _shop_tabs.append(tab)
  var scroll := ScrollContainer.new()
  scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
  scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -594,27 +758,62 @@ func _modals() -> void:
  shop_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
  shop_body.add_theme_constant_override("separation",10)
  scroll.add_child(shop_body)
+ _shop_notice=text(v,"",15,Color("4d684c"))
+ _shop_notice.name="FarmShopNotice"
+ _shop_notice.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ _shop_notice.custom_maximum_size.x=680.
+ _shop_notice.hide()
  shop_footer=VBoxContainer.new();shop_footer.add_theme_constant_override("separation",8);v.add_child(shop_footer)
- text(v,"不赶时间。用今天的小小收获，换一点新的期待。",13,MUTED)
  shop.hide()
  _build_settings()
- help_panel = panel(root,Vector2(570,480))
+ _build_help()
+
+func _build_help() -> void:
+ help_panel=panel(root,Vector2(660,560))
  help_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
- help_panel.offset_left = -285
- help_panel.offset_right = 285
- help_panel.offset_top = -240
- help_panel.offset_bottom = 240
- var hv := VBoxContainer.new()
- hv.add_theme_constant_override("separation",15)
- help_panel.add_child(hv)
- text(hv,"欢迎来到你的小小牧场",25)
- text(hv,"G 庭院工坊 · 铺路、摆设、花房与精修。F9 可搬迁建筑。",15)
- for line in ["B 打开开荒手账；在工地蓝图台旁按 E 可查看工地。","小动物会自己散步、吃饭、喝水，夜深后休息。","点击动物可改名；奶牛挤奶、绵羊剪毛；成年猪兔育肥后可加工。","直接点击田里的杂草和小虫，逐个清理。","点击窝里的蛋收取；留蛋游玩约 8 分钟会尝试孵化。","宝宝跟着家长，累计在线约 2 小时长大，点击可看进度。","点击田畦，选择种子、浇水和收获。","点击皮卡打开车库，从货仓装车出售。载重和送达时间随改装变化。","滚轮靠近远离 · 中键平移 · 右键拖动调节视角。","F1 牧场 · F2 近看 · F3 农田 · F4 图鉴。","F5 林间 · F6 全景；步行近看生灵或风景按 N 写生，F4 翻看。","F7 实地操作；步行时按 C 切换「芽芽漫步」，按 Esc 返回。","靠近栅栏、农田或溪边后按 E，按屏幕提示互动。","鱼咬钩时左键提竿，按住左键加力，松开卸力。","近处左键播种、收割、抱起小动物 · 右键放下。","Ctrl 左键查看动物 · Shift 左键踢脚逗鸡。","F11 全屏 · F8 桌面小窗 · V 静赏 · Tab 隐藏界面 · P 暂停。"]:
-  text(hv,line,15)
- button(hv,"好，慢慢生活吧",close_modals,"leaf",Vector2(500,44))
+ help_panel.offset_left=-330;help_panel.offset_right=330
+ help_panel.offset_top=-280;help_panel.offset_bottom=280
+ var stack:=VBoxContainer.new()
+ stack.add_theme_constant_override("separation",12)
+ help_panel.add_child(stack)
+ var header:=HBoxContainer.new()
+ stack.add_child(header)
+ var copy:=VBoxContainer.new()
+ copy.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ header.add_child(copy)
+ text(copy,"农场操作手册",25)
+ text(copy,"按用途找快捷键，不必一口气记完。",15,MUTED)
+ var close:=button(header,"",close_modals,"close",Vector2(36,36))
+ close.focus_mode=Control.FOCUS_ALL
+ close.tooltip_text="关闭手册 · Esc"
+ var scroll:=ScrollContainer.new()
+ scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
+ scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
+ stack.add_child(scroll)
+ var body:=VBoxContainer.new()
+ body.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ body.add_theme_constant_override("separation",10)
+ scroll.add_child(body)
+ _help_chapter(body,"走一走","WASD 移动 · 空格跳跃 · E 互动\nF7 切换实地与观景；实地按 C 进入芽芽漫步，Esc 返回。\n观景时用滚轮缩放、中键平移、右键旋转。")
+ _help_chapter(body,"照料农场","点击田畦播种、浇水、收获；杂草与小虫可逐个点击清理。\n近处左键也可抱起小动物，右键放下；Ctrl＋左键查看资料，Shift＋左键逗鸡。\n点击动物可改名。奶牛可挤奶，绵羊可剪毛；随家长成长的幼崽可点开查看进度。")
+ _help_chapter(body,"把地方布置成自己的样子","B 开荒手账 · G 庭院工坊 · F9 搬迁建筑\n工地蓝图台旁按 E 打开施工详情；在庭院可铺路、摆设、建花房。\n点击皮卡可选车型，从货仓装车出售。")
+ _help_chapter(body,"发现与休息","F1 牧场 · F2 近看 · F3 农田 · F5 林间 · F6 全景。F4 打开图鉴。\n实地近看生灵或风景时按 N 写生；鱼咬钩时左键提竿，按住加力，松开卸力。\nF8 桌面小窗 · F11 全屏 · V 静赏 · Tab 隐藏界面 · P 暂停。")
  help_panel.hide()
 
+func _help_chapter(parent: Node,title: String,description: String) -> void:
+ var surface:=panel(parent)
+ var paper:=style(Color("f3f3e4"),12,Color("dce0ce"))
+ paper.shadow_size=0
+ surface.add_theme_stylebox_override("panel",paper)
+ var stack:=VBoxContainer.new()
+ surface.add_child(stack)
+ text(stack,title,17)
+ var label:=text(stack,description,15,MUTED)
+ label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ label.custom_maximum_size.x=548.
+
 func _refresh_shop() -> void:
+ _mark_tab(_shop_tabs,_shop_tab)
  var stamp=JSON.stringify([_shop_tab,Farm.inventory,Farm.inventory_lots,Farm.coins,Farm.feed,Farm.seeds,Farm.day,Farm.decorations,Farm.animals.map(func(a):return [a["type"],a.get("variant",""),a.get("outpost","")]),Farm.delivery.is_empty(),Farm.plots.size(),Farm.resident_capacity(),Farm.construction.data()["levels"],Farm.pickup.data()])
  if stamp==_shop_stamp:return
  _shop_stamp=stamp
@@ -722,18 +921,22 @@ func _supply_row(title: String,description: String,price: int,action: Callable,i
  b.disabled = owned
 
 func _build_settings() -> void:
- settings=panel(root,Vector2(522,682))
+ settings=panel(root,Vector2(548,604))
  settings.name="FarmSettings"
  settings.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
- settings.offset_left=-261;settings.offset_right=261
- settings.offset_top=-341;settings.offset_bottom=341
+ settings.offset_left=-274;settings.offset_right=274
+ settings.offset_top=-302;settings.offset_bottom=302
  var shell:=VBoxContainer.new()
  shell.add_theme_constant_override("separation",12)
  settings.add_child(shell)
  var header:=HBoxContainer.new()
  shell.add_child(header)
- var title:=text(header,"牧场设置",26)
- title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ var labels:=VBoxContainer.new()
+ labels.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ labels.add_theme_constant_override("separation",1)
+ header.add_child(labels)
+ text(labels,"牧场设置",28)
+ text(labels,"调整这座小农场的样子与声音。",15,MUTED)
  var close:=button(header,"",close_modals,"close",Vector2(36,36))
  close.name="CloseFarmSettings"
  close.tooltip_text="关闭设置 · Esc"
@@ -743,6 +946,13 @@ func _build_settings() -> void:
  rule.color=Color("d8ddc7")
  divider.add_theme_stylebox_override("separator",rule)
  shell.add_child(divider)
+ var tabs:=HBoxContainer.new()
+ tabs.add_theme_constant_override("separation",7)
+ shell.add_child(tabs)
+ for i in 3:
+  var tab:=_farm_tab(tabs,["显示","陪伴","天气"][i],_change_settings_tab.bind(i))
+  tab.name="FarmSettingsTab%d"%i
+  _settings_tabs.append(tab)
  settings_scroll=ScrollContainer.new()
  settings_scroll.name="FarmPreferencesScroll"
  settings_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
@@ -810,51 +1020,115 @@ func _refresh_save_status() -> void:
  else:
   _save_stamp.text="尚无可显示的保存时间"
 
+func _farm_tab(parent: Node,title: String,action: Callable) -> Button:
+ var tab:=button(parent,title,action,"",Vector2(108,38))
+ tab.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ tab.focus_mode=Control.FOCUS_ALL
+ tab.toggle_mode=true
+ var selected:=style(Color("dce9d2"),9,Color("9aad8e"))
+ selected.shadow_size=0
+ tab.add_theme_stylebox_override("pressed",selected)
+ tab.add_theme_color_override("font_pressed_color",Color("23412e"))
+ tab.add_theme_color_override("font_hover_pressed_color",Color("23412e"))
+ return tab
+
+func _mark_tab(tabs: Array[Button],current: int) -> void:
+ for i in tabs.size():tabs[i].set_pressed_no_signal(i==current)
+
+func _change_settings_tab(index: int) -> void:
+ if index==_settings_tab:
+  _mark_tab(_settings_tabs,_settings_tab)
+  return
+ _settings_tab=index
+ settings_scroll.scroll_vertical=0
+ _settings_notice.hide()
+ _refresh_settings()
+
+func _preference_group(title: String,paragraph: String) -> VBoxContainer:
+ var surface:=panel(settings_body)
+ var paper:=style(Color("f3f3e5"),12,Color("d9decb"))
+ paper.shadow_size=0
+ paper.content_margin_left=13.;paper.content_margin_right=13.
+ paper.content_margin_top=10.;paper.content_margin_bottom=10.
+ surface.add_theme_stylebox_override("panel",paper)
+ var stack:=VBoxContainer.new()
+ stack.add_theme_constant_override("separation",6)
+ surface.add_child(stack)
+ text(stack,title,18)
+ var label:=text(stack,paragraph,14,MUTED)
+ label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ label.custom_maximum_size.x=450.
+ return stack
+
+func _preference_button(parent: Node,title: String,action: Callable,art: String="") -> Button:
+ var control:=button(parent,title,action,art,Vector2(104,37))
+ control.focus_mode=Control.FOCUS_ALL
+ control.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ return control
+
+func _set_farm_quality(next: int) -> void:
+ if Farm.quality!=next:
+  Farm.quality=next
+  quality_changed.emit()
+ _refresh_settings()
+
 func _refresh_settings() -> void:
+ _mark_tab(_settings_tabs,_settings_tab)
  for c in settings_body.get_children():
   settings_body.remove_child(c)
   c.queue_free()
- text(settings_body,"画面与声音",13,MUTED)
- button(settings_body,"重看开场 · 风从溪谷来",func():close_modals();get_parent().play_prologue(),"play",Vector2(450,44)).name="ReplayPrologue"
- button(settings_body,"画面：高清 / 立体光照 / 细腻抗锯齿" if Farm.quality == 1 else "画面：轻盈 / 节省功耗",func():Farm.quality=1-Farm.quality;quality_changed.emit();_refresh_settings(),"leaf",Vector2(450,44))
- var rate_row:=HBoxContainer.new()
- rate_row.add_theme_constant_override("separation",8)
- settings_body.add_child(rate_row)
- var rate_title:=text(rate_row,"帧率上限",16)
- rate_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
- rate_title.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
- for cap in Farm.FRAME_LIMITS:
-  var rate_button:=button(rate_row,"%d FPS"%cap,_set_frame_limit.bind(cap),"",Vector2(84,42))
-  rate_button.name="FrameLimit%d"%cap
-  rate_button.toggle_mode=true
-  rate_button.set_pressed_no_signal(Farm.frame_limit==cap)
- var notices:=HBoxContainer.new()
- notices.add_theme_constant_override("separation",10)
- settings_body.add_child(notices)
- button(notices,"声音：已关闭" if Farm.muted else "声音：轻轻响着",func():Farm.muted=not Farm.muted;audio_changed.emit();_refresh_settings(),"mute" if Farm.muted else "sound",Vector2(220,44))
- var comics:=button(notices,"漫画提醒：开" if meadow_dispatch.enabled() else "漫画提醒：关",meadow_dispatch.toggle,"leaf",Vector2(220,44))
- comics.name="ToggleMeadowComics"
- comics.tooltip_text="报社小雀偶尔捎来一格漫画。照着收获，还有机会收到回信。"
- button(settings_body,"桌面陪伴小窗  ·  F8",func():close_modals();desktop_requested.emit(),"pin",Vector2(450,44))
- button(settings_body,"原生分辨率全屏  ·  F11",func():close_modals();fullscreen_requested.emit(),"zoom_in",Vector2(450,44))
- text(settings_body,"换一种光线，看看小动物",13,MUTED)
- var times := HBoxContainer.new()
- times.add_theme_constant_override("separation",9)
- settings_body.add_child(times)
- for spec in [["午后",840.0],["黄昏",1110.0],["夜晚",1320.0]]:
-  button(times,spec[0],func():Farm.minute=spec[1];Farm.changed.emit(),"sun" if spec[0] != "夜晚" else "moon",Vector2(142,42))
- var weather_row := HBoxContainer.new()
- weather_row.add_theme_constant_override("separation",9)
- settings_body.add_child(weather_row)
- for spec in [["晴天","sun"],["细雨","rain"],["自然变化","auto"]]:
-  button(weather_row,spec[0],func():Farm.weather_mode=spec[1];Farm.weather="sun" if spec[1] == "auto" else spec[1];Farm.changed.emit(),"rain" if spec[1] == "rain" else "sun",Vector2(142,42))
- var wind_label:=text(settings_body,"雨线方向：%d°"%Farm.rain_direction,13,MUTED)
- var wind:=HSlider.new();wind.name="RainDirection";wind.min_value=-55;wind.max_value=55;wind.step=1;wind.value=Farm.rain_direction;wind.custom_minimum_size=Vector2(450,28)
- settings_body.add_child(wind)
- wind.value_changed.connect(func(value):Farm.rain_direction=value;wind_label.text="雨线方向：%d°"%value)
- wind.drag_ended.connect(func(_changed):Farm.save_game())
- if creator_ui:
-  button(settings_body,"创建者模式 · F10",creator_ui.open,"",Vector2(450,42)).name="OpenCreatorMode"
+ match _settings_tab:
+  0:
+   var display:=_preference_group("画质","高清保留细腻光影；轻盈降低持续运行的负担。")
+   var quality_row:=HBoxContainer.new()
+   quality_row.add_theme_constant_override("separation",8)
+   display.add_child(quality_row)
+   _farm_tab(quality_row,"高清画面",_set_farm_quality.bind(1)).set_pressed_no_signal(Farm.quality==1)
+   _farm_tab(quality_row,"轻盈画面",_set_farm_quality.bind(0)).set_pressed_no_signal(Farm.quality!=1)
+   var rate:=_preference_group("帧率上限","请选择适合你的流畅度与功耗。")
+   var rate_row:=HBoxContainer.new()
+   rate_row.add_theme_constant_override("separation",7)
+   rate.add_child(rate_row)
+   for cap in Farm.FRAME_LIMITS:
+    var rate_button:=_farm_tab(rate_row,"%d FPS"%cap,_set_frame_limit.bind(cap))
+    rate_button.name="FrameLimit%d"%cap
+    rate_button.set_pressed_no_signal(Farm.frame_limit==cap)
+   _preference_button(settings_body,"切换屏幕模式 · F11",func():close_modals();fullscreen_requested.emit(),"zoom_in").name="ToggleFarmFullscreen"
+  1:
+   var sounds:=_preference_group("声音与来信","只调整提醒，不影响农场日期与工作进度。")
+   var notices:=HBoxContainer.new()
+   notices.add_theme_constant_override("separation",8)
+   sounds.add_child(notices)
+   _preference_button(notices,"声音：已关闭" if Farm.muted else "声音：开启",func():Farm.muted=not Farm.muted;audio_changed.emit();_refresh_settings(),"mute" if Farm.muted else "sound").name="ToggleFarmSound"
+   var comics:=_preference_button(notices,"小雀漫画：开" if meadow_dispatch.enabled() else "小雀漫画：关",meadow_dispatch.toggle,"leaf")
+   comics.name="ToggleMeadowComics"
+   comics.tooltip_text="报社小雀偶尔捎来一格漫画。照着收获，还有机会收到回信。"
+   var desktop:=_preference_group("陪伴方式","透明小窗适合把农场留在桌面一角。")
+   _preference_button(desktop,"切换桌面小窗 · F8",func():close_modals();desktop_requested.emit(),"pin").name="ToggleFarmDesktop"
+   _preference_button(desktop,"重看开场 · 风从溪谷来",func():close_modals();get_parent().play_prologue(),"play").name="ReplayPrologue"
+   if creator_ui:
+    _preference_button(settings_body,"创建者模式 · F10",creator_ui.open).name="OpenCreatorMode"
+  2:
+   var sky:=_preference_group("时段","换个时段，看同一片田的不同光线。")
+   var times:=HBoxContainer.new()
+   times.add_theme_constant_override("separation",7)
+   sky.add_child(times)
+   for spec in [["午后",840.0],["黄昏",1110.0],["夜晚",1320.0]]:
+    _preference_button(times,spec[0],func():Farm.minute=spec[1];Farm.changed.emit(), "sun" if spec[0]!="夜晚" else "moon")
+   var rains:=_preference_group("天气","选择自然变化，或暂时留在喜欢的天气。")
+   var weather_row:=HBoxContainer.new()
+   weather_row.add_theme_constant_override("separation",7)
+   rains.add_child(weather_row)
+   for spec in [["晴天","sun"],["细雨","rain"],["自然","auto"]]:
+    _preference_button(weather_row,spec[0],func():Farm.weather_mode=spec[1];Farm.weather="sun" if spec[1]=="auto" else spec[1];Farm.changed.emit(),"rain" if spec[1]=="rain" else "sun")
+   var wind_label:=text(rains,"雨线方向：%d°"%Farm.rain_direction,14,MUTED)
+   var wind:=HSlider.new()
+   wind.name="RainDirection"
+   wind.min_value=-55;wind.max_value=55;wind.step=1;wind.value=Farm.rain_direction
+   wind.custom_minimum_size.y=26.
+   rains.add_child(wind)
+   wind.value_changed.connect(func(value):Farm.rain_direction=value;wind_label.text="雨线方向：%d°"%value)
+   wind.drag_ended.connect(func(_changed):Farm.save_game())
 
 func _set_frame_limit(cap: int) -> void:
  var previous:=Farm.frame_limit
@@ -893,14 +1167,21 @@ func show_toast(value: String) -> void:
  if outpost_ui and outpost_ui.panel.is_visible_in_tree():
   outpost_ui.notice(value)
   return
- if journal_ui and journal_ui.story_journal.is_visible_in_tree():
-  journal_ui.story_journal.notice(value)
+ if journal_ui and journal_ui.panel.is_visible_in_tree():
+  journal_ui.notice(value)
+  return
+ if buildings and buildings.panel.is_visible_in_tree():
+  buildings.notice(value)
+  return
+ if shop.visible:
+  _shop_notice.text=value
+  _shop_notice.show()
   return
  if kitchen_ui and kitchen_ui.steps and kitchen_ui.steps.visible:return
  if kitchen_ui and kitchen_ui.panel and kitchen_ui.panel.visible:
   kitchen_ui.notice(value)
   return
- if field_ui and field_ui.field_panel.visible:
+ if field_ui and (field_ui.field_panel.visible or field_ui.plot_panel.visible):
   field_ui.notice(value)
   return
  if is_instance_valid(lab_ui) and is_instance_valid(lab_ui.panel) and lab_ui.panel.visible:return
@@ -952,15 +1233,17 @@ func refresh() -> void:
  if journal_button:journal_button.text="Lv.%d · 订单与布置"%Farm.journey.level()
  money.text = str(Farm.coins)
  supplies.text = "%d  ·  种子 %d" % [Farm.feed,Farm.seeds]
- clock_label.text = "%02d : %02d" % [int(int(Farm.minute)/60.0),int(Farm.minute)%60]
- day_label.text = "第 %d 天 · %s" % [Farm.day,"雨滴慢慢落" if Farm.weather == "rain" else ("好梦的夜晚" if Farm.is_night() else "晴朗的一天")]
+ clock_label.text = "%02d:%02d" % [int(int(Farm.minute)/60.0),int(Farm.minute)%60]
+ day_label.text="第 %d 天 · %s"%[Farm.day,"雨天" if Farm.weather=="rain" else ("夜晚" if Farm.is_night() else "晴天")]
  weather_icon.texture = load("res://assets/ui/%s.svg" % ("rain" if Farm.weather == "rain" else ("moon" if Farm.is_night() else "sun")))
  task_detail.text = "%s 添粮   %s 加水   %s 收获" % ["●" if Farm.tasks["feed"] else "○","●" if Farm.tasks["water"] else "○","●" if Farm.tasks["harvest"] else "○"]
- task_label.text = "做完三件小事，奖励 80 金币" if not Farm.tasks["reward"] else "今天已经照顾得很好了"
+ task_detail.visible=not Farm.tasks["reward"]
+ task_label.visible=task_detail.visible
  ready_label.text = "%d 份小确幸可以收获" % Farm.ready_count() if Farm.ready_count() > 0 else "食槽 %d%%  ·  清水 %d%%" % [Farm.food,Farm.water]
  var warning:=Farm.supply_warning()
  if warning!="":ready_label.text=warning
  elif Farm.yard.nursery.phase()==3:ready_label.text="花房已开花  ·  按 G 收花"
+ ready_label.add_theme_color_override("font_color",Color("964d28") if warning!="" else Color("4d6b40"))
  if watching():_sync_watch(warning)
  pause_button.icon = load("res://assets/ui/play.svg" if Farm.paused else "res://assets/ui/pause.svg")
  if selected_id >= 0:
@@ -1012,6 +1295,7 @@ func toggle_shop() -> void:
  var show_now := not shop.visible
  close_modals()
  if show_now:
+  _shop_notice.hide()
   shop.show();present_panel(shop)
   _modal_backdrop.show()
   _refresh_shop()
@@ -1064,11 +1348,11 @@ func close_modals() -> void:
  if creator_ui:creator_ui.close()
  if moonrise and moonrise.visible:moonrise.finish()
  if management_scroll and management_scroll.visible:set_management(false)
+ view_strip.hide()
  shop.hide()
  settings.hide()
  help_panel.hide()
  if actions:actions.close()
- _modal_backdrop.hide()
  if field_ui:field_ui.close()
  if journal_ui:journal_ui.panel.hide()
  if outpost_ui:outpost_ui.panel.hide()
@@ -1081,7 +1365,11 @@ func close_modals() -> void:
  if lab_ui:lab_ui.panel.hide()
  if buildings:buildings.panel.hide()
  if garage:garage.panel.hide()
+ _modal_backdrop.hide()
  call_deferred("_fit_layout")
+
+func navigation_open() -> bool:
+ return view_strip.visible or (management_scroll!=null and management_scroll.visible)
 
 func modal_open() -> bool:
  var fishing: Node3D=get_parent().fishing
@@ -1096,6 +1384,10 @@ func toggle_pause() -> void:
  refresh()
 
 func _process(delta: float) -> void:
+ # A world route (E or a click in an external panel) can open a paper
+ # window after Tab hid the HUD. Never trap it in an invisible modal.
+ if is_instance_valid(_modal_backdrop) and _modal_backdrop.visible and not root.visible:
+  root.show()
  _update_quiet_hud(delta)
  if toast_timer > 0:
   toast_timer -= delta
@@ -1111,17 +1403,24 @@ func _process(delta: float) -> void:
   performance_label.text = "%d FPS  ·  %d 位小伙伴" % [Engine.get_frames_per_second(),Farm.animals.size()]
 
 func _toggle_views() -> void:
- view_strip.visible=not view_strip.visible;_views_idle=0.0;_hud_idle=0.0
+ if management_scroll.visible:set_management(false)
+ view_strip.visible=not view_strip.visible
+ if view_strip.visible:
+  _fit_management()
+  preload("res://scripts/ui_motion.gd").reveal(view_strip)
+ _views_idle=0.
+ _hud_idle=0.
 
 func _input(event: InputEvent) -> void:
  if event is InputEventMouseButton or event is InputEventKey:_hud_idle=0.0
 
 func _update_quiet_hud(delta: float) -> void:
  if not root or not care_dock:return
- if watching():
+ if _watch_mode:
   var fishing: Node3D=get_parent().fishing
-  _watch_bar.visible=not modal_open() and (not fishing or fishing.stage==fishing.Stage.IDLE)
+  _watch_bar.visible=not modal_open() and not _modal_backdrop.visible and (not fishing or fishing.stage==fishing.Stage.IDLE)
   return
+ if _modal_backdrop.visible:return
  _hud_idle+=delta;_views_idle+=delta
  var mouse:=root.get_global_mouse_position()
  if view_strip.get_global_rect().grow(14).has_point(mouse) or view_toggle.get_global_rect().grow(10).has_point(mouse):_views_idle=0.0
@@ -1130,7 +1429,9 @@ func _update_quiet_hud(delta: float) -> void:
  if _quiet_watch.is_empty():_quiet_watch=[care_dock,side_tools,tutorial]
  for node in _quiet_watch:
   var near: bool=node.get_global_rect().grow(20).has_point(mouse)
-  var target:=1.0 if near or not idle else (.46 if node==side_tools else .58)
+  var target:=1.0 if near or not idle or node==tutorial else .86
   node.modulate.a=move_toward(node.modulate.a,target,delta*4.5)
- for node in _quiet_panels:node.modulate.a=move_toward(node.modulate.a,.84 if idle else 1.0,delta*3.0)
- view_toggle.modulate.a=move_toward(view_toggle.modulate.a,.67 if idle and _views_idle>1.0 else 1.0,delta*3.0)
+ for node in _quiet_panels:node.modulate.a=move_toward(node.modulate.a,.94 if idle else 1.0,delta*3.0)
+ var nav_alpha:=.92 if idle and not navigation_open() else 1.
+ for trigger in [view_toggle,management_toggle]:
+  trigger.modulate.a=move_toward(trigger.modulate.a,nav_alpha,delta*3.)
