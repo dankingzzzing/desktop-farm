@@ -54,6 +54,7 @@ var obstacles: Array[Dictionary]=[]
 var revision := 0
 var _signature := ""
 var _try_on: Dictionary={}
+var _foreground:=preload("res://scripts/farm_foreground.gd").new()
 var _progress_badge: Label3D
 var _exclude: Array[Rect2]=[]
 
@@ -112,6 +113,7 @@ func _shift_blocks(blocks: Array,start: int,shift: Vector3) -> void:
   blocks[i].top_y+=shift.y
 
 func setup() -> void:
+ _foreground.setup(world,self)
  for id in Rules.ORDER:
   var sign:=_at(MARKS[id],id.capitalize()+"Plans")
   _work_table(sign,id)
@@ -277,7 +279,9 @@ func _compose(parent: Node3D,blocks: Array,id: String,tier: int,phase: int) -> v
   if phase>0:_frame(parent,blocks,position,size,eave,color,phase)
   elif id=="house":_camp(parent,blocks,position)
   elif id=="warehouse":_stockyard(parent,blocks,position)
-  else:_stakes(parent,position,size)
+  else:
+   _stakes(parent,position,size)
+   _foreground.fallow(parent,id)
  else:
   # The next grade's landmark appears only with the closing roof course.
   var final_trim:=tier>=3 or (tier==2 and phase>=3)
@@ -293,7 +297,9 @@ func _barn(parent: Node3D,blocks: Array,zone: String,tier: int,phase: int) -> vo
  var at:=Vector2(data["position"])+Vector2(0,float(data["depth"])*.5)
  var size:=Vector2(data["width"],data["depth"])*.91
  if tier==0:
-  if phase==0:_stakes(parent,at,size)
+  if phase==0:
+   _stakes(parent,at,size)
+   _foreground.fallow(parent,zone)
   else:_frame(parent,blocks,at,size,float(data["clearance"])*.82,SAGE,phase)
  elif tier>=2 or phase>0:
   var roof: AABB=world._geometry_bounds(world.shelter_nodes[zone])
@@ -697,9 +703,10 @@ func _canopy(parent: Node3D,blocks: Array,at: Vector2,size: Vector2,height: floa
  c.mount(porch,materials)
 
 func _fields(parent: Node3D,blocks: Array,tier: int,phase: int) -> void:
- if tier==0 and phase==0:return
  var usable: int=Rules.FIELD_COUNTS[tier]
  var count: int=Rules.FIELD_COUNTS[mini(tier+1,3)] if phase>0 else usable
+ _foreground.unused_rows(parent,count)
+ if tier==0 and phase==0:return
  if phase>0 and tier<2:
   for i in range(usable,count):
    if phase<3:_stakes(parent,Layout.plot_center(i),Vector2(1.52,1.59),phase==2)

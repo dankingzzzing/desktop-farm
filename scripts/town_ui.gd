@@ -54,6 +54,20 @@ var _selected_day := -1
 var _linked_headline := ""
 var _news_button: Button
 var _item_scroll: ScrollContainer
+var _shelf: VBoxContainer
+var _shelf_category: String=""
+var _shelf_title: Label
+var _price_day: int=-1
+var _period_tabs: Dictionary={}
+var _chart: Control
+var _portrait: TextureRect
+var _product_name: Label
+var _today_quote: Label
+var _trend: Label
+var _stock: Label
+var _lot_note: Label
+var _buy: Button
+var _sell: Button
 var hud: CanvasLayer
 var panel: PanelContainer
 var market_panel: PanelContainer
@@ -133,6 +147,7 @@ func build(owner_hud: CanvasLayer):
 func _button(parent: Node,label: String,action: Callable,width: float,active:=false,quiet:=false) -> Button:
  var b: Button=hud.button(parent,label,action,"",Vector2(width,36))
  b.focus_mode=Control.FOCUS_ALL
+ b.set_meta("fixed_hit_area",true)
  b.add_theme_font_size_override("font_size",17)
  _tint(b,active,quiet)
  return b
@@ -229,6 +244,7 @@ func open(which: String="daily",id: String="",date: int=-1,headline: String=""):
  else:panel.show();hud.present_panel(panel)
  hud.call_deferred("_fit_layout")
  hud._modal_backdrop.show();refresh(true)
+ if which=="market":_reveal_item()
 
 func refresh(force: bool=false):
  if not panel or not (panel.visible or market_panel.visible) or _rendering:return
@@ -236,10 +252,15 @@ func refresh(force: bool=false):
  moon_tab.text=moon_letter.tab_text()
  newspaper_tools.visible=TITLES.has(tab)
  var stamp: String
- if tab=="moon":
+ if market_panel.visible:
+  # Only the selected product's stock, lots and transport affect its quote.
+  stamp=JSON.stringify([tab,commodity,category,chart_span,Farm.day,Farm.coins,
+   Farm.inventory.get(commodity,0),Farm.inventory_lots.get(commodity,[]),
+   Farm.delivery.is_empty(),Farm.pickup.selected(),Farm.pickup.capacity()])
+ elif tab=="moon":
   stamp=JSON.stringify([tab,moon_letter.snapshot()])
  else:
-  stamp=JSON.stringify([dish_id,Farm.dish_mail.data if tab=="dish" else {},Farm.inventory_lots if tab=="dish" or market_panel.visible else {},Farm.delivery.is_empty(),Farm.day,Farm.coins if market_panel.visible else -1,tab,commodity,category,chart_span,issue_id,Farm.market.unread() if tab=="archive" else -1,Farm.inventory if market_panel.visible else {},Farm.delivery.is_empty() if market_panel.visible else false,print_zoom])
+  stamp=JSON.stringify([dish_id,Farm.dish_mail.data if tab=="dish" else {},Farm.inventory_lots if tab=="dish" else {},Farm.delivery.is_empty(),Farm.day,tab,issue_id,Farm.market.unread() if tab=="archive" else -1,print_zoom])
  if not force and stamp==_stamp:return
  if market_panel.visible:
   for key in _market_tabs:_mark_tab(_market_tabs[key],key==category)
@@ -255,13 +276,14 @@ func refresh(force: bool=false):
   item.queue_free()
  dish_clock=null
  _stamp=stamp;_rendering=true;content=market_content if market_panel.visible else paper_content
- if content==paper_content:content.size_flags_vertical=Control.SIZE_SHRINK_BEGIN
- for c in content.get_children():content.remove_child(c);c.queue_free()
- if market_panel.visible:_market()
- elif tab=="moon":moon_letter.build(content)
- elif tab=="dish":_dish_mail()
- elif tab=="archive":_archive()
- else:_paper()
+ if market_panel.visible:_market(force)
+ else:
+  content.size_flags_vertical=Control.SIZE_SHRINK_BEGIN
+  for c in content.get_children():content.remove_child(c);c.queue_free()
+  if tab=="moon":moon_letter.build(content)
+  elif tab=="dish":_dish_mail()
+  elif tab=="archive":_archive()
+  else:_paper()
  _rendering=false
  hud.call_deferred("_fit_layout")
 
@@ -284,18 +306,97 @@ func _set_day(date: int) -> void:
  _news_button.text="翻第 %d 天晨报"%date if available else "这天的报纸未留存"
 
 func _pick_item(key: String) -> void:
- _linked_headline=""
+ if commodity!=key:_linked_headline=""
  category=Catalog.group_for(key)
  commodity=key
- refresh(true)
+ refresh()
+ _reveal_item()
 
-func _reveal_item(scroll: ScrollContainer,item: Button) -> void:
- # Let the list settle after it is rebuilt (especially the long recipe shelf).
+func _reveal_item() -> void:
+ # Only a direct navigation request should move the shelf. A passive
+ # refresh must not drag someone browsing elsewhere back to the selection.
+ var item:=_shelf.get_node("MarketItem_"+commodity) as Button
  await get_tree().process_frame
- if is_instance_valid(scroll) and is_instance_valid(item) and item.is_visible_in_tree():
-  scroll.ensure_control_visible(item)
+ if not is_instance_valid(item) or not item.is_visible_in_tree() or item.name!="MarketItem_"+commodity:return
+ # Work in the shelf's own units. A scaled canvas can otherwise round the
+ # newspaper's final row one pixel past the bottom of the visible shelf.
+ var first:=floori(item.position.y)
+ var last:=ceili(item.position.y+item.size.y-_item_scroll.size.y)
+ _item_scroll.scroll_vertical=clampi(_item_scroll.scroll_vertical,last,first)
 
-func _market() -> void:
+func _market(force: bool) -> void:
+ if not _item_scroll:_build_market()
+ var new_group: bool=_shelf_category!=category
+ if new_group:_replace_shelf()
+ if force or new_group or _price_day!=Farm.day or _chart.commodity!=commodity or _chart.span!=chart_span:
+  _refresh_board(force or new_group or _price_day!=Farm.day)
+ _stock.text="仓库 %d 份 · 金币 %d"%[Farm.inventory.get(commodity,0),Farm.coins]
+ var note:=str(Farm.lots.note(commodity))
+ _lot_note.text="库存批次    "+note if not note.is_empty() else "仓库里还没有%s。"%Farm.PRODUCTS[commodity].name
+ _update_quote()
+
+func _replace_shelf() -> void:
+ _shelf_category=category
+ _shelf_title.text=Catalog.group(category).caption
+ _item_scroll.scroll_vertical=0
+ for child in _shelf.get_children():
+  _shelf.remove_child(child)
+  child.queue_free()
+ for key in Catalog.group(category)["keys"]:
+  var item: String=key
+  var label: String=Farm.PRODUCTS[key].name
+  var b:=_button(_shelf,label,func():_pick_item(item),178.,false,true)
+  b.name="MarketItem_"+key
+  b.custom_minimum_size.y=44
+  b.alignment=HORIZONTAL_ALIGNMENT_LEFT
+  b.icon=Art.texture(key)
+  b.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+  b.add_theme_constant_override("icon_max_width",29)
+  b.add_theme_constant_override("h_separation",8)
+  var cost: Label=hud.text(b,"",17,BOARD)
+  cost.name="Quote"
+  cost.mouse_filter=Control.MOUSE_FILTER_IGNORE
+  cost.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
+  cost.grow_horizontal=Control.GROW_DIRECTION_BEGIN
+  cost.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+  cost.offset_right=-10
+
+func _refresh_board(reprice: bool) -> void:
+ _price_day=Farm.day
+ for item in Catalog.group(category)["keys"]:
+  var b:=_shelf.get_node("MarketItem_"+item) as Button
+  if reprice:
+   var cost:=b.get_node("Quote") as Label
+   cost.text=str(Farm.unit_price(item))
+   b.tooltip_text=b.text+" · 今日收购 "+cost.text+" 金币 / 份"
+   cost.offset_left=-10-cost.get_minimum_size().x
+   for state in ["normal","hover","pressed","disabled"]:
+    var skin:=b.get_theme_stylebox(state) as StyleBoxFlat
+    skin.content_margin_right=22+cost.get_minimum_size().x
+  for state in ["normal","hover","pressed"]:
+   var face:=b.get_theme_stylebox(state) as StyleBoxFlat
+   face.border_width_left=3 if item==commodity else 0
+   face.border_color=BOARD
+   if state=="normal":face.bg_color=Color("dce7ce") if item==commodity else Color.TRANSPARENT
+ _portrait.texture=Art.texture(commodity)
+ _product_name.text=Farm.PRODUCTS[commodity].name
+ _today_quote.text="第 %d 天    收购 %d 金币 / 份    买入 %d 金币 / 份"%[Farm.day,Farm.unit_price(commodity),Farm.market.ask(commodity)]
+ var history: Array=Farm.market.history(commodity,2)
+ _trend.text="开市首日" if Farm.day==1 else "暂无前价"
+ var tone:=BOARD
+ if history.size()==2 and int(history[0].day)==int(Farm.day)-1:
+  var change:=float(Farm.market.change(commodity))
+  _trend.text="较昨日 %+.1f%%"%change if change!=0 else "较昨日持平"
+  tone=SEAL if change>0 else BOARD
+ _trend.add_theme_color_override("font_color",tone)
+ for period in _period_tabs:_mark_tab(_period_tabs[period],chart_span==period)
+ _chart.set_commodity(commodity,chart_span,_selected_day,_linked_headline)
+ if _chart.selected>=0:_set_day(int(_chart.rows[_chart.selected].day))
+ else:_news_button.disabled=true
+
+# One persistent market spread: keep the shelf, chart and quantity editor alive
+# through pointer/keyboard selection, changing periods and inventory signals.
+func _build_market() -> void:
  var layout:=HBoxContainer.new()
  layout.add_theme_constant_override("separation",18)
  layout.size_flags_vertical=Control.SIZE_EXPAND_FILL
@@ -306,124 +407,107 @@ func _market() -> void:
  side.add_child(list)
  var caption:=HBoxContainer.new()
  list.add_child(caption)
- hud.text(caption,Catalog.group(category).caption,17,BOARD).size_flags_horizontal=Control.SIZE_EXPAND_FILL
- hud.text(caption,"今价",16,GREY)
+ _shelf_title=hud.text(caption,"",17,BOARD)
+ _shelf_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ var quote_heading: Label=hud.text(caption,"今价",16,GREY)
+ quote_heading.custom_minimum_size.x=54.
+ quote_heading.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
  _item_scroll=ScrollContainer.new()
  _item_scroll.custom_minimum_size=Vector2(192,475)
  _item_scroll.size_flags_vertical=Control.SIZE_EXPAND_FILL
  _item_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
  _item_scroll.follow_focus=true
  list.add_child(_item_scroll)
- var entries:=VBoxContainer.new()
- entries.size_flags_horizontal=Control.SIZE_EXPAND_FILL
- entries.add_theme_constant_override("separation",4)
- _item_scroll.add_child(entries)
- for key in Catalog.group(category)["keys"]:
-  var item: String=key
-  var label: String=Farm.PRODUCTS[key].name
-  var price:=str(Farm.unit_price(key))
-  var b:=_button(entries,label,func():_pick_item(item),178.,false,true)
-  b.tooltip_text=label+" · 今日收购 "+price+" 金币 / 份"
-  b.custom_minimum_size.y=44
-  if item==commodity:
-   var selected:=b.get_theme_stylebox("normal") as StyleBoxFlat
-   selected.bg_color=Color("dce7ce")
-   selected.border_width_left=3
-   selected.border_color=BOARD
-  var cost: Label=hud.text(b,price,17,BOARD)
-  cost.mouse_filter=Control.MOUSE_FILTER_IGNORE
-  cost.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
-  cost.grow_horizontal=Control.GROW_DIRECTION_BEGIN
-  cost.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
-  cost.offset_right=-10
-  cost.offset_left=-10-cost.get_minimum_size().x
-  for state in ["normal","hover","pressed","disabled"]:
-   var skin:=b.get_theme_stylebox(state) as StyleBoxFlat
-   skin.content_margin_right=22+cost.get_minimum_size().x
-  b.name="MarketItem_"+key
-  b.alignment=HORIZONTAL_ALIGNMENT_LEFT
-  b.icon=Art.texture(key)
-  b.add_theme_constant_override("icon_max_width",29)
-  b.add_theme_constant_override("h_separation",8)
-  if item==commodity:_reveal_item(_item_scroll,b)
+ var bar:=_item_scroll.get_v_scroll_bar()
+ var tones:={"scroll":Color("e3decd"),"grabber":Color("88a28c"),"grabber_highlight":BOARD,"grabber_pressed":INK}
+ for state in tones:
+  var skin:=StyleBoxFlat.new()
+  skin.bg_color=tones[state]
+  skin.set_corner_radius_all(5)
+  skin.content_margin_left=5.
+  skin.content_margin_right=5.
+  bar.add_theme_stylebox_override(state,skin)
+ _shelf=VBoxContainer.new()
+ _shelf.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ _shelf.add_theme_constant_override("separation",4)
+ _item_scroll.add_child(_shelf)
  var main:=VBoxContainer.new()
  main.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  main.add_theme_constant_override("separation",9)
  layout.add_child(main)
- var bid:=int(Farm.unit_price(commodity))
- var ask:=int(Farm.market.ask(commodity))
  var top:=HBoxContainer.new()
  top.add_theme_constant_override("separation",14)
  main.add_child(top)
- Art.picture(top,commodity,Vector2(60,60))
+ _portrait=Art.picture(top,commodity,Vector2(60,60))
  var name_column:=VBoxContainer.new()
  name_column.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  top.add_child(name_column)
- hud.text(name_column,Farm.PRODUCTS[commodity].name,26)
- hud.text(name_column,"第 %d 天    收购 %d 金币 / 份    买入 %d 金币 / 份"%[Farm.day,bid,ask],17,BOARD)
- var history: Array=Farm.market.history(commodity,2)
- var daily:="开市首日" if Farm.day==1 else "暂无前价"
- var tone:=BOARD
- if history.size()==2 and int(history[0].day)==int(Farm.day)-1:
-  var change:=float(Farm.market.change(commodity))
-  daily="较昨日 %+.1f%%"%change if change!=0 else "较昨日持平"
-  tone=SEAL if change>0 else BOARD
- hud.text(top,daily,21,tone).size_flags_vertical=Control.SIZE_SHRINK_CENTER
+ _product_name=hud.text(name_column,"",26)
+ _today_quote=hud.text(name_column,"",17,BOARD)
+ _trend=hud.text(top,"",21,BOARD)
+ _trend.size_flags_vertical=Control.SIZE_SHRINK_CENTER
  var row:=HBoxContainer.new()
  row.add_theme_constant_override("separation",7)
  main.add_child(row)
  for count in [7,21,60]:
   var period:=str(count)
-  var b:=_button(row,"近 %d 天"%count,func():chart_span=period;refresh(true),88.,false,true)
-  _mark_tab(b,chart_span==period)
+  var b:=_button(row,"近 %d 天"%count,func():chart_span=period;refresh(),88.,false,true)
+  _period_tabs[period]=b
   b.name="ChartSpan_"+period
  var hint: Label=hud.text(row,"悬停读价 · 点选后用左右键翻日",16,GREY)
  hint.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  hint.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
  _news_button=_button(row,"翻晨报",func():open("daily","daily/%d"%_selected_day),170.)
  _news_button.name="ReadQuoteIssue"
- var chart:=preload("res://scripts/market_chart.gd").new()
- chart.name="DailyPriceChart"
- chart.size_flags_vertical=Control.SIZE_EXPAND_FILL
- main.add_child(chart)
- chart.set_commodity(commodity,chart_span,_selected_day,_linked_headline)
- chart.day_selected.connect(_set_day)
- if chart.selected>=0:_set_day(int(chart.rows[chart.selected].day))
- else:_news_button.disabled=true
+ _chart=preload("res://scripts/market_chart.gd").new()
+ _chart.name="DailyPriceChart"
+ _chart.size_flags_vertical=Control.SIZE_EXPAND_FILL
+ main.add_child(_chart)
+ _chart.day_selected.connect(_set_day)
  hud.text(main,"收购价    红涨 · 绿跌      虚线是均价，三角是相关报道。价格也受供需影响。",16,GREY)
- _trade(main,bid,ask)
+ _trade(main)
 
-func _trade(main: Control,bid: int,ask: int) -> void:
+func _trade(main: Control) -> void:
  var trading=_surface(main,Vector2(810,132),Color("f1f1e3"));var controls=VBoxContainer.new();controls.add_theme_constant_override("separation",9);trading.add_child(controls)
  var amounts=HBoxContainer.new();amounts.add_theme_constant_override("separation",9);controls.add_child(amounts);hud.text(amounts,"今日交易 · 数量",17)
  var number=SpinBox.new();number.name="TradeQuantity";number.min_value=1;number.max_value=999;number.step=1;number.value=trade_amount;number.custom_minimum_size=Vector2(100,36);amounts.add_child(number)
+ for side in ["up","down"]:
+  number.add_theme_color_override(side+"_icon_modulate",BOARD)
+  number.add_theme_color_override(side+"_hover_icon_modulate",SEAL)
+  number.add_theme_color_override(side+"_pressed_icon_modulate",INK)
+  number.add_theme_color_override(side+"_disabled_icon_modulate",Color("acb8a2"))
  var editor=number.get_line_edit();editor.add_theme_stylebox_override("normal",hud.style(Color("fffbee"),8));editor.add_theme_color_override("font_color",hud.INK);editor.add_theme_font_size_override("font_size",19)
  for n in [1,10,50,100]:
   var quantity: int=n;_button(amounts,str(n),func():number.value=quantity,50.)
- var inventory=hud.text(amounts,"仓库 %d 份 · 金币 %d"%[Farm.inventory.get(commodity,0),Farm.coins],16,BOARD);inventory.size_flags_horizontal=Control.SIZE_EXPAND_FILL;inventory.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+ _stock=hud.text(amounts,"",16,BOARD)
+ _stock.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ _stock.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
  var actions=HBoxContainer.new();actions.add_theme_constant_override("separation",10);controls.add_child(actions)
- var buy=_button(actions,"",func():Farm.market.buy_goods(commodity,trade_amount);refresh(true),365.,true);buy.name="BuyCommodity"
- var sell=_button(actions,"",func():Farm.market.sell_goods(commodity,trade_amount);refresh(true),365.,true);sell.name="SellCommodity"
- buy.size_flags_horizontal=Control.SIZE_EXPAND_FILL
- sell.size_flags_horizontal=Control.SIZE_EXPAND_FILL
- var update_quote=func():
-  buy.text="买入 %d 份 · %d 金币"%[trade_amount,ask*trade_amount];buy.disabled=Farm.coins<ask*trade_amount
-  var cap: int=Farm.pickup.capacity()
-  var gross: int=Farm.lots.value(commodity,Farm.lots.preview(commodity,trade_amount))
-  var net: int=Farm.pickup.net(gross,trade_amount)
-  var fuel: int=Farm.pickup.fuel_units(trade_amount)*Farm.pickup.FUEL_PRICE
-  sell.text="每趟最多 %d 份"%cap if trade_amount>cap else "出售 %d 份 · 净收 %d 金币 · 油费 %d"%[trade_amount,net,fuel]
-  if not Farm.delivery.is_empty():sell.text="皮卡正在送货"
-  elif int(Farm.inventory.get(commodity,0))<trade_amount:sell.text="出售还差 %d 份"%(trade_amount-int(Farm.inventory.get(commodity,0)))
-  elif net<=0:sell.text="货款不足以抵扣油费"
-  sell.disabled=not Farm.delivery.is_empty() or trade_amount>cap or net<=0 or int(Farm.inventory.get(commodity,0))<trade_amount
- number.value_changed.connect(func(v):trade_amount=int(v);update_quote.call());update_quote.call()
- hud.text(controls,"只按今价成交（收购 %d / 买入 %d）。卖出先发普通批次，净收已扣油费。"%[bid,ask],16,GREY)
- var note:=str(Farm.lots.note(commodity))
- if not note.is_empty():
-  var quality_note: Label=hud.text(main,note,16,BOARD)
-  quality_note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-  quality_note.custom_minimum_size.x=830
+ _buy=_button(actions,"",func():Farm.market.buy_goods(commodity,trade_amount),365.,true)
+ _buy.name="BuyCommodity"
+ _sell=_button(actions,"",func():Farm.market.sell_goods(commodity,trade_amount),365.,true)
+ _sell.name="SellCommodity"
+ _buy.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ _sell.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ number.value_changed.connect(func(v):trade_amount=int(v);_update_quote())
+ hud.text(controls,"按今日价格成交，与图表选中日期无关。卖出先发普通批次，净收已扣油费。",16,GREY)
+ _lot_note=hud.text(main,"",16,BOARD)
+ _lot_note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ _lot_note.custom_minimum_size=Vector2(830,22)
+
+func _update_quote() -> void:
+ var ask:=int(Farm.market.ask(commodity))
+ _buy.text="买入 %d 份 · %d 金币"%[trade_amount,ask*trade_amount]
+ _buy.disabled=Farm.coins<ask*trade_amount
+ var cap: int=Farm.pickup.capacity()
+ var gross: int=Farm.lots.value(commodity,Farm.lots.preview(commodity,trade_amount))
+ var net: int=Farm.pickup.net(gross,trade_amount)
+ var fuel: int=Farm.pickup.fuel_units(trade_amount)*Farm.pickup.FUEL_PRICE
+ _sell.text="每趟最多 %d 份"%cap if trade_amount>cap else "出售 %d 份 · 净收 %d 金币 · 油费 %d"%[trade_amount,net,fuel]
+ if not Farm.delivery.is_empty():_sell.text="皮卡正在送货"
+ elif int(Farm.inventory.get(commodity,0))<trade_amount:_sell.text="出售还差 %d 份"%(trade_amount-int(Farm.inventory.get(commodity,0)))
+ elif net<=0:_sell.text="货款不足以抵扣油费"
+ _sell.disabled=not Farm.delivery.is_empty() or trade_amount>cap or net<=0 or int(Farm.inventory.get(commodity,0))<trade_amount
 
 func _archive() -> void:
  hud.text(content,"往期合订本    /    标注「未读」的各期，还没拆封。",20,BOARD)

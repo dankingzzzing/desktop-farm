@@ -281,11 +281,15 @@ func _advance_steps(delta: float,motion: Vector3,moving: bool,free_feet: bool) -
  if moving:
   _settle_time=0.
   var facing:=motion.normalized()
-  if travel_heading.dot(facing)<.30:
+  var turn_dot:=travel_heading.dot(facing)
+  if turn_dot<.30:
    _swing_goal.fill(Vector3.INF)
    travel_heading=facing
   else:
-   travel_heading=travel_heading.slerp(facing,1.-exp(-delta*14.)).normalized()
+   var turn_weight:=1.-exp(-delta*14.)
+   # Very small turns make slerp's cross axis unreliable in float32.
+   var eased:=travel_heading.lerp(facing,turn_weight) if turn_dot>.999 else travel_heading.slerp(facing,turn_weight)
+   travel_heading=eased.normalized()
  elif not free_feet:
   _settle_time=1.
   _settle_lift.fill(0.)

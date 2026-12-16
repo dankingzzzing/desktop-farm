@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1020" height="306" viewBox="0 0 1020 306" role="img" aria-labelledby="title desc">
+<title id="title">留白、草花和远景的组合</title><desc id="desc">农场构图的三格概念图，不是坐标地图。待建处草花成簇，主道让通行，远景树簇之间留下开口。</desc>
+<defs>
+ <style>text{font-family:"Microsoft YaHei","Noto Sans CJK SC","PingFang SC",sans-serif;fill:#394c3f}.title{font-size:25px;font-weight:bold}.tag{font-size:13px;fill:#586e5b}.caption{font-size:17px;font-weight:bold}.line{stroke:#465c48;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}.thin{stroke:#628158;stroke-width:1.7;fill:none;stroke-linecap:round}</style>
+ <pattern id="grain" width="13" height="13" patternUnits="userSpaceOnUse"><circle cx="3" cy="2" r=".6" fill="#799069" opacity=".2"/></pattern>
+ <g id="wild"><path d="M0 14 Q-1 7-4 4M0 14Q4 6 9 5M0 14V0" class="thin"/><circle cx="0" cy="-1" r="2.5" fill="#e0a676"/></g>
+ <g id="oak"><path d="M-5 25L-3-3H2L5 25Z" fill="#9f7b58" class="line"/><path d="M-19 4Q-32-3-18-16Q-20-29-6-27Q5-37 15-22Q27-22 23-9Q30 3 15 9Q0 15-19 4Z" fill="#8da579" class="line"/></g>
+</defs>
+<rect width="1020" height="306" rx="22" fill="#f4f1e4"/><rect width="1020" height="306" rx="22" fill="url(#grain)"/>
+<text x="28" y="36" class="tag">桌面农场 / 构图笔记</text><text x="28" y="67" class="title">空地留白，边上成景，远处有开口</text>
+<g transform="translate(28 90)">
+ <rect width="308" height="188" rx="14" fill="#fcfaf0" stroke="#dcdcc6"/>
+ <path d="M47 112 118 57 244 79 198 125Z" fill="#e3e8cb" class="line"/>
+ <path d="m47 112 151 13 46-46m-198 33V89m72-32V38m126 41V60m-46 65V102" stroke="#9a7757" stroke-width="3" stroke-linecap="round" fill="none" stroke-dasharray="4 6"/>
+ <use href="#wild" x="94" y="82"/><use href="#wild" x="116" y="71"/><use href="#wild" x="128" y="92"/><use href="#wild" x="85" y="97"/>
+ <use href="#wild" x="190" y="84"/><use href="#wild" x="211" y="98"/><use href="#wild" x="176" y="104"/>
+ <text x="17" y="153" class="caption">01　待建处也能好看</text><text x="17" y="174" class="tag">草花有疏密，不占进场的位置。</text>
+</g>
+<g transform="translate(356 90)">
+ <rect width="308" height="188" rx="14" fill="#fcfaf0" stroke="#dcdcc6"/>
+ <path d="M43 116Q80 52 148 50Q222 31 269 104Q235 137 140 133Q63 135 43 116Z" fill="#e1e9d0"/>
+ <path d="M107 133Q108 113 151 91Q188 70 193 55" fill="none" stroke="#c7a67c" stroke-width="23" stroke-linecap="round"/>
+ <path d="M103 125Q115 108 150 91T194 58" fill="none" stroke="#eed7ad" stroke-width="2.2" stroke-dasharray="7 6" stroke-linecap="round"/>
+ <use href="#wild" x="81" y="95"/><use href="#wild" x="188" y="88"/><use href="#wild" x="208" y="78"/>
+ <path d="m73 119 16-8m117-9 23-12" class="thin"/>
+ <text x="17" y="153" class="caption">02　主路好认好走</text><text x="17" y="174" class="tag">用边缘组织画面，不用路牌。</text>
+</g>
+<g transform="translate(684 90)">
+ <rect width="308" height="188" rx="14" fill="#fcfaf0" stroke="#dcdcc6"/>
+ <path d="m35 89 44-34 37 18 43-39 41 38 35-18 37 43Z" fill="#d1dfca" stroke="#b4c3af" stroke-width="1.8"/>
+ <path d="M27 125q61-25 118-19t140 15" fill="none" stroke="#b0c594" stroke-width="4" stroke-linecap="round"/>
+ <use href="#oak" transform="translate(68 87) scale(.94)"/><use href="#oak" transform="translate(98 105) scale(.64)"/><use href="#oak" transform="translate(249 78) scale(1.07)"/><use href="#oak" transform="translate(225 107) scale(.62)"/>
+ <path d="M131 125q18-7 39 0m-13-10q21-6 37 2" class="thin"/>
+ <text x="17" y="153" class="caption">03　远景有收有放</text><text x="17" y="174" class="tag">树簇夹住视线，山坡仍看得到。</text>
+</g>
+</svg>

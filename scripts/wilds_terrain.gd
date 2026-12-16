@@ -421,6 +421,8 @@ static func dress(world: Node3D, rng: RandomNumberGenerator) -> void:
   rocks += 1
  print("[wilds] forest patches %d trees %d rocks %d" % [centres.size(), trees, rocks])
 
+ preload("res://scripts/valley_outlook.gd").new().build(world,tree_habit)
+
  # Sparse woodland sward. The farm keeps its own denser meadow; the far slopes
  # only need enough tufts to stop the ground reading as bare paint.
  var blade: Mesh = world._short_grass_mesh(8)
