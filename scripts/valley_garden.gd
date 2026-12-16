@@ -44,8 +44,9 @@ func _orchard() -> void:
   world.dressing_clearance.append(Rect2(p-Vector2(.45,.55),Vector2(.90,1.10)))
  for row in [[Vector2(9.55,-6.90),.94],[Vector2(10.10,-6.48),.72],[Vector2(13.7,-6.25),.88],[Vector2(14.2,-6.35),1.06],[Vector2(14.7,-6.72),.76]]:
   _place("kitchen_herbs",row[0],row[1],_rng.randf()*TAU)
- _place("ranch_barrel",Vector2(8.80,-5.12),.65,.3)
- _place("farm_crate",Vector2(9.50,-5.20),.66,-.1)
+ # Keep the orchard props in the low verge between the stone lane and the field.
+ _place("ranch_barrel",Vector2(9.05,-4.29),.65,.3)
+ _place("farm_crate",Vector2(9.79,-4.24),.66,-.1)
  # Reuse the existing paving family as short, permeable working approaches.
  # They are not a new solid floor or another stone enclosure.
  for i in 5:

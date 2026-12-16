@@ -879,6 +879,9 @@ func _configure_meadow(mat: ShaderMaterial) -> void:
  mat.set_shader_parameter("ground_wear",ground_wear_texture)
  mat.set_shader_parameter("wear_bounds",GROUND_FIELD_BOUNDS)
  mat.set_shader_parameter("road_distance",load("res://assets/terrain/road_distance.png"))
+ if mat==ground_material:
+  mat.set_shader_parameter("cart_lane",Vector4(Layout.MAIN_ROAD[0].x,Layout.ROAD_WIDTH*.5,Layout.MAIN_ROAD[-1].y,Layout.MAIN_ROAD[0].y))
+  mat.set_shader_parameter("cross_lane",Vector4(Layout.CROSS_ROAD[0].y,Layout.CROSS_ROAD_WIDTH*.5,Layout.CROSS_ROAD[0].x,Layout.CROSS_ROAD[-1].x))
  var forge_path:=PackedVector4Array()
  for i in Layout.FORGE_TRAIL.size()-1:
   var start: Vector2=Layout.FORGE_TRAIL[i]

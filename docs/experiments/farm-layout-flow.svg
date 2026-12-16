@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="342" viewBox="0 0 1080 342" role="img" aria-labelledby="title desc">
+<title id="title">田埂、收货场和界面的设计示意</title>
+<desc id="desc">三张手绘小图：一条主径从分岔转到田地，收货场的木箱留出通道，经营菜单不覆盖主要界面。不是实际地图。</desc>
+<defs>
+ <pattern id="paper" width="13" height="13" patternUnits="userSpaceOnUse"><circle cx="3" cy="2" r=".65" fill="#8c9a76" opacity=".22"/></pattern>
+ <style>text{font-family:"Microsoft YaHei","Noto Sans CJK SC","PingFang SC",sans-serif;fill:#294235}.small{font-size:13px;fill:#576e59;letter-spacing:1.5px}.heading{font-size:26px;font-weight:700}.label{font-size:17px;font-weight:700}.note{font-size:14px;fill:#52685a}.ink{stroke:#294235;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}.fine{stroke:#507158;stroke-width:1.5;stroke-linecap:round;fill:none}</style>
+</defs>
+<rect width="1080" height="342" rx="22" fill="#f6f4e8"/><rect width="1080" height="342" rx="22" fill="url(#paper)"/>
+<text x="27" y="37" class="small">桌面农场 / 布局笔记</text>
+<text x="27" y="70" class="heading">主路好认，近处耐看，界面让路</text>
+<g transform="translate(27 93)">
+ <rect width="328" height="222" rx="13" fill="#fbfaf3" stroke="#d8ddc9"/>
+ <path d="M41 111 Q63 69 111 54 Q153 32 228 51 Q260 58 289 96 Q270 135 221 148 Q122 167 41 111Z" fill="#e4edd5"/>
+ <path d="M77 144 Q110 133 142 105 Q172 78 233 61" fill="none" stroke="#c8a26e" stroke-width="17" stroke-linecap="round"/>
+ <path d="M153 98 Q184 105 201 128" fill="none" stroke="#d8b98e" stroke-width="8" stroke-linecap="round"/>
+ <path d="M77 142 Q107 129 140 105 Q164 83 197 75" fill="none" stroke="#f3daad" stroke-width="2" stroke-linecap="round" stroke-dasharray="7 8"/>
+ <path d="M91 78q1-11-4-15m4 15q3-12 8-14m148 32q0-12-4-14m4 14q4-10 9-11m-112-27q0-9-6-12m6 12q3-9 7-10m79 95q-2-9-7-12m7 12q3-10 8-10" class="fine"/>
+ <path d="m210 122 19-7m-15 13 20-8m-13 13 19-8" stroke="#74895a" stroke-width="3" stroke-linecap="round"/>
+ <text x="20" y="181" class="label">01　路有主次</text><text x="21" y="205" class="note">在交叉口先读路，再看两旁。</text>
+</g>
+<g transform="translate(376 93)">
+ <rect width="328" height="222" rx="13" fill="#fbfaf3" stroke="#d8ddc9"/>
+ <path d="M43 137Q96 111 148 110Q223 102 279 134Q259 151 164 155Q93 158 43 137Z" fill="#e6e5c7"/>
+ <path d="M132 70 174 40 230 58 233 126 132 127Z" fill="#d7b38a" class="ink"/>
+ <path d="m113 77 60-40 73 25-11 12-60-20-53 34Z" fill="#6c8468" class="ink"/>
+ <path d="M166 122V86l33-2v38" fill="#8e6448" class="ink"/>
+ <path d="M74 110l25-8 20 8v27l-24 6-21-10Z" fill="#dbb58b" class="ink"/>
+ <path d="m74 110 21 10 24-10m-24 10v23m7-13 11-10" class="fine"/>
+ <path d="M224 116l21-8 16 8v13l-17 7-20-8Z" fill="#ceaa82" class="ink"/>
+ <path d="M224 116l21 8 16-8m-16 8v12" class="fine"/>
+ <path d="M168 132q-1 13-11 23m33-23q-1 14-8 23" fill="none" stroke="#8e6949" stroke-width="2" stroke-dasharray="4 4"/>
+ <text x="20" y="181" class="label">02　装卸处留空</text><text x="21" y="205" class="note">道具围绕作业摆，门前不堆满。</text>
+</g>
+<g transform="translate(725 93)">
+ <rect width="328" height="222" rx="13" fill="#fbfaf3" stroke="#d8ddc9"/>
+ <rect x="43" y="42" width="236" height="107" rx="11" fill="#e4edd5" class="ink"/>
+ <path d="M48 103q56-35 112-9 48-29 114-13" class="fine"/>
+ <circle cx="246" cy="72" r="10" fill="#e5c98c"/>
+ <path d="M54 125h213v14H54Z" fill="#fffaf0" stroke="#a2b39a" stroke-width="1.3"/>
+ <rect x="56" y="59" width="112" height="56" rx="8" fill="#fffaf0" class="ink"/>
+ <path d="M67 72h81M67 85h53M67 98h69M76 132h25m32 0h26m37 0h36" class="fine"/>
+ <text x="20" y="181" class="label">03　菜单用完就收</text><text x="21" y="205" class="note">切回农场，不在旧菜单里打转。</text>
+</g>
+</svg>

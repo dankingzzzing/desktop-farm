@@ -1,6 +1,7 @@
 extends Node3D
 
 const Craft := preload("res://scripts/mesh_craft.gd")
+const Trim := preload("res://scripts/homestead_trim.gd")
 const Layout := preload("res://scripts/ranch_layout.gd")
 const Kitchen := preload("res://scripts/garden_kitchen.gd")
 const WOOD := Color("92724e")
@@ -155,12 +156,18 @@ func _legs(c: RefCounted,width: float,depth: float,height: float) -> void:
  c.box(Vector3(0,height*.34,-depth*.32),Vector3(width*.91,.061,.071),"BenchBrace",WOOD)
 
 func _packing(anchor: Node3D) -> void:
- var c:=Craft.new()
+ var c:=Trim.FreightCraft.new()
  _legs(c,1.12,.59,.47)
- for i in 6:c.box(Vector3((i-2.5)*.18,.48,0),Vector3(.178,.075,.61),"LoadingDeck",OAK)
- c.box(Vector3(-.38,.62,-.14),Vector3(.24,.23,.26),"ShippingStamps",SAGE)
- for x in [-.52,.52]:c.box(Vector3(x,.56,.28),Vector3(.11,.083,.04),"PalletRings",IRON)
- c.mount(anchor)
+ for i in 6:
+  c.box(Vector3((i-2.5)*.18,.48,0),Vector3(.174,.075,.61),"Deck%d"%(i%2),OAK.darkened(.09*(i%2)))
+ for x in [-.48,.48]:
+  c.box(Vector3(x,.460,.301),Vector3(.108,.1,.041),"Corner",IRON)
+  var stud:=Vector3(x,.46,.318)
+  c.rod(stud,stud+Vector3.BACK*.013,.021,"Stud",Trim.HONEY,-1.,8)
+ # The left half is for weighing and wrapping. The right crate remains
+ # empty until the player actually reserves goods through the packing UI.
+ _scale(c)
+ Trim._mount(anchor,c,"PackingBench")
  world.model("farm_crate",Vector3(.24,.52,0),.62,.08,anchor)
  reserve_stock=Node3D.new()
  reserve_stock.name="ReservedGoods"
@@ -169,11 +176,36 @@ func _packing(anchor: Node3D) -> void:
  loading_rack=Node3D.new()
  loading_rack.name="UpgradeLoadingRack"
  anchor.add_child(loading_rack)
- c=Craft.new()
+ c=Trim.FreightCraft.new()
  for x in [-.48,.48]:c.box(Vector3(x,.59,-.25),Vector3(.072,1.18,.075),"RackUprights",WOOD)
  c.box(Vector3(0,.89,-.19),Vector3(1.01,.065,.23),"SortingShelf",OAK)
- c.box(Vector3(-.37,1.0,-.18),Vector3(.22,.15,.17),"ShippingTags",SAGE)
- c.mount(loading_rack)
+ for i in 3:
+  var edge:=Vector3(-.249+i*.24,.999,-.174)
+  c.rod(edge-Vector3.RIGHT*.115,edge+Vector3.RIGHT*.115,.079,"Roll%d"%i,[Trim.TEAL,Trim.VANILLA,Trim.BRICK][i],-1.,10)
+  c.rod(edge-Vector3.RIGHT*.025,edge+Vector3.RIGHT*.025,.083,"Band",BRASS,-1.,10)
+ Trim._mount(loading_rack,c,"WrappingShelf")
+
+func _scale(c: Craft) -> void:
+ var foot:=Vector3(-.277,.517,-.021)
+ c.box(foot+Vector3.UP*.027,Vector3(.357,.058,.24),"Enamel",Trim.TEAL)
+ c.rod(foot+Vector3.UP*.047,foot+Vector3.UP*.235,.108,"Enamel",Trim.TEAL,.072,10)
+ var dial:=foot+Vector3(0,.141,.066)
+ c.rod(dial,dial+Vector3.BACK*.060,.119,"Brass",Trim.HONEY,-1.,16)
+ dial.z+=.060
+ c.rod(dial,dial+Vector3.BACK*.013,.102,"Ivory",Trim.VANILLA,-1.,16)
+ for i in 7:
+  var d:=Vector3.UP.rotated(Vector3.BACK,(i-3)*.54)
+  c.rod(dial+d*.074+Vector3.BACK*.015,dial+d*.093+Vector3.BACK*.015,.006,"Iron",Trim.SHADE,-1.,4)
+ c.rod(dial+Vector3.BACK*.019,dial+Vector3(.038,.062,.019),.013,"Needle",Trim.BRICK,.004,5)
+ c.rod(dial+Vector3.BACK*.021,dial+Vector3.BACK*.026,.016,"Iron",Trim.SHADE,-1.,8)
+ c.rod(foot+Vector3.UP*.22,foot+Vector3.UP*.274,.021,"Stem",IRON,-1.,8)
+ var rim:=foot+Vector3.UP*.31
+ c.rod(foot+Vector3.UP*.26,rim,.073,"Brass",Trim.HONEY,.172,12)
+ c.rod(rim,rim+Vector3.UP*.009,.153,"Ivory",Trim.VANILLA,-1.,12)
+ # Stacked slips leave the front edge clear, with one receipt ready to stamp.
+ c.box(Vector3(-.215,.526,.209),Vector3(.218,.019,.118),"Ivory",Trim.VANILLA)
+ c.box(Vector3(-.269,.537,.209),Vector3(.027,.005,.124),"Enamel",Trim.TEAL)
+ c.rod(Vector3(-.085,.528,.207),Vector3(-.065,.528,.095),.011,"Needle",Trim.BRICK,-1.,6)
 
 func _egg_cabinet(anchor: Node3D) -> void:
  var c:=Craft.new()

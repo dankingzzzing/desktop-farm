@@ -161,6 +161,8 @@ func build() -> void:
  management_scroll=ScrollContainer.new()
  management_scroll.name="ManagementFlyout"
  management_scroll.mouse_filter=Control.MOUSE_FILTER_STOP
+ management_scroll.mouse_force_pass_scroll_events=false
+ _bind_menu_trigger(management_toggle,management_scroll)
  management_scroll.horizontal_scroll_mode=ScrollContainer.SCROLL_MODE_DISABLED
  dashboard.add_child(management_scroll)
  management_scroll.add_theme_stylebox_override("panel",_shell_frame(HUD_PAPER,16,10,10))
@@ -180,7 +182,7 @@ func build() -> void:
  ranches.name="OpenOutpostManagement"
  var move_buildings:=button(management,"移动建筑",func():get_parent().building_editor.open(),"app",Vector2(190,44))
  move_buildings.name="OpenBuildingEditor"
- yard_shortcut=button(management,"庭院工坊",_open_yard,"leaf",Vector2(190,44))
+ yard_shortcut=button(management,"庭院工坊",open_yard,"leaf",Vector2(190,44))
  yard_shortcut.name="OpenGardenStudio"
  yard_shortcut.add_theme_font_size_override("font_size",17)
  buildings=preload("res://scripts/homestead_ui.gd").new();add_child(buildings);buildings.build(self)
@@ -247,8 +249,8 @@ func _fit_layout() -> void:
  _modal_backdrop.size=viewport_size/fit
  _modal_backdrop.color=Color.TRANSPARENT if get_parent().get("desktop_mode")==true else Color("202c2380")
  if detail:detail.custom_minimum_size.y=0.;detail.size=Vector2(316,minf(590.,root.size.y-260.))
- if toast and toast.visible:_position_toast()
  _fit_management()
+ if toast and toast.visible:_position_toast()
 
 func _fit_management() -> void:
  if not management_scroll or not management_toggle:return
@@ -272,7 +274,6 @@ func _fit_management() -> void:
 func set_management(shown: bool) -> void:
  if not management_scroll:return
  management_scroll.visible=shown
- management_toggle.text="经营手账  ▴" if shown else "经营手账  ▾"
  tutorial.visible=not shown
  if shown:
   view_strip.hide()
@@ -280,7 +281,8 @@ func set_management(shown: bool) -> void:
   _shell_ledger()
   management_scroll.scroll_vertical=0
   _fit_management()
-  preload("res://scripts/ui_motion.gd").reveal(management_scroll)
+  preload("res://scripts/ui_motion.gd").paper(management_scroll)
+ if toast and toast.visible:_position_toast()
 
 # Freeze the ledger's reading order on first opening, after the lab and
 # fishing routes register. Navigation still invokes the original buttons.
@@ -306,6 +308,7 @@ func _shell_ledger() -> void:
   "OpenPickupGarage","OpenFishingBook",
   "OpenMarketQuotes","OpenFishingMerchant",
   "OpenTownNewspaper"]
+ var shortcuts:={"OpenHomesteadJournal":"B","OpenBuildingEditor":"F9","OpenGardenStudio":"G"}
  var slot:=2
  for route in routes:
   var entry:=management.get_node_or_null(route) as Button
@@ -316,6 +319,7 @@ func _shell_ledger() -> void:
   entry.alignment=HORIZONTAL_ALIGNMENT_LEFT
   for state in ["normal","hover","pressed","focus","disabled"]:
    entry.get_theme_stylebox(state).content_margin_left=13
+  if shortcuts.has(route):_key_hint(entry,shortcuts[route],false)
   slot+=1
  var hint:=text(management,"   Esc  收起手账",14,INK)
  hint.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -331,7 +335,7 @@ func _yard_hint() -> int:
  yard_shortcut.text="庭院工坊"+{editor.FLOWERS:" · 收花",editor.VISIT:" · 迎客"}.get(tab,"")
  return tab
 
-func _open_yard() -> void:
+func open_yard() -> void:
  var tab:=_yard_hint()
  set_management(false)
  get_parent().building_editor.open_yard(tab)
@@ -418,6 +422,7 @@ func _shell_button(b: Button,minimum: Vector2,fill: Color=Color.TRANSPARENT) -> 
  # Shared dialog button padding is too generous for tool strips. Override every
  # state, including focus and disabled, so hovering cannot resize a row.
  b.custom_minimum_size=minimum
+ b.set_meta("fixed_hit_area",true)
  b.add_theme_font_size_override("font_size",16)
  b.add_theme_color_override("font_color",HUD_INK)
  b.add_theme_constant_override("h_separation",6)
@@ -473,33 +478,83 @@ func _top() -> void:
  icon(row,"hay",26).texture=preload("res://assets/ui/hay.svg")
  supplies=text(row,"120  ·  种子 24",17,HUD_INK)
  var tab_size:=Vector2((HUD_WIDTH-HUD_GAP)*.5,42)
- view_toggle=button(dashboard,"视角 · 图鉴  ▾",_toggle_views)
+ view_toggle=button(dashboard,"视角 · 图鉴",_toggle_views)
  view_toggle.name="ViewMenuToggle"
  _shell_button(view_toggle,tab_size,HUD_PAPER)
  view_toggle.tooltip_text="切换视角或打开图鉴 · F1 至 F6，静赏 · V"
- management_toggle=button(dashboard,"经营手账  ▾",func():set_management(not management_scroll.visible))
+ management_toggle=button(dashboard,"经营手账",func():set_management(not management_scroll.visible))
  management_toggle.name="ManagementToggle"
  _shell_button(management_toggle,tab_size,HUD_PAPER)
  management_toggle.tooltip_text="订单、建设、工坊与小镇消息"
  view_strip=HBoxContainer.new()
  view_strip.name="CameraChoices"
+ view_strip.mouse_filter=Control.MOUSE_FILTER_STOP
+ view_strip.mouse_force_pass_scroll_events=false
  view_strip.add_theme_constant_override("separation",4)
  dashboard.add_child(view_strip)
  _shell_strip(view_strip)
  for i in 5:
   var option:=button(view_strip,["牧场","近看","农田","林间","全景"][i],func():view_requested.emit(i))
-  _shell_button(option,Vector2(63,39))
-  option.tooltip_text="切换到"+option.text+" · "+["F1","F2","F3","F5","F6"][i]
+  _shell_button(option,Vector2(61,58))
+  var key: String=["F1","F2","F3","F5","F6"][i]
+  option.name="View"+key
+  _key_hint(option,key)
+  option.tooltip_text="切换到"+option.text+" · "+key
  _shell_divider(view_strip)
  var album:=button(view_strip,"图鉴",func():field_ui.open_book(),"leaf")
- _shell_button(album,Vector2(82,39),HUD_LEAF)
+ album.name="OpenFieldGuide"
+ _shell_button(album,Vector2(78,58),HUD_LEAF)
+ _key_hint(album,"F4")
  album.tooltip_text="打开图鉴 · F4"
- var watch:=button(view_strip,"静赏 · V",toggle_watch)
- _shell_button(watch,Vector2(92,39),Color("f9e9c6"))
+ var watch:=button(view_strip,"静赏",toggle_watch)
+ _shell_button(watch,Vector2(61,58),Color("f9e9c6"))
+ _key_hint(watch,"V")
  watch.name="EnterWatch"
  watch.tooltip_text="只收起界面，牧场照常运转。按 V 或 Esc 返回。"
  view_strip.hide()
- view_strip.visibility_changed.connect(func():view_toggle.text="视角 · 图鉴  ▴" if view_strip.visible else "视角 · 图鉴  ▾")
+ _bind_menu_trigger(view_toggle,view_strip)
+
+# The paper tabs share one baseline and a drawn chevron. Neither the width
+# nor the clickable target changes when the menu is opened or closed.
+func _bind_menu_trigger(trigger: Button,menu: Control) -> void:
+ trigger.alignment=HORIZONTAL_ALIGNMENT_LEFT
+ for state in ["normal","hover","pressed","focus","disabled"]:
+  var frame:=trigger.get_theme_stylebox(state)
+  frame.content_margin_left=12.
+  frame.content_margin_right=26.
+ var skin:=trigger.get_theme_stylebox("normal") as StyleBoxFlat
+ var sync:=func():
+  skin.bg_color=HUD_LEAF if menu.visible else HUD_PAPER
+  trigger.queue_redraw()
+ menu.visibility_changed.connect(sync)
+ sync.call()
+ trigger.draw.connect(func():
+  var at:=Vector2(trigger.size.x-16.,trigger.size.y*.5)
+  var dy:=-2. if menu.visible else 2.
+  trigger.draw_polyline(PackedVector2Array([at+Vector2(-4.,-dy),at+Vector2(0.,dy),at+Vector2(4.,-dy)]),HUD_INK,1.9,true))
+
+func _key_hint(entry: Button,key: String,below:=true) -> void:
+ # Keep key labels inside their parent target; no extra hover or click.
+ var hint:=text(entry,key,14,Color("405d4d"))
+ hint.name="KeyHint"
+ hint.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ hint.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+ hint.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+ var skin:=_shell_frame(Color("fffdf3"),6,2,0)
+ skin.shadow_size=0
+ hint.add_theme_stylebox_override("normal",skin)
+ for state in ["normal","hover","pressed","focus","disabled"]:
+  var frame:=entry.get_theme_stylebox(state)
+  if below:frame.content_margin_bottom=24.
+  else:frame.content_margin_right=44.
+ if below:
+  hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+  hint.offset_left=-15.;hint.offset_right=15.
+  hint.offset_top=-26.;hint.offset_bottom=-5.
+ else:
+  hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_RIGHT)
+  hint.offset_left=-39.;hint.offset_right=-9.
+  hint.offset_top=-11.;hint.offset_bottom=11.
 
 # Draw the shared paper on the strip itself. C, V and fishing can still
 # hide/restore the actual controls without leaving an empty frame behind.
@@ -543,8 +598,7 @@ func _sync_navigation_layer() -> void:
 func _modal_layer_changed() -> void:
  _sync_navigation_layer()
  if _modal_backdrop.visible:
-  view_strip.hide()
-  if management_scroll and management_scroll.visible:set_management(false)
+  dismiss_navigation()
   if toast:
    toast_timer=0.
    toast.hide()
@@ -554,14 +608,13 @@ func _modal_layer_changed() -> void:
 
 func toggle_watch() -> void:
  if not root.visible or modal_open():return
- if management_scroll.visible:set_management(false)
- view_strip.hide()
+ dismiss_navigation()
  _watch_mode=not _watch_mode
  _sync_navigation_layer()
  if toast and toast.visible:_position_toast()
  if _watch_mode:
   _sync_watch(Farm.supply_warning())
-  preload("res://scripts/ui_motion.gd").reveal(_watch_bar)
+  preload("res://scripts/ui_motion.gd").paper(_watch_bar)
  _hud_idle=0.
 
 func _sync_watch(warning: String) -> void:
@@ -1208,15 +1261,26 @@ func _position_toast() -> void:
  var size:=toast_label.get_theme_font_size("font_size")
  var flags:=TextServer.BREAK_MANDATORY|TextServer.BREAK_WORD_BOUND|TextServer.BREAK_ADAPTIVE|toast_label.autowrap_trim_flags
  var natural:=font.get_multiline_string_size(toast_label.text,HORIZONTAL_ALIGNMENT_CENTER,-1.,size,-1,flags)
- var limit:=maxf(180.,minf(490.,root.size.x-48.))
+ # On a small screen the open ledger and companion card can share the
+ # lower third with a receipt. Keep the message in the live gap between
+ # them; leave it centred whenever the original footprint already fits.
+ var left:=24.
+ var right:=root.size.x-24.
+ if dashboard.visible:
+  if management_scroll.visible:left=management_scroll.get_rect().end.x+HUD_GAP
+  elif tutorial.visible:left=tutorial.get_rect().end.x+HUD_GAP
+  if detail.visible:right=detail.position.x-HUD_GAP
+  elif side_tools.visible:right=side_tools.position.x-HUD_GAP
+ var limit:=clampf(right-left,166.,490.)
  var width:=clampf(ceilf(natural.x)+margins.x+6.,minf(166.,limit),limit)
  var content_width:=width-margins.x
  toast_label.custom_maximum_size.x=content_width
  var wrapped:=font.get_multiline_string_size(toast_label.text,HORIZONTAL_ALIGNMENT_CENTER,content_width,size,-1,flags)
  var lines:=maxf(1.,ceilf(wrapped.y/maxf(1.,font.get_height(size))))
  var height:=maxf(40.,ceilf(wrapped.y+margins.y+(lines-1.)*3.+4.))
- toast.offset_left=-width*.5
- toast.offset_right=width*.5
+ var start:=clampf((root.size.x-width)*.5,left,right-width)-root.size.x*.5
+ toast.offset_left=start
+ toast.offset_right=start+width
  toast.offset_top=bottom-height
  toast.offset_bottom=bottom
 
@@ -1224,6 +1288,7 @@ func select_animal(id: int) -> void:
  selected_id = id
  detail.visible = id >= 0
  refresh()
+ if toast and toast.visible:_position_toast()
 
 func refresh() -> void:
  if yard_shortcut and management_scroll.visible:_yard_hint()
@@ -1353,8 +1418,7 @@ func toggle_help() -> void:
 func close_modals() -> void:
  if creator_ui:creator_ui.close()
  if moonrise and moonrise.visible:moonrise.finish()
- if management_scroll and management_scroll.visible:set_management(false)
- view_strip.hide()
+ dismiss_navigation()
  shop.hide()
  settings.hide()
  help_panel.hide()
@@ -1373,6 +1437,10 @@ func close_modals() -> void:
  if garage:garage.panel.hide()
  _modal_backdrop.hide()
  call_deferred("_fit_layout")
+
+func dismiss_navigation() -> void:
+ if management_scroll and management_scroll.visible:set_management(false)
+ if view_strip:view_strip.hide()
 
 func navigation_open() -> bool:
  return view_strip.visible or (management_scroll!=null and management_scroll.visible)
@@ -1413,7 +1481,7 @@ func _toggle_views() -> void:
  view_strip.visible=not view_strip.visible
  if view_strip.visible:
   _fit_management()
-  preload("res://scripts/ui_motion.gd").reveal(view_strip)
+  preload("res://scripts/ui_motion.gd").paper(view_strip)
  _views_idle=0.
  _hud_idle=0.
 

@@ -154,6 +154,52 @@ float turned_soil(vec2 p,int index,float grit){
 // World-locked gouache. Grass blades and soil share the same washes; only the
 // solid surface takes the fine pencil marks (no crawling ink on moving tips).
 #ifdef MEADOW_INK
+// Main and cross roads share the meadow surface. These bounds only grade the
+// existing dirt, never the grass mask, walkable ground or a player's paving.
+// Each vector = fixed centre line, half-width, start and end along the route.
+uniform vec4 cart_lane;
+uniform vec4 cross_lane;
+vec3 crossroads(vec3 soil,vec2 p,float wash,float crumbs,float sweep,float px){
+ vec2 d=p-vec2(cart_lane.x,cross_lane.x);
+ float x=abs(d.x);
+ float z=abs(d.y);
+ if(x<cart_lane.y && p.y>cart_lane.z && p.y<cart_lane.w){
+  // Keep the old wheel impressions. Bleached, compact earth flanks a broken
+  // grassy crown; it disappears at the turn and where the lane meets the yard.
+  float run=min(p.y-cart_lane.z,cart_lane.w-p.y);
+  float wheel=smoothstep(.0,1.2,run)*smoothstep(.49,1.43,z);
+  float stripe=x/cart_lane.y;
+  float pale=(1.-smoothstep(.13,.47,abs(stripe-.54)+(crumbs-.5)*.17))*(1.-smoothstep(.80,1.,stripe));
+  float island=abs(d.x/cart_lane.y+(sweep-.5)*.25+(wash-.5)*.15);
+  float crown=(1.-smoothstep(.045,.34,island+(crumbs-.5)*.10))*smoothstep(.23,.60,sweep*.62+wash*.38);
+  soil=mix(soil,soil*vec3(1.22,1.26,1.29),pale*wheel);
+  soil=mix(soil,soil*vec3(.63,.88,.63),crown*wheel);
+ }
+ if(z>=cross_lane.y || p.x<cross_lane.z || p.x>cross_lane.w)return soil;
+ float verge=1.-smoothstep(.56,1.,z/cross_lane.y);
+ float ends=min(p.x-cross_lane.z,cross_lane.w-p.x);
+ float tread=verge*smoothstep(.0,.63,ends);
+ soil=mix(soil,soil*vec3(.88,.88,.95),tread);
+ if(x>2.26 || px>=.12)return soil;
+ // A short patch of inset, irregular sandstone, not a repeating tile road.
+ // Stagger three courses and let the outer stones disappear into the soil.
+ vec2 grid=d/vec2(.44,cross_lane.y*.56)+vec2(.50,.50);
+ grid+=vec2((wash-.5)*.14,(sweep-.5)*.19)+(crumbs-.5)*.064;
+ grid.x+=.44*mod(floor(grid.y),2.);
+ vec2 tile=floor(grid);
+ float pick=meadow_hash(tile+vec2(22.,7.));
+ vec2 q=fract(grid)-.5;
+ q.x+=q.y*(pick-.5)*.15;
+ vec2 ext=abs(q)-vec2(.33,.33)+(pick-.5)*.07;
+ float slab=length(max(ext,vec2(0.)))+min(max(ext.x,ext.y),0.)-.094;
+ float aa=clamp(px*1.60,.012,.14);
+ float face=1.-smoothstep(-aa,aa,slab);
+ float rim=1.-smoothstep(.013,.036+aa,abs(slab+.046));
+ float age=(1.-smoothstep(.69,1.96,x+(pick-.5)*.6))*tread*(1.-smoothstep(.035,.12,px));
+ vec3 stone=mix(vec3(.350,.284,.201),vec3(.594,.513,.359),pick)*(.91+.17*wash+.055*crumbs);
+ stone+=vec3(.15,.13,.09)*rim*clamp(-q.y-q.x*.48,-1.,1.);
+ return mix(soil,mix(soil*.77,stone,face),age);
+}
 float leaf_stroke(vec2 p,float tilt,float aa){
  // One tapered nib, bent at its tip. Units are fractions of a scatter cell.
  float t=clamp(p.y,0.,1.);
@@ -303,6 +349,7 @@ vec3 meadow_color(vec3 p){
   float accent=.48+.52*smoothstep(.18,.51,crumbs);
   soil*=1.-pen.y*accent*.28;
   soil+=pen.z*accent*vec3(.186,.167,.120);
+  soil=crossroads(soil,p.xz,wash,crumbs,sweep,px);
 #endif
   soil*=mix(1.,.68,wetness*(.68+.32*crumbs));
   ground=mix(ground,soil,travelled*.98);

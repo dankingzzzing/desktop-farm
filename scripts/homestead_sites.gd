@@ -415,17 +415,12 @@ func _camp(parent: Node3D,blocks: Array,at: Vector2) -> void:
 
 func _stockyard(parent: Node3D,blocks: Array,at: Vector2) -> void:
  var yard:=_at(at,"OpenStockyard",parent)
- var c:=Craft.new()
- c.box(Vector3(0,.058,0),Vector3(2.22,.106,1.55),"ShippingSlab",STONE)
- for i in 4:
-  var spot:=Vector3((i%2-.5)*.62,.29+float(i>=2)*.38,-.19+float(i>=2)*.09)
-  c.box(spot,Vector3(.54,.38,.66),"StackedCrates",WOOD)
-  for x in [-.21,.21]:
-   c.box(spot+Vector3(x,0,.343),Vector3(.073,.35,.029),"CrateBraces",PALE)
-   c.box(spot+Vector3(x,.189,0),Vector3(.073,.028,.68),"CrateBraces",PALE)
-  var slant: float=.13 if i%2 else -.13
-  c.rod(spot+Vector3(-.20,-slant,.344),spot+Vector3(.20,slant,.344),.029,"CrateBraces",PALE,-1.,4)
- Trim._mount(yard,c,"ShippingSlab")
+ var c:=Trim.FreightCraft.new()
+ # Follow the grade at all four edges; only the central cargo rises past
+ # the original 11 cm landing. Keep the surrounding apron clear to walk.
+ _foundation(c,at,Vector2(1.10,.76),.062)
+ _coping(c,Vector2(2.22,1.55),.062)
+ Trim.stockyard(yard,c)
  _surface_block(blocks,at-Vector2(0,.13),Vector2(.60,.36),.87)
 
 # Lay full courses with a constant reveal, even on the narrow mill extension.

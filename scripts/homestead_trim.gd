@@ -176,20 +176,78 @@ static func _lantern(c: Craft,glass: Craft) -> void:
  c.rod(p+Vector3.UP*.917,p+Vector3.UP*1.09,.054,"Peg",HONEY,.037)
  c.egg(p+Vector3.UP*1.097,Vector3(.182,.236,.182),"Peg",HONEY,Basis.IDENTITY,8)
 
-static func warehouse(anchor: Node3D,station: bool) -> void:
- var c:=Craft.new()
- # Vertical freight banners flank the existing sheaf, out of the cargo lane.
- for side in [-1.,1.]:
-  var p:=Vector3(side*1.846,1.579,3.407)
-  c.rod(p+Vector3(-.276,.425,0),p+Vector3(.276,.425,0),.042,"Oak",OAK)
-  c.box(p,Vector3(.389,.843,.046),"Banner",TEAL)
-  for y in [-.345,.345]:
-   c.box(p+Vector3(0,y,.022),Vector3(.391,.049,.017),"Braid",HONEY)
-  c.rod(p+Vector3(0,-.19,.029),p+Vector3(0,.11,.029),.017,"Emblem",VANILLA,-1.,5)
+# Straight rollers, rivets and dials have no internal profile changes.
+# Keep the circular silhouettes, but omit the default four axial rings.
+class FreightCraft extends Craft:
+ func add(mesh: Mesh,t: Transform3D,label: String,color: Color):
+  if mesh is CylinderMesh:mesh.rings=0
+  super.add(mesh,t,label,color)
+
+# Goods awaiting collection, not a second stash of harvestable resources.
+# The two loads share a handling edge without sharing the same silhouette.
+static func stockyard(yard: Node3D,c: Craft) -> void:
+ var pine:=Color("d09859")
+ for i in 7:
+  var board: Vector3=Vector3((i-3)*.261,.083,0)
+  c.box(board,Vector3(.253,.052,1.16),"Apron%d"%(i%2),pine.darkened(.07+.08*(i%2)))
+  for z in [-.508,.508]:
+   var pin:=board+Vector3(0,.025,z)
+   c.rod(pin,pin+Vector3.UP*.003,.012,"Pin",SHADE,-1.,6)
+ for i in 2:
+  var high:=i==0
+  var base:=Vector3(-.295 if high else .295,.109,-.13)
+  var rows:=4 if high else 3
+  for row in rows:
+   c.box(base+Vector3.UP*(.048+row*.095),Vector3(.508,.090,.562),"Elm%d"%(row%2),OAK.lightened(.07*(row%2)))
+  var lid:=base+Vector3.UP*(rows*.095+.019)
+  c.box(lid,Vector3(.55,.04,.621),"Pine",pine)
   for sign_x in [-1.,1.]:
-   for y in [-.093,.02]:
-    var a:=p+Vector3(0,y,.029)
-    c.rod(a,a+Vector3(.102*sign_x,.116,0),.037,"Emblem",VANILLA,.025,6)
+   var post:=base+Vector3(sign_x*.23,0,0)
+   for z in [-.283,.283]:
+    var foot:=post+Vector3(0,0,z)
+    c.box(foot+Vector3.UP*rows*.0475,Vector3(.078,rows*.095,.059),"Pine",pine)
+    c.box(foot+Vector3.UP*.038,Vector3(.086,.049,.065),"Shoe",SHADE)
+  if high:
+   # Rolled waxed canvas bound to a tall slatted box; inset the cords
+   # slightly into the roll and show the cut ends of the core.
+   for j in 2:
+    var mid:=lid+Vector3(0,.158,.14 if j==0 else -.14)
+    var arm:=Vector3.RIGHT*.256
+    c.rod(mid-arm,mid+arm,.141,"Roll%d"%j,TEAL if j==0 else SAGE,-1.,16)
+    for side in [-1.,1.]:
+     var cap: Vector3=mid+arm*side
+     c.rod(cap,cap+Vector3.RIGHT*side*.009,.085,"Linen",VANILLA,-1.,10)
+     c.rod(cap+Vector3.RIGHT*side*.009,cap+Vector3.RIGHT*side*.014,.052,"Core",OAK,-1.,10)
+     var band: Vector3=mid+arm*side*.60
+     c.rod(band-Vector3.RIGHT*.017,band+Vector3.RIGHT*.017,.148,"Cord",VANILLA,-1.,16)
+   c.box(lid+Vector3(0,-.178,.292),Vector3(.16,.06,.03),"Pull",SHADE)
+   c.box(lid+Vector3(0,-.177,.313),Vector3(.096,.035,.026),"Hasp",HONEY)
+  else:
+   var parcel:=lid+Vector3(.008,.114,.023)
+   c.rounded_box(parcel,Vector3(.467,.192,.481),.02,"Paper",Color("d99053"))
+   c.box(parcel,Vector3(.038,.203,.492),"Binding",TEAL)
+   c.box(parcel,Vector3(.478,.199,.038),"Binding",TEAL)
+   c.rod(parcel+Vector3.UP*.102,parcel+Vector3.UP*.114,.051,"Seal",BRICK,-1.,10)
+   c.rod(parcel+Vector3.UP*.114,parcel+Vector3.UP*.118,.027,"Hasp",HONEY,-1.,8)
+   c.box(parcel+Vector3(.128,.098,.091),Vector3(.109,.008,.073),"Linen",VANILLA)
+ _mount(yard,c,"ShippingSlab")
+
+static func warehouse(anchor: Node3D,station: bool) -> void:
+ var c:=FreightCraft.new()
+ # The lab hatch already occupies the left jamb. Hang a single weighted
+ # cloth on the free side; its bands carry the bale colours up to the eaves.
+ var banner:=Vector3(1.846,1.525,3.407)
+ c.rod(banner+Vector3(-.276,.425,0),banner+Vector3(.276,.425,0),.042,"Oak",OAK)
+ c.box(banner,Vector3(.389,.843,.046),"Banner",TEAL)
+ for y in [-.345,.345]:
+  c.box(banner+Vector3(0,y,.022),Vector3(.391,.049,.017),"Braid",HONEY)
+ c.rod(banner+Vector3(0,-.19,.029),banner+Vector3(0,.11,.029),.017,"Emblem",VANILLA,-1.,5)
+ for side in [-1.,1.]:
+  for y in [-.093,.02]:
+   var a:=banner+Vector3(0,y,.029)
+   c.rod(a,a+Vector3(.102*side,.116,0),.037,"Emblem",VANILLA,.025,6)
+  c.box(banner+Vector3(side*.133,.405,0),Vector3(.055,.098,.094),"Emblem",VANILLA)
+ c.rod(banner+Vector3(-.217,-.421,0),banner+Vector3(.217,-.421,0),.032,"Oak",OAK)
  if station:
   # A low ridge monitor identifies the distribution station from both sides.
   var p:=Vector3(0,3.351,1.675)

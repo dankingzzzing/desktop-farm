@@ -536,6 +536,7 @@ func _input(event: InputEvent) -> void:
    KEY_C:
     if event.ctrl_pressed or event.meta_pressed or event.alt_pressed or get_viewport().gui_get_focus_owner() is TextEdit:return
     if field_control.active:
+     hud.dismiss_navigation()
      walk.toggle()
      get_viewport().set_input_as_handled()
    KEY_F10:
@@ -546,7 +547,8 @@ func _input(event: InputEvent) -> void:
    KEY_F8:toggle_desktop();get_viewport().set_input_as_handled()
    KEY_F9:building_editor.open();get_viewport().set_input_as_handled()
    KEY_G:
-    if not hud.modal_open():building_editor.open_yard(4 if Farm.yard.nursery.phase()==3 else 0)
+    if hud.management_scroll.visible:hud.open_yard()
+    elif not hud.modal_open():building_editor.open_yard(4 if Farm.yard.nursery.phase()==3 else 0)
     get_viewport().set_input_as_handled()
    KEY_ESCAPE:
     if field_control.active and field_control.resource_work.active():field_control.resource_work.cancel()
@@ -588,6 +590,7 @@ func _input(event: InputEvent) -> void:
     hud.toggle_watch()
     get_viewport().set_input_as_handled()
    KEY_TAB:
+    hud.dismiss_navigation()
     if not hud.root.visible:hud.root.show()
     elif hud.modal_open():return
     elif hud.watching():hud.toggle_watch()
@@ -641,6 +644,12 @@ func _unhandled_input(event: InputEvent) -> void:
    MOUSE_BUTTON_WHEEL_UP:zoom(-1.2)
    MOUSE_BUTTON_WHEEL_DOWN:zoom(1.2)
    MOUSE_BUTTON_LEFT:
+    # Clicking the world outside a flyout dismisses it, without spending
+    # supplies or starting an interaction hidden behind the menu.
+    if hud.navigation_open():
+     hud.dismiss_navigation()
+     get_viewport().set_input_as_handled()
+     return
     if building_editor.active:building_editor.press(event.position)
     elif field_control.active:field_control.click(event.position,event.shift_pressed,event.ctrl_pressed)
     else:_pick_observation(event.position)
@@ -810,6 +819,7 @@ func camera_zoom_limits() -> Vector2:
  return Vector2(4.2,105.0)
 
 func reset_camera() -> void:
+ if hud:hud.dismiss_navigation()
  _view_mode = 0
  _pan = Vector3.ZERO
  _camera_size = WorldScript.VIEW_SIZE
@@ -820,7 +830,6 @@ func reset_camera() -> void:
 
 func set_view(index: int) -> void:
  if field_control and field_control.active:toggle_field_mode()
- if hud and hud.view_strip:hud.view_strip.hide()
  reset_camera()
  _view_mode = index
  if index == 1:
@@ -897,6 +906,7 @@ func _update_camera() -> void:
  world.camera.look_at_from_position(_camera_target+_pan+offset,_camera_target+_pan)
 
 func toggle_desktop() -> void:
+ hud.dismiss_navigation()
  if field_control and field_control.active:toggle_field_mode()
  var window := get_window()
  desktop_mode = not desktop_mode
