@@ -28,6 +28,7 @@ static func build(root: Node3D) -> void:
 	_viewing_furniture(wing, pieces)
 	_flush(wing, pieces)
 	_build_river_vista(wing)
+	wing.add_child(preload("res://scripts/casino_room_ambience.gd").new())
 	# Warm objects above the table axis stand forward; cool stone and glass
 	# recede. Two shadowless lounge washes; the derby lamp has its own tightly bounded pool.
 	_light(wing, "SkyLoungeWestCove", Vector3(-10.20, 3.57, -12.60), Color("f1ba8f"), 0.83, 5.90)

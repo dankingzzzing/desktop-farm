@@ -137,7 +137,8 @@ func run() -> void:
  var remaining:int=farm.casino_chips
  check(remaining in [35,40,45] and farm.coins==60,"one voluntary round returns exact accounting")
  var result:=casino.screen.find_child("CasinoBetResult",true,false) as Label
- check(result!=null and not result.text.is_empty(),"committed round visibly reports outcome")
+ check(result!=null and not result.text.is_empty(),"committed round visibly reports playback or outcome")
+ if casino.screen._tableau.busy:await casino.screen._tableau.finished
  await show_case("casino_game")
  var normal_dir:String=farm.save_dir
  var bad_path:=normal_dir.path_join("bad-save-path")
@@ -272,6 +273,7 @@ func run() -> void:
  check(not slips.is_empty() and slips[0].wager==60 and slips[0].choice.begins_with("0 号") and slips[0].net==slips[0].gross-60 and farm.casino_chips==wager_chips+slips[0].net,"single mouse/keyboard confirmation records the exact wallet movement and choice")
  check(casino.screen._record.values[0]==0 if slips[0].net>0 else casino.screen._record.values[0]!=0,"no straight number false win")
  var ledger_size:=slips.size()
+ if casino.screen._tableau.busy:await casino.screen._tableau.finished
  await _action("bet",{"wager":60,"choice":"number:37"})
  check(slips.size()==ledger_size,"invalid attempts produce no receipt")
  await _action("close")

@@ -100,6 +100,7 @@ func _ready() -> void:
  view.make_current()
  soundscape=preload("res://scripts/casino_sound.gd").new()
  add_child(soundscape)
+ screen.table_cue.connect(_table_sound)
  _switch_room(0)
  active=true
  stage="drive"
@@ -168,6 +169,7 @@ func _arrival_lanterns() -> void:
 
 func _finish_arrival() -> void:
  if stage not in ["drive","exit_car"]:return
+ soundscape.set_arrival_motion(0.)
  stage="walk"
  if is_instance_valid(vehicle):
   vehicle.position=Vector3(0,0,13)
@@ -185,6 +187,7 @@ func _process(delta:float) -> void:
  if stage=="drive":
   _ride+=delta*(1.65 if get_window().has_focus() and Input.is_physical_key_pressed(KEY_W) else 1.)
   var t:=clampf(_ride/3.8,0.,1.)
+  soundscape.set_arrival_motion(sin(PI*t))
   var eased:=smoothstep(0.,1.,t)
   var steer_input:=0.
   if get_window().has_focus():
@@ -196,6 +199,8 @@ func _process(delta:float) -> void:
   body.position=next
   view.look_at(Vector3(0,1.32,6.8))
   if t>=1.:
+   soundscape.set_arrival_motion(0.)
+   soundscape.play_transition("park")
    vehicle.position=Vector3(0,0,13)
    vehicle.rotation.y=PI
    stage="exit_car"
@@ -315,6 +320,7 @@ func _travel_floor(level:int) -> void:
  if level==floor_index or not Economy.can_enter(level,Farm.coins,Farm.casino_chips):return
  _switch_room(level,true)
  _close_panel()
+ soundscape.play_transition("lift")
  screen.notice("已到达 %dF · %s"%[level,LiftControl.FLOOR_TITLE[level-1]])
 
 func _update_hud() -> void:
@@ -350,6 +356,7 @@ func _interact(target:String) -> void:
  match target:
   "entrance":
    _switch_room(1)
+   soundscape.play_transition("entry")
    _capture(true)
   "farm":_leave()
   "exit":
@@ -384,7 +391,12 @@ func _table(target: String) -> void:
  screen.show_table(floor_index,Side.rules(floor_index) if target=="secondary" else Economy.floor_rules(floor_index),Farm.casino_chips,
   Economy.can_enter(floor_index,Farm.coins,Farm.casino_chips))
 
+func _table_sound(kind:String, phase:String) -> void:
+ if phase=="start":soundscape.play_table(kind)
+ elif phase=="reveal":soundscape.play_reveal(kind)
+
 func _close_panel() -> void:
+ soundscape.stop_table()
  _lift_menu=false
  _table_target=""
  _cup={}
@@ -429,11 +441,11 @@ func _action(kind:String,payload:Variant) -> void:
    screen.observe_cups(_cup)
   "bet":
    if floor_index==0 or not screen.is_open() or _table_target not in ["table","secondary"] or _target()!=_table_target or not payload is Dictionary:return
+   if not screen.can_confirm_round():return
    var stake:=int(payload.get("wager",0))
    var choice:=str(payload.get("choice",""))
    var result:Dictionary
    if _table_target=="secondary":
-    if not screen.can_confirm_side():return
     result=Side.settle(floor_index,Farm.coins,Farm.casino_chips,stake,choice,_rng,_cup)
    else:result=Economy.settle(floor_index,Farm.coins,Farm.casino_chips,stake,choice,_rng)
    if not result.ok:
@@ -443,8 +455,6 @@ func _action(kind:String,payload:Variant) -> void:
     screen.notice("存档未写入，本局作废，筹码未扣除。")
     return
    _cup={}
-   var game_id:String=Side.TABLES[floor_index].id if _table_target=="secondary" else ["dice","cards","wheel"][floor_index-1]
-   soundscape.play_table(game_id)
    screen.set_table_allowed(Economy.can_enter(floor_index,Farm.coins,Farm.casino_chips))
    screen.show_result(result)
    _update_hud()

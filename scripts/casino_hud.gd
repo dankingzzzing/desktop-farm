@@ -2,6 +2,7 @@ extends CanvasLayer
 ## Presentation only: all wallet rules and settlement belong to the casino controller.
 
 signal action(kind: String, payload: Variant)
+signal table_cue(kind: String, phase: String)
 
 const Economy := preload("res://scripts/casino_economy.gd")
 const Side := preload("res://scripts/casino_side.gd")
@@ -57,6 +58,7 @@ var _stake_shortcuts: Array[Button] = []
 var _bet_preview: Label
 var _slow_follow: CheckButton
 var _tableau: Control
+var _direct_results := false
 var _side_id := ""
 var _cup_ready := false
 var _observe: Button
@@ -195,6 +197,13 @@ func show_table(floor: int, rules: Dictionary, chips: int, allowed: bool) -> voi
 	_layout()
 	_tableau.show_table(_side_id if not _side_id.is_empty() else _main_id(floor))
 	_tableau.finished.connect(_playback_finished)
+	var direct := CheckButton.new()
+	direct.name = "CasinoDirectResults"
+	direct.text = "直接显示结果"
+	direct.tooltip_text = "跳过已结算桌局的演出。免费的观察环节不会跳过。"
+	direct.button_pressed = _direct_results
+	direct.toggled.connect(_set_direct_results)
+	_board_slot.add_child(direct)
 	_add_text(_body, str(rules.get("rules", "")), MUTED)
 	if _side_id == "cup":
 		_observe = _button(_body, "观察藏花与换位 · 免费")
@@ -341,10 +350,22 @@ func show_result(result: Dictionary) -> void:
 		_cup_ready = false
 		_tableau.play(_side_id if not _side_id.is_empty() else _main_id(_table_floor),result)
 		if _tableau.busy:
-			_table_result.text = "本局已结算 · 正在回放实际经过"
-			_update_table(int(result.chips))
+			if _direct_results:
+				_tableau.complete_replay()
+			else:
+				_table_result.text = "本局已结算 · 正在回放实际经过"
+				_table_result.add_theme_color_override("font_color", MUTED)
+				_update_table(int(result.chips))
+				table_cue.emit(_tableau.kind,"start")
 			return
+		table_cue.emit(_tableau.kind,"reveal")
 	_print_receipt(result)
+
+
+func _set_direct_results(enabled: bool) -> void:
+	_direct_results = enabled
+	if enabled and is_instance_valid(_tableau) and _tableau.busy and _tableau.kind!="observe":
+		_tableau.complete_replay()
 
 func _settled_choice(choice:String) -> String:
 	var rules:=Economy.floor_rules(_table_floor) if _side_id.is_empty() else Side.rules(_table_floor)
@@ -380,8 +401,8 @@ func observe_cups(challenge: Dictionary) -> void:
 	_table_result.text = "从容观察中，尚未投入筹码。" if _slow_follow.button_pressed else "免费观察中，尚未投入筹码。"
 	_update_table(_active_table_chips)
 
-func can_confirm_side() -> bool:
-	return _side_id.is_empty() or (is_instance_valid(_tableau) and not _tableau.busy and (_side_id!="cup" or _cup_ready))
+func can_confirm_round() -> bool:
+	return _modal_open and is_instance_valid(_tableau) and not _tableau.busy and (_side_id!="cup" or _cup_ready)
 
 func _playback_finished() -> void:
 	if _side_id=="cup" and _tableau.kind=="observe":
@@ -389,6 +410,7 @@ func _playback_finished() -> void:
 		_table_result.text = "换位结束。选一盏，再确认投入。"
 	elif not _record.is_empty():
 		_print_receipt(_record)
+		table_cue.emit(_tableau.kind,"reveal")
 	_update_table(_active_table_chips)
 
 func show_receipts() -> void:
@@ -432,16 +454,22 @@ func _update_table(chips: int) -> void:
 	if not is_instance_valid(_table_balance):
 		return
 	_active_table_chips = chips
-	_table_balance.text = "筹码余额 %s   /   本桌限额 %s–%s" % [
-		_amount(chips), _amount(_table_min), _amount(_table_max)]
-	_table_wager.max_value = maxi(_table_min, mini(chips, _table_max))
-	_table_wager.editable = _table_allowed and chips >= _table_min
+	var revealing: bool = _tableau.busy and _tableau.kind!="observe"
+	if revealing:
+		# Settlement is durable at this point; don't spoil it with a changed
+		# balance or field clamp, or pretend that the previous balance is current.
+		_table_balance.text = "筹码已结算 · 回放后显示余额"
+	else:
+		_table_balance.text = "筹码余额 %s   /   本桌限额 %s–%s" % [
+			_amount(chips), _amount(_table_min), _amount(_table_max)]
+		_table_wager.max_value = maxi(_table_min, mini(chips, _table_max))
+	_table_wager.editable = _table_allowed and chips >= _table_min and not _tableau.busy
 	_table_choices.disabled = not _table_wager.editable
-	_table_button.disabled = not _table_wager.editable or _table_choices.item_count == 0 or not can_confirm_side()
+	_table_button.disabled = not _table_wager.editable or _table_choices.item_count == 0 or not can_confirm_round()
 	_table_button.text = ("本楼资产不足" if not _table_allowed else
 		("筹码不足 · 请先兑换" if chips < _table_min else "确认投注 · 仅此一局"))
 	if is_instance_valid(_tableau):
-		if _tableau.busy: _table_button.text = "请看本桌演示…"
+		if _tableau.busy: _table_button.text = "正在观察…" if _tableau.kind=="observe" else "正在回放本局…"
 		elif _side_id=="cup" and not _cup_ready and _table_wager.editable: _table_button.text = "请先免费观察换位"
 	if is_instance_valid(_wheel_market): _wheel_market.disabled = not _table_wager.editable
 	for quick in _stake_shortcuts:
@@ -449,7 +477,7 @@ func _update_table(chips: int) -> void:
 	if is_instance_valid(_observe):
 		_observe.disabled = _tableau.busy or _cup_ready
 		_slow_follow.disabled = _tableau.busy or _cup_ready
-	_update_bet_preview()
+	if not revealing:_update_bet_preview()
 
 
 func _build_status() -> void:
