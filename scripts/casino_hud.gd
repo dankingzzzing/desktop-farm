@@ -157,11 +157,15 @@ func close_panel() -> void:
 	_refresh_chrome()
 
 
-func show_exchange(coins: int, chips: int, limit: int, reserve: int) -> void:
-	_open("柜台  /  CHIPS", "兑换筹码")
+func show_exchange(coins: int, chips: int, limit: int, reserve: int, member_tier := 1) -> void:
+	_open("金穗会馆  /  FRONT DESK", "前台 · 会员与筹码" if member_tier>0 else "兑换筹码")
 	_add_text(_body, "1 枚金币 ⇄ 1 枚筹码。筹码只在游戏内使用，离场时可换回农场金币。", MUTED)
 	_metric_line("%s 金币" % _amount(coins), "%s 筹码" % _amount(chips))
 	_divider()
+	if member_tier>0:
+		_member_cards(coins, chips, member_tier)
+		_divider()
+		_add_text(_body, "筹码兑换", GOLD, 19)
 	var form := VBoxContainer.new()
 	form.add_theme_constant_override("separation", 8)
 	_body.add_child(form)
@@ -465,6 +469,45 @@ func _bet() -> void:
 	action.emit("bet", {"wager": int(_table_wager.value), "choice": str(_table_choices.get_selected_metadata())})
 
 
+func show_counter_line(speaker: String, text: String) -> void:
+	var old := _body.get_node_or_null("CasinoCounterDialogue")
+	if old!=null:
+		_body.remove_child(old)
+		old.queue_free()
+	var callout := PanelContainer.new()
+	callout.name = "CasinoCounterDialogue"
+	callout.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	callout.add_theme_stylebox_override("panel",_box(JADE,RIM,9,9))
+	_body.add_child(callout)
+	_body.move_child(callout,0)
+	var caption := _add_text(callout,"%s：%s"%[speaker,text],IVORY,16)
+	caption.accessibility_live=AccessibilityServer.LIVE_POLITE
+	var expiry := Timer.new()
+	expiry.one_shot = true
+	callout.add_child(expiry)
+	expiry.timeout.connect(callout.queue_free)
+	expiry.start(5.)
+
+func _member_cards(coins: int, chips: int, member_tier: int) -> void:
+	var heading := "会员卡"
+	if member_tier >= 3: heading += " · 金穗"
+	elif member_tier == 2: heading += " · 银穗"
+	_add_text(_body, heading, GOLD, 19)
+	_add_text(_body, "办卡免费，按金币与可兑筹码合计核验。会员卡会保存，上楼仍会核对余额。", MUTED, 15)
+	for tier: int in [2,3]:
+		var name_on_card := "银穗卡" if tier==2 else "金穗卡"
+		var min_wallet := Economy.membership_minimum(tier)
+		var covered := member_tier>=tier
+		var eligible := Economy.meets_membership_assets(tier,coins,chips)
+		var status := "已开通" if covered else ("免费办理" if eligible else "余额未达标")
+		var button := _button(_body,"%s · %dF · %s · %s"%[name_on_card,tier,_amount(min_wallet),status],eligible and not covered)
+		button.name = "CasinoMembership%d"%tier
+		button.disabled = covered or not eligible
+		button.tooltip_text = "包括二楼和三楼" if tier==3 else "可进入二楼"
+		button.accessibility_name = button.text
+		button.pressed.connect(func() -> void: action.emit("membership",tier))
+
+
 func _update_table(chips: int) -> void:
 	if not is_instance_valid(_table_balance):
 		return
@@ -481,7 +524,7 @@ func _update_table(chips: int) -> void:
 	_table_wager.editable = _table_allowed and chips >= _table_min and not _tableau.busy
 	_table_choices.disabled = not _table_wager.editable
 	_table_button.disabled = not _table_wager.editable or _table_choices.item_count == 0 or not can_confirm_round()
-	_table_button.text = ("本楼资产不足" if not _table_allowed else
+	_table_button.text = ("未满足本楼会员或余额要求" if not _table_allowed else
 		("筹码不足 · 请先兑换" if chips < _table_min else "确认投注 · 仅此一局"))
 	if is_instance_valid(_tableau):
 		if _tableau.busy: _table_button.text = "正在观察…" if _tableau.kind=="observe" else "正在回放本局…"

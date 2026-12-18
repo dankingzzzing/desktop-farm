@@ -48,7 +48,7 @@ func key_down(code: Key) -> InputEventKey:
 func mouse_on(control: Button) -> bool:
 	if control==null or not control.is_visible_in_tree():return false
 	var scroll:=visit.screen.find_child("CasinoDialogScroll",true,false) as ScrollContainer
-	if scroll:
+	if scroll and scroll.is_ancestor_of(control):
 		scroll.ensure_control_visible(control)
 		await settle()
 	var p:=control.get_global_transform_with_canvas()*(control.size*.5)
@@ -317,7 +317,8 @@ func lift_landing(level:int) -> bool:
 	return verify(forward.dot(Vector3.LEFT)>.99 and room_state.intersect_shape(query,1).is_empty(), "F%d landing faces the hall with room for the actual capsule"%level)
 
 func test_tour() -> bool:
-	if not verify(farm.set_casino_wallet(590,10),"fixture starts exactly at second-floor threshold"):return false
+	farm.casino_membership_tier=3 # The card cannot override the asset gate.
+	if not verify(farm.set_casino_wallet(9990,10),"fixture starts exactly at second-floor threshold"):return false
 	visit=load(VISIT_RESOURCE).new()
 	root.add_child(visit)
 	visit.handle_input(key_down(KEY_ENTER))
@@ -346,21 +347,26 @@ func test_tour() -> bool:
 		if n==1:
 			await record_frame("lift_world")
 			await invoke_world()
-			if not verify(visit.floor_index==1 and visit.screen.is_open() and button_ok(3,"未开放",true),"locked physical button explains shortfall, never bypasses asset gate"):return false
+			if not verify(visit.floor_index==1 and not visit.screen.is_open() and visit._pending_floor==0,"physical key denial leaves the speaking guard visible, with no floor switch"):return false
+			visit.set_physics_process(true)
+			await physics_frame
+			await physics_frame
+			visit.set_physics_process(false)
+			if not verify(await leg(EYE_STOP) and await open_bank() and button_ok(3,"未开放",true),"accessible picker explains locked floor separately from the physical guard"):return false
 			visit.handle_input(key_down(KEY_ESCAPE))
-			if not verify(await face(1),"current-floor key target"):return false
+			if not verify(await leg(EYE_STOP) and await face(1),"current-floor key reachable after the guard stops the visitor"):return false
 			await invoke_world()
 			if not verify(visit.floor_index==1 and Vector2(visit.body.position.x,visit.body.position.z).distance_to(EYE_STOP)<.15,"pressing 1F does not respawn current visitor"):return false
 			if not verify(await open_bank(),"opens real elevator panel beside the physical numbers"):return false
 			if not verify(button_ok(1,"本层",true) and button_ok(2,"可前往",false) and button_ok(3,"未开放",true),"panel distinguishes current, available and locked without color"):return false
 			await record_frame("lift_panel",true)
 			if not verify(await mouse_on(button(3)) and visit.screen.is_open() and visit.floor_index==1,"clicking disabled 3F keeps current room"):return false
-			if not verify(await mouse_on(button(2)) and not visit.screen.is_open() and visit.floor_index==2,"real viewport click on 2F transfers once"):return false
-			if not verify(farm.coins==590 and farm.casino_chips==10,"switching floors charges no coins or chips"):return false
-			if not verify(farm.set_casino_wallet(1999,1),"fixture reaches exactly the third-floor threshold"):return false
+			if not verify(await mouse_on(button(2)) and await await_floor(2) and not visit.screen.is_open(),"real viewport click on 2F transfers once"):return false
+			if not verify(farm.coins==9990 and farm.casino_chips==10,"switching floors charges no coins or chips"):return false
+			if not verify(farm.set_casino_wallet(99_999,1),"fixture reaches exactly the third-floor threshold"):return false
 		elif n==2:
 			await invoke_world(true)
-			if not verify(visit.floor_index==3 and not visit.screen.is_open(),"3F physical button accepts qualified visitor"):return false
+			if not verify(await await_floor(3) and not visit.screen.is_open(),"3F physical button accepts qualified visitor"):return false
 		else:
 			if not verify(await open_bank(),"opens return panel on 3F"):return false
 			if not verify(button_ok(1,"可前往",false) and button_ok(3,"本层",true),"downward and current states correct on 3F"):return false
@@ -380,7 +386,7 @@ func test_tour() -> bool:
 			await settle()
 			if not verify(visit.floor_index==1 and not visit.screen.is_open(),"keyboard Enter returns to 1F without a mouse"):return false
 			if not await lift_landing(1):return false
-	return verify(farm.coins==1999 and farm.casino_chips==1 and visit.screen._history.is_empty(),"tour does not wager or change the wallet")
+	return verify(farm.coins==99_999 and farm.casino_chips==1 and visit.screen._history.is_empty(),"tour does not wager or change the wallet")
 
 func _run() -> void:
 	farm=root.get_node("Farm")

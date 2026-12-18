@@ -87,7 +87,7 @@ func test_main(floor_no: int) -> bool:
 	var id: String = GAME_IDS[index]
 	var choice: String = CHOICES[index]
 	var start := 180
-	if not verify(farm.set_casino_wallet(2500,start), "initialize isolated F%d fixture" % floor_no):
+	if not verify(farm.set_casino_wallet(100_500,start), "initialize isolated F%d fixture" % floor_no):
 		return false
 	if not await open_table(floor_no):
 		return false
@@ -97,7 +97,7 @@ func test_main(floor_no: int) -> bool:
 	var expected_rng := RandomNumberGenerator.new()
 	expected_rng.seed = 6301+floor_no
 	visit._rng.seed = expected_rng.seed
-	var expected: Dictionary = ECONOMY.settle(floor_no,2500,start,payload.wager,choice,expected_rng)
+	var expected: Dictionary = ECONOMY.settle(floor_no,100_500,start,payload.wager,choice,expected_rng)
 	var history: int = screen._history.size()
 	var opening_preview: String = screen._bet_preview.text
 	var opening_cap: float = screen._table_wager.max_value
@@ -249,6 +249,7 @@ func _run() -> void:
 	if not verify(script != null and script.can_instantiate(), "production Visit script loads"):
 		quit(1)
 		return
+	farm.casino_membership_tier=3
 	visit = script.new()
 	root.add_child(visit)
 	screen = visit.screen

@@ -45,7 +45,7 @@ func configure(current_floor: int, assets: int, floors: Array, back: Button) -> 
 		_keys[number] = button
 		if not button.disabled:
 			available.append(button)
-	_label(self, "点楼层或按 1 / 2 / 3 选层；Esc 关闭。", SOFT, 15)
+	_label(self, "点楼层或按 1 / 2 / 3 选层；Esc 关闭。未开放楼层可询问实体电梯旁的门卫。", SOFT, 15)
 	# Confine up/down to operational keys; tab still reaches Close and Return.
 	for i in available.size():
 		var key := available[i]
@@ -72,6 +72,11 @@ func _key(number: int, current_floor: int, assets: int, data: Dictionary) -> But
 	var threshold := "自由进入" if minimum == 0 else "门槛 %s" % _amount(minimum)
 	var remaining := maxi(0, minimum - assets)
 	var detail: String = threshold if unlocked or current or remaining == 0 else "还差 %s" % _amount(remaining)
+	var card: String = str(data.get("membership",""))
+	if not unlocked and not current and remaining == 0 and not card.is_empty() and not bool(data.get("has_card",false)):
+		detail = "前台办%s" % card
+	elif unlocked and number < current_floor:
+		detail = "可自由下楼"
 	var button := Button.new()
 	button.name = "CasinoLiftFloor%d" % number
 	button.custom_minimum_size.y = 72

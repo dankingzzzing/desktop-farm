@@ -2,6 +2,10 @@ extends RefCounted
 ## Pure rules for offline, fictional-coin casino games. No payments or persistence here.
 ## The caller supplies the current authoritative balances and persists the result atomically.
 
+# Tier 1 denotes public access (no card). A tier 3 card includes tier 2.
+const PUBLIC_MEMBERSHIP := 1
+const MEMBERSHIP_MINIMUMS := {1: 0, 2: 10_000, 3: 100_000}
+
 const FARM_RESERVE := 60
 const CHIP_CAP := 30_000 # Caps exchanging coins for chips, never caps credited winnings.
 const MAX_INT := 9_223_372_036_854_775_807
@@ -88,6 +92,36 @@ static func preview(floor: int, wager: int, choice: String) -> Dictionary:
 	return {"gross_max":wager*2,"hit":"15 / 36" if floor==1 else "24 / 51",
 		"push":"和值为 7 退回本金" if floor==1 else "同点退回本金"}
 
+static func membership_minimum(floor: int) -> int:
+	return int(MEMBERSHIP_MINIMUMS.get(floor, -1))
+
+static func meets_membership_assets(floor: int, coins: int, chips: int) -> bool:
+	var required := membership_minimum(floor)
+	if required < 0 or coins < 0 or chips < 0:
+		return false
+	# Chips are redeemable 1:1 in this game. Compare the remainder to
+	# avoid even the theoretical int64 overflow of adding two balances.
+	return coins >= required or chips >= required - coins
+
+## Machine-readable entry decision. The visit itself handles descending.
+static func floor_access_reason(floor: int, coins: int, chips: int, tier: int) -> String:
+	if membership_minimum(floor) < 0:
+		return "invalid_floor"
+	if coins < 0 or chips < 0:
+		return "invalid_wallet"
+	if not MEMBERSHIP_MINIMUMS.has(tier):
+		return "invalid_membership"
+	if not meets_membership_assets(floor, coins, chips):
+		return "insufficient_assets"
+	if tier < floor:
+		return "membership_required"
+	return ""
+
+static func has_floor_membership(floor: int, coins: int, chips: int, tier: int) -> bool:
+	return floor_access_reason(floor, coins, chips, tier).is_empty()
+
+## Historical asset guard kept for pure table settlement callers and previews.
+## Do not use this as an access decision for the production casino visit.
 static func can_enter(floor: int, coins: int, chips: int) -> bool:
 	if not FLOORS.has(floor) or coins < 0 or chips < 0:
 		return false

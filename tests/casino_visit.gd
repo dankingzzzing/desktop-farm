@@ -57,6 +57,11 @@ func _action(name:String,payload:Variant=null) -> void:
  casino.screen.action.emit(name,payload)
  await process_frame
 
+func wait_floor(wanted:int) -> bool:
+ var timer:=create_timer(1.6)
+ while casino.floor_index!=wanted and timer.time_left>0.:await process_frame
+ return casino.floor_index==wanted
+
 func run() -> void:
  farm=root.get_node("Farm")
  if not farm.test_mode or not Array(OS.get_cmdline_user_args()).any(func(arg):return arg.begins_with("--save-dir=")) or farm.save_dir==OS.get_user_data_dir() or not DirAccess.get_files_at(farm.save_dir).is_empty() or not DirAccess.get_directories_at(farm.save_dir).is_empty():
@@ -195,16 +200,17 @@ func run() -> void:
  casino._update_hud()
  check(casino.screen._hint_card.visible and casino.screen._hint.text.begins_with("E "),"one contextual action returns after closing desk")
  check(not casino.screen.is_open() and farm.load_game(false) and farm.casino_chips==peg_receipt.get("chips",-1),"leaving mid-replay cannot void or repeat payout")
- check(farm.set_casino_wallet(1990,10),"synthetic wealth fixture stored in isolated slot")
+ farm.casino_membership_tier=3 # synthetic pre-existing card
+ check(farm.set_casino_wallet(99_990,10),"synthetic wealth fixture stored in isolated slot")
  await move_to(casino.LIFT)
  casino._interact("lift")
  await process_frame
  check(not button("CasinoLiftFloor2").disabled and not button("CasinoLiftFloor3").disabled,"assets count coins and chips without double counting")
  if DisplayServer.get_name()=="headless":await _action("floor",2)
  else:await click_in_room(button("CasinoLiftFloor2"))
- check(casino.floor_index==2 and casino.set_piece.name=="Salon2","second distinct playable floor")
+ check(await wait_floor(2) and casino.set_piece.name=="Salon2","second distinct playable floor")
  await show_case("casino_floor2")
- check(farm.set_casino_wallet(2000,300),"isolated side-game visit budget")
+ check(farm.set_casino_wallet(100_000,300),"isolated side-game visit budget")
  await move_to(casino.SECONDARY+Vector3(0,0,1.6))
  casino._interact(casino._target())
  await process_frame
@@ -241,7 +247,7 @@ func run() -> void:
  await move_to(casino.LIFT)
  casino._interact("lift")
  await _action("floor",3)
- check(casino.floor_index==3 and casino.set_piece.name=="Salon3","third distinct playable floor")
+ check(await wait_floor(3) and casino.set_piece.name=="Salon3","third distinct playable floor")
  await show_case("casino_floor3")
  await move_to(casino.SECONDARY+Vector3(0,0,1.6))
  casino._interact(casino._target())
@@ -285,14 +291,14 @@ func run() -> void:
  await show_case("casino_receipts")
  await _action("close")
 
- check(farm.set_casino_wallet(1990,5),"synthetic lower balance while already upstairs")
+ check(farm.set_casino_wallet(80_000,300),"synthetic lower balance while already upstairs")
  await move_to(Vector3(0,0,2.42))
  casino._interact("table")
  await _action("bet",{"wager":60,"choice":"red"})
- check(farm.coins==1990 and farm.casino_chips==5,"each table checks new asset level again")
+ check(farm.coins==80_000 and farm.casino_chips==300,"each table checks new asset level again")
  await _action("leave")
  check(game.casino_visit==null and game.hud.visible and game.world.visible,"settled visit returns to unchanged farm scene")
- check(farm.load_game(false) and farm.coins==1995 and farm.casino_chips==0,"coins settle once and persist")
+ check(farm.load_game(false) and farm.coins==80_300 and farm.casino_chips==0,"coins settle once and persist")
  check(game.hud.find_child("OpenLab",true,false)==null and not FileAccess.file_exists("res://scripts/lab_ui.gd"),"experiment station removed")
  print("CASINO_VISIT_RESULT ",checks-failures,"/",checks)
  quit(0 if failures==0 else 1)

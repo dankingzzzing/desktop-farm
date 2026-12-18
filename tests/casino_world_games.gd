@@ -297,7 +297,8 @@ func try_game(floor_no: int, side: bool) -> bool:
 	return true
 
 func tour() -> bool:
-	if not verify(farm.set_casino_wallet(2500,400), "isolated above-gate wallet for all floors"):
+	farm.casino_membership_tier=3
+	if not verify(farm.set_casino_wallet(100_500,400), "isolated above-gate wallet for all floors"):
 		return false
 	var script: Script = load(VISIT_RESOURCE)
 	if not verify(script != null and script.can_instantiate(),"production Visit loads"):
@@ -327,6 +328,7 @@ func tour() -> bool:
 				return false
 			visit._interact(visit._target())
 			issue("floor", n+1)
+			if not verify(await await_floor(n+1),"approved bow transitions before entering next table room"):return false
 	return verify(walked>80. and visit.screen._history.size()==6, "one ledger record per physically visited game")
 
 func _run() -> void:

@@ -23,6 +23,14 @@ func verify(ok: bool, label: String) -> bool:
 	else: print("WALK_OK ",label)
 	return ok
 
+func await_floor(destination:int, seconds:=1.6) -> bool:
+	var original:=visit.is_physics_processing()
+	visit.set_physics_process(true)
+	var limit:=create_timer(seconds)
+	while visit.floor_index!=destination and limit.time_left>0.0:await process_frame
+	visit.set_physics_process(original)
+	return visit.floor_index==destination
+
 func snapshot(label: String) -> void:
 	if not "--shots" in OS.get_cmdline_user_args() or DisplayServer.get_name()=="headless":return
 	await process_frame
@@ -91,7 +99,7 @@ func _walk_floor(floor_no: int) -> bool:
 	if not verify(visit.screen.is_open(),id+"lift menu opens from reachable position"):return false
 	if floor_no<3:
 		visit.screen.action.emit("floor",floor_no+1)
-		await physics_frame
+		if not verify(await await_floor(floor_no+1),id+"approved lift gesture completes before travel"):return false
 	return true
 
 func _run() -> void:
@@ -100,7 +108,8 @@ func _run() -> void:
 		quit(2)
 		return
 	# Use only synthetic wallet data; no need to touch a farm outside the fixture.
-	if not verify(farm.set_casino_wallet(2400,0),"synthetic admission budget in isolated farm"):
+	farm.casino_membership_tier=3 # Pre-existing member fixture; enrollment gets its own real counter test.
+	if not verify(farm.set_casino_wallet(100_500,0),"synthetic admission budget in isolated farm"):
 		quit(3)
 		return
 	var script: Script=load(VISIT_RESOURCE)
@@ -122,7 +131,7 @@ func _run() -> void:
 	for floor_no in [1,2,3]:
 		if not await _walk_floor(floor_no):break
 	verify(visit.floor_index==3 and walked>80.0,"cumulative real horizontal travel %.1f m through all three levels"%walked)
-	verify(farm.coins==2400 and farm.casino_chips==0,"walkthrough never changed either balance")
+	verify(farm.coins==100_500 and farm.casino_chips==0,"walkthrough never changed either balance")
 	# Tear down like a real return to the farm: the application keeps processing
 	# frames, including deferred HUD deletions and the audio mixer releasing its
 	# crossfading playback. Immediate SceneTree.quit() would not allow either.

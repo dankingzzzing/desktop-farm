@@ -15,6 +15,28 @@ const LIFT := Vector3(9,0,9)
 # Keep lift arrivals in the same east-wall foyer on every floor.
 const LIFT_LANDING := LIFT + Vector3(-.55,.02,.34)
 const LiftControl := preload("res://scripts/casino_lift_control.gd")
+const Speech := preload("res://scripts/casino_speech.gd")
+const DialogueBubble := preload("res://scripts/casino_dialogue_bubble.gd")
+const DOORMAN_DELAY := .62
+const DOORMAN_NUDGE := .29
+const ROLE_DIALOGUE := {
+ "dice_dealer":["骰桌荷官","骰盅已经放好。你可以先看台面。"],
+ "cashier":["前台收银员","金币兑筹码是一比一。需要会员卡也可以来找我。"],
+ "mechanic":["弹珠技师","四道木槽刚检查过，弹珠落在哪里都看得见。"],
+ "card_dealer":["牌桌荷官","两张牌都在桌上，等翻开就知道了。"],
+ "tea_server":["茶侍","茶盏可以先免费观察，不必急着选。"],
+ "usher":["迎宾","二楼的茶席在右边。想下楼就按电梯。"],
+ "croupier":["轮盘荷官","轮盘上的格子就是结果，别只看珠子转了几圈。"],
+ "steward":["赛务员","木驹都站好了，过来看台面也行。"],
+ "curator":["观星讲解员","往窗边看，桥灯已经点起来了。"],
+ "arcade_helper":["街机勤务员","长凳刚擦过，可以在这里歇一歇。"],
+ "bench_visitor":["折耳兔","我先坐一会儿，等它们把机器修好。"],
+ "coatroom_attendant":["衣帽勤务员","这里是茶座，牌桌在大厅里面。"],
+ "salon_visitor":["折耳兔","大厅那盏奶油色的灯真好看。"],
+ "lounge_attendant":["观景勤务员","窗边能看见河。坐久一点也没关系。"],
+ "window_visitor":["观景狐","你听，外面比大厅安静多了。"],
+ "lift_concierge":["电梯门卫","要上哪层？先看卡，后开门。"],
+}
 const WorldCamera := preload("res://scripts/casino_world_camera.gd")
 const TABLE := Vector3(0,0,0)
 const CASHIER := Vector3(-9,0,3)
@@ -32,6 +54,13 @@ var _pre_table_view := Transform3D.IDENTITY
 var _table_view_active := false
 var _last_world_frame: Array = []
 var _lift_menu := false
+var _exchange_menu := false
+var _speech: Node
+var _dialogue_bubble: CanvasLayer
+var _pending_floor := 0
+var _pending_gate_time := 0.
+var _gate_cooldown := 0.
+var _pending_nudge := Vector3.ZERO
 var _lift_wallet: Array = []
 var _lift_reticle: Label
 var _cup: Dictionary = {}
@@ -103,6 +132,10 @@ func _ready() -> void:
  body.add_child(view)
  room.add_child(body)
  view.make_current()
+ _speech=Speech.new()
+ add_child(_speech)
+ _dialogue_bubble=DialogueBubble.new()
+ add_child(_dialogue_bubble)
  soundscape=preload("res://scripts/casino_sound.gd").new()
  add_child(soundscape)
  screen.table_cue.connect(_table_sound)
@@ -128,9 +161,17 @@ func _exit_tree() -> void:
 func _notification(what:int) -> void:
  if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_WM_WINDOW_FOCUS_OUT] and active:
   _capture(false)
+  _pending_floor=0
+  _pending_nudge=Vector3.ZERO
+  _dismiss_dialogue()
 
 func _switch_room(index:int, from_lift:=false) -> void:
  _finish_world_table()
+ _dismiss_dialogue()
+ _exchange_menu=false
+ _pending_floor=0
+ _pending_nudge=Vector3.ZERO
+ _gate_cooldown=0.
  _lift_menu=false
  _lift_wallet=[]
  _table_target=""
@@ -223,6 +264,8 @@ func _process(delta:float) -> void:
 
 func _physics_process(delta:float) -> void:
  if not active or stage!="walk":return
+ _advance_doorman(delta)
+ _apply_doorman_nudge()
  if not body.is_on_floor():body.velocity.y-=19.*delta
  else:body.velocity.y=-.2
  var direction:=Vector2.ZERO
@@ -240,7 +283,7 @@ func _physics_process(delta:float) -> void:
  _update_hud()
 
 func _walking_input() -> bool:
- return get_window().has_focus() and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED and not screen.is_open()
+ return _pending_floor==0 and get_window().has_focus() and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED and not screen.is_open()
 
 func handle_input(event:InputEvent) -> bool:
  if not active:return false
@@ -251,10 +294,14 @@ func handle_input(event:InputEvent) -> bool:
    return true
   if stage!="walk":return false
   if key==KEY_ESCAPE:
+   _pending_floor=0
+   _pending_nudge=Vector3.ZERO
+   _dismiss_dialogue()
    if screen.is_open():_close_panel()
    elif Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:_capture(false)
    else:_leave()
    return true
+  if _pending_floor>0:return true
   if not screen.is_open() and key==KEY_R:
    _receipts()
    return true
@@ -263,7 +310,7 @@ func handle_input(event:InputEvent) -> bool:
    else:
     var aim:=_looked_lift_floor()
     if aim>0:_press_lift_button(aim)
-    else:_interact(_target())
+    elif not _talk_to_looked_actor():_interact(_target())
    return true
   if _walking_input() and key==KEY_SPACE:
    if body.is_on_floor():body.velocity.y=5.1
@@ -307,6 +354,26 @@ func _target() -> String:
    target=key
  return target
 
+func _looked_actor() -> Node3D:
+ if floor_index<1 or screen.is_open() or _pending_floor>0:return null
+ var eye:=view.global_position
+ var trace:=PhysicsRayQueryParameters3D.create(eye,eye-view.global_basis.z*REACH,1,[body.get_rid()])
+ var hit:=view.get_world_3d().direct_space_state.intersect_ray(trace)
+ if hit.is_empty() or not hit.collider is StaticBody3D:return null
+ var actor: Node3D=hit.collider.get_parent() as Node3D
+ return actor if actor!=null and ROLE_DIALOGUE.has(str(actor.get_meta("role",""))) else null
+
+func _talk_to_looked_actor() -> bool:
+ var actor:=_looked_actor()
+ if actor==null:return false
+ var role:=str(actor.get_meta("role",""))
+ var words:Array=ROLE_DIALOGUE[role]
+ if role=="cashier" and _target()=="cashier":
+  # Looking directly at the front-desk clerk still opens the actual service.
+  _exchange()
+ _talk(actor,role,words[0],words[1])
+ return true
+
 func _looked_lift_floor() -> int:
  if stage!="walk" or floor_index<1 or _target()!="lift" or screen.is_open():return 0
  var eye:=view.global_position
@@ -318,20 +385,114 @@ func _looked_lift_floor() -> int:
  return int(hit.collider.get_meta("lift_floor",0))
 
 func _press_lift_button(level:int) -> void:
- if stage!="walk" or _target()!="lift" or screen.is_open() or level not in [1,2,3]:return
+ if stage!="walk" or _pending_floor>0 or _target()!="lift" or screen.is_open() or level not in [1,2,3]:return
  if level==floor_index:
   screen.notice("已在 %dF。"%level)
- elif not Economy.can_enter(level,Farm.coins,Farm.casino_chips):
-  _interact("lift")
+ elif not _lift_access(level):
   _report_lift_lock(level)
  else:
   _travel_floor(level)
 
+func _lift_access(level:int) -> bool:
+ return level in [1,2,3] and (level<=floor_index or _qualified(level))
+
+func _qualified(level:int) -> bool:
+ return Economy.has_floor_membership(level,Farm.coins,Farm.casino_chips,Farm.casino_membership_tier)
+
+func _doorman() -> Node3D:
+ return set_piece.get_node_or_null("CasinoGatekeeper") as Node3D if is_instance_valid(set_piece) else null
+
+func _talk(actor:Node3D, voice:String, speaker:String, line:String, stern:=false) -> void:
+ if not is_instance_valid(actor) or not is_instance_valid(_dialogue_bubble):return
+ var anchor:=actor.get_node_or_null("TalkAnchor") as Node3D
+ if anchor==null:anchor=actor.get_node_or_null("MotionCrown") as Node3D
+ if anchor==null:anchor=actor
+ if _exchange_menu and screen.is_open():
+  # Keep the checkout controls unobscured, including at narrow window sizes.
+  screen.show_counter_line(speaker,line)
+ else:_dialogue_bubble.show_line(view,anchor,speaker,line,stern)
+ _speech.play_voice(voice,stern)
+
+func _staff_talk(station:String, line:String) -> void:
+ var cast:=set_piece.get_node_or_null("CasinoStaff")
+ if cast==null:return
+ for child in cast.get_children():
+  if child is Node3D and str(child.get_meta("station",""))==station:
+   var role:=str(child.get_meta("role",""))
+   var speaker: String={"cashier":"前台收银员","dice_dealer":"骰桌荷官","card_dealer":"牌桌荷官","croupier":"轮盘荷官","mechanic":"弹珠技师","tea_server":"茶侍","steward":"赛务员"}.get(role,"会馆职员")
+   _talk(child,role,speaker,line)
+   return
+
+func _dismiss_dialogue() -> void:
+ if is_instance_valid(_speech):_speech.stop()
+ if is_instance_valid(_dialogue_bubble):_dialogue_bubble.clear()
+
 func _report_lift_lock(level:int) -> void:
- screen.notice("%dF 暂未解锁 · 可用资产需达到 %d。"%[level,int(Economy.floor_rules(level).asset_min)])
+ var reason:=Economy.floor_access_reason(level,Farm.coins,Farm.casino_chips,Farm.casino_membership_tier)
+ var minimum: String="1 万" if level==2 else "10 万"
+ var membership: String="银穗卡" if level==2 else "金穗卡"
+ var line: String="站住。%dF 要有 %s 可用资产。"%[level,minimum] if reason=="insufficient_assets" else "站住。没带%s？先去一楼前台办。"%membership
+ if _gate_cooldown>0.:return
+ _gate_cooldown=.83
+ var guard:=_doorman()
+ if is_instance_valid(guard):
+  guard.react(true)
+  _talk(guard,"lift_concierge","电梯门卫",line,true)
+  if _target()=="lift":
+   var away:=body.global_position-guard.global_position
+   away.y=0.
+   if away.length_squared()>.001:_pending_nudge=away.normalized()*DOORMAN_NUDGE
+ else:screen.notice(line)
+
+func _apply_doorman_nudge() -> void:
+ if _pending_nudge.is_zero_approx():return
+ var motion:=_pending_nudge
+ _pending_nudge=Vector3.ZERO
+ if not body.is_on_floor() or _target()!="lift":return
+ # Sample the same floor under the intended landing. In a jump, at an edge,
+ # or against walls, the guard never teleports or imparts velocity.
+ var end:=body.global_position+motion
+ var probe:=PhysicsRayQueryParameters3D.create(end+Vector3.UP*.13,end-Vector3.UP*.26,1,[body.get_rid()])
+ var floor_hit:=view.get_world_3d().direct_space_state.intersect_ray(probe)
+ if floor_hit.is_empty() or (floor_hit.normal as Vector3).y<.78:return
+ body.move_and_collide(motion)
+ body.velocity.x=0.
+ body.velocity.z=0.
+
+func _advance_doorman(delta:float) -> void:
+ _gate_cooldown=maxf(0.,_gate_cooldown-delta)
+ if _pending_floor==0:return
+ if _target()!="lift":
+  _pending_floor=0
+  _dismiss_dialogue()
+  return
+ _pending_gate_time-=delta
+ if _pending_gate_time>0.:return
+ var level:=_pending_floor
+ _pending_floor=0
+ if _lift_access(level):_arrive_floor(level)
+ else:
+  _gate_cooldown=0.
+  _report_lift_lock(level)
 
 func _travel_floor(level:int) -> void:
- if level==floor_index or not Economy.can_enter(level,Farm.coins,Farm.casino_chips):return
+ if level==floor_index or not _lift_access(level) or _pending_floor>0:return
+ if level<floor_index:
+  _arrive_floor(level)
+  return
+ var guard:=_doorman()
+ if not is_instance_valid(guard):
+  _arrive_floor(level)
+  return
+ if screen.is_open():_close_panel()
+ _pending_floor=level
+ _pending_gate_time=DOORMAN_DELAY
+ body.velocity.x=0.
+ body.velocity.z=0.
+ guard.react(false)
+ _talk(guard,"lift_concierge","电梯门卫","贵宾，卡验过了。里面请！")
+
+func _arrive_floor(level:int) -> void:
  _switch_room(level,true)
  _close_panel()
  soundscape.play_transition("lift")
@@ -339,32 +500,38 @@ func _travel_floor(level:int) -> void:
 
 func _update_hud() -> void:
  if floor_index>0:
-  var wallet: Array=[floor_index,Farm.coins,Farm.casino_chips]
+  var wallet: Array=[floor_index,Farm.coins,Farm.casino_chips,Farm.casino_membership_tier]
   if wallet!=_lift_wallet:
    _lift_wallet=wallet
    var control:=set_piece.get_node_or_null("LiftControl")
    if control:
-    var access: Array[bool]=[true,Economy.can_enter(2,Farm.coins,Farm.casino_chips),Economy.can_enter(3,Farm.coins,Farm.casino_chips)]
+    var access: Array[bool]=[_lift_access(1),_lift_access(2),_lift_access(3)]
     control.set_access(floor_index,access)
- _lift_reticle.visible=floor_index>0 and stage=="walk" and not screen.is_open() and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED and _target()=="lift"
+ _lift_reticle.visible=_pending_floor==0 and floor_index>0 and stage=="walk" and not screen.is_open() and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED and _target()=="lift"
  var copy:="WASD 移动 · 空格跳跃 · E 互动 · R 收据"
  if stage=="walk":
   if not screen.is_open() and DisplayServer.get_name()!="headless" and Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED:
    copy="E 继续探索 · Esc 返回农场"
   else:
    var texts:={"entrance":"E 进入会馆","farm":"E 上车返回农场","exit":"E 兑换筹码" if floor_index==1 else "E 返回一楼",
-    "cashier":"E 兑换筹码","lift":"E 打开电梯","table":"E 查看本桌规则","secondary":"E 入座 · "+str(Side.TABLES.get(floor_index,{}).get("title","小游戏"))}
+    "cashier":"E 前台 · 会员与筹码","lift":"E 打开电梯","table":"E 查看本桌规则","secondary":"E 入座 · "+str(Side.TABLES.get(floor_index,{}).get("title","小游戏"))}
    var station:=_target()
    copy=texts.get(station,copy)
+   if not screen.is_open() and (station!="lift" or _looked_lift_floor()==0):
+    var hovered:=_looked_actor()
+    if hovered!=null:
+     copy="E 前台 · 会员与筹码" if str(hovered.get_meta("role",""))=="cashier" else "E 与 %s 交谈"%ROLE_DIALOGUE[str(hovered.get_meta("role",""))][0]
    if station=="lift" and not screen.is_open():
     var selected:=_looked_lift_floor()
     if selected>0:
      if selected==floor_index:copy="%dF · 当前楼层"%selected
-     elif Economy.can_enter(selected,Farm.coins,Farm.casino_chips):copy="E / 左键 · 前往 %dF"%selected
-     else:copy="E / 左键 · 查看 %dF 解锁条件"%selected
+     elif _lift_access(selected):copy="E / 左键 · 前往 %dF"%selected
+     else:copy="E / 左键 · 向门卫问 %dF 通行"%selected
  screen.set_hud(floor_index,Farm.coins,Farm.casino_chips,copy)
 
 func _interact(target:String) -> void:
+ if _pending_floor>0:return
+ _dismiss_dialogue()
  var cast:=set_piece.get_node_or_null("CasinoStaff")
  if cast and cast.has_method("cue_for"):cast.cue_for(target)
  match target:
@@ -378,17 +545,24 @@ func _interact(target:String) -> void:
     _switch_room(1)
     _capture(true)
    else:_exchange()
-  "cashier":_exchange()
+  "cashier":
+   _exchange()
+   _staff_talk("cashier","办卡不扣金币，前台也能兑换筹码。")
   "lift":
    var floors:Array=[]
    for i in range(1,4):
     var rules:=Economy.floor_rules(i)
-    rules["unlocked"]=Economy.can_enter(i,Farm.coins,Farm.casino_chips)
+    rules["unlocked"]=_lift_access(i)
+    rules["asset_min"]=Economy.membership_minimum(i)
+    if i>floor_index and i>1:rules["membership"]=("银穗卡" if i==2 else "金穗卡")
+    if i>1:rules["has_card"]=Farm.casino_membership_tier>=i
     floors.append(rules)
    _capture(false)
    _lift_menu=true
    screen.show_lift(floor_index,Farm.coins,Farm.casino_chips,floors)
-  "table","secondary":_table(target)
+  "table","secondary":
+   _table(target)
+   _staff_talk(target,"慢慢看。台面准备好了。")
 
 func _receipts() -> void:
  _capture(false)
@@ -396,7 +570,8 @@ func _receipts() -> void:
 
 func _exchange() -> void:
  _capture(false)
- screen.show_exchange(Farm.coins,Farm.casino_chips,Economy.exchange_limit(Farm.coins,Farm.casino_chips),Economy.FARM_RESERVE)
+ _exchange_menu=true
+ screen.show_exchange(Farm.coins,Farm.casino_chips,Economy.exchange_limit(Farm.coins,Farm.casino_chips),Economy.FARM_RESERVE,Farm.casino_membership_tier if _target()=="cashier" else 0)
 
 func _table(target: String) -> void:
  if screen.is_open():return
@@ -416,7 +591,7 @@ func _table(target: String) -> void:
  var framing:=WorldCamera.plan(view,floor_index,target,Vector2(.42,.48),true)
  if not framing.is_empty():view.transform=framing.transform
  screen.show_table(floor_index,Side.rules(floor_index) if target=="secondary" else Economy.floor_rules(floor_index),Farm.casino_chips,
-  Economy.can_enter(floor_index,Farm.coins,Farm.casino_chips),true)
+  _qualified(floor_index),true)
  _sync_world_frame()
 
 
@@ -452,8 +627,12 @@ func _table_sound(kind:String, phase:String) -> void:
 
 func _close_panel() -> void:
  _finish_world_table()
+ _dismiss_dialogue()
+ _pending_floor=0
+ _pending_nudge=Vector3.ZERO
  soundscape.stop_table()
  _lift_menu=false
+ _exchange_menu=false
  _table_target=""
  _cup={}
  screen.close_panel()
@@ -473,12 +652,25 @@ func _action(kind:String,payload:Variant) -> void:
    if not _lift_menu or not screen.is_open() or _target()!="lift" or not payload is int:return
    var target:int=payload
    if target not in [1,2,3] or target==floor_index:return
-   if not Economy.can_enter(target,Farm.coins,Farm.casino_chips):
+   if not _lift_access(target):
     _report_lift_lock(target)
     return
    _travel_floor(target)
+  "membership":
+   if not _exchange_menu or floor_index!=1 or not screen.is_open() or _target()!="cashier" or not payload is int or payload not in [2,3]:return
+   if Farm.casino_membership_tier>=payload:return
+   if not Economy.meets_membership_assets(payload,Farm.coins,Farm.casino_chips):
+    screen.notice("可用金币和可兑筹码尚未达到办卡门槛。")
+    return
+   if not Farm.issue_casino_membership(payload):
+    screen.notice("未能保存会员卡，钱包和会员档位均未改。")
+    return
+   _exchange()
+   screen.notice(("银穗卡" if payload==2 else "金穗卡")+"已办理，未扣款。")
+   _staff_talk("cashier","卡办好了。电梯布置在右侧。")
+   _update_hud()
   "buy","redeem":
-   if floor_index!=1 or not screen.is_open() or _target() not in ["exit","cashier"]:return
+   if not _exchange_menu or floor_index!=1 or not screen.is_open() or _target() not in ["exit","cashier"]:return
    var amount:=int(payload)
    var limit:=Economy.exchange_limit(Farm.coins,Farm.casino_chips) if kind=="buy" else Farm.casino_chips
    if amount<=0 or amount>limit:
@@ -499,8 +691,13 @@ func _action(kind:String,payload:Variant) -> void:
   "bet":
    if floor_index==0 or not screen.is_open() or _table_target not in ["table","secondary"] or _target()!=_table_target or not payload is Dictionary:return
    if not screen.can_confirm_round():return
+   if not _qualified(floor_index):
+    screen.set_table_allowed(false)
+    screen.notice("本楼需对应会员卡和可用余额。可随时下楼。")
+    return
    var stake:=int(payload.get("wager",0))
    var choice:=str(payload.get("choice",""))
+   var previous_rng_state:=_rng.state
    var result:Dictionary
    if _table_target=="secondary":
     result=Side.settle(floor_index,Farm.coins,Farm.casino_chips,stake,choice,_rng,_cup)
@@ -509,10 +706,11 @@ func _action(kind:String,payload:Variant) -> void:
     screen.notice(str(result.error))
     return
    if not Farm.set_casino_wallet(Farm.coins,int(result.chips)):
+    _rng.state=previous_rng_state
     screen.notice("存档未写入，本局作废，筹码未扣除。")
     return
    _cup={}
-   screen.set_table_allowed(Economy.can_enter(floor_index,Farm.coins,Farm.casino_chips))
+   screen.set_table_allowed(_qualified(floor_index))
    screen.show_result(result)
    _sync_world_frame()
    _update_hud()
