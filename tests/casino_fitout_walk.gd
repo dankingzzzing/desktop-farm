@@ -59,10 +59,16 @@ func leg(end: Vector2) -> bool:
 	push_error("Floor %d: walking stopped at %s before %s"%( [visit.floor_index,body.position,end] ))
 	return false
 
+func from_lift_through_foyer() -> bool:
+	# Go along the public cross-corridor, not diagonally through a hall return wall.
+	return await leg(Vector2(8.1,10.8)) and await leg(Vector2(0.,10.8))
+
 func _walk_floor(floor_no: int) -> bool:
 	var id: String="F%d "%floor_no
 	var at: Vector3=visit.body.position
-	if not verify(visit.floor_index==floor_no and at.distance_to(visit.PARK)<.10 and visit.view.current,id+"arrived at real lift spawn with visitor camera"):return false
+	var arrival: Vector3=visit.PARK if floor_no==1 else visit.LIFT_LANDING
+	if not verify(visit.floor_index==floor_no and at.distance_to(arrival)<.10 and visit.view.current,id+"arrived at the correct entrance or lift landing with visitor camera"):return false
+	if floor_no>1 and not verify(await from_lift_through_foyer(),id+"walks the public corridor from the lift"):return false
 	if not verify(await leg(Vector2(0,7)),id+"first-person approach across entry"):return false
 	visit.body.rotation.y=0
 	visit.view.rotation=Vector3.ZERO

@@ -580,7 +580,7 @@ func _atmosphere(outdoors: bool, n := 1) -> void:
 	var e := Environment.new()
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	e.ambient_light_color = Color("c1cbd4") if outdoors else Color(["d8d9cc","ead3c2","bbc8dd"][n-1])
-	e.ambient_light_energy = 0.62 if outdoors else [0.49,0.39,0.37][n-1]
+	e.ambient_light_energy = 0.62 if outdoors else [0.40,0.34,0.31][n-1]
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	if outdoors:
 		var sky_mat := ProceduralSkyMaterial.new()
@@ -1099,7 +1099,7 @@ func _focus_table(n: int) -> void:
 	# Fill and navigation remain readable when this cone is behind the visitor.
 	var key := SpotLight3D.new()
 	key.name = "TableKey"
-	var origin := Vector3(-1.35, 4.62, 2.60)
+	var origin := Vector3(-1.02, 3.42, 1.75) if n == 1 else Vector3(-1.35, 4.62, 2.60)
 	var target := Vector3(0., .83, .10)
 	key.transform = Transform3D(Basis.looking_at(target - origin, Vector3.UP), origin)
 	key.light_color = Color(["fff4dc", "ffd7b8", "ffe3af"][n - 1])
@@ -1135,21 +1135,27 @@ func build_floor(floor_number: int) -> Node3D:
 			var x:float = cos(j*2.40)*sqrt(float(j))*1.80
 			var z:float = sin(j*2.40)*sqrt(float(j))*2.12
 			_round(Vector3(x,6.59,z),Vector3(0.045 if j%3 else 0.081,0.025,0.065),"lamp","orb")
-	_wash(Vector3(0,4.2,1.3),Color("ffe7c3"),1.12,15.0)
-	_wash(Vector3(0,3.9,10.6),Color("fff0da"),1.20,12.2)
-	_wash(Vector3(-6.5,3.4,-5.4),Color(["e0f3cb","ffc19b","a9ceff"][n-1]),2.05,9.2)
-	_wash(Vector3(6.4,3.0,-2.3),Color(["ffe6b8","ffd8b9","ffe2a4"][n-1]),1.45,6.8)
+	_wash(Vector3(0,2.95,2.9),Color("ffe7c3"),0.87,8.8)
+	_wash(Vector3(0,3.45,10.6),Color("fff0da"),1.28,8.6)
+	_wash(Vector3(-6.5,2.94,-5.4),Color(["e0f3cb","ffc19b","a9ceff"][n-1]),1.68,6.2)
+	_wash(Vector3(6.4,2.87,-2.3),Color(["ffe6b8","ffd8b9","ffe2a4"][n-1]),1.72,5.8)
 	# Unshaded ambient fallback is not needed: standalone world has a soft directional fill.
 	var fill := DirectionalLight3D.new()
 	fill.rotation_degrees = Vector3(-50,28,0)
 	fill.light_color = Color("f9f0df")
-	fill.light_energy = [0.63,0.48,0.43][n-1]
+	fill.light_energy = [0.47,0.39,0.35][n-1]
 	_focus_table(n)
 	_stage.add_child(fill)
 	match n:
-		1: preload("res://scripts/casino_floor1_finish.gd").build(self)
-		2: preload("res://scripts/casino_floor2_finish.gd").build(self)
-		3: preload("res://scripts/casino_floor3_finish.gd").build(self)
+		1:
+			preload("res://scripts/casino_floor1_finish.gd").build(self)
+			preload("res://scripts/casino_style_floor1.gd").build(_stage)
+		2:
+			preload("res://scripts/casino_floor2_finish.gd").build(self)
+			preload("res://scripts/casino_style_floor2.gd").build(_stage)
+		3:
+			preload("res://scripts/casino_floor3_finish.gd").build(self)
+			preload("res://scripts/casino_style_floor3.gd").build(_stage)
 	# Only interiors instantiate staff; exterior remains light. Fail on a missing
 	# rig or script at build time instead of silently depicting an empty room.
 	_stage.add_child(preload("res://scripts/casino_staff.gd").new().build(n))

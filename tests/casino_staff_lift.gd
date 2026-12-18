@@ -150,6 +150,7 @@ func look_at_crown(actor: Node3D) -> void:
 	visit.view.look_at(crown.global_position-Vector3.UP*.15,Vector3.UP)
 
 func photo_station(level:int) -> bool:
+	if level>1 and not verify(await from_lift_through_foyer(),"F%d walks the public cross-corridor from the lift"%level):return false
 	if not verify(await leg(Vector2(0.,6.4)),"F%d walks in from lift without NPC blocking"%level):return false
 	var point:Vector2
 	var hero:String
@@ -200,6 +201,20 @@ func open_bank() -> bool:
 	await invoke_world()
 	return visit.screen.is_open() and visit.screen.find_child("CasinoLiftReadout",true,false)!=null
 
+func lift_landing(level:int) -> bool:
+	await physics_frame
+	var p: Vector3 = visit.body.global_position
+	var body_shape:=visit.body.get_child(0) as CollisionShape3D
+	var query:=PhysicsShapeQueryParameters3D.new()
+	query.shape=body_shape.shape
+	query.transform=body_shape.global_transform
+	query.exclude=[visit.body.get_rid()]
+	query.collision_mask=1
+	var room_state: PhysicsDirectSpaceState3D = visit.body.get_world_3d().direct_space_state
+	var forward: Vector3 = -visit.view.global_basis.z
+	if not verify(visit.floor_index==level and p.x>8. and p.x<9. and p.z>9. and p.z<9.7 and visit._target()=="lift", "F%d arrives at the east lift, not the entrance"%level):return false
+	return verify(forward.dot(Vector3.LEFT)>.99 and room_state.intersect_shape(query,1).is_empty(), "F%d landing faces the hall with room for the actual capsule"%level)
+
 func test_tour() -> bool:
 	if not verify(farm.set_casino_wallet(590,10),"fixture starts exactly at second-floor threshold"):return false
 	visit=load(VISIT_RESOURCE).new()
@@ -210,8 +225,10 @@ func test_tour() -> bool:
 	if not verify(await leg(Vector2(0.,1.28)) and visit._target()=="entrance",
 		"walk through the actual exterior portal into the covered vestibule"):return false
 	await invoke_world()
+	if not verify(visit.floor_index==1 and absf(visit.body.position.x)<.06 and visit.body.position.z>12.8,"farm entrance still lands at public foyer"):return false
 	for n in [1,2,3]:
 		if not verify(visit.floor_index==n,"arrived in actual floor %d"%n):return false
+		if n>1 and not await lift_landing(n):return false
 		var shaft:=visit.set_piece.get_node_or_null("ArchitectureCollision/LiftServiceCore") as CollisionShape3D
 		var slab:=shaft.shape as BoxShape3D if shaft else null
 		if not verify(slab!=null and not shaft.disabled and slab.size.y>6.5 and shaft.position.x+slab.size.x*.5>=14.79,
@@ -258,6 +275,7 @@ func test_tour() -> bool:
 			root.push_input(accept,true)
 			await settle()
 			if not verify(visit.floor_index==1 and not visit.screen.is_open(),"keyboard Enter returns to 1F without a mouse"):return false
+			if not await lift_landing(1):return false
 	return verify(farm.coins==1999 and farm.casino_chips==1 and visit.screen._history.is_empty(),"tour does not wager or change the wallet")
 
 func _run() -> void:

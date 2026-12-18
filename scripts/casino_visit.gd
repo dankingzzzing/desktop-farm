@@ -12,6 +12,8 @@ const ENTRY := Vector3(0,0,6)
 const PARK := Vector3(0,0,13)
 const EXIT := Vector3(-9,0,9)
 const LIFT := Vector3(9,0,9)
+# Keep lift arrivals in the same east-wall foyer on every floor.
+const LIFT_LANDING := LIFT + Vector3(-.55,.02,.34)
 const LiftControl := preload("res://scripts/casino_lift_control.gd")
 const TABLE := Vector3(0,0,0)
 const CASHIER := Vector3(-9,0,3)
@@ -122,7 +124,7 @@ func _notification(what:int) -> void:
  if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_WM_WINDOW_FOCUS_OUT] and active:
   _capture(false)
 
-func _switch_room(index:int) -> void:
+func _switch_room(index:int, from_lift:=false) -> void:
  _lift_menu=false
  _lift_wallet=[]
  _table_target=""
@@ -135,9 +137,10 @@ func _switch_room(index:int) -> void:
  floor_index=index
  set_piece=art.build_exterior() if index==0 else art.build_floor(index)
  art.add_child(set_piece)
- body.position=PARK + (Vector3(0,.02,1.3) if index==0 else Vector3(0,.02,0))
+ var lift_arrival:=from_lift and index>0
+ body.position=LIFT_LANDING if lift_arrival else PARK + Vector3(0,.02,1.3 if index==0 else 0.)
  body.velocity=Vector3.ZERO
- body.rotation=Vector3.ZERO
+ body.rotation=Vector3(0.,PI*.5,0.) if lift_arrival else Vector3.ZERO
  view.rotation=Vector3.ZERO
  _pitch=0.0
  if index>0:
@@ -340,7 +343,7 @@ func _report_lift_lock(level:int) -> void:
 
 func _travel_floor(level:int) -> void:
  if level==floor_index or not Economy.can_enter(level,Farm.coins,Farm.casino_chips):return
- _switch_room(level)
+ _switch_room(level,true)
  _close_panel()
  screen.notice("已到达 %dF · %s"%[level,LiftControl.FLOOR_TITLE[level-1]])
 

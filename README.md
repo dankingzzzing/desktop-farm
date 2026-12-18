@@ -99,11 +99,13 @@
 
 ![会馆实机：立面、真正门洞、共享门厅、桌区与三楼观景窗](docs/screenshots/casino_architecture.jpg)
 
+![同机位实机和灰度对照：旧街机厅、丝绒牌室与三楼观星会所](docs/screenshots/casino_room_style.jpg)
+
 [看三层装修材质](docs/screenshots/casino_floors.jpg) · [看此前装修前后与统一材质白模](docs/screenshots/casino_fitout_compare.jpg) · [看真实第一人称走访](docs/screenshots/casino_fitout_walk.jpg) · [看装修验收与素材来源](docs/casino-fitout.md) · [看三楼轮盘近景](docs/screenshots/casino_observatory.jpg) · [看三楼下注界面](docs/screenshots/casino_wager.jpg)
 
 从 **经营手账 → 运货车库 → 开车去会馆** 出发。没有空闲皮卡时，会馆提供接驳车，不影响在途订单。途中按 **W** 加速、**A/D** 小幅转向；到门口自动停车并播放下车镜头，也可跳过。下车后以第一人称漫游：**WASD** 移动、鼠标观察、**空格** 跳跃、靠近入口或设施按 **E**。**Esc** 可释放鼠标，随后可点「返家」。
 
-会馆电梯有可瞄准的实体楼层键：靠近后用准星对准按钮，再按 **E** 或点击左键；不瞄准直接按 **E** 打开选层面板，也可以用鼠标、数字 **1–3** 或方向键与 **Enter** 选层。楼层按钮分别显示本层、可达与锁定，到站有提示。柜台、骰桌、牌桌与轮盘旁是怪诞的非人职员。认岗位要看剪影、所持道具和动作，而不是人脸。他们不会自动开局或花费筹码。
+会馆电梯有可瞄准的实体楼层键：靠近后用准星对准按钮，再按 **E** 或点击左键；不瞄准直接按 **E** 打开选层面板，也可以用鼠标、数字 **1–3** 或方向键与 **Enter** 选层。楼层按钮分别显示本层、可达与锁定，到站有提示；换层后会从同一侧电梯门外进入大厅，不会跳回正门。柜台、骰桌、牌桌与轮盘旁是怪诞的非人职员。认岗位要看剪影、所持道具和动作，而不是人脸。他们不会自动开局或花费筹码。
 
 [会馆整体构造与动线](docs/casino-architecture.md) · [从入口找电梯](docs/screenshots/casino_lift_location.jpg) · [看电梯与怪诞职员的实机演示](docs/screenshots/casino_staff_lift.jpg) · [看 NPC 模型许可和演示验收](docs/casino-staff-lift.md)
 
