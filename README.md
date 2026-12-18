@@ -97,7 +97,7 @@
 
 ![金穗会馆实机：开车驶向豪华门廊](docs/screenshots/casino_arrival.jpg)
 
-![三层实机：楼层全景与弹珠、寻花、木驹副桌](docs/screenshots/casino_floors.jpg)
+![三层装修实机：第一人称入口、主桌材质和副桌近景](docs/screenshots/casino_floors.jpg)
 
 [看三楼黄铜轮盘实机近景](docs/screenshots/casino_observatory.jpg) · [看三楼下注界面](docs/screenshots/casino_wager.jpg)
 
@@ -116,6 +116,8 @@
 每次下注前都会重新核对门槛、额度和余额，快捷筹码只填金额，不会开局。确认前可看本局投入、含本金返还和最坏损失；三楼轮盘会高亮当前选项覆盖的格子，0 不计入单双或区段。二楼寻花可选「从容」观察，不影响结算或奖励。按 R 或点「桌面收据」，可查本次到访最近 8 笔已保存的局。输掉一局不会锁住下楼或返家。可以主动兑回筹码；直接返家也会按 1:1 结清。关游戏再来时，未兑换筹码在原存档内；存档写入失败不会扣除本局筹码。这里只使用本地单机游戏币，不充值、不兑真钱，也不要求进入会馆才能继续经营。
 
 空间的分层参考 [The Four Kings](https://store.steampowered.com/app/260430/The_Four_Kings_Casino_and_Slots/)，桌面的氛围区分参考 [Prominence Poker](https://store.steampowered.com/app/384180/Prominence_Poker/)，牌面与结算信息的层级参考 [Balatro](https://store.steampowered.com/app/2379780/Balatro/)。建筑、牌桌和内装由项目内几何生成；入口使用 [Poly Haven Wooden Lantern 01](https://polyhaven.com/a/wooden_lantern_01)，[CC0](https://polyhaven.com/license)，将贴图缩至 512 px 并封装为本地 GLB，运行时不联网。仓库保留装卸与货仓，原试验台已移除；旧档已有的鱼饵及已生效的单次钓鱼增益仍可正常使用。
+
+会馆的三种装修也各有实物参考：一楼参考[太平洋弹珠博物馆](https://www.pacificpinball.org/)的机头与机柜层次；二楼参考[大都会艺术博物馆的胡桃木配丝绒座椅](https://www.metmuseum.org/art/collection/search/487306)；三楼参考[格林威治皇家博物馆的黄铜浑仪](https://www.rmg.co.uk/collections/objects/rmgc-object-10779)。道具和桌布纹理在项目内生成，未复用馆藏图片或模型。
 
 ## 农场里能做什么
 

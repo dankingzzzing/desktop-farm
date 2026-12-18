@@ -11,10 +11,13 @@ const C := {
 	"navy":"273c58", "blue":"7e9cb6", "deepjade":"22534d", "deepwine":"502b3c", "night":"182c41", "wood":"694e46",
 	"glass":"517385", "lamp":"ffe3a5", "paper":"f8eacb", "red":"aa4f51",
 	"hedge":"526f57", "leaf":"789576", "grass":"637755", "road":"565969",
-	"black":"342f33", "berry":"ad5149", "sky":"607e94"
+	"black":"342f33", "berry":"ad5149", "sky":"607e94",
+	"baize_jade":"477c6a", "baize_wine":"7d4659", "baize_navy":"354861"
 }
 const LABELS := ["青玉骰厅", "绯绒牌厅", "星穹轮盘"]
 const ROMAN := ["I", "II", "III"]
+const CLOTHS := ["baize_jade", "baize_wine", "baize_navy"]
+var _cloth_texture: ImageTexture
 var _batches: Dictionary = {}
 var _primitives: Dictionary = {}
 var _materials: Dictionary = {}
@@ -30,6 +33,22 @@ func _begin(label: String) -> void:
 	_body.name = "ArchitectureCollision"
 	_stage.add_child(_body)
 
+func _cloth_swatches() -> ImageTexture:
+	if _cloth_texture != null:
+		return _cloth_texture
+	# Small seamless swatch; repeated in world space on the three tops only.
+	var image := Image.create_empty(64, 64, true, Image.FORMAT_RGB8)
+	for v in 64:
+		for u in 64:
+			var band := float((u + (v >> 1)) % 4 < 2)
+			var strand := float((v + (u >> 1)) % 4 < 2)
+			var fleck := float((u * 13 + v * 17 + u * v * 7) % 11) / 10.
+			var level := .944 + .020 * band + .017 * strand + .019 * fleck
+			image.set_pixel(u, v, Color(level, level, level))
+	image.generate_mipmaps()
+	_cloth_texture = ImageTexture.create_from_image(image)
+	return _cloth_texture
+
 func _material(key: String) -> StandardMaterial3D:
 	if not _materials.has(key):
 		var mat := StandardMaterial3D.new()
@@ -40,6 +59,13 @@ func _material(key: String) -> StandardMaterial3D:
 			mat.roughness = 0.43
 		if key in ["glass", "marble"]:
 			mat.roughness = 0.48
+		if key in CLOTHS:
+			mat.roughness = .96
+			mat.metallic_specular = .23
+			mat.albedo_texture = _cloth_swatches()
+			mat.uv1_triplanar = true
+			mat.uv1_world_triplanar = true
+			mat.uv1_scale = Vector3.ONE * 3.5
 		if key == "lamp":
 			mat.emission_enabled = true
 			mat.emission = Color("ffdb93")
@@ -356,10 +382,10 @@ func _die(at: Vector3, pips: int, tint: String) -> void:
 		var offset := Vector2.ZERO
 		if j<4 and pips!=1:
 			offset = Vector2(-0.079 if j%2==0 else 0.079,-0.079 if j<2 else 0.079)
-		_round(at+Vector3(offset.x,0.160,offset.y),Vector3(0.062,0.015,0.062),"ink","oct")
-	_round(at+Vector3(0.0,0,0.157),Vector3(0.064,0.064,0.012),"ink","orb")
+		_round(at+Vector3(offset.x,0.1556,offset.y),Vector3(0.062,0.0035,0.062),"ink","oct")
+	_round(at+Vector3(0.0,0,0.1556),Vector3(0.064,0.064,0.0035),"ink","orb")
 
-func _table_profile(n: int, felt: String) -> void:
+func _table_profile(n: int) -> void:
 	match n:
 		1:
 			for side: float in [-1.0,1.0]:
@@ -402,12 +428,12 @@ func _table_profile(n: int, felt: String) -> void:
 			for j in 8:
 				var a:=PI*(j+0.5)/8.0
 				_box(Vector3(cos(a)*2.24,0.927,sin(a)*1.347),Vector3(0.11,0.04,0.024),"gold",PI*0.5-a)
-	_round(Vector3(0,1.146 if n==2 else 1.132,0),Vector3(4.02,0.02,2.35),felt)
+	_round(Vector3(0,1.146 if n==2 else 1.132,0),Vector3(4.02,0.02,2.35),CLOTHS[n-1])
 
 
 func _table(n: int, felt: String) -> void:
 	# Stools stop short of +Z: players coming from the lobby have a free approach.
-	_table_profile(n,felt)
+	_table_profile(n)
 	_collision(Vector3(0,0.56,0),Vector3(3.76,1.12,2.15),"Table")
 	for s in [-1,1]:
 		for j in 3:
@@ -423,21 +449,7 @@ func _table(n: int, felt: String) -> void:
 	if n==1:
 		_die(Vector3(-0.18,1.309,0.18),5,"paper")
 		_die(Vector3(0.24,1.309,-0.14),4,"ivory")
-	elif n==2:
-		for j in 5:
-			var x: float = -0.72+j*0.36
-			var a: float = (j-2)*0.12
-			_box(Vector3(x,1.16+0.004*j,0.16),Vector3(0.29,0.023,0.45),"paper",a)
-			_box(Vector3(x,1.18+0.004*j,0.16),Vector3(0.10,0.016,0.10),"wine" if j%2==0 else "ink",PI/4+a)
-	else:
-		_round(Vector3(-0.26,1.23,0.0),Vector3(1.74,0.16,1.74),"gold")
-		_round(Vector3(-0.26,1.32,0.0),Vector3(1.67,0.050,1.67),"gilt")
-		_round(Vector3(-0.26,1.347,0.0),Vector3(1.58,0.014,1.58),"wood")
-		for j in 37:
-			# One green zero and eighteen alternating red/dark pockets, matching the game rules.
-			var a := j*TAU/37.0
-			var pos := Vector3(sin(a)*0.62-0.26,1.355,cos(a)*0.62)
-			_box(pos,Vector3(0.091,0.035,0.22),"jade" if j==0 else ("red" if j%2 else "ink"),a)
+	elif n==3:
 		_round(Vector3(-0.26,1.388,0.0),Vector3(0.58,0.052,0.58),"navy","oct")
 		_round(Vector3(-0.26,1.424,0.0),Vector3(0.24,0.112,0.24),"gilt","oct")
 		_round(Vector3(-0.26,1.500,0.0),Vector3(0.103,0.075,0.103),"gilt","orb")
@@ -650,15 +662,16 @@ func _peg_cabinet(p: Vector3) -> void:
 	_draw("box","deepjade",c+tilt*Vector3.UP*0.11,Vector3(1.82,0.09,1.46),tilt)
 	for s: float in [-1.0,1.0]:
 		_draw("box","wood",c+tilt*Vector3(s*0.96,0.20,0),Vector3(0.095,0.22,1.6),tilt)
-	for j in 6:
-		for k in (6 if j%2==0 else 7):
-			var x:=-0.72+k*0.24+(0.12 if j%2==0 else 0.0)
-			_draw("oct","gilt",c+tilt*Vector3(x,0.20,-0.45+j*0.15),Vector3(0.043,0.105,0.043),tilt)
+	# Match the four left/right deflections in Peg, widening to seven slots.
+	for row in 4:
+		for column in 3 + row:
+			var x := (float(column) - .5 * float(2 + row)) * .243
+			_draw("oct","gilt",c+tilt*Vector3(x,0.20,-.42+float(row)*.22),Vector3(0.043,0.105,0.043),tilt)
 	for j in 8:
 		_draw("box","gold",c+tilt*Vector3(-0.85+j*0.243,0.20,0.51),Vector3(0.028,0.09,0.28),tilt)
 	for j in 3:
-		_draw("box","mint",c+tilt*Vector3(-0.50+0.5*j,0.17,-0.66),Vector3(0.14,0.025,0.08),tilt)
-	_round(c+tilt*Vector3(-0.5,0.265,-0.58),Vector3.ONE*0.13,"paper","orb")
+		_draw("box","mint",c+tilt*Vector3(-0.243+0.243*j,0.17,-0.66),Vector3(0.14,0.025,0.08),tilt)
+	_round(c+tilt*Vector3(-0.243,0.265,-0.58),Vector3.ONE*0.13,"paper","orb")
 
 func _tea_counter(p: Vector3) -> void:
 	_round(p+Vector3.UP*1.05,Vector3(2.65,0.15,1.75),"gold","oct")
@@ -736,9 +749,6 @@ func _approach_floor(n: int) -> void:
 				_salon_booth(Vector3(s*10.8,0,4.26),s)
 			_box(Vector3(0,3.86,4.22),Vector3(10.75,0.28,0.62),"deepwine")
 			_box(Vector3(0,3.72,4.56),Vector3(10.75,0.071,0.07),"gold")
-			for j in 27:
-				var x:=(-13+j)*0.38
-				_round(Vector3(x,3.62-0.08*cos(x),4.52),Vector3(0.47,0.15,0.17),"rose","orb")
 		3:
 			_box(center,Vector3(4.90,0.026,12.30),"night")
 			for s: float in [-1.0,1.0]:
@@ -910,6 +920,22 @@ func _upper_panorama() -> void:
 	_box(Vector3(0,0.89,-17.31),Vector3(29.24,0.26,0.24),"wood")
 
 
+func _focus_table(n: int) -> void:
+	# A single local key gives models contact shadows and material highlights.
+	# Fill and navigation remain readable when this cone is behind the visitor.
+	var key := SpotLight3D.new()
+	key.name = "TableKey"
+	var origin := Vector3(-1.35, 4.62, 2.60)
+	var target := Vector3(0., .83, .10)
+	key.transform = Transform3D(Basis.looking_at(target - origin, Vector3.UP), origin)
+	key.light_color = Color(["fff4dc", "ffd7b8", "ffe3af"][n - 1])
+	key.light_energy = [2.25, 2.55, 2.75][n - 1]
+	key.spot_range = 9.0
+	key.spot_angle = [40.0, 36.0, 34.0][n - 1]
+	key.spot_attenuation = 1.25
+	key.shadow_enabled = true
+	_stage.add_child(key)
+
 func build_floor(floor_number: int) -> Node3D:
 	var n := clampi(floor_number,1,3)
 	var accent: String = ["jade","wine","navy"][n-1]
@@ -954,7 +980,7 @@ func build_floor(floor_number: int) -> Node3D:
 			var x:float = cos(j*2.40)*sqrt(float(j))*1.80
 			var z:float = sin(j*2.40)*sqrt(float(j))*2.12
 			_round(Vector3(x,6.59,z),Vector3(0.045 if j%3 else 0.081,0.025,0.065),"lamp","orb")
-	_wash(Vector3(0,4.2,1.3),Color("ffe7c3"),2.35,17.0)
+	_wash(Vector3(0,4.2,1.3),Color("ffe7c3"),1.48,17.0)
 	_wash(Vector3(0,3.9,10.6),Color("fff0da"),1.20,12.2)
 	_wash(Vector3(-6.5,3.4,-5.4),Color(["e0f3cb","ffc19b","a9ceff"][n-1]),2.05,9.2)
 	_wash(Vector3(6.4,3.0,-2.3),Color(["ffe6b8","ffd8b9","ffe2a4"][n-1]),1.45,6.8)
@@ -962,6 +988,11 @@ func build_floor(floor_number: int) -> Node3D:
 	var fill := DirectionalLight3D.new()
 	fill.rotation_degrees = Vector3(-50,28,0)
 	fill.light_color = Color("f9f0df")
-	fill.light_energy = [0.70,0.55,0.50][n-1]
+	fill.light_energy = [0.63,0.48,0.43][n-1]
+	_focus_table(n)
 	_stage.add_child(fill)
+	match n:
+		1: preload("res://scripts/casino_floor1_finish.gd").build(self)
+		2: preload("res://scripts/casino_floor2_finish.gd").build(self)
+		3: preload("res://scripts/casino_floor3_finish.gd").build(self)
 	return _end()
