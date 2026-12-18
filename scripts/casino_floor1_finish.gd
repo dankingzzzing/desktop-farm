@@ -5,8 +5,11 @@ extends RefCounted
 static func build(a: Node3D) -> void:
 	_grain_machine(a, Vector3(6.5, 0, -3.0))
 	_ticket_shelf(a, Vector3(-7.5, 0, 6.6))
-	_linen_shades(a)
+	_loading_shelter(a)
 	_dice_felt(a)
+	_arcade_roof(a)
+	_loading_bay(a)
+	_clerk_booth(a)
 
 static func _grain_machine(a: Node3D, foot: Vector3) -> void:
 	# A mechanical bagatelle backbox: lacquer, a shallow lip and an enamel
@@ -81,25 +84,61 @@ static func _ticket_shelf(a: Node3D, foot: Vector3) -> void:
 		a._box(foot+Vector3(x,0.49,0.587),Vector3(0.20,0.045,0.014),"paper")
 		a._beam(foot+Vector3(x-0.11,0.38,0.586),foot+Vector3(x+0.11,0.38,0.586),0.038,"copper")
 
-static func _linen_shades(a: Node3D) -> void:
-	# Two runs of retractable cream linen follow only the *outer* roof slope.
-	# The garden consequently has a silhouette; the player-facing arcade
-	# stays open. Deliberately stop the second blind short of its next rib.
-	for bay in 2:
-		var near_z := -9.94 + bay*4.0
-		var length := 3.84 if bay == 0 else 2.73
-		var previous := Vector3.ZERO
+static func _loading_shelter(a: Node3D) -> void:
+	# A repurposed materials awning, not the glazed conservatory upstairs.
+	# Shallow, single-pitch sheets with short overlaps drain to the *outer*
+	# gutter; this leaves the higher inner eave open to the public aisle.
+	var lo := -10.60
+	var hi := -4.90
+	var y_lo := 2.55
+	var y_hi := 3.16
+	var pitch := atan2(y_hi-y_lo,hi-lo)
+	for z: float in [-10.0,-6.0,-2.0]:
+		for x: float in [lo,hi]:
+			var h := y_lo if x==lo else y_hi
+			a._box(Vector3(x,h/2,z),Vector3(0.14,h,0.15),"wood")
+			a._collision(Vector3(x,h/2,z),Vector3(0.18,h,0.19),"GardenPost")
+			a._box(Vector3(x,0.16,z),Vector3(0.26,0.32,0.26),"slate")
+			var sign_x := 1.0 if x==lo else -1.0
+			a._beam(Vector3(x,h-0.52,z),Vector3(x+sign_x*0.54,h-0.05,z),0.10,"wood","box")
+		a._beam(Vector3(lo-0.17,y_lo,z),Vector3(hi+0.16,y_hi,z),0.14,"wood","box")
+	for x: float in [lo,hi]:
+		var h := y_lo if x==lo else y_hi
+		a._box(Vector3(x,h-0.02,-6.0),Vector3(0.16,0.22,8.44),"wood")
+	# Ribs run up the fall of the roof. A half-length patched strip shows
+	# the canopy has been repaired rather than using a pristine repeating kit.
+	var width := Vector2(hi-lo+0.64,y_hi-y_lo).length()
+	for i in 6:
+		var z := -9.76+i*1.49
+		var metal := "stone" if i!=4 else "slate"
+		var y := (y_lo+y_hi)*0.5+0.11+i*0.002
+		var orient := Basis(Vector3.BACK,pitch)
+		a._draw("box",metal,Vector3((lo+hi)*0.5,y,z),Vector3(width,0.054,1.53),orient)
 		for j in 5:
-			var angle := (6+j)*PI/12.0
-			var pt := Vector3(-7.75+2.85*cos(angle),2.82+1.62*sin(angle),near_z+length*0.5)
-			if j > 0:
-				var d := pt-previous
-				var mid := (pt+previous)*0.5
-				var lean := atan2(d.y,d.x)
-				a._draw("box","ivory",mid,Vector3(d.length(),0.03,length),Basis(Vector3.BACK,lean))
-				if j == 4:
-					a._beam(pt+Vector3.FORWARD*length*0.5,pt+Vector3.BACK*length*0.5,0.051,"copper")
-			previous = pt
+			a._draw("box",metal,Vector3((lo+hi)*0.5,y+0.042,z-0.59+j*0.295),Vector3(width,0.052,0.048),orient)
+	a._box(Vector3(lo-0.25,y_lo+0.025,-6.03),Vector3(0.18,0.13,8.79),"slate")
+	a._beam(Vector3(lo-0.24,0.20,-9.92),Vector3(lo-0.24,y_lo+0.04,-9.92),0.12,"slate")
+	# The salvaged stock is stacked on spaced bearers, with banding across
+	# alternate courses. One compact collision shape covers the actual stack.
+	var stack := Vector3(-9.22,0,-6.53)
+	for z: float in [-1.77,1.64]:
+		a._box(stack+Vector3(0,0.12,z),Vector3(1.43,0.24,0.17),"wood")
+	for row in 4:
+		for col in 3:
+			var length := 4.70-0.13*((row*2+col*3)%5)
+			var dx := (col-1)*0.40
+			a._box(stack+Vector3(dx,0.31+row*0.19,0.055*((row+col)%3)),Vector3(0.376,0.17,length),"wood" if (row+col)%3!=1 else "copper")
+		if row<3:
+			for z: float in [-1.78,1.61]:
+				a._box(stack+Vector3(0,0.41+row*0.19,z),Vector3(1.20,0.027,0.079),"ink")
+	a._collision(stack+Vector3.UP*0.49,Vector3(1.37,0.98,4.69),"ReclaimedTimberRack")
+	# A low retaining lip at one end holds folded canvas and its spare roll.
+	var pad := Vector3(-6.17,0,-8.91)
+	a._wall(pad+Vector3.UP*0.14,Vector3(1.21,0.28,1.18),"wood","CanvasStore")
+	for j in 3:
+		a._draw("box","ivory" if j!=1 else "stone",pad+Vector3(0.02*j,0.33+0.095*j,0),Vector3(0.88-0.05*j,0.094,0.84),Basis(Vector3.UP,0.02*j))
+	a._draw("disc","stone",pad+Vector3(-0.07,0.70,-0.03),Vector3(0.31,0.84,0.31),Basis(Vector3.FORWARD,PI/2.0))
+	a._collision(pad+Vector3(0,0.52,0),Vector3(0.90,0.48,0.85),"FoldedCanvas")
 
 # The two choices and neutral seven are printed in the felt, not game triggers.
 static func _dice_felt(a: Node3D) -> void:
@@ -144,3 +183,151 @@ static func _die_faces(a: Node3D, p: Vector3, right: int) -> void:
 	for x: float in [-0.077,0.077]:
 		for y: float in [-0.077,0.0,0.077]:
 			a._draw("oct","ink",p+Vector3(x,y,-0.1556),Vector3(0.052,0.0035,0.052),Basis(Vector3.RIGHT,PI/2.0))
+
+
+# Inexpensive market-hall joinery: trusses bear on corbels, with the
+# machinery along a service wall, rather than suspended ornaments in an atrium.
+static func _arcade_roof(a: Node3D) -> void:
+	for z: float in [4.75,-4.15,-11.75]:
+		for side: float in [-1.0,1.0]:
+			var shoe := Vector3(side*11.90,4.01,z)
+			var crown := Vector3(0,6.08,z)
+			a._box(shoe+Vector3(side*1.49,0,0), Vector3(3.10,0.24,0.28),"wood")
+			a._beam(shoe+Vector3(side*2.60,-0.68,0),shoe,0.18,"wood","box")
+			a._collision(shoe+Vector3(0,-0.31,0),Vector3(0.38,0.66,0.32),"ArcadeRoofCorbel")
+			a._box(shoe+Vector3(0,-0.24,0),Vector3(0.38,0.78,0.32),"wood")
+			a._beam(shoe,crown,0.24,"wood","box")
+			a._beam(shoe,shoe+Vector3(-side*11.9,0,0),0.21,"wood","box")
+			for bay in 3:
+				var x1 := side*11.9*(1.0-(bay+1.0)/4.0)
+				var upper := Vector3(x1,lerpf(4.01,6.08,(bay+1.0)/4.0),z)
+				var lower := Vector3(x1,4.01,z)
+				a._beam(lower,upper,0.088,"ink","box")
+				a._beam(Vector3(x1+side*2.975,4.01,z),upper,0.112,"wood","box")
+				a._box(lower+Vector3(0,0,0.12),Vector3(0.29,0.24,0.039),"slate")
+		a._beam(Vector3(0,4.01,z),Vector3(0,6.08,z),0.135,"ink","box")
+		a._box(Vector3(0,4.05,z),Vector3(0.45,0.22,0.32),"slate")
+	for x: float in [-6.0,0.0,6.0]:
+		var y := lerpf(6.08,4.01,absf(x)/11.9)+0.13
+		a._box(Vector3(x,y,-3.5),Vector3(0.14,0.16,17.0),"wood")
+	# Two cheap enamel reflectors above the service side, not another chandelier.
+	for x: float in [-4.15,3.65]:
+		a._beam(Vector3(x,4.02,-4.15),Vector3(x,3.52,-4.15),0.031,"ink")
+		a._round(Vector3(x,3.48,-4.15),Vector3(0.70,0.24,0.70),"slate","cone")
+		a._round(Vector3(x,3.353,-4.15),Vector3(0.64,0.022,0.64),"paper")
+		a._round(Vector3(x,3.33,-4.15),Vector3(0.15,0.105,0.15),"lamp","orb")
+
+static func _loading_bay(a: Node3D) -> void:
+	var z := -10.55
+	# The closed, ribbed roller door belongs to the old goods depot. Its two
+	# flanking bays are unequal: a cut-down repair stall and a boarded store.
+	a._wall(Vector3(3.0,1.63,z),Vector3(4.34,3.26,0.22),"slate","LoadingBayShutter")
+	for i in 15:
+		var y := 0.12+0.204*i
+		a._box(Vector3(3.0,y,z+0.134),Vector3(4.17,0.142,0.088),"stone")
+		a._box(Vector3(3.0,y+0.060,z+0.183),Vector3(4.17,0.019,0.025),"ivory")
+	for side: float in [-1.0,1.0]:
+		a._box(Vector3(3.0+side*2.21,1.70,z+0.06),Vector3(0.16,3.40,0.36),"ink")
+	a._box(Vector3(3.0,3.36,z+0.04),Vector3(4.72,0.35,0.47),"slate")
+	a._box(Vector3(3.0,0.11,z+0.189),Vector3(4.20,0.10,0.09),"ink")
+	for x: float in [2.65,3.35]:
+		a._box(Vector3(x,0.50,z+0.25),Vector3(0.04,0.04,0.14),"slate")
+	a._box(Vector3(3,0.50,z+0.32),Vector3(0.74,0.057,0.057),"slate")
+	# Cladding is genuine overlapping boardwork. The five uprights carry the
+	# front eave; a handcart can be read separately against the boarded panel.
+	for section: Vector3 in [Vector3(-1.35,4.32,3.16),Vector3(7.20,3.80,2.79)]:
+		var cx := section.x
+		var w := section.y
+		var h := section.z
+		a._wall(Vector3(cx,h*0.5,z),Vector3(w,h,0.21),"wood","FreightBayBoarding")
+		for j in 11:
+			var board_y := (j+0.5)*(h/11)
+			a._draw("box","wood" if j%4!=2 else "copper",Vector3(cx,board_y,z+0.125),Vector3(w-0.04,h/11-0.014,0.049),Basis(Vector3.RIGHT,-0.072))
+		for side: float in [-1.0,1.0]:
+			a._box(Vector3(cx+side*(w/2-0.09),h/2,z+0.17),Vector3(0.16,h,0.12),"wood")
+		a._box(Vector3(cx,h+0.09,z+0.13),Vector3(w+0.14,0.19,0.35),"wood")
+
+	# The bay has occupied depth all the way to the actual rear wall. From the
+	# sides you see walls, vents and a sheet roof, never a floating stage flat.
+	var rear := -17.80
+	var half_z := (z+rear)*0.5
+	for face: Vector2 in [Vector2(-3.57,3.17),Vector2(9.18,2.80)]:
+		var x := face.x
+		var h := face.y
+		a._wall(Vector3(x,h*0.5,half_z),Vector3(0.20,h,z-rear),"wood","FreightBayReturn")
+		for j in 8:
+			a._box(Vector3(x,h, rear+0.24+j*0.93),Vector3(0.29,0.15,0.14),"wood")
+		for y: float in [0.27,1.09,1.95]:
+			a._box(Vector3(x,y,half_z),Vector3(0.234,0.08,z-rear),"wood")
+	var roof_center := Vector3(2.80,3.54,half_z-0.02)
+	a._draw("box","slate",roof_center,Vector3(12.96,0.14,z-rear+0.17),Basis(Vector3.BACK,-0.031))
+	a._box(Vector3(2.80,3.28,z-0.10),Vector3(12.85,0.38,0.22),"wood")
+	a._box(Vector3(-1.30,3.53,z-0.10),Vector3(4.84,0.35,0.22),"wood")
+	a._box(Vector3(7.15,3.09,z-0.10),Vector3(4.00,0.34,0.22),"wood")
+	# Restricted lean-to roof over the bench and gate, not over the arcade.
+	var canopy := Basis(Vector3.RIGHT,0.135)
+	a._draw("box","slate",Vector3(0.54,3.60,z+0.52),Vector3(8.28,0.095,1.42),canopy)
+	for j in 33:
+		a._draw("box","slate",Vector3(-3.5+j*0.249,3.656,z+0.51),Vector3(0.048,0.05,1.42),canopy)
+	for x: float in [-3.3,-0.42,4.45]:
+		a._beam(Vector3(x,2.90,z+0.21),Vector3(x,3.48,z+1.13),0.092,"ink","box")
+	a._box(Vector3(0.54,3.45,z+1.22),Vector3(8.35,0.108,0.11),"slate")
+	_repair_bench(a,Vector3(-1.61,0,z+0.72))
+	_handtruck(a,Vector3(6.41,0,z+0.74))
+	# Enamel maker's plate; not a wayfinding arrow or an unavailable shop.
+	a._box(Vector3(7.44,2.00,z+0.20),Vector3(1.50,0.59,0.036),"paper")
+	a._box(Vector3(7.44,2.16,z+0.229),Vector3(1.30,0.043,0.018),"berry")
+	a._text("Nº 04",Vector3(7.44,1.97,z+0.232),0.23,"ink")
+
+static func _repair_bench(a: Node3D, p: Vector3) -> void:
+	# Metric, CC0 Kenney bench: hammer and folded plan already belong to the
+	# authored mesh. Leave them unobstructed; don't reproduce them with primitives.
+	var bench: Node3D = preload("res://assets/casino_open/service_bench.tscn").instantiate()
+	bench.name = "ServiceBenchCC0"
+	bench.position = p+Vector3.BACK*0.10
+	a._stage.add_child(bench)
+	a._collision(bench.position+Vector3.UP*0.455,Vector3(1.80,0.91,0.96),"ArcadeRepairBench")
+	# Hooks attach to a real cleat behind the bench, rather than floating belts.
+	a._box(p+Vector3(0,1.98,-0.50),Vector3(1.87,0.12,0.19),"wood")
+	for x: float in [-0.72,0.18,0.59]:
+		a._beam(p+Vector3(x,1.98,-0.48),p+Vector3(x,1.98,-0.39),0.041,"slate")
+	a._box(p+Vector3(-0.72,1.80,-0.40),Vector3(0.055,0.43,0.031),"ink")
+	a._box(p+Vector3(-0.62,1.60,-0.40),Vector3(0.24,0.05,0.031),"ink")
+	for i in 2:
+		var c := p+Vector3(0.18+i*0.41,1.78,-0.40)
+		for j in 12:
+			var t := TAU*j/12.0
+			var s := TAU*(j+1)/12.0
+			a._beam(c+Vector3(0.13*sin(t),0.21*cos(t),0),c+Vector3(0.13*sin(s),0.21*cos(s),0),0.034,"black")
+
+static func _handtruck(a: Node3D,p: Vector3) -> void:
+	a._collision(p+Vector3(0,0.72,0.04),Vector3(0.98,1.44,0.62),"WorkshopSackBarrow")
+	for side: float in [-1.0,1.0]:
+		var x := side*0.30
+		a._beam(p+Vector3(x,0.16,0.17),p+Vector3(x,1.43,-0.12),0.075,"wood","box")
+		a._beam(p+Vector3(x,1.43,-0.12),p+Vector3(x,1.49,-0.28),0.065,"ink")
+		var hub := p+Vector3(side*0.43,0.24,0.11)
+		var wheel := Basis(Vector3.BACK,PI/2.0)
+		a._draw("disc","black",hub,Vector3(0.47,0.12,0.47),wheel)
+		a._draw("oct","stone",hub+Vector3.RIGHT*side*0.065,Vector3(0.20,0.018,0.20),wheel)
+	for y: float in [0.41,0.74,1.07]:
+		a._box(p+Vector3(0,y,lerpf(0.17,-0.12,(y-0.16)/1.27)),Vector3(0.64,0.104,0.058),"wood")
+	a._box(p+Vector3(0,0.088,0.31),Vector3(0.77,0.105,0.43),"slate")
+
+static func _clerk_booth(a: Node3D) -> void:
+	# Mounted to the existing cashier desk. A hand-over opening remains
+	# under the grille; no new empty "service" prompt and no blocked approach.
+	var r := Vector3(-9,0,1.62)
+	for side: float in [-1.0,1.0]:
+		a._box(r+Vector3(side*1.22,1.69,0),Vector3(0.12,1.28,0.13),"wood")
+		a._collision(r+Vector3(side*1.22,1.69,0),Vector3(0.12,1.28,0.13),"CashierWindowJamb")
+	a._box(r+Vector3(0,2.34,0),Vector3(2.62,0.16,0.18),"wood")
+	a._box(r+Vector3(0,1.48,0),Vector3(2.42,0.064,0.08),"ink")
+	a._collision(r+Vector3.UP*1.78,Vector3(2.42,0.61,0.089),"TicketClerkScreen")
+	for j in 15:
+		a._box(r+Vector3(-1.10+j*0.157,1.91,0),Vector3(0.025,0.80,0.029),"slate")
+	for y: float in [1.64,1.87,2.10]:
+		a._box(r+Vector3(0,y,-0.018),Vector3(2.40,0.025,0.025),"slate")
+	# Shelf canopy is deliberately offset towards the counting end.
+	a._draw("box","wood",r+Vector3(-0.17,2.47,0.12),Vector3(3.08,0.092,0.86),Basis(Vector3.RIGHT,0.11))
+	a._box(r+Vector3(-0.17,2.40,0.545),Vector3(3.11,0.10,0.075),"deepjade")

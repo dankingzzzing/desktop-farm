@@ -12,12 +12,18 @@ const C := {
 	"glass":"517385", "lamp":"ffe3a5", "paper":"f8eacb", "red":"aa4f51",
 	"hedge":"526f57", "leaf":"789576", "grass":"637755", "road":"565969",
 	"black":"342f33", "berry":"ad5149", "sky":"607e94",
+	"arcade_cement":"98988b", "cement_seam":"777b71", "arcade_plaster":"bfbda7",
+	"block_mortar":"a39f91", "block_a":"b4afa0", "block_b":"a8a697", "utility_trim":"53605a",
+	"parlor_wall":"b89b83", "oak_dark":"674935", "oak_mid":"805c42", "oak_light":"906a4e",
+	"parlor_rug":"693949", "rug_stitch":"b88871", "limestone":"c5c0b3",
+	"limestone_b":"b0b0aa", "stone_joint":"8c989e", "stone_border":"424d61",
 	"baize_jade":"477c6a", "baize_wine":"7d4659", "baize_navy":"354861"
 }
 const LABELS := ["青玉骰厅", "绯绒牌厅", "星穹轮盘"]
 const ROMAN := ["I", "II", "III"]
 const CLOTHS := ["baize_jade", "baize_wine", "baize_navy"]
 var _cloth_texture: ImageTexture
+var _finish_textures: Dictionary = {}
 var _batches: Dictionary = {}
 var _primitives: Dictionary = {}
 var _materials: Dictionary = {}
@@ -49,6 +55,30 @@ func _cloth_swatches() -> ImageTexture:
 	_cloth_texture = ImageTexture.create_from_image(image)
 	return _cloth_texture
 
+func _floor_finish(key: String) -> ImageTexture:
+	if _finish_textures.has(key):
+		return _finish_textures[key]
+	# Subtle seamless relief in albedo only. Arch and furniture silhouettes do
+	# the differentiation; this keeps the materials legible when looking down.
+	var img := Image.create_empty(128,128,true,Image.FORMAT_RGB8)
+	for py in 128:
+		for px in 128:
+			var u := TAU*float(px)/128.
+			var v := TAU*float(py)/128.
+			var noise := float((px*37+py*67+px*py*13)%127)/126.
+			var value := .951 + .031*noise
+			if key == "stone":
+				var cloud := .5+.5*(sin(u+1.5*sin(v))*cos(v+.46*sin(2.*u)))
+				var grain := .5+.5*cos(2.*u+3.*v+sin(2.*v))*sin(3.*u-v)
+				value -= .021*cloud+.011*grain
+			else:
+				value -= .041*(.5+.5*sin(2.*u+v)*cos(u-2.*v))
+			img.set_pixel(px,py,Color(value,value,value))
+	img.generate_mipmaps()
+	var texture := ImageTexture.create_from_image(img)
+	_finish_textures[key] = texture
+	return texture
+
 func _material(key: String) -> StandardMaterial3D:
 	if not _materials.has(key):
 		var mat := StandardMaterial3D.new()
@@ -59,6 +89,13 @@ func _material(key: String) -> StandardMaterial3D:
 			mat.roughness = 0.43
 		if key in ["glass", "marble"]:
 			mat.roughness = 0.48
+		if key in ["arcade_cement","limestone","limestone_b"]:
+			var is_cement := key == "arcade_cement"
+			mat.albedo_texture = _floor_finish("cement" if is_cement else "stone")
+			mat.uv1_triplanar = true
+			mat.uv1_world_triplanar = true
+			mat.uv1_scale = Vector3.ONE*(1.18 if is_cement else .83)
+			mat.roughness = .97 if is_cement else .67
 		if key in CLOTHS:
 			mat.roughness = .96
 			mat.metallic_specular = .23
@@ -316,65 +353,12 @@ func _chandelier(y: float, diam: float, accent: String) -> void:
 		if j%2 == 0:
 			_round(center+v*diam*0.38+Vector3.DOWN*0.20,Vector3(0.20,0.39,0.20),accent,"oct")
 
-func _tiles(accent: String) -> void:
-	_box(Vector3(0,0.010,0),Vector3(21.2,0.018,30.4),accent)
-	_box(Vector3(0,0.023,0),Vector3(20.88,0.016,30.08),"gilt")
-	_box(Vector3(0,0.032,0),Vector3(20.74,0.012,29.94),accent)
-	for s in [-1,1]:
-		for i in 15:
-			var z: float = -14+2.0*i
-			_box(Vector3(s*9.79,0.043,z),Vector3(0.24,0.016,0.24),"gold",PI/4)
-	for i in 4:
-		_box(Vector3(0,0.045,3.8+i*2.38),Vector3(0.36,0.014,0.36),"gilt",PI/4)
-		_box(Vector3(0,0.055,3.8+i*2.38),Vector3(0.21,0.012,0.21),accent,PI/4)
-	_round(Vector3(0,0.047,0),Vector3(7.34,0.025,7.34),"gold")
-	_round(Vector3(0,0.064,0),Vector3(7.18,0.016,7.18),accent)
-
-func _mural(n: int, accent: String, pale: String) -> void:
-	var z := -17.58
-	_box(Vector3(0,3.65,z),Vector3(12.0,5.0,0.25),"gold")
-	_box(Vector3(0,3.65,z+0.18),Vector3(11.78,4.79,0.16),accent)
-	for j in 17:
-		var a := j*PI/16.0
-		var p := Vector3(0,1.85,z+0.30)
-		var v := Vector3(cos(a),sin(a),0)
-		_beam(p+v*1.44,p+v*(3.0 if j%2 else 3.65),0.035,"gold")
-	if n==1:
-		var c := Vector3(0,3.6,z+0.42)
-		_draw("box","ivory",c,Vector3(1.40,1.4,0.18),Basis(Vector3.BACK,PI/4))
-		for a in [-1,1]:
-			_draw("orb",accent,c+Vector3(a*0.33,a*0.33,0.14),Vector3(0.19,0.19,0.08))
-		_draw("orb",accent,c+Vector3(0,0,0.14),Vector3(0.19,0.19,0.08))
-	elif n==2:
-		for j in 3:
-			var c := Vector3((j-1)*0.72,3.55,-17.12+(1-absi(j-1))*0.07)
-			_draw("box","paper",c,Vector3(0.89,1.43,0.10),Basis(Vector3.BACK,(1-j)*0.28))
-			_draw("box","wine",c+Vector3(0,0,0.08),Vector3(0.31,0.31,0.06),Basis(Vector3.BACK,PI/4))
-	else:
-		var c := Vector3(0,3.72,z+0.43)
-		for j in 16:
-			var a := j*TAU/16.0
-			var b := (j+1)*TAU/16.0
-			var va := Vector3(sin(a),cos(a),0)
-			var vb := Vector3(sin(b),cos(b),0)
-			_beam(c+va*1.07,c+vb*1.07,0.10,"gilt")
-			_beam(c+va*0.35,c+va*(0.98 if j%2==0 else 0.80),0.052,"gilt" if j%2==0 else pale)
-	_text(ROMAN[n-1],Vector3(0,1.85,z+0.44),0.39,"ivory")
-
 func _lounge(x: float, z: float, skin: String) -> void:
 	_wall(Vector3(x,0.35,z),Vector3(3.60,0.70,1.26),"wood","Banquette")
 	_box(Vector3(x,0.70,z+0.07),Vector3(3.58,0.27,1.19),skin)
 	_box(Vector3(x,1.02,z-0.46),Vector3(3.65,0.78,0.28),skin)
 	for s in [-1,1]:
 		_box(Vector3(x+s*1.83,0.73,z+0.01),Vector3(0.22,0.54,1.32),"gold")
-
-func _cabinet(x: float, z: float, accent: String) -> void:
-	_wall(Vector3(x,1.02,z),Vector3(1.37,2.04,0.78),"wood","DisplayCase")
-	_box(Vector3(x,1.5,z+0.42),Vector3(1.15,0.93,0.09),accent)
-	for j in 3:
-		_round(Vector3(x,1.20+j*0.24,z+0.51),Vector3(0.61-j*0.14,0.12,0.13),"gold","oct")
-	_box(Vector3(x,2.16,z),Vector3(1.58,0.21,0.87),"gold")
-	_round(Vector3(x,2.42,z),Vector3(0.23,0.37,0.23),"lamp","orb")
 
 func _die(at: Vector3, pips: int, tint: String) -> void:
 	_box(at,Vector3(0.31,0.31,0.31),tint)
@@ -388,15 +372,19 @@ func _die(at: Vector3, pips: int, tint: String) -> void:
 func _table_profile(n: int) -> void:
 	match n:
 		1:
+			# An old joiner's trestle converted to a game bench: straight edge, no gilt lip.
 			for side: float in [-1.0,1.0]:
-				var p:=Vector3(side*1.13,0.0,0)
-				_box(p+Vector3.UP*0.18,Vector3(0.78,0.20,0.86),"wood")
-				_box(p+Vector3.UP*0.44,Vector3(0.50,0.89,0.53),"wood")
-				_box(p+Vector3(0,0.41,0.276),Vector3(0.08,0.63,0.014),"gold")
-			_box(Vector3(0,0.38,0),Vector3(2.62,0.11,0.16),"wood")
-			_round(Vector3(0,0.88,0),Vector3(4.48,0.23,2.77),"wood")
-			_round(Vector3(0,1.00,0),Vector3(4.43,0.075,2.72),"gold")
-			_round(Vector3(0,1.073,0),Vector3(4.33,0.09,2.62),"wood")
+				for z: float in [-0.71,0.71]:
+					_box(Vector3(side*1.73,0.47,z),Vector3(0.24,0.90,0.25),"oak_dark")
+					_box(Vector3(side*1.73,0.07,z),Vector3(0.26,0.12,0.27),"utility_trim")
+				_beam(Vector3(side*1.73,0.26,-0.73),Vector3(side*1.73,0.79,0.73),0.115,"oak_dark","box")
+			_box(Vector3(0,0.33,0),Vector3(3.67,0.10,0.18),"oak_dark")
+			_box(Vector3(0,0.97,0),Vector3(4.23,0.24,2.34),"oak_dark")
+			_box(Vector3(0,1.105,0),Vector3(4.32,0.075,2.42),"oak_mid")
+			for side: float in [-1.0,1.0]:
+				_box(Vector3(side*2.146,1.095,0),Vector3(0.05,0.091,2.42),"oak_dark")
+				for x: float in [-1.55,1.55]:
+					_round(Vector3(x,1.146,side*1.135),Vector3(0.043,0.008,0.043),"utility_trim","oct")
 		2:
 			for side: float in [-1.0,1.0]:
 				var p:=Vector3(side*1.13,0.0,0)
@@ -422,19 +410,26 @@ func _table_profile(n: int) -> void:
 					_beam(a,m,0.067,"gold")
 					_beam(m,b,0.067,"gilt")
 				_round(Vector3(side*0.75,0.47,0),Vector3(0.31,0.62,0.34),"ink","oct")
-			_round(Vector3(0,0.88,0),Vector3(4.46,0.24,2.72),"navy")
-			_round(Vector3(0,1.005,0),Vector3(4.48,0.043,2.74),"gilt")
-			_round(Vector3(0,1.073,0),Vector3(4.55,0.09,2.80),"ink")
-			for j in 8:
-				var a:=PI*(j+0.5)/8.0
-				_box(Vector3(cos(a)*2.24,0.927,sin(a)*1.347),Vector3(0.11,0.04,0.024),"gold",PI*0.5-a)
-	_round(Vector3(0,1.146 if n==2 else 1.132,0),Vector3(4.02,0.02,2.35),CLOTHS[n-1])
+			_round(Vector3(0,0.88,0),Vector3(4.61,0.24,2.83),"navy","oct")
+			_round(Vector3(0,1.005,0),Vector3(4.64,0.043,2.85),"gilt","oct")
+			_round(Vector3(0,1.073,0),Vector3(4.71,0.09,2.90),"ink","oct")
+			for corner in 8:
+				var a := TAU*corner/8.0
+				var p := Vector3(sin(a)*2.305,.978,cos(a)*1.415)
+				_round(p,Vector3(.069,.069,.069),"gold","orb")
+
+	if n==1:
+		_box(Vector3(0,1.144,0),Vector3(3.93,0.012,2.05),CLOTHS[0])
+	elif n==2:
+		_round(Vector3(0,1.146,0),Vector3(4.02,0.02,2.35),CLOTHS[1])
+	else:
+		_round(Vector3(0,1.132,0),Vector3(4.28,0.02,2.48),CLOTHS[2],"oct")
 
 
 func _table(n: int, felt: String) -> void:
 	# Stools stop short of +Z: players coming from the lobby have a free approach.
 	_table_profile(n)
-	_collision(Vector3(0,0.56,0),Vector3(3.76,1.12,2.15),"Table")
+	_collision(Vector3(0,0.56,0),Vector3(4.28,1.12,2.39) if n==1 else (Vector3(4.21,1.12,2.49) if n==3 else Vector3(3.76,1.12,2.15)),"Table")
 	for s in [-1,1]:
 		for j in 3:
 			var x: float = s*(0.95+0.21*j)
@@ -461,7 +456,7 @@ func _atmosphere(outdoors: bool, n := 1) -> void:
 	backdrop.name = "AtriumLight"
 	var e := Environment.new()
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	e.ambient_light_color = Color("c1cbd4") if outdoors else Color(["b6d3ba","e8b8ab","a4b7d7"][n-1])
+	e.ambient_light_color = Color("c1cbd4") if outdoors else Color(["d8d9cc","ead3c2","bbc8dd"][n-1])
 	e.ambient_light_energy = 0.62 if outdoors else [0.49,0.39,0.37][n-1]
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	if outdoors:
@@ -494,54 +489,11 @@ func _exchange_desk() -> void:
 			_round(Vector3(x-0.48+0.19*j,1.12+0.026*k,z),Vector3(0.16,0.032,0.16),"ivory" if k%3==0 else "jade","oct")
 	_round(Vector3(x+0.73,1.15,z+0.20),Vector3(0.30,0.14,0.30),"gold","orb")
 
-func _room_identity(n: int, accent: String, pale: String) -> void:
-	# Fixtures frame the actual table; the entire front half remains open for circulation.
-	for s in [-1,1]:
-		for j in 3:
-			var z := -12.6+6.3*j
-			var p := Vector3(s*14.40,2.52,z)
-			_beam(p,p+Vector3(-s*0.62,0.17,0),0.09,"gold")
-			_round(p+Vector3(-s*0.60,0.41,0),Vector3(0.31,0.47,0.31),"lamp","orb")
-		var x:float=s*8.30
-		if n==1:
-			# A curved brass garden trellis and two restrained sprays of flowers.
-			var base := Vector3(x,0,-16.72)
-			for j in 12:
-				var a := j*PI/12.0
-				var b := (j+1)*PI/12.0
-				_beam(base+Vector3(cos(a)*2.0,2.2+sin(a)*1.90,0),base+Vector3(cos(b)*2.0,2.2+sin(b)*1.90,0),0.085,"gold")
-			for q in [-1,1]:
-				_beam(base+Vector3(q*2.0,0,0),base+Vector3(q*2.0,2.20,0),0.11,"gold")
-				for j in 9:
-					var leaf := base+Vector3(q*(1.65+sin(j*1.8)*0.25),1.0+j*0.28,0.14)
-					_draw("orb","hedge" if j%2 else "leaf",leaf,Vector3(0.46,0.21,0.25),Basis(Vector3.BACK,q*(0.25+j%2*0.62)))
-					if j%3==0:
-						_round(leaf+Vector3(0.17,0.11,0.10),Vector3(0.18,0.18,0.16),"paper","orb")
-		elif n==2:
-			# Ruby theatre: pleated drapes and tiebacks around the rear card mural.
-			for j in 8:
-				var xx:float=s*(6.45+j*0.42)
-				var h:=3.34+0.40*cos(j*0.70)
-				_round(Vector3(xx,5.54-h*0.5,-16.92+(j%2)*0.12),Vector3(0.64,h,0.38),"wine" if j%2 else "red","oct")
-			_beam(Vector3(s*6.17,5.66,-16.88),Vector3(s*9.97,5.66,-16.88),0.11,"gold")
-			for j in 5:
-				var xx:float=s*(6.60+j*0.65)
-				_round(Vector3(xx,5.60,-16.68),Vector3(0.57,0.49,0.23),"rose","orb")
-	# Edge band, painted ceiling panels and inlaid table shadow keep surfaces grounded.
-	var shadow_color: String=["deepjade","deepwine","night"][n-1]
-	_round(Vector3(0,0.078,0.08),Vector3(5.26,0.012,3.37),shadow_color)
-	for x: float in [-6.0,6.0]:
-		for z: float in [-8.8,3.0]:
-			_box(Vector3(x,6.60,z),Vector3(5.25,0.045,4.10),"gold")
-			_box(Vector3(x,6.56,z),Vector3(5.12,0.048,3.97),shadow_color if n==3 else "wood")
-			_box(Vector3(x,6.52,z),Vector3(4.88,0.036,3.73),pale if n==1 else accent)
-
-
 func _venue_set(n: int, accent: String) -> void:
 	# The principal table keeps its axial sightline. The west half silhouettes
 	# a garden, a chamber-music stage or a star gallery before the text is legible.
 	match n:
-		1: _winter_garden()
+		1: pass # The former conservatory becomes a proper service canopy in the fit-out.
 		2: _salon_stage()
 		3: _night_gallery()
 	var rug_color: String = ["deepjade","deepwine","night"][n-1]
@@ -563,39 +515,6 @@ func _venue_set(n: int, accent: String) -> void:
 		1: _peg_cabinet(at)
 		2: _tea_counter(at)
 		3: _derby_case(at)
-
-func _winter_garden() -> void:
-	# A strip of arched greenhouse ribs, not a wall across the route.
-	for z: float in [-10.0,-6.0,-2.0]:
-		var c := Vector3(-7.75,2.8,z)
-		for s: float in [-1.0,1.0]:
-			var foot:=Vector3(c.x+s*2.85,0,z)
-			_collision(foot+Vector3.UP*1.65,Vector3(0.20,3.30,0.20),"GardenPost")
-			_beam(foot+Vector3.UP*0.13,foot+Vector3.UP*2.80,0.13,"jade")
-			_round(foot+Vector3.UP*0.17,Vector3(0.32,0.24,0.32),"stone","oct")
-		for j in 12:
-			var a:=PI*j/12.0
-			var b:=PI*(j+1)/12.0
-			_beam(c+Vector3(2.85*cos(a),1.62*sin(a),0),c+Vector3(2.85*cos(b),1.62*sin(b),0),0.092,"gilt")
-	for j in 5:
-		var a:=PI*(j+1)/6.0
-		var top:=Vector3(-7.75+2.85*cos(a),2.8+1.62*sin(a),-10.0)
-		_beam(top,top+Vector3.BACK*8.0,0.055,"jade")
-	for j in 2:
-		var pot:=Vector3(-9.95,0,-7.9+j*3.9)
-		_round(pot+Vector3.UP*0.38,Vector3(0.95,0.68,0.95),"stone","oct")
-		_round(pot+Vector3.UP*0.71,Vector3(1.00,0.13,1.00),"gilt","oct")
-		_collision(pot+Vector3.UP*0.60,Vector3(0.88,1.2,0.88),"GardenUrn")
-		for k in 9:
-			var a:=TAU*k/9.0
-			var v:=Vector3(cos(a),0,sin(a))
-			var p:=pot+Vector3.UP*0.72
-			var tip:=p+v*(0.30+0.10*(k%3))+Vector3.UP*(1.06+0.29*sin(k*2.8))
-			_beam(p,tip,0.034,"hedge")
-			for h in 4:
-				var mid:=p.lerp(tip,0.38+0.13*h)
-				var d:=v.rotated(Vector3.UP,0.74 if h%2 else -0.74)
-				_beam(mid,mid+d*(0.27-0.036*h)+Vector3.UP*0.17,0.08,"leaf" if k%3 else "mint")
 
 func _salon_stage() -> void:
 	var c := Vector3(-6.85,0,-6.2)
@@ -721,58 +640,113 @@ func _derby_case(p: Vector3) -> void:
 
 
 func _approach_floor(n: int) -> void:
-	var center := Vector3(0,0.071,6.45)
 	match n:
 		1:
-			# A low, matte arcade runway: a visual route, never a raised threshold.
-			_box(center,Vector3(5.10,0.026,12.40),"deepjade")
-			for s: float in [-1.0,1.0]:
-				_box(center+Vector3(s*2.47,0.015,0),Vector3(0.10,0.014,12.30),"gold")
-				for j in 6:
-					_box(center+Vector3(s*2.16,0.013,(-5.15+j*2.05)),Vector3(0.33,0.013,0.44),"mint",PI/4.0)
-				var p:=Vector3(s*7.5,0,6.6)
-				if s<0.0:_arcade_fixture(p, "ArcadeStation")
-				else:_arcade_bench(p)
+			_arcade_fixture(Vector3(-7.5,0,6.6),"ArcadeStation")
+			_arcade_bench(Vector3(4.55,0,6.8))
 		2:
-			_box(center,Vector3(4.70,0.028,12.20),"deepwine")
+			# Two separate mats and a curtained threshold, not a full axial runway.
+			_box(Vector3(0,.032,9.55),Vector3(3.62,.016,2.30),"deepwine")
+			_box(Vector3(0,.043,9.55),Vector3(3.28,.010,1.98),"rug_stitch")
+			_box(Vector3(0,.050,9.55),Vector3(3.17,.008,1.87),"parlor_rug")
+			for x: float in [-1.45,1.45]:
+				for z: float in [8.72,10.38]:
+					_box(Vector3(x,.058,z),Vector3(.116,.006,.116),"rug_stitch",PI/4.0)
 			for s: float in [-1.0,1.0]:
-				_box(center+Vector3(s*2.13,0.018,0),Vector3(0.035,0.013,12.0),"gilt")
-				_box(center+Vector3(s*2.27,0.018,0),Vector3(0.085,0.013,12.0),"rose")
-				# The opening is 9.5 m wide, above the walk path.
 				var arch:=Vector3(s*5.13,0,4.22)
-				_wall(arch+Vector3.UP*1.92,Vector3(0.35,3.84,0.54),"wood","ParlorPost")
-				_box(arch+Vector3.UP*0.19,Vector3(0.59,0.36,0.67),"gold")
-				_box(arch+Vector3.UP*3.61,Vector3(0.59,0.25,0.67),"gold")
-				for j in 5:
-					var off:=s*(0.20+0.16*j)
-					_round(arch+Vector3(off,2.13+0.067*j,0),Vector3(0.27,3.42-0.17*j,0.28),"wine" if j%2 else "deepwine","oct")
-				_salon_booth(Vector3(s*10.8,0,4.26),s)
+				_wall(arch+Vector3.UP*1.92,Vector3(0.35,3.84,0.54),"oak_dark","ParlorPost")
+				_box(arch+Vector3.UP*0.19,Vector3(0.59,0.36,0.67),"oak_mid")
+				_box(arch+Vector3.UP*3.61,Vector3(0.59,0.25,0.67),"oak_mid")
 			_box(Vector3(0,3.86,4.22),Vector3(10.75,0.28,0.62),"deepwine")
-			_box(Vector3(0,3.72,4.56),Vector3(10.75,0.071,0.07),"gold")
+			_salon_booth(Vector3(10.8,0,4.26),1.0)
 		3:
-			_box(center,Vector3(4.90,0.026,12.30),"night")
 			for s: float in [-1.0,1.0]:
-				_box(center+Vector3(s*2.33,0.014,0),Vector3(0.043,0.010,12.13),"gold")
-				_box(center+Vector3(s*2.16,0.010,0),Vector3(0.045,0.010,12.13),"blue")
 				var p:=Vector3(s*7.10,0,7.18)
 				_round(p+Vector3.UP*0.16,Vector3(0.77,0.30,0.77),"ink","oct")
 				_round(p+Vector3.UP*0.77,Vector3(0.13,1.46,0.13),"copper","oct")
 				_round(p+Vector3.UP*1.50,Vector3(0.39,0.12,0.39),"gilt","oct")
 				_round(p+Vector3.UP*1.69,Vector3(0.27,0.36,0.27),"lamp","orb")
 				_collision(p+Vector3.UP*0.74,Vector3(0.58,1.48,0.58),"ObservatoryGuide")
+
+func _salon_shell(n: int) -> void:
+	var skin: String = ["arcade_plaster","parlor_wall","slate"][n-1]
+	var floor_skin: String = ["arcade_cement","oak_dark","stone_joint"][n-1]
+	var roof_skin: String = ["arcade_plaster","parlor_wall","night"][n-1]
+	_wall(Vector3(0,-.20,0),Vector3(30.4,.40,36.4),floor_skin,"Ground")
+	_wall(Vector3(0,3.40,-18),Vector3(30.4,6.8,.4),skin,"Rear")
+	_wall(Vector3(0,3.40,18),Vector3(30.4,6.8,.4),skin,"Front")
+	_box(Vector3(0,6.82,0),Vector3(30.4,.29,36.4),roof_skin)
+	for side: float in [-1.,1.]:
+		_wall(Vector3(side*15,3.40,0),Vector3(.4,6.8,36.4),skin,"Side")
+		match n:
+			1:
+				for row in 3:
+					for j in 27:
+						var z := -17.15+j*1.30+(row%2)*.28
+						_box(Vector3(side*14.77,.19+row*.36,z),Vector3(.11,.343,1.268),"block_a" if (j+row*3)%7 else "block_b")
+				_box(Vector3(side*14.78,1.14,0),Vector3(.13,.11,35.7),"block_mortar")
+				for z: float in [-10.5,-4.2,8.1]:
+					_box(Vector3(side*14.74,4.48,z),Vector3(.11,1.23,3.25),"utility_trim")
+					for j in 4:
+						_box(Vector3(side*14.67,4.48,z+(j-1.5)*.73),Vector3(.05,.93,.68),"glass")
+			2:
+				_box(Vector3(side*14.75,.73,0),Vector3(.12,1.44,35.5),"oak_dark")
+				for j in 12:
+					var z := -16.35+j*2.97
+					_box(Vector3(side*14.67,.75,z),Vector3(.09,1.20,2.75),"oak_mid")
+					_box(Vector3(side*14.61,.73,z),Vector3(.05,.88,2.33),"oak_dark")
+					_box(Vector3(side*14.57,.73,z),Vector3(.04,.74,2.17),"oak_mid")
+				for y: float in [.17,1.45,1.55]:
+					_box(Vector3(side*14.60,y,0),Vector3(.18,.08,35.7),"oak_dark")
+				# Stepped soffit lowers the edges without interfering with the chandelier.
+				_box(Vector3(side*11.8,5.97,0),Vector3(6.2,.28,35.48),"oak_dark")
+				_box(Vector3(side*11.85,5.80,0),Vector3(5.81,.11,35.4),"parlor_wall")
+				_box(Vector3(side*8.71,5.76,0),Vector3(.16,.18,35.4),"oak_mid")
+				_lounge(side*8.62,-14.55,"wine")
+			3:
+				_box(Vector3(side*14.67,.64,0),Vector3(.24,1.25,35.7),"stone_border")
+				for y: float in [.14,1.22,1.34]:
+					_box(Vector3(side*14.47,y,0),Vector3(.26,.09,35.7),"limestone_b")
+				for j in 6:
+					var z := -14.8+5.72*j
+					_box(Vector3(side*14.62,3.76,z),Vector3(.22,4.52,.52),"limestone")
+					_box(Vector3(side*14.50,3.86,z),Vector3(.10,4.15,.27),"limestone_b")
+				_box(Vector3(side*14.09,6.30,0),Vector3(1.20,.36,35.7),"limestone")
+				_box(Vector3(side*13.59,6.04,0),Vector3(.23,.18,35.7),"copper")
+	_stone_and_rugs(n)
+
+func _stone_and_rugs(n: int) -> void:
+	match n:
+		1:
+			for z: float in [-13.40,-6.60,1.25,7.88,14.57]:
+				_box(Vector3(0,.006,z),Vector3(29.48,.009,.025),"cement_seam")
+			_box(Vector3(-10.6,.006,-.20),Vector3(.023,.009,34.4),"cement_seam")
+			# A repaired rectangle and floor joint turn up under the queue bench.
+			_box(Vector3(4.61,.004,6.61),Vector3(3.98,.007,2.26),"block_mortar")
+			_box(Vector3(4.61,.010,6.61),Vector3(3.93,.006,2.21),"block_b")
+			for z: float in [5.52,7.70]:
+				_box(Vector3(4.61,.017,z),Vector3(3.82,.005,.022),"cement_seam")
+			# Service strip rather than a carpet: short marks at the loading threshold.
 			for j in 5:
-				var c:=center+Vector3(0,0.021,j*2.17-4.2)
-				for k in 8:
-					var a:=TAU*k/8.0
-					var v:=Vector3(cos(a),0,sin(a))
-					_beam(c+v*0.08,c+v*(0.36 if k%2 else 0.51),0.025,"gilt")
-				_round(c,Vector3(0.16,0.016,0.16),"blue")
-	# Keep the original direction diamonds visible above the runner.
-	if n != 3:
-		for i in 4:
-			var z:=3.8+i*2.38
-			_box(Vector3(0,0.101,z),Vector3(0.32,0.013,0.32),"gilt",PI/4.0)
-			_box(Vector3(0,0.111,z),Vector3(0.21,0.009,0.21),"deepwine" if n==2 else "deepjade",PI/4.0)
+				_box(Vector3(-8.76+j*.29,.014,-.32),Vector3(.083,.011,1.28),"block_mortar",-.45)
+		2:
+			for row in 12:
+				for col in 10:
+					var at:=Vector3((col-4.5)*2.97,.011,(row-5.5)*2.96)
+					for strip in 3:
+						var along:=float(strip-1)*.976
+						var rotate: bool = (col+row)%2==0
+						var grain: String = ["oak_dark","oak_mid","oak_light"][(col*7+row*11+strip*2)%3]
+						_box(at+(Vector3(along,0,0) if rotate else Vector3(0,0,along)),Vector3(.965,.018,2.944) if rotate else Vector3(2.944,.018,.965),grain)
+			_round(Vector3(0,.038,-.13),Vector3(8.20,.012,6.62),"rug_stitch")
+			_round(Vector3(0,.048,-.13),Vector3(7.98,.012,6.40),"parlor_rug")
+			_round(Vector3(0,.057,-.13),Vector3(7.46,.009,5.88),"deepwine")
+		3:
+			# Cut stone with darker perimeter border; the center remains free for the vault's inset.
+			for row in 14:
+				for col in 12:
+					var key: String = "stone_border" if col in [0,11] or row in [0,13] else ("limestone" if (col+row)%4 else "limestone_b")
+					_box(Vector3((col-5.5)*2.48,.010,(row-6.5)*2.54),Vector3(2.456,.018,2.516),key)
 
 func _arcade_fixture(p: Vector3, label: String) -> void:
 	# Token shelf/receipt counter, deliberately decorative. Low game-board
@@ -939,38 +913,15 @@ func _focus_table(n: int) -> void:
 func build_floor(floor_number: int) -> Node3D:
 	var n := clampi(floor_number,1,3)
 	var accent: String = ["jade","wine","navy"][n-1]
-	var pale: String = ["mint","rose","blue"][n-1]
 	_begin("Salon" + str(n))
-	_wall(Vector3(0,-0.20,0),Vector3(30.4,0.40,36.4),"marble","Ground")
-	_wall(Vector3(0,3.40,-18),Vector3(30.4,6.8,0.4),pale,"Rear")
-	_wall(Vector3(0,3.40,18),Vector3(30.4,6.8,0.4),pale,"Front")
-	for s in [-1,1]:
-		_wall(Vector3(s*15,3.40,0),Vector3(0.4,6.8,36.4),pale,"Side")
-		_box(Vector3(s*14.73,0.78,0),Vector3(0.18,1.56,35.6),"wood")
-		_box(Vector3(s*14.62,1.52,0),Vector3(0.18,0.13,35.8),"gold")
-		_box(Vector3(s*14.45,6.31,0),Vector3(0.75,0.22,35.7),"ivory")
-		for z in [-13.8,-5.4,3.0,13.4]:
-			_column(s*13.5,z,6.58,0.70,true)
-			_box(Vector3(s*14.70,3.95,z-0.30),Vector3(0.15,3.42,2.55),"gold")
-			_box(Vector3(s*14.56,3.95,z-0.30),Vector3(0.10,3.25,2.37),"glass")
-			_box(Vector3(s*14.47,4.86,z-0.30),Vector3(0.08,0.09,2.40),"gilt")
-		_tree(s*5.1,-15.5,1.11)
-		_lounge(s*8.62,-14.55,accent)
-		_cabinet(s*11.1,-2.45,accent)
-	_box(Vector3(0,6.79,0),Vector3(30.4,0.29,36.4),"stone" if n<3 else "navy")
-	for z in [-12.0,-6.0,0.0,6.0,12.0]:
-		_box(Vector3(0,6.57,z),Vector3(29.8,0.26,0.38),"wood")
-	_tiles(accent)
+	_salon_shell(n)
 	_approach_floor(n)
 	_door(-9.0,"wood","CASH" if n==1 else "LOBBY")
 	_door(9.0,accent,"LIFT")
 	if n==3:
 		_upper_panorama()
-	else:
-		_mural(n,accent,pale)
 	_pendants(n)
 	_table(n,accent)
-	_room_identity(n,accent,pale)
 	_venue_set(n,accent)
 	_atmosphere(false,n)
 	if n==1:
@@ -980,7 +931,7 @@ func build_floor(floor_number: int) -> Node3D:
 			var x:float = cos(j*2.40)*sqrt(float(j))*1.80
 			var z:float = sin(j*2.40)*sqrt(float(j))*2.12
 			_round(Vector3(x,6.59,z),Vector3(0.045 if j%3 else 0.081,0.025,0.065),"lamp","orb")
-	_wash(Vector3(0,4.2,1.3),Color("ffe7c3"),1.48,17.0)
+	_wash(Vector3(0,4.2,1.3),Color("ffe7c3"),1.12,15.0)
 	_wash(Vector3(0,3.9,10.6),Color("fff0da"),1.20,12.2)
 	_wash(Vector3(-6.5,3.4,-5.4),Color(["e0f3cb","ffc19b","a9ceff"][n-1]),2.05,9.2)
 	_wash(Vector3(6.4,3.0,-2.3),Color(["ffe6b8","ffd8b9","ffe2a4"][n-1]),1.45,6.8)
