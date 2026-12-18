@@ -12,6 +12,8 @@ const FINISH:=2
 const VISIT:=3
 const FLOWERS:=4
 const PLANS:=5
+var deleting:=false
+var sketch:=preload("res://scripts/yard_sketch.gd").new()
 var stamp:=preload("res://scripts/yard_stamp.gd").new()
 var editor: CanvasLayer
 var game: Node3D
@@ -32,6 +34,7 @@ var _heights: Dictionary={}
 var _last_mouse:=Vector2.INF
 var _last_camera:=Transform3D.IDENTITY
 var history: Array[Dictionary]=[]
+var future: Array[Dictionary]=[]
 var ghost: Node3D
 var _shader: ShaderMaterial
 var _point:=Vector2.INF
@@ -48,6 +51,7 @@ func setup(parent: CanvasLayer) -> void:
  catalog.build(self)
  get_viewport().size_changed.connect(_fit)
  get_window().focus_exited.connect(cancel_stroke)
+ get_window().focus_exited.connect(_cancel_drag)
  get_window().focus_exited.connect(compare_finish.bind(false))
  _shader=ShaderMaterial.new()
  _shader.shader=Blueprint
@@ -73,7 +77,9 @@ func start(page: int=ROAD,item: String="") -> void:
 func stop() -> void:
  if not visible:return
  clear_tool()
+ catalog.theme_key=""
  history.clear()
+ future.clear()
  _heights.clear()
  game.decorating.active=false
  hide()
@@ -95,7 +101,8 @@ func switch(page: int) -> void:
    return
   VISIT:say("布置庭院，招待来访的邻居。")
   PLANS:
-   focus(Vector2(.0,16.5),11.)
+   if stamp.design not in Yard.Plans.DESIGNS and not Farm.yard.state().plans.has(stamp.design):stamp.design="walk"
+   if Farm.yard.state().plans.is_empty() and Farm.yard.cells.is_empty() and Farm.progress_data.decor.is_empty():focus(Vector2(.0,16.5),11.)
    say("选择一张图纸，点击空地查看实景。")
   FLOWERS:
    var parcel: Dictionary=Farm.yard.nursery.parcel()
@@ -110,7 +117,10 @@ func switch(page: int) -> void:
 
 func clear_tool() -> void:
  cancel_stroke()
- if tab==PLANS:stamp.clear()
+ if tab==PLANS:
+  deleting=false
+  sketch.reset()
+  stamp.clear()
  _remove_preview()
  if tab==FINISH:
   comparing=false
@@ -120,7 +130,47 @@ func clear_tool() -> void:
  tool=""
  yaw=0.
 
+func _cancel_drag() -> void:
+ if sketch.dragging:cancel_action()
+
+func begin_sketch(slot: String) -> void:
+ stamp.clear()
+ sketch.reset()
+ sketch.slot=slot
+ catalog.refresh()
+ catalog.scroll.scroll_vertical=0
+ say("左键拖动框选，也可以依次点击两个对角。")
+
+func save_sketch() -> void:
+ if not sketch.ready or sketch.draft.has("error"):return
+ var reason: String=Farm.yard.save_plan(sketch.slot,sketch.start,sketch.end)
+ if reason!="":
+  say(reason,true,true)
+  return
+ select_plan(sketch.slot)
+ say("已保存 · 选择空地预览，原处保持不变。",false,true)
+
+func request_delete() -> void:
+ if tab!=PLANS or stamp.design not in Yard.Plans.SLOTS:return
+ stamp.clear()
+ deleting=true
+ catalog.refresh()
+ catalog.scroll.scroll_vertical=0
+ say("只删除图纸，建好的庭院不会改变。")
+
+func confirm_delete() -> void:
+ if not deleting:return
+ var error: String=Farm.yard.delete_plan(stamp.design)
+ if error!="":
+  say(error,true,true)
+  return
+ var slots: Dictionary=Farm.yard.state().plans
+ select_plan("walk" if slots.is_empty() else slots.keys()[0])
+ say("图纸已删除，空位可重新使用。",false,true)
+
 func select_plan(key: String) -> void:
+ deleting=false
+ sketch.reset()
  stamp.clear()
  stamp.design=key
  stamp.turn=0
@@ -128,6 +178,7 @@ func select_plan(key: String) -> void:
  say("在空地点击选址 · R 旋转图纸")
 
 func turn_plan() -> void:
+ if deleting or sketch.slot!="":return
  stamp.cancel_search()
  stamp.turn=(stamp.turn+1)%4
  if stamp.pinned:
@@ -137,13 +188,15 @@ func turn_plan() -> void:
 
 func confirm_plan() -> void:
  if tab!=PLANS or not stamp.pinned or stamp.searching:return
+ var old: Array=Farm.progress_data.decor.duplicate(true)
  var result: Dictionary=Farm.yard.build_plan(stamp.design,stamp.anchor,stamp.turn)
  if result.has("error"):
   stamp.preview(self,stamp.anchor,true)
   catalog.refresh()
   say(result.error,true,true)
   return
- var name_text: String=Yard.Plans.DESIGNS[stamp.design].name
+ var name_text: String=Yard.Plans.title(stamp.design)
+ _remember(name_text,result.before,old)
  stamp.clear()
  catalog.refresh()
  say("%s已建成 · 支付 %d 金币"%[name_text,result.cost],false,true)
@@ -301,9 +354,12 @@ func _preview(p: Vector2) -> void:
    say(reason if reason!="" else ("免费挪动 · 点击确认" if moving>=0 else "摆放%s · %d 金币"%[Farm.journey.DECOR[tool].name,Farm.journey.DECOR[tool].price]),reason!="")
 
 func _process(_delta: float) -> void:
- if not visible or tab not in [ROAD,DECOR,PLANS]:return
+ if not visible or deleting or tab not in [ROAD,DECOR,PLANS]:return
  var pos:=get_viewport().get_mouse_position()
  if tab==PLANS:
+  if sketch.slot!="":
+   if get_window().has_focus() and not sketch.dragging:sketch.motion(self,pos)
+   return
   if stamp.pinned or stamp.searching:return
   if _cover(pos) or not get_window().has_focus():stamp.display(false);return
   var p: Vector2=editor._cursor_ground(pos)
@@ -348,11 +404,14 @@ func extend(at: Vector2i) -> void:
  _previous=at
 
 func press(screen: Vector2) -> void:
- if _cover(screen):return
+ if deleting or _cover(screen):return
  var p: Vector2=editor._cursor_ground(screen)
  if not p.is_finite():return
  _message_time=0
  if tab==PLANS:
+  if sketch.slot!="":
+   sketch.press(self,Yard.cell(p))
+   return
   stamp.cancel_search()
   stamp.pinned=true
   stamp.preview(self,Yard.cell(p),true)
@@ -371,9 +430,11 @@ func press(screen: Vector2) -> void:
    else:edit_decor(id,tool=="sell")
   elif Farm.journey.DECOR.has(tool):
    var at:=p.snapped(Vector2.ONE*.125)
+   var old: Array=Farm.progress_data.decor.duplicate(true)
    var problem: String=Farm.journey.placement_reason(tool,at,moving)
    if problem!="":say(problem,true,true)
    elif Farm.journey.place(tool,at,yaw,moving):
+    _remember(("挪动" if moving>=0 else "摆放")+Farm.journey.DECOR[tool].name,{},old)
     if tool=="glasshouse":switch(FLOWERS)
     elif moving>=0:choose("move")
     else:catalog.refresh()
@@ -413,7 +474,10 @@ func edit_decor(id: int,sell: bool) -> void:
     say("请先收花，培育期间可以免费挪动。",true,true)
     return
    var price: int=Farm.journey.DECOR[row.key].price
-   if Farm.journey.remove_decor(id):say("已收起，退回 %d 金币。"%price,false,true)
+   var old: Array=Farm.progress_data.decor.duplicate(true)
+   if Farm.journey.remove_decor(id):
+    _remember("收起"+Farm.journey.DECOR[row.key].name,{},old)
+    say("已收起，退回 %d 金币。"%price,false,true)
    else:say("存档失败，装饰仍在原位。",true,true)
   else:
    clear_tool()
@@ -428,6 +492,10 @@ func edit_decor(id: int,sell: bool) -> void:
 func capture(event: InputEvent) -> bool:
  if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_RIGHT and event.pressed:
   cancel_action()
+  return true
+ if sketch.dragging:
+  if event is InputEventMouseMotion:sketch.motion(self,event.position)
+  elif event is InputEventMouseButton and not event.pressed and event.button_index==MOUSE_BUTTON_LEFT:sketch.release(self,event.position)
   return true
  if not painting:return false
  if event is InputEventMouseMotion:
@@ -448,7 +516,7 @@ func capture(event: InputEvent) -> bool:
   return true
  return false
 
-func commit(changes: Dictionary,undo: bool=false) -> void:
+func commit(changes: Dictionary) -> void:
  var result: Dictionary=Farm.yard.pave(changes)
  _remove_preview()
  if result.has("error"):
@@ -457,18 +525,55 @@ func commit(changes: Dictionary,undo: bool=false) -> void:
  if result.before.is_empty():
   say("路面没有改变。",false,true)
   return
- if undo:history.pop_back()
- else:
-  history.append(result.before)
-  if history.size()>30:history.pop_front()
+ _remember("铺路 %d 格"%result.before.size(),result.before)
  catalog.refresh()
- say("%s %d 格  ·  %s %d 金币"%["已撤销" if undo else "已施工",result.before.size(),"退回" if result.cost<0 else "支付",absi(result.cost)],false,true)
+ say("已施工 %d 格  ·  %s %d 金币"%[result.before.size(),"退回" if result.cost<0 else "支付",absi(result.cost)],false,true)
+
+func _remember(label: String,before: Dictionary,old_rows: Variant=null) -> void:
+ var after: Dictionary={}
+ for at in before:after[at]=Farm.yard.cells.get(at,"")
+ var edit:={"label":label,"before":before,"after":after}
+ if old_rows!=null and old_rows!=Farm.progress_data.decor:
+  edit.old_rows=old_rows
+  edit.new_rows=Farm.progress_data.decor.duplicate(true)
+ if before.is_empty() and not edit.has("old_rows"):return
+ future.clear()
+ history.append(edit)
+ if history.size()>30:history.pop_front()
 
 func undo_road() -> void:
- if not painting and not history.is_empty():commit(history.back(),true)
+ replay(false)
+
+func replay(forward: bool) -> void:
+ var stack:=future if forward else history
+ if deleting or stack.is_empty() or sketch.slot!="" or painting or tab not in [ROAD,DECOR,PLANS,FLOWERS]:return
+ if moving>=0:choose("move")
+ if tab==PLANS:stamp.clear()
+ _remove_preview()
+ var edit: Dictionary=stack.back()
+ var result: Dictionary=Farm.yard.replay(edit,forward)
+ if result.has("error"):
+  catalog.refresh()
+  say(result.error,true,true)
+  return
+ stack.pop_back()
+ if forward:history.append(edit)
+ else:future.append(edit)
+ catalog.refresh()
+ var note: String=("已重做" if forward else "已撤销")+edit.label
+ if result.cost!=0:note+=" · %s %d 金币"%["退回" if result.cost<0 else "支付",absi(result.cost)]
+ say(note,false,true)
 
 func cancel_action() -> void:
  if painting:cancel_stroke()
+ elif deleting:
+  deleting=false
+  catalog.refresh()
+  say("已保留原图纸。")
+ elif sketch.slot!="":
+  sketch.reset()
+  catalog.refresh()
+  say("已取消框选，图纸保持不变。")
  elif tab==PLANS and (stamp.pinned or stamp.searching):
   stamp.clear()
   catalog.refresh()
@@ -494,7 +599,9 @@ func key_event(event: InputEventKey) -> bool:
   KEY_ENTER,KEY_KP_ENTER:
    if tab==PLANS:confirm_plan()
   KEY_Z:
-   if tab==ROAD and event.ctrl_pressed:undo_road()
+   if event.ctrl_pressed:replay(event.shift_pressed)
+  KEY_Y:
+   if event.ctrl_pressed:replay(true)
   KEY_Q,KEY_E:
    if not painting:
     game._camera_yaw+=-15. if code==KEY_Q else 15.

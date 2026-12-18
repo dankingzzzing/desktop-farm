@@ -6,6 +6,7 @@ var farm: Node
 var yard: RefCounted
 
 func _initialize() -> void:
+ create_timer(30.).timeout.connect(func():quit(90))
  call_deferred("run")
 
 func check(condition: bool,label: String) -> void:
@@ -121,6 +122,8 @@ func run() -> void:
  check(farm.coins==7696 and not farm.decorations.lanterns and farm.seeds==seeds and farm.feed==feed,"legacy shop rollback")
  farm.save_dir=prev_dir
  _plans()
+ _custom()
+ _themes()
  print("YARD_ECONOMY ",total-failures,"/",total)
  quit(int(failures>0))
 
@@ -182,3 +185,76 @@ func _plans() -> void:
   money=farm.coins
   check((yard.renovate("house","wisteria",true)=="")==(day>=7) and farm.coins==money,"gated free repaint "+str(day))
  check(farm.load_game(false) and yard.state().visits==7 and yard.finish("house").color=="wisteria","visitor reward persists")
+
+func _custom() -> void:
+ farm.new_farm()
+ farm.paused=true
+ yard=farm.yard
+ yard.check_space=func(_p: Vector2,_radius: float,_road: bool):return ""
+ var plans=preload("res://scripts/yard_plans.gd")
+ var start:=Vector2i(-3,-3)
+ var end:=Vector2i(3,3)
+ check(yard.save_plan("garden1",start,end)!="","empty selection")
+ check(yard.build_plan("garden1",start,0).has("error"),"empty slot")
+ check(yard.build_plan("walk",Vector2i.ZERO,1).cost==40,"garden source")
+ check(yard.save_plan("garden1",end,start)=="" and farm.coins==60,"reversed rectangle is free")
+ check(yard.save_plan("garden2",start,Vector2i(12,0))!="","oversize selection")
+ check(farm.load_game(false) and yard.state().plans.size()==1,"plan survives reload")
+ var plot: Dictionary=plans.layout(yard,"garden1",Vector2i.ZERO,1)
+ check(plot.paths.has(Vector2i(-2,0)) and plot.paths.size()==5 and plot.items.size()==2 and plot.cost==40,"rotate paths and copy both props")
+ check(is_equal_approx(absf(plot.items[0].yaw),PI),"preserve original plus new angle")
+ var previous: String=farm.save_dir
+ farm.save_dir=previous.path_join("missing")
+ check(yard.delete_plan("garden1")!="" and yard.state().plans.has("garden1"),"failed deletion preserves layout")
+ check(yard.save_plan("garden1",Vector2i.ZERO,Vector2i.ZERO)!="" and yard.state().plans.garden1.items.size()==2,"failed overwrite preserves slot")
+ farm.save_dir=previous
+ check(yard.build_plan("garden1",Vector2i.ZERO,0).has("error") and farm.coins==60,"copy respects original")
+ check(yard.build_plan("garden1",Vector2i(10,10),1).cost==40 and farm.coins==20 and farm.progress_data.decor[2].id!=farm.progress_data.decor[0].id,"copy issues distinct IDs")
+ check(yard.build_plan("garden1",Vector2i(20,10),2).has("error") and farm.coins==20,"copy requires funds")
+ check(yard.save_plan("garden2",Vector2i.ZERO,Vector2i.ZERO)=="" and yard.build_plan("garden2",Vector2i(20,10),2).cost==2,"road-only blueprint")
+ var loc: Dictionary=farm.progress_data.decor[1]
+ var tile: Vector2i=yard.cell(Vector2(loc.x,loc.z))
+ check(yard.save_plan("garden3",tile,tile)=="" and yard.build_plan("garden3",Vector2i(30,10),3).cost==12,"prop-only blueprint")
+ farm.coins=900
+ check(farm.journey.place("glasshouse",Vector2(30,30)) and yard.save_plan("garden4",Vector2i(39,39),Vector2i(41,41))!="","exclude production facilities")
+ for bad in [null,{},{"tiles":[[0,0,"stone"],[0,0,"stone"]],"items":[]},{"tiles":[],"items":[["glasshouse",0,0,0]]},
+   {"tiles":[[0,0,"stone"]],"items":[["lamp",0,0,0]]},{"tiles":[],"items":[["lamp",0,0,0],["lamp",0,0,1]]},
+   {"tiles":[],"items":[["lamp",NAN,0,0]]},{"tiles":[[0,0,"fake"]],"items":[]}]:
+  yard.state().plans.garden4=bad
+  yard.setup(farm)
+  check(yard.state().plans.size()==3 and not yard.state().plans.has("garden4"),"invalid slot discarded independently")
+
+ check(yard.delete_plan("walk")!="" and yard.delete_plan("garden2")=="" and farm.load_game(false) and not yard.state().plans.has("garden2"),"remove only custom slot and persist")
+
+func _themes() -> void:
+ farm.new_farm()
+ farm.paused=true
+ yard=farm.yard
+ yard.check_space=func(_p: Vector2,_radius: float,_road: bool):return ""
+ farm.progress_data.xp=850
+ farm.coins=4000
+ farm.construction.data().levels.house=3
+ yard.nursery.state().album.iris=14
+ check(yard.claim_color("nothing")!="" and yard.claim_color("willow")!="","claim needs valid theme and real garden")
+ check(yard.renovate("house","willow")!="" and farm.coins==4000,"locked dye cannot be purchased")
+ check(yard.build_plan("walk",Vector2i.ZERO,0).cost==40,"starter garden")
+ check(farm.journey.place("lamp",Vector2(12,12)) and not yard.theme_progress("willow").ready,"distant lamp cannot satisfy a flower path")
+ check(farm.journey.place("lamp",Vector2(0.,2.)) and yard.theme_progress("willow").ready,"best real center selected")
+ var previous: String=farm.save_dir
+ farm.save_dir=previous.path_join("missing")
+ check(yard.claim_color("willow")!="" and yard.state().colors.is_empty(),"failed claim rollback")
+ farm.save_dir=previous
+ check(yard.claim_color("willow")=="" and yard.claim_color("willow")!="","claim once")
+ check(farm.journey.remove_decor(4) and not yard.theme_progress("willow").ready and yard.color_reason("willow")=="","redesign after claiming")
+ check(yard.renovate("house","willow")=="","reward usable")
+ check(yard.build_plan("seat",Vector2i(16,0),0).cost>0 and yard.claim_color("teal")=="","tea garden")
+ check(yard.build_plan("square",Vector2i(-16,0),1).cost>0 and yard.claim_color("midnight")=="","rotated night plaza")
+ var road: Dictionary={}
+ for i in 6:road[Vector2i(i-3,31)]="brick"
+ check(yard.pave(road).cost==36,"market road")
+ for entry in [["cart",0,21],["watch",-2,21],["barrel",2,21],["crate",1,19],["crate",-1,19]]:
+  check(farm.journey.place(entry[0],Vector2(entry[1],entry[2])),"market "+entry[0])
+ check(yard.claim_color("clay")=="" and farm.load_game(false) and yard.state().colors.size()==4 and yard.finish("house").color=="willow","all themes saved")
+ yard.state().colors=["clay","clay",null,"fake"]
+ yard.setup(farm)
+ check(yard.state().colors==["clay"],"deduplicate saved dyes")

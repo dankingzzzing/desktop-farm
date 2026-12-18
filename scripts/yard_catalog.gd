@@ -12,6 +12,10 @@ var status: Label
 var wallet: Label
 var tabs: Array[Button]=[]
 var summary: Label
+var theme_key:=""
+var edits: HBoxContainer
+var undo: Button
+var redo: Button
 
 func _row(parent: Node) -> HBoxContainer:
  var row:=HBoxContainer.new()
@@ -74,6 +78,9 @@ func build(panel: PanelContainer) -> void:
  content.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  content.add_theme_constant_override("separation",10)
  scroll.add_child(content)
+ edits=_row(page)
+ undo=_button(edits,"撤销  Ctrl+Z",ui.replay.bind(false),false,39)
+ redo=_button(edits,"重做  Ctrl+Y",ui.replay.bind(true),false,39)
  var bottom: PanelContainer=hud.panel(page)
  var band: StyleBoxFlat=hud.style(Color("edf1dc"),11,Color("dae2c9"))
  band.shadow_size=0
@@ -87,6 +94,11 @@ func build(panel: PanelContainer) -> void:
 
 func refresh() -> void:
  wallet.text=str(Farm.coins)
+ edits.visible=ui.sketch.slot=="" and ui.tab in [0,1,4,5] and not (ui.history.is_empty() and ui.future.is_empty())
+ undo.disabled=ui.history.is_empty()
+ redo.disabled=ui.future.is_empty()
+ undo.tooltip_text="" if undo.disabled else "撤销"+ui.history.back().label
+ redo.tooltip_text="" if redo.disabled else "重做"+ui.future.back().label
  for i in tabs.size():
   var active: bool=i==ui.tab
   var b: Button=tabs[i]
@@ -111,17 +123,93 @@ func refresh() -> void:
   4:_flowers()
   5:_plans()
 
+# Draw directly into each card. No second 3D camera or extra models.
+func _diagram(parent: Control,plot: Dictionary,large: bool=false) -> void:
+ var map:=Control.new()
+ map.name="GardenDiagram"
+ map.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ parent.add_child(map)
+ if large:map.custom_minimum_size=Vector2(0,180)
+ else:
+  map.position=Vector2(8,8)
+  map.size=Vector2(60,60)
+ map.draw.connect(_draw_diagram.bind(map,plot))
+
+func _draw_diagram(map: Control,plot: Dictionary) -> void:
+ var bounds:=Rect2(Vector2(-.5,-.5),Vector2.ONE)
+ for at in plot.paths:bounds=bounds.merge(Rect2(Vector2(at)-Vector2.ONE*.5,Vector2.ONE))
+ for row in plot.items:
+  var p:=Vector2(row.x,row.z)/Yard.TILE
+  bounds=bounds.merge(Rect2(p-Vector2.ONE*.7,Vector2.ONE*1.4))
+ var factor:=minf((map.size.x-8.)/bounds.size.x,(map.size.y-8.)/bounds.size.y)
+ var origin:=map.size*.5-bounds.get_center()*factor
+ var bg:=StyleBoxFlat.new()
+ bg.bg_color=Color("e3ebce")
+ bg.set_corner_radius_all(7)
+ map.draw_style_box(bg,Rect2(Vector2.ZERO,map.size))
+ for at in plot.paths:
+  var rect:=Rect2(origin+(Vector2(at)-Vector2.ONE*.5)*factor,Vector2.ONE*factor)
+  var tint: Color=Yard.PAVING[plot.paths[at]].color
+  map.draw_rect(rect,tint.darkened(.23))
+  map.draw_rect(rect.grow(-minf(1.,factor*.1)),tint)
+ for row in plot.items:
+  var pos:=origin+Vector2(row.x,row.z)*factor/Yard.TILE
+  var radius:=clampf(float(Farm.journey.DECOR[row.key].radius)*factor,1.65,factor*.65)
+  var tint: Color=Color("569460")
+  match row.key:
+   "lamp":tint=Color("ffca56")
+   "flowers","garland":tint=Color("df7b92")
+   "fountain":tint=Color("68bfcc")
+   "bench","barrel","cart","crate","wood","watch":tint=Color("b97a4e")
+  map.draw_circle(pos,radius,Color("435947"),true,-1.,true)
+  map.draw_circle(pos,radius*.77,tint,true,-1.,true)
+  if radius>=4.:map.draw_circle(pos-Vector2.ONE*radius*.24,radius*.26,tint.lightened(.45),true,-1.,true)
+
 func _plans() -> void:
+ if ui.sketch.slot!="":
+  _sketch()
+  return
  var stamp: RefCounted=ui.stamp
  var plan: Dictionary=Yard.Plans.layout(Farm.yard,stamp.design,Vector2i.ZERO,0)
- summary.text="%s    ·    %d 格路面    %d 件摆设"%[Yard.Plans.DESIGNS[stamp.design].name,plan.paths.size(),plan.items.size()]
- _text(content,"选中图纸后点击空地预览，确认时才付款。建成后每个摆件都能单独挪动或收起。")
- for key in Yard.Plans.DESIGNS:
-  var spec: Dictionary=Yard.Plans.DESIGNS[key]
-  var cost: int=Yard.Plans.layout(Farm.yard,key,Vector2i.ZERO,0).cost
-  _button(content,"%s     ·     %d 金币"%[spec.name,cost],ui.select_plan.bind(key),stamp.design==key).name="Plan_"+key
-  if stamp.design==key:_text(content,spec.detail,16)
- _heading("选址与施工")
+ summary.text="%s    ·    %d 格路面    %d 件摆设"%[Yard.Plans.title(stamp.design),plan.paths.size(),plan.items.size()]
+ if ui.deleting:
+  _diagram(content,plan,true)
+  _text(content,"确定删除「%s」？图纸无法恢复，不涉及金币和已建成的景观。"%Yard.Plans.title(stamp.design),17,RUST)
+  _button(content,"保留图纸  Esc",ui.cancel_action,true)
+  _button(content,"确认删除图纸",ui.confirm_delete).name="ConfirmDeletePlan"
+  return
+ var custom: bool=stamp.design in Yard.Plans.SLOTS
+ var mode:=_row(content)
+ _button(mode,"推荐图纸",ui.select_plan.bind("walk"),not custom,39).name="DefaultPlans"
+ var free: String=""
+ for key in Yard.Plans.SLOTS:
+  if not Farm.yard.state().plans.has(key):
+   free=key
+   break
+ if Farm.yard.state().plans.is_empty():
+  _button(mode,"＋ 框选存图",ui.begin_sketch.bind(free),false,39).name="NewPlan"
+ else:
+  _button(mode,"我的图纸",ui.select_plan.bind(Farm.yard.state().plans.keys()[0]),custom,39).name="MyPlans"
+ if custom:
+  var grid:=_grid()
+  for key in Yard.Plans.SLOTS:
+   if not Farm.yard.state().plans.has(key):continue
+   var plot: Dictionary=Yard.Plans.layout(Farm.yard,key,Vector2i.ZERO,0)
+   var card:=_button(grid,"图纸 %d\n%d 金币"%[Yard.Plans.SLOTS.find(key)+1,plot.cost],ui.select_plan.bind(key),stamp.design==key,76)
+   card.name="Plan_"+key
+   card.add_theme_font_size_override("font_size",16)
+   for state in ["normal","hover","pressed","disabled"]:card.get_theme_stylebox(state).content_margin_left=68.
+   _diagram(card,plot)
+  if free!="":_button(grid,"＋ 框选新图纸",ui.begin_sketch.bind(free),false,76).name="NewPlan"
+  var edit:=_row(content)
+  _button(edit,"重录选中图纸",ui.begin_sketch.bind(stamp.design),false,37).name="Replace_"+stamp.design
+  _button(edit,"删除选中图纸",ui.request_delete,false,37).name="DeleteGardenPlan"
+ else:
+  for key in Yard.Plans.DESIGNS:
+   var spec: Dictionary=Yard.Plans.DESIGNS[key]
+   var cost: int=Yard.Plans.layout(Farm.yard,key,Vector2i.ZERO,0).cost
+   _button(content,"%s     ·     %d 金币"%[spec.name,cost],ui.select_plan.bind(key),stamp.design==key,40).name="Plan_"+key
+   if stamp.design==key:_text(content,spec.detail,16)
  var row:=_row(content)
  _button(row,"换一处" if stamp.pinned else "找空地",stamp.suggest.bind(ui)).name="FindPlanSite"
  _button(row,"旋转  R",ui.turn_plan)
@@ -130,6 +218,30 @@ func _plans() -> void:
  build.name="BuildGardenPlan"
  build.disabled=not stamp.pinned or stamp.problem!=""
  _text(content,"中键平移   ·   滚轮缩放   ·   回车确认",16)
+
+func _sketch() -> void:
+ var sketch: RefCounted=ui.sketch
+ var replacing: bool=Farm.yard.state().plans.has(sketch.slot)
+ summary.text="框选布局    ·    "+Yard.Plans.title(sketch.slot)
+ _text(content,"在农场上拖出矩形，或先后点选两个对角。再次框选可调整范围。")
+ _text(content,"记录自铺路面、摆件位置与朝向。花房和固定建筑不收录。",16)
+ _text(content,"上限 15 × 15 格，含 96 格路面、16 件摆设。",16)
+ if sketch.ready:
+  var draft: Dictionary=sketch.draft
+  if draft.has("error"):_text(content,draft.error,18,RUST)
+  else:
+   _heading("本次收录")
+   _text(content,"%d 格路面    ·    %d 件摆设"%[draft.tiles.size(),draft.items.size()],19,GREEN)
+   var cost:=0
+   for tile in draft.tiles:cost+=Yard.PAVING[tile[2]].price
+   for item in draft.items:cost+=Farm.journey.DECOR[item[0]].price
+   _text(content,"复建费用  ·  %d 金币"%cost,18,GREEN)
+ if replacing:_text(content,"保存会覆盖此位置的旧图纸，已建成的庭院不受影响。",16,RUST)
+ var save:=_button(content,"确认覆盖图纸" if replacing else "免费保存图纸",ui.save_sketch,true)
+ save.name="SaveGardenPlan"
+ save.disabled=not sketch.ready or sketch.draft.has("error")
+ _button(content,"取消框选  Esc",ui.cancel_action)
+ _text(content,"中键平移   ·   滚轮缩放   ·   右键取消",16)
 
 func _roads() -> void:
  summary.text="自铺道路    %d / %d 格"%[Farm.yard.cells.size(),Yard.MAX_ROADS]
@@ -150,8 +262,7 @@ func _roads() -> void:
   button.name="Pave_"+id
  var edit:=_row(content)
  _button(edit,"收起路面",ui.choose.bind(""),ui.tool=="")
- _button(edit,"撤销  Ctrl+Z",ui.undo_road).disabled=ui.history.is_empty()
- _text(content,"换材只结算差价，收起全额返还。退出工坊前可逐笔撤销最近 30 笔铺路。",16)
+ _text(content,"换材只结算差价，收起全额返还。退出工坊前可撤销最近 30 笔铺路、摆设和图纸施工。",16)
  _heading("小路通向哪里")
  _text(content,"在自铺道路上步行提速 15%。连续铺好 5 格、摆好 2 种装饰，就能开始接待邻居。")
  if Farm.yard.review().rank==0:_button(content,"试摆迎客花径  ·  40 金币",_starter)
@@ -300,8 +411,8 @@ func _finishes() -> void:
   var price: String="已建成" if tier>i else "%d 金币"%Yard.PRICES[i]
   var b:=_button(content,"%s    ·    %s"%[Yard.FINISHES[id][i],price],_select_finish.bind(i+1),i+1==ui.finish_tier)
   b.name="FinishStage%d"%(i+1)
- var swatches:=_row(content)
- swatches.add_theme_constant_override("separation",4)
+ var swatches:=_grid()
+ swatches.columns=3
  for key in Yard.PALETTES:
   var swatch: Dictionary=Yard.PALETTES[key]
   var b:=_button(swatches,swatch.name,_swatch.bind(key),ui.palette==key,42)
@@ -320,10 +431,12 @@ func _finishes() -> void:
  var cost: int=0 if repaint else Yard.PRICES[ui.finish_tier-1]
  var caption: String="保存配色  ·  免费" if repaint else "确认精修  ·  %d 金币"%cost
  if reason!="":caption="仅供预览"
- if locked!="":caption="仅供试装  ·  迎客解锁"
+ if locked!="":caption="仅供试装  ·  主题解锁" if Yard.THEMES.has(ui.palette) else "仅供试装  ·  迎客解锁"
  var action:=_button(content,caption,ui.buy_finish,true,52.)
  action.name="ConfirmYardFinish"
  action.disabled=reason!="" or (repaint and info.color==ui.palette)
+ if locked!="" and Yard.THEMES.has(ui.palette):
+  _button(content,"查看主题  ·  "+Yard.THEMES[ui.palette].name,_open_theme.bind(ui.palette))
  _text(content,reason if reason!="" else "工地二级、三级各开放一次精修。建成后可以免费更换配色。",16,RUST if reason!="" else MUTED)
 
 func _build_site() -> void:
@@ -338,7 +451,79 @@ func _swatch(key: String) -> void:
  ui.palette=key
  ui.preview_finish()
 
+func _open_theme(key: String) -> void:
+ if ui.tab!=3:ui.switch(3)
+ theme_key=key
+ refresh()
+ scroll.scroll_vertical=0
+ if key=="":ui.say("布置庭院，招待来访的邻居。")
+ else:
+  var progress: Dictionary=Farm.yard.theme_progress(key)
+  if progress.point.is_finite():ui.focus(progress.point,11.)
+  ui.say("只统计中心摆件周围 6 格内的布置。")
+
+func _claim_theme() -> void:
+ var error: String=Farm.yard.claim_color(theme_key)
+ refresh()
+ ui.say(error if error!="" else "已收藏%s配色，今后可在精修页免费换色。"%Yard.PALETTES[theme_key].name,error!="",true)
+
+func _show_color() -> void:
+ var key:=theme_key
+ ui.switch(2)
+ var tier: int=Farm.yard.finish(ui.site).tier
+ if tier>0:ui.finish_tier=tier
+ _swatch(key)
+ scroll.set_deferred("scroll_vertical",9999)
+
+func _theme_part(key: String,have: int,need: int,is_road: bool=false) -> void:
+ var line:=_row(content)
+ var title: String=Yard.PAVING[key].name if is_road else Farm.journey.DECOR[key].name
+ var label: Label=hud.text(line,title,17,GREEN)
+ label.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ hud.text(line,"%d / %d"%[have,need],17,GREEN if have>=need else RUST)
+ var button:=_button(line,"已满足" if have>=need else ("铺路" if is_road else "试摆"),_work_on.bind(key,is_road),false,36)
+ button.size_flags_horizontal=Control.SIZE_SHRINK_END
+ button.custom_minimum_size.x=80
+ button.disabled=have>=need
+
+func _work_on(key: String,is_road: bool) -> void:
+ ui.switch(0 if is_road else 1)
+ ui.choose(key)
+ ui.say("返回「迎客 → 主题布置」可查看进度。",false,true)
+
+func _themes() -> void:
+ summary.text="主题布置    ·    已收藏 %d / %d 款配色"%[Farm.yard.state().colors.size(),Yard.THEMES.size()]
+ var grid:=_grid()
+ for key in Yard.THEMES:
+  var label: String=Yard.THEMES[key].name
+  if key in Farm.yard.state().colors:label+=" · 已领"
+  _button(grid,label,_open_theme.bind(key),key==theme_key,38).name="Theme_"+key
+ var spec: Dictionary=Yard.THEMES[theme_key]
+ var progress: Dictionary=Farm.yard.theme_progress(theme_key)
+ var owned: bool=theme_key in Farm.yard.state().colors
+ var center_name: String=Farm.journey.DECOR[spec.center].name
+ _text(content,"以%s为中心，半径 6 格内布置下列物品。有多个中心时展示完成度最高的一处。"%center_name,16)
+ _theme_part(spec.center,int(progress.point.is_finite()),1)
+ for key in spec.needs:_theme_part(key,progress.items.get(key,0),spec.needs[key])
+ _theme_part(spec.road,progress.road,spec.count,true)
+ var reward: Dictionary=Yard.PALETTES[theme_key]
+ var line:=_row(content)
+ var mark:=Panel.new()
+ mark.custom_minimum_size=Vector2(43,43)
+ mark.add_theme_stylebox_override("panel",hud.style(reward.cloth,11,reward.flower))
+ line.add_child(mark)
+ var claim:=_button(line,("去试装" if owned else "领取")+reward.name+"配色",_show_color if owned else _claim_theme,true)
+ claim.name="ClaimGardenColor"
+ claim.disabled=not owned and not progress.ready
+ _text(content,"领取后可自由改造，配色永久保留。已精修的建筑可以免费换色。",16)
+
 func _guests() -> void:
+ var nav:=_row(content)
+ _button(nav,"招待邻居",_open_theme.bind(""),theme_key=="",38).name="GardenVisits"
+ _button(nav,"主题布置",_open_theme.bind(theme_key if theme_key!="" else "willow"),theme_key!="",38).name="GardenThemes"
+ if theme_key!="":
+  _themes()
+  return
  var score: Dictionary=Farm.yard.review()
  var rank: int=score.rank
  summary.text="%s   ·   累计迎客 %d 次"%[Yard.RANKS[rank].name,Farm.yard.state().visits]

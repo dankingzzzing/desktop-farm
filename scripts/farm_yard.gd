@@ -24,7 +24,19 @@ const PALETTES := {
  "rose":{"name":"莓果","cloth":Color("c15858"),"flower":Color("ffc6bd")},
  "dusk":{"name":"暮蓝","cloth":Color("576ea7"),"flower":Color("ede0ff")},
  "honey":{"name":"蜜糖","cloth":Color("d08934"),"flower":Color("fff1a7"),"visits":3},
- "wisteria":{"name":"藤紫","cloth":Color("9064ac"),"flower":Color("f1b8dc"),"visits":7}
+ "wisteria":{"name":"藤紫","cloth":Color("9064ac"),"flower":Color("f1b8dc"),"visits":7},
+ "willow":{"name":"新柳","cloth":Color("889c45"),"flower":Color("fff4bc")},
+ "teal":{"name":"湖蓝","cloth":Color("328ba0"),"flower":Color("f8a296")},
+ "clay":{"name":"陶红","cloth":Color("b84e32"),"flower":Color("ffdc76")},
+ "midnight":{"name":"星夜","cloth":Color("383c76"),"flower":Color("c2eaff")}
+}
+# A garden must exist around a single focal point. Distant decorations
+# cannot satisfy a different garden's checklist.
+const THEMES:={
+ "willow":{"name":"提灯花径","center":"lamp","needs":{"flowers":1,"fern":1},"road":"stone","count":5},
+ "teal":{"name":"湖畔茶座","center":"bench","needs":{"lamp":2,"herbs":1},"road":"timber","count":6},
+ "clay":{"name":"丰收小集","center":"cart","needs":{"crate":2,"barrel":1,"watch":1},"road":"brick","count":6},
+ "midnight":{"name":"星夜喷泉","center":"fountain","needs":{"garland":2,"lamp":4},"road":"brick","count":12}
 }
 const PRICES := [110,285]
 const RANKS := [
@@ -41,6 +53,8 @@ const GUESTS := [
 var farm: Node
 var cells: Dictionary={}
 var road_revision:=0
+var _rated_revision:=-1
+var _largest:=0
 var check_space: Callable
 var nursery:=preload("res://scripts/flower_house.gd").new()
 
@@ -70,7 +84,11 @@ func setup(owner: Node) -> void:
    if absf(row[0])>100 or absf(row[1])>100 or not PAVING.has(row[2]):continue
    roads[Vector2i(int(row[0]),int(row[1]))]=row[2]
    if roads.size()>=MAX_ROADS:break
- d.yard={"finishes":finishes,"roads":_serialize(roads),"last_visit":_count(saved.get("last_visit"),farm.day),
+ var colors: Array=[]
+ if saved.get("colors") is Array:
+  for key in THEMES:
+   if key in saved.colors:colors.append(key)
+ d.yard={"colors":colors,"plans":Plans.load_slots(self,saved.get("plans")),"finishes":finishes,"roads":_serialize(roads),"last_visit":_count(saved.get("last_visit"),farm.day),
   "visits":_count(saved.get("visits"),1000000)}
  cells=roads
  road_revision+=1
@@ -154,8 +172,29 @@ func pave(patch: Dictionary) -> Dictionary:
  if order.has("error") or order.before.is_empty():return order
  return _save_landscape(patch,order,[])
 
+func save_plan(key: String,start: Vector2i,end: Vector2i) -> String:
+ if key not in Plans.SLOTS:return "请选择图纸位置"
+ var sketch:=Plans.capture(self,start,end)
+ if sketch.has("error"):return sketch.error
+ if not Plans._valid(self,sketch):return "选中区域内有重叠，请调整后重试"
+ return _change_plan(key,sketch)
+
+func delete_plan(key: String) -> String:
+ if key not in Plans.SLOTS or not state().plans.has(key):return "没有这张图纸"
+ return _change_plan(key,{})
+
+func _change_plan(key: String,sketch: Dictionary) -> String:
+ var old: Dictionary=state().plans
+ var next:=old.duplicate()
+ if sketch.is_empty():next.erase(key)
+ else:next[key]=sketch
+ state().plans=next
+ if not farm.save_game():
+  state().plans=old
+  return "图纸保存失败，原图纸已保留"
+ return ""
+
 func build_plan(key: String,anchor: Vector2i,turn: int) -> Dictionary:
- if not Plans.DESIGNS.has(key):return {"error":"没有这张图纸"}
  var plot:=Plans.layout(self,key,anchor,turn)
  var problem:=Plans.reason(self,plot)
  if problem!="":return {"error":problem}
@@ -164,6 +203,46 @@ func build_plan(key: String,anchor: Vector2i,turn: int) -> Dictionary:
  return _save_landscape(plot.paths,{"before":before,"cost":plot.cost},plot.items)
 
 func _save_landscape(patch: Dictionary,order: Dictionary,items: Array) -> Dictionary:
+ var d: Dictionary=farm.progress_data
+ var rows: Array=d.decor.duplicate()
+ var next: int=d.next_decor
+ for item in items:
+  item.id=next
+  next+=1
+  rows.append(item)
+ return _save_edit(patch,order,rows,next)
+
+# Replay a paid edit only when the affected state still matches. The clock
+# stops in the studio, but flowers, visits and upgrades can still spend coins.
+func replay(edit: Dictionary,forward: bool) -> Dictionary:
+ var source: Dictionary=edit.before if forward else edit.after
+ var target: Dictionary=edit.after if forward else edit.before
+ var d: Dictionary=farm.progress_data
+ for at in source:
+  if cells.get(at,"")!=source[at]:return {"error":"路面已改变，请重新规划"}
+ var order:=quote(target)
+ if order.has("error"):return order
+ var rows: Array=d.decor
+ if edit.has("old_rows"):
+  var expected: Array=edit.old_rows if forward else edit.new_rows
+  if rows!=expected:return {"error":"摆设已改变，请重新规划"}
+  rows=edit.new_rows if forward else edit.old_rows
+  for row in expected:
+   if row not in rows:
+    if row.key=="glasshouse" and nursery.state().flower!="" and not rows.any(func(r):return r.id==row.id):
+     return {"error":"请先收花，培育中的花房不能收起"}
+    order.cost-=farm.journey.DECOR[row.key].price
+  for row in rows:
+   if row in expected:continue
+   var move: bool=expected.any(func(r):return r.id==row.id)
+   var problem: String=farm.journey.placement_reason(row.key,Vector2(row.x,row.z),row.id if move else -1)
+   if not problem.is_empty():return {"error":problem}
+   order.cost+=farm.journey.DECOR[row.key].price
+  if order.cost>farm.coins:return {"error":"还差 %d 金币"%(order.cost-farm.coins)}
+  rows=rows.duplicate(true)
+ return _save_edit(target,order,rows,d.next_decor)
+
+func _save_edit(patch: Dictionary,order: Dictionary,rows: Array,next: int) -> Dictionary:
  var updated:=cells.duplicate()
  for at in order.before:
   if patch[at]=="":updated.erase(at)
@@ -171,21 +250,19 @@ func _save_landscape(patch: Dictionary,order: Dictionary,items: Array) -> Dictio
  var previous: Array=state().roads
  var d: Dictionary=farm.progress_data
  var first_id: int=d.next_decor
- var count: int=d.decor.size()
- for item in items:
-  item.id=d.next_decor
-  d.next_decor+=1
-  d.decor.append(item)
+ var old_rows: Array=d.decor
+ d.decor=rows
+ d.next_decor=next
  state().roads=_serialize(updated)
  farm.coins-=order.cost
  if not farm.save_game():
   state().roads=previous
-  d.decor.resize(count)
+  d.decor=old_rows
   d.next_decor=first_id
   farm.coins+=order.cost
   return {"error":"存档失败，路面、摆件和金币已还原"}
  cells=updated
- road_revision+=1
+ if not order.before.is_empty():road_revision+=1
  farm.changed.emit()
  return order
 
@@ -194,6 +271,7 @@ func finish(site: String) -> Dictionary:
 
 func color_reason(color: String) -> String:
  if not PALETTES.has(color):return "请选择配色"
+ if THEMES.has(color) and color not in state().colors:return "在迎客页完成「%s」主题布置，领取%s配色。"%[THEMES[color].name,PALETTES[color].name]
  var left: int=int(PALETTES[color].get("visits",0))-state().visits
  return "再迎客 %d 次解锁%s配色，现在可以试装。"%[left,PALETTES[color].name] if left>0 else ""
 
@@ -230,7 +308,8 @@ func renovate(site: String,color: String,repaint: bool=false) -> String:
  farm.changed.emit()
  return ""
 
-func review() -> Dictionary:
+func _connected_length() -> int:
+ if _rated_revision==road_revision:return _largest
  # Only the largest four-connected group counts. Isolated tiles cannot pad a rating.
  var seen: Dictionary={}
  var largest:=0
@@ -248,6 +327,12 @@ func review() -> Dictionary:
      seen[next]=true
      todo.append(next)
   largest=maxi(largest,count)
+ _rated_revision=road_revision
+ _largest=largest
+ return largest
+
+func review() -> Dictionary:
+ var largest:=_connected_length()
  var variety: Dictionary={}
  for item in farm.progress_data.decor:variety[item.key]=true
  var upgrades:=0
@@ -257,6 +342,41 @@ func review() -> Dictionary:
   var goal: Dictionary=RANKS[i]
   if largest>=goal.path and variety.size()>=goal.variety and upgrades>=goal.finish:rank=i
  return {"rank":rank,"path":largest,"variety":variety.size(),"finish":upgrades}
+
+func theme_progress(color: String) -> Dictionary:
+ var spec: Dictionary=THEMES[color]
+ var best:={"point":Vector2.INF,"items":{},"road":0,"score":0,"ready":false}
+ var rows: Array=farm.progress_data.decor
+ for center_row in rows:
+  if center_row.key!=spec.center:continue
+  var point:=Vector2(center_row.x,center_row.z)
+  var items: Dictionary={}
+  var score:=1
+  var ready:=true
+  for row in rows:
+   if not spec.needs.has(row.key) or point.distance_squared_to(Vector2(row.x,row.z))>20.25:continue
+   items[row.key]=int(items.get(row.key,0))+1
+  for key in spec.needs:
+   score+=mini(items.get(key,0),spec.needs[key])
+   if items.get(key,0)<spec.needs[key]:ready=false
+  var roads:=0
+  for at in cells:
+   if cells[at]==spec.road and point.distance_squared_to(center(at))<=20.25:roads+=1
+  score+=mini(roads,spec.count)
+  if score>best.score:best={"point":point,"items":items,"road":roads,"score":score,"ready":ready and roads>=spec.count}
+  if best.ready:break
+ return best
+
+func claim_color(color: String) -> String:
+ if not THEMES.has(color):return "请选择庭院主题"
+ if color in state().colors:return "已拥有这份染料"
+ if not theme_progress(color).ready:return "请先完成同一处庭院的布置"
+ state().colors.append(color)
+ if not farm.save_game():
+  state().colors.erase(color)
+  return "配色未保存，请重试"
+ farm.changed.emit()
+ return ""
 
 func visitor() -> Dictionary:
  var rank: int=review().rank
