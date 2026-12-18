@@ -162,6 +162,15 @@ func run() -> void:
   check(physical_width>540 and physical_width<root.size.x,"compact mode retains actually readable pixels, not a miniature desktop UI")
  var area_before:=board.get_global_rect()
  var opening:int=farm.casino_chips
+ var quick:=button("CasinoQuickStake10")
+ var fields:=casino.screen.find_child("CasinoBetWager",true,false) as SpinBox
+ var preview:=casino.screen.find_child("CasinoStakePreview",true,false) as Label
+ check(quick!=null and fields.value==5 and preview.text.contains("最高返还 15") and preview.text.contains("净减 5"),"lowest default with a live preview of total, net gain and downside")
+ if DisplayServer.get_name()=="headless":quick.pressed.emit()
+ else:await click_in_room(quick)
+ check(fields.value==10 and farm.casino_chips==opening and preview.text.contains("最高返还 30"),"quick stakes update previews but never auto-bet")
+ if DisplayServer.get_name()=="headless":button("CasinoQuickStake5").pressed.emit()
+ else:await click_in_room(button("CasinoQuickStake5"))
  if DisplayServer.get_name()=="headless":await _action("bet",{"wager":5,"choice":"left"})
  else:await click_in_room(button("CasinoPlayOneRound"))
  if DisplayServer.get_name()!="headless" and root.has_focus() and not farm.muted:
@@ -209,9 +218,12 @@ func run() -> void:
  await _action("close")
  check(casino._cup.is_empty() and farm.casino_chips==300,"leaving observation clears challenge, no charge")
  casino._interact("secondary")
+ var slow:=casino.screen.find_child("CasinoSlowObservation",true,false) as CheckButton
+ slow.button_pressed=true
  await _action("observe")
  trial=casino._cup.duplicate(true)
- await create_timer(3.9).timeout
+ check(casino.screen._tableau.length>5.0 and farm.casino_chips==300,"slower observation is free and changes speed only")
+ await create_timer(5.9).timeout
  check(not button("CasinoPlayOneRound").disabled,"observed challenge unlocks one confirmation")
  var choice:String=["left","middle","right"][Side.cup_end(trial)]
  farm.save_dir=bad_path
@@ -236,6 +248,40 @@ func run() -> void:
  check(race.get("id","")=="race" and race.get("values",[]).size()<=10 and farm.casino_chips==int(race.get("chips",-1)),"third floor keeps an actual wood-horse race timeline")
  await show_case("casino_race")
  await _action("close")
+ await move_to(Vector3(0,0,2.42))
+ casino._interact("table")
+ await process_frame
+ var market:=casino.screen.find_child("CasinoWheelMarket",true,false) as OptionButton
+ var offered:=casino.screen.find_child("CasinoBetChoice",true,false) as OptionButton
+ preview=casino.screen.find_child("CasinoStakePreview",true,false) as Label
+ check(market!=null and market.item_count==4 and offered.item_count==3,"third-floor wheel opens grouped markets independent of the race table")
+ market.select(2)
+ market.item_selected.emit(2)
+ offered.select(2)
+ offered.item_selected.emit(2)
+ check(offered.get_selected_metadata()=="dozen:3" and preview.text.contains("12 / 37") and preview.text.contains("180"),"three-dozen market displays real third-band coverage and gross")
+ market.select(3)
+ market.item_selected.emit(3)
+ check(offered.item_count==37 and offered.get_selected_metadata()=="number:0" and preview.text.contains("1 / 37") and preview.text.contains("2,160") and preview.text.contains("2,100"),"straight 0 separates gross, profit and chance")
+ await show_case("casino_advanced_wheel")
+ var wager_chips:int=farm.casino_chips
+ if DisplayServer.get_name()=="headless":await _action("bet",{"wager":60,"choice":"number:0"})
+ else:await click_in_room(button("CasinoPlayOneRound"))
+ var slips:Array=casino.screen._history
+ check(not slips.is_empty() and slips[0].wager==60 and slips[0].choice.begins_with("0 号") and slips[0].net==slips[0].gross-60 and farm.casino_chips==wager_chips+slips[0].net,"single mouse/keyboard confirmation records the exact wallet movement and choice")
+ check(casino.screen._record.values[0]==0 if slips[0].net>0 else casino.screen._record.values[0]!=0,"no straight number false win")
+ var ledger_size:=slips.size()
+ await _action("bet",{"wager":60,"choice":"number:37"})
+ check(slips.size()==ledger_size,"invalid attempts produce no receipt")
+ await _action("close")
+ var hotkey:=InputEventKey.new()
+ hotkey.pressed=true
+ hotkey.physical_keycode=KEY_R
+ check(casino.handle_input(hotkey) and casino.screen._heading.text=="桌面收据","ledger is reachable without losing the visit, from a keyboard shortcut")
+ check(casino.screen._body.get_child_count()>1 and casino.screen._table_floor==0,"ledger shows saved hand history without exposing a spend action")
+ await show_case("casino_receipts")
+ await _action("close")
+
  check(farm.set_casino_wallet(1990,5),"synthetic lower balance while already upstairs")
  await move_to(Vector3(0,0,2.42))
  casino._interact("table")

@@ -19,6 +19,22 @@ static func rules(floor: int) -> Dictionary:
 	info.merge(TABLES[floor].duplicate(true), true)
 	return info
 
+static func preview(floor: int, wager: int, choice: String) -> Dictionary:
+	var info := rules(floor)
+	if info.is_empty() or wager<info.min_bet or wager>info.max_bet or choice not in info.choices:
+		return {}
+	match floor:
+		1:
+			if choice=="middle":
+				return {"gross_max":wager,"hit":"","push":"中投口无法到达 3 倍格；10 / 16 退回本金，6 / 16 不返还"}
+			return {"gross_max":wager*3,"hit":"1 / 16","push":"11 / 16 退回本金，4 / 16 不返还"}
+		2:
+			@warning_ignore("integer_division")
+			return {"gross_max":wager+wager/5,"hit":"","push":"找中才返还；观察速度不影响奖励"}
+		3:
+			return {"gross_max":wager*3,"hit":"1 / 3","push":""}
+	return {}
+
 static func cup_challenge(rng: RandomNumberGenerator) -> Dictionary:
 	var start := rng.randi_range(0, 2)
 	var swaps: Array = []
@@ -86,4 +102,4 @@ static func settle(floor: int, coins: int, chips: int, wager: int, choice: Strin
 			outcome = "%s驹最先到达终点 · %d 拍" % [LANES[leader], path.size()]
 	var delta := payout-wager
 	return {"ok":true,"error":"","id":info.id,"values":path,"selected":selected,
-		"won":delta>0,"push":delta==0,"outcome":outcome,"wager":wager,"payout":payout,"delta":delta,"chips":chips+delta}
+		"won":delta>0,"push":delta==0,"outcome":outcome,"wager":wager,"choice":choice,"payout":payout,"delta":delta,"chips":chips+delta}

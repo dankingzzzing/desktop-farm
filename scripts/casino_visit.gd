@@ -246,6 +246,9 @@ func handle_input(event:InputEvent) -> bool:
    elif Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:_capture(false)
    else:_leave()
    return true
+  if not screen.is_open() and key==KEY_R:
+   _receipts()
+   return true
   if not screen.is_open() and key==KEY_E:
    if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED:_capture(true)
    else:_interact(_target())
@@ -279,7 +282,7 @@ func _target() -> String:
  return target
 
 func _update_hud() -> void:
- var copy:="WASD 移动 · 空格跳跃 · E 互动"
+ var copy:="WASD 移动 · 空格跳跃 · E 互动 · R 收据"
  if stage=="walk":
   if not screen.is_open() and DisplayServer.get_name()!="headless" and Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED:
    copy="E 继续探索 · Esc 返回农场"
@@ -312,6 +315,11 @@ func _interact(target:String) -> void:
    screen.show_lift(floor_index,Farm.coins,Farm.casino_chips,floors)
   "table","secondary":_table(target)
 
+func _receipts() -> void:
+ _markers(false)
+ _capture(false)
+ screen.show_receipts()
+
 func _exchange() -> void:
  _markers(false)
  _capture(false)
@@ -339,6 +347,8 @@ func _action(kind:String,payload:Variant) -> void:
  if kind=="leave":_leave();return
  if stage!="walk":return
  match kind:
+  "receipts":
+   if not screen.is_open():_receipts()
   "close":_close_panel()
   "floor":
    if not screen.is_open() or _target()!="lift":return

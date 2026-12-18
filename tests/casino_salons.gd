@@ -20,6 +20,16 @@ func check(ok:bool,title:String) -> void:
 func cast(world: World3D, a:Vector3, b:Vector3) -> Dictionary:
 	return world.direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(a,b))
 
+func corridor_is_clear(world: World3D, start: Vector3, end: Vector3) -> bool:
+	# Probe both sides of the visitor capsule (.28 m) at feet and torso.
+	var across:Vector3=(end-start).normalized().cross(Vector3.UP)*0.30
+	for side: float in [-1.0,0.0,1.0]:
+		for h:float in [0.16,1.05]:
+			var offset:=across*side+Vector3.UP*h
+			if not cast(world,start+offset,end+offset).is_empty():return false
+	return true
+
+
 func take_shot(camera:Camera3D,pos:Vector3,tgt:Vector3,suffix:String) -> void:
 	if "--shots" not in OS.get_cmdline_user_args() or DisplayServer.get_name()=="headless":return
 	camera.position=pos
@@ -59,13 +69,33 @@ func _run() -> void:
 		check(not stop.is_empty(),"counter collides from interaction side F%d"%n)
 		var lift:=cast(stage.get_world_3d(),Vector3(0,0.70,12.0),Vector3(9.0,0.70,9.0))
 		check(lift.is_empty(),"free route to lift F%d"%n)
+
+		var front_hero:String=["ArcadeStation","ParlorPost","ObservatoryGuide"][n-1]
+		check(coll.has_node(front_hero),"distinct near-field architecture F%d"%n)
+		check(corridor_is_clear(stage.get_world_3d(),Vector3(0,0,12),Vector3(0,0,2.60)),"visitor-width main route clear F%d"%n)
+		check(corridor_is_clear(stage.get_world_3d(),Vector3(0,0,12),CENTER+Vector3.BACK*1.65),"visitor-width side route clear F%d"%n)
+		check(corridor_is_clear(stage.get_world_3d(),Vector3(0,0,12),Vector3(9,0,9)),"visitor-width elevator route clear F%d"%n)
+		check(corridor_is_clear(stage.get_world_3d(),Vector3(0,0,12),Vector3(-9,0,9)),"visitor-width return route clear F%d"%n)
+		if n==1:
+			check(corridor_is_clear(stage.get_world_3d(),Vector3(0,0,12),Vector3(-9,0,3)),"visitor-width exchange approach clear")
+		if n==3:
+			var dial:=stage.get_node_or_null("SiderealDial") as Node3D
+			if dial:
+				var angle:=dial.rotation.y
+				await create_timer(0.20).timeout
+				check(not is_equal_approx(dial.rotation.y,angle),"premium armillary rotates only within its own room")
+			else:
+				check(false,"premium armillary exists")
+
 		var batches:=stage.find_children("*","MultiMeshInstance3D",true,false)
 		var instances:=0
 		for b:MultiMeshInstance3D in batches:instances+=b.multimesh.instance_count
 		print("SALON_BATCHES floor=",n," batches=",batches.size()," pieces=",instances)
 		check(batches.size()<115 and instances<2000,"fixed batch/detail budget F%d"%n)
-		await take_shot(cam,Vector3(0,1.62,12.0),Vector3(0.2,1.67,-2.1),"salon_floor%d"%n)
+		await take_shot(cam,Vector3(0,1.48,11.6),Vector3(0.1,1.50,-3.1),"salon_floor%d"%n)
 		await take_shot(cam,CENTER+Vector3(0.85,1.90,2.0),CENTER+Vector3(0,1.15,0),"salon_table%d"%n)
+		if n==3:
+			await take_shot(cam,Vector3(1.90,1.87,2.36),Vector3(0.0,1.10,0.0),"salon_main3")
 		gallery.remove_child(stage)
 		stage.free()
 	gallery.queue_free()

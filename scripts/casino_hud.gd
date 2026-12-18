@@ -3,6 +3,14 @@ extends CanvasLayer
 
 signal action(kind: String, payload: Variant)
 
+const Economy := preload("res://scripts/casino_economy.gd")
+const Side := preload("res://scripts/casino_side.gd")
+const HISTORY_LIMIT := 8
+const FLOOR_NOTES := [
+	"轻松入门 · 骰子比大小 / 选投口看弹珠",
+	"先看再选 · 翻牌比点 / 找出移动茶盏下的麦花",
+	"多种押法 · 轮盘可选范围或单号 / 三条木驹赛道"
+]
 const Tableau := preload("res://scripts/casino_tableau.gd")
 const INK := Color("#141f20")
 const JADE := Color("#223535")
@@ -21,6 +29,8 @@ var _hint: Label
 var _hint_card: PanelContainer
 var _reticle: Label
 var _leave_button: Button
+var _ledger_button: Button
+var _history: Array[Dictionary] = []
 var _notice_card: PanelContainer
 var _notice_label: Label
 var _notice_timer: Timer
@@ -45,6 +55,11 @@ var _table_max := 0
 var _table_allowed := false
 var _active_table_chips := 0
 var _table_choices: OptionButton
+var _wheel_market: OptionButton
+var _wheel_sections: Array = []
+var _stake_shortcuts: Array[Button] = []
+var _bet_preview: Label
+var _slow_follow: CheckButton
 var _tableau: Control
 var _side_id := ""
 var _cup_ready := false
@@ -190,6 +205,10 @@ func show_table(floor: int, rules: Dictionary, chips: int, allowed: bool) -> voi
 		_observe = _button(_body, "观察藏花与换位 · 免费")
 		_observe.name = "CasinoObserveCups"
 		_observe.pressed.connect(func(): action.emit("observe", null))
+		_slow_follow = CheckButton.new()
+		_slow_follow.text = "从容观察（换位更慢，规则不变）"
+		_slow_follow.name = "CasinoSlowObservation"
+		_body.add_child(_slow_follow)
 		_text_follow = CheckButton.new()
 		_text_follow.text = "同时阅读换位记录"
 		_body.add_child(_text_follow)
@@ -200,19 +219,35 @@ func show_table(floor: int, rules: Dictionary, chips: int, allowed: bool) -> voi
 	_divider()
 	var choices: Array = rules.get("choices", [])
 	var labels: Array = rules.get("labels", [])
+	_wheel_sections = rules.get("sections",[])
+	if not _wheel_sections.is_empty():
+		_add_text(_body,"选择玩法",IVORY,16)
+		_wheel_market = OptionButton.new()
+		_wheel_market.name = "CasinoWheelMarket"
+		_wheel_market.custom_minimum_size.y = 42
+		_body.add_child(_wheel_market)
+		for section in _wheel_sections: _wheel_market.add_item(section.name)
+		_wheel_market.item_selected.connect(_select_market)
+		_wheel_market.select(0)
 	_add_text(_body, {"peg":"选择投口","cup":"麦花在哪一盏？","race":"选择木驹"}.get(_side_id,"选择押注"), IVORY, 16)
 	_table_choices = OptionButton.new()
 	_table_choices.name = "CasinoBetChoice"
 	_table_choices.custom_minimum_size.y = 42
 	_body.add_child(_table_choices)
-	for idx in range(choices.size()):
-		_table_choices.add_item(str(labels[idx]) if idx < labels.size() else str(choices[idx]))
-		_table_choices.set_item_metadata(idx, str(choices[idx]))
-	if not choices.is_empty():
-		_table_choices.select(0)
+	if not _wheel_sections.is_empty():
+		_select_market(0)
+	else: _populate_choices(choices,labels)
+	_table_choices.item_selected.connect(func(_index:int):_update_bet_preview())
 	_add_text(_body, "本局投入（筹码）", IVORY, 16)
 	_table_wager = _amount_field(_body, _table_min, _table_max, _table_min)
 	_table_wager.name = "CasinoBetWager"
+	_table_wager.value_changed.connect(func(_value:float):_update_bet_preview())
+	_add_quick_stakes()
+	var summary := PanelContainer.new()
+	summary.add_theme_stylebox_override("panel",_box(Color("#263736"),Color("#747653"),9,12))
+	_body.add_child(summary)
+	_bet_preview = _add_text(summary,"",IVORY,16)
+	_bet_preview.name = "CasinoStakePreview"
 	var status := PanelContainer.new()
 	status.add_theme_stylebox_override("panel", _box(Color("#1b2c2d"), Color("#455951"), 9, 12))
 	_body.add_child(status)
@@ -223,6 +258,62 @@ func show_table(floor: int, rules: Dictionary, chips: int, allowed: bool) -> voi
 	_table_button.pressed.connect(_bet)
 	_update_table(chips)
 
+
+func _populate_choices(choices: Array, labels: Array) -> void:
+	_table_choices.clear()
+	for idx in choices.size():
+		_table_choices.add_item(str(labels[idx]) if idx<labels.size() else str(choices[idx]))
+		_table_choices.set_item_metadata(idx,str(choices[idx]))
+	if not choices.is_empty(): _table_choices.select(0)
+
+func _select_market(index: int) -> void:
+	if index<0 or index>=_wheel_sections.size(): return
+	var group:Dictionary = _wheel_sections[index]
+	_populate_choices(group.values,group.labels)
+	_update_bet_preview()
+
+func _add_quick_stakes() -> void:
+	var spacing: Array = [[5,10],[10,25],[20,40]][clampi(_table_floor-1,0,2)]
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation",6)
+	_body.add_child(row)
+	var amounts := [_table_min,_table_min+int(spacing[0]),_table_min+int(spacing[1])]
+	for i in amounts.size():
+		var amount: int = amounts[i]
+		if amount>_table_max: continue
+		var quick := _button(row,("%d 最低" % amount) if i==0 else str(amount))
+		quick.name = "CasinoQuickStake%d" % amount
+		quick.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+		quick.set_meta("stake",amount)
+		quick.pressed.connect(_set_quick_stake.bind(amount))
+		_stake_shortcuts.append(quick)
+
+func _set_quick_stake(amount: int) -> void:
+	if amount>=_table_min and amount<=int(_table_wager.max_value) and _table_wager.editable:
+		_table_wager.value=amount
+
+func _update_bet_preview() -> void:
+	if not is_instance_valid(_bet_preview) or not is_instance_valid(_table_wager) or _table_choices.selected<0: return
+	var wager:=int(_table_wager.value)
+	var choice:=str(_table_choices.get_selected_metadata())
+	if _table_floor==3 and _side_id.is_empty(): _tableau.set_selection(choice)
+	if not _table_allowed:
+		_bet_preview.text="当前资产不足，本桌不能确认。"
+		return
+	if _active_table_chips<_table_min:
+		_bet_preview.text="筹码不足。换额不会自动下注。"
+		return
+	var preview:=Economy.preview(_table_floor,wager,choice) if _side_id.is_empty() else Side.preview(_table_floor,wager,choice)
+	if preview.is_empty():
+		_bet_preview.text="请选择有效的项目和投入。"
+		return
+	var gross:=int(preview.gross_max)
+	var purpose:=_table_choices.get_item_text(_table_choices.selected)
+	if _side_id=="cup" and not _cup_ready: purpose="先免费观察，再选茶盏"
+	var max_text:="找中返还 %s（含本金），净增 %s" % [_amount(gross),_amount(gross-wager)] if _side_id=="cup" else "最高返还 %s（含本金），净增 %s" % [_amount(gross),_amount(gross-wager)]
+	_bet_preview.text="%s · 本局投入 %s\n%s；未返还时净减 %s。" % [purpose,_amount(wager),max_text,_amount(wager)]
+	if not str(preview.hit).is_empty(): _bet_preview.text+="\n最高返还的机会：%s。" % preview.hit
+	if not str(preview.push).is_empty(): _bet_preview.text+="\n%s。" % preview.push
 
 func _main_id(floor: int) -> String:
 	return ["dice","cards","wheel"][clampi(floor-1,0,2)]
@@ -244,6 +335,12 @@ func show_result(result: Dictionary) -> void:
 		_table_result.add_theme_color_override("font_color", BAD)
 		return
 	_dismiss_notice()
+	_history.push_front({
+		"floor":_table_floor, "table":_heading.text, "choice":_settled_choice(str(result.get("choice",""))),
+		"wager":int(result.get("wager",0)), "outcome":str(result.get("outcome","")),
+		"gross":int(result.get("payout",0)), "net":int(result.get("delta",0)), "end":int(result.get("chips",0))
+	})
+	if _history.size()>HISTORY_LIMIT: _history.pop_back()
 	if is_instance_valid(_tableau):
 		_record = result.duplicate(true)
 		_cup_ready = false
@@ -254,9 +351,20 @@ func show_result(result: Dictionary) -> void:
 			return
 	_print_receipt(result)
 
+func _settled_choice(choice:String) -> String:
+	var rules:=Economy.floor_rules(_table_floor) if _side_id.is_empty() else Side.rules(_table_floor)
+	var options:Array=rules.get("choices",[])
+	var names:Array=rules.get("labels",[])
+	var found:=options.find(choice)
+	if found>=0 and found<names.size(): return str(names[found])
+	for market in rules.get("sections",[]):
+		found=market.values.find(choice)
+		if found>=0 and found<market.labels.size(): return str(market.labels[found])
+	return "未记录"
+
 func _print_receipt(result: Dictionary) -> void:
 	var delta := int(result.get("delta", 0))
-	var signed := "+" + _amount(delta) if delta > 0 else ("−" + _amount(-delta) if delta < 0 else "±0")
+	var signed := _signed(delta)
 	_table_result.text = "%s\n%s  ·  总返还 %s  ·  余额 %s" % [
 		str(result.get("outcome", "本局已结算")),
 		"退回本金" if bool(result.get("push", false)) else ("%s 筹码" % signed),
@@ -268,13 +376,13 @@ func observe_cups(challenge: Dictionary) -> void:
 	if _side_id!="cup" or not is_instance_valid(_tableau): return
 	_record.clear()
 	_cup_ready = false
-	_tableau.play("observe", challenge)
+	_tableau.play("observe", challenge, 1.55 if _slow_follow.button_pressed else 1.0)
 	var names := ["左","中","右"]
 	var parts := PackedStringArray()
 	for pair in challenge.swaps: parts.append("%s↔%s" % [names[pair[0]],names[pair[1]]])
 	_observation.text = "开始在%s盏；依次互换：%s。" % [names[challenge.start], "、".join(parts)]
 	_observation.visible = _text_follow.button_pressed
-	_table_result.text = "免费观察中，尚未投入筹码。"
+	_table_result.text = "从容观察中，尚未投入筹码。" if _slow_follow.button_pressed else "免费观察中，尚未投入筹码。"
 	_update_table(_active_table_chips)
 
 func can_confirm_side() -> bool:
@@ -287,6 +395,26 @@ func _playback_finished() -> void:
 	elif not _record.is_empty():
 		_print_receipt(_record)
 	_update_table(_active_table_chips)
+
+func show_receipts() -> void:
+	_open("本次来访  /  LEDGER","桌面收据")
+	_add_text(_body,"只显示这次来访最近 %d 局。返还含本金，净变动已扣本局投入；换筹码不计为一局。" % HISTORY_LIMIT,MUTED,16)
+	if _history.is_empty():
+		_add_text(_body,"本次还没有已结算的局。",GOLD,19)
+		return
+	for receipt in _history:
+		var card:=PanelContainer.new()
+		card.add_theme_stylebox_override("panel",_box(JADE,RIM,10,12))
+		_body.add_child(card)
+		var content:=VBoxContainer.new()
+		card.add_child(content)
+		_add_text(content,"%dF · %s" % [receipt.floor,receipt.table],GOLD,17)
+		_add_text(content,"选择：%s｜结果：%s" % [receipt.choice,receipt.outcome],IVORY,16)
+		_add_text(content,"投入 %s  ·  返还 %s  ·  净变动 %s  ·  余额 %s" % [
+			_amount(receipt.wager),_amount(receipt.gross),_signed(receipt.net),_amount(receipt.end)],MUTED,16)
+
+func _signed(delta:int) -> String:
+	return "+"+_amount(delta) if delta>0 else ("−"+_amount(-delta) if delta<0 else "±0")
 
 func show_lift(floor: int, coins: int, chips: int, floors: Array) -> void:
 	_open("内厅  /  LIFT", "楼层导览")
@@ -304,6 +432,7 @@ func show_lift(floor: int, coins: int, chips: int, floors: Array) -> void:
 		section.add_theme_constant_override("separation", 4)
 		deck.add_child(section)
 		_add_text(section, "%dF  ·  %s" % [level, data.get("title", "楼层")], IVORY, 19)
+		_add_text(section,FLOOR_NOTES[clampi(level-1,0,2)],MUTED,16)
 		var minimum := int(data.get("asset_min", 0))
 		var requirement := "无资产门槛" if minimum <= 0 else "可用资产至少 %s" % _amount(minimum)
 		_add_text(section, requirement, MUTED, 16)
@@ -338,7 +467,13 @@ func _update_table(chips: int) -> void:
 	if is_instance_valid(_tableau):
 		if _tableau.busy: _table_button.text = "请看本桌演示…"
 		elif _side_id=="cup" and not _cup_ready and _table_wager.editable: _table_button.text = "请先免费观察换位"
-	if is_instance_valid(_observe): _observe.disabled = _tableau.busy or _cup_ready
+	if is_instance_valid(_wheel_market): _wheel_market.disabled = not _table_wager.editable
+	for quick in _stake_shortcuts:
+		quick.disabled = not _table_wager.editable or int(quick.get_meta("stake"))>int(_table_wager.max_value) or _tableau.busy
+	if is_instance_valid(_observe):
+		_observe.disabled = _tableau.busy or _cup_ready
+		_slow_follow.disabled = _tableau.busy or _cup_ready
+	_update_bet_preview()
 
 
 func _build_status() -> void:
@@ -353,6 +488,10 @@ func _build_status() -> void:
 	_leave_button.name = "CasinoLeave"
 	_leave_button.focus_mode = Control.FOCUS_NONE
 	_leave_button.pressed.connect(func() -> void: action.emit("leave", null))
+	_ledger_button=_button(_screen,"桌面收据")
+	_ledger_button.name="CasinoOpenReceipts"
+	_ledger_button.focus_mode=Control.FOCUS_NONE
+	_ledger_button.pressed.connect(func() -> void:action.emit("receipts",null))
 	_reticle = _add_text(_screen, "·", IVORY, 31, false)
 	_reticle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_reticle.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -473,6 +612,8 @@ func _layout() -> void:
 	_edges(_card, 0.5, 0.5, 0.5, 0.5, -width * 0.5, -height * 0.5, width * 0.5, height * 0.5)
 	_edges(_brand, 0, 0, 0, 0, 20, 20, 282, 90)
 	_edges(_leave_button, 1, 0, 1, 0, -122, 20, -20, 62)
+	if _screen.size.x<545: _edges(_ledger_button,1,0,1,0,-126,70,-20,112)
+	else: _edges(_ledger_button,1,0,1,0,-238,20,-132,62)
 	_edges(_reticle, 0.5, 0.5, 0.5, 0.5, -16, -19, 16, 17)
 	_edges(_hint_card, 0.5, 1, 0.5, 1, -width * 0.5, -80, width * 0.5, -26)
 	_edges(_notice_card, 0.5, 1, 0.5, 1, -width * 0.5, -138, width * 0.5, -94)
@@ -483,6 +624,7 @@ func _refresh_chrome() -> void:
 	_brand.visible = roaming
 	_reticle.visible = roaming
 	_leave_button.visible = roaming
+	_ledger_button.visible = roaming
 	_hint_card.visible = roaming and not _hint.text.is_empty()
 
 
@@ -510,6 +652,11 @@ func _clear_content() -> void:
 	_table_choices = null
 	_table_button = null
 	_table_floor = 0
+	_wheel_market = null
+	_wheel_sections = []
+	_bet_preview = null
+	_stake_shortcuts.clear()
+	_slow_follow = null
 	_tableau = null
 	_observe = null
 	_observation = null

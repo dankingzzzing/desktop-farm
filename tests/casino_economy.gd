@@ -93,5 +93,51 @@ func _run() -> void:
 	_check(card_seen.size() == 3, "Every card result reachable")
 	_check(wheel_seen.size() == 37, "Every roulette pocket reachable")
 	_check(overflow_safe_win, "Buy-in cap never confiscates winnings")
+	var groups:Array=Economy.floor_rules(3).sections
+	_check(groups.size()==4 and groups[3].values.size()==37,"all four conceptual markets with 37 exact numbers")
+	var exact_markets:=true
+	for group in groups:
+		for key: String in group.values:
+			var expected_count:=1
+			var expected_multiplier:=36
+			if key in ["red","black","odd","even"]:
+				expected_count=18
+				expected_multiplier=2
+			if key.begins_with("dozen:"):
+				expected_count=12
+				expected_multiplier=3
+			var count:=0
+			for pocket in 37:
+				var expected_hit:=false
+				match key:
+					"red": expected_hit=pocket in wheel_red_pockets()
+					"black": expected_hit=pocket!=0 and pocket not in wheel_red_pockets()
+					"green": expected_hit=pocket==0
+					"odd": expected_hit=pocket%2==1
+					"even": expected_hit=pocket!=0 and pocket%2==0
+					"dozen:1": expected_hit=pocket>=1 and pocket<=12
+					"dozen:2": expected_hit=pocket>=13 and pocket<=24
+					"dozen:3": expected_hit=pocket>=25 and pocket<=36
+					_: expected_hit=key=="number:%d" % pocket
+				var matched:=Economy.wheel_hit(pocket,key)
+				exact_markets=exact_markets and expected_hit==matched
+				count+=int(matched)
+			exact_markets=exact_markets and count==expected_count and Economy.wheel_market(key)==Vector2i(expected_count,expected_multiplier)
+			exact_markets=exact_markets and Economy.preview(3,60,key).gross_max==60*expected_multiplier
+			for play in 97:
+				var outcome:=Economy.settle(3,2000,1010,60,key,rng)
+				var won:=Economy.wheel_hit(outcome.values[0],key)
+				var gross:=60*expected_multiplier*int(won)
+				exact_markets=exact_markets and outcome.won==won and outcome.payout==gross and outcome.delta==gross-60 and outcome.chips==1010+gross-60
+	_check(exact_markets,"all 45 options by every possible pocket, + 4365 settled rounds vs gross/net/preview")
+	var stable:=rng.state
+	for malformed in ["number:-1","number:37","number:03","number:+4","number:4.0","number:0 ","dozen:0","dozen:4","nonsense"]:
+		_check(not Economy.settle(3,2000,1000,60,malformed,rng).ok and Economy.preview(3,60,malformed).is_empty(),"reject noncanonical choice "+malformed)
+	_check(not Economy.settle(3,2000,Economy.MAX_INT,60,"number:0",rng).ok and rng.state==stable,"blocked market inputs do not draw")
+	_check(not Economy.wheel_hit(0,"even") and not Economy.wheel_hit(0,"dozen:1") and Economy.wheel_hit(0,"number:0"),"zero boundary in multiple markets")
+
 	print("CASINO_RULES_SUMMARY %d/%d" % [total - failures, total])
 	quit(1 if failures else 0)
+
+func wheel_red_pockets() -> Array:
+	return [1,3,5,7,9,12,14,16,18,19,21,23,25,27,30,32,34,36]

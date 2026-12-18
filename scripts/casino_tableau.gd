@@ -16,6 +16,8 @@ var sample: Dictionary = {}
 var elapsed := 0.0
 var length := 0.0
 var busy := false
+var _selection := ""
+var _tempo := 1.0
 
 func _ready() -> void:
 	custom_minimum_size = Vector2(200,102)
@@ -31,15 +33,21 @@ func show_table(id: String) -> void:
 	set_process(false)
 	queue_redraw()
 
-func play(id: String, data: Dictionary) -> void:
+func play(id: String, data: Dictionary, tempo:=1.0) -> void:
 	show_table(id)
+	_tempo=clampf(tempo,1.0,1.8)
 	sample = data.duplicate(true)
-	if id == "observe": length = 3.55
+	if id == "observe": length = 3.55*_tempo
 	elif id == "race": length = 0.2 + 0.19 * sample.values.size()
 	elif id == "peg": length = 1.5
 	else: length = 0.0
 	busy = length > 0
 	set_process(busy)
+	queue_redraw()
+
+func set_selection(value: String) -> void:
+	if _selection==value: return
+	_selection=value
 	queue_redraw()
 
 func _process(delta: float) -> void:
@@ -113,11 +121,12 @@ func _cups() -> void:
 	draw_line(Vector2(42,67),Vector2(319,67),LINE,2,true)
 	if kind=="observe" and not sample.is_empty():
 		var start: int = sample.start
-		if elapsed<0.80:
+		var time:=elapsed/_tempo
+		if time<0.80:
 			_flower(pos[start])
-			pos[start].y -= 29*(1.0-smoothstep(0.46,0.80,elapsed))
+			pos[start].y -= 29*(1.0-smoothstep(0.46,0.80,time))
 		else:
-			var k := (elapsed-0.8)/0.9
+			var k := (time-0.8)/0.9
 			var index := int(k)
 			if index < 3:
 				var pair: Array = sample.swaps[index]
@@ -201,6 +210,8 @@ func _wheel() -> void:
 		var tone:=Color("#597e6e") if n==0 else (Color("#994c55") if n in Economy.RED_POCKETS else Color("#303b40"))
 		var a:=i*step-PI/2
 		draw_arc(center,34,a,a+step*0.96,4,tone,13,true)
+		if Economy.wheel_hit(n,_selection):
+			draw_arc(center,45,a,a+step*0.93,4,JADE,2.3,true)
 		if not rolled.is_empty() and rolled[0]==n:
 			var ball:=center+Vector2.from_angle(a+step/2)*34
 			draw_circle(ball,3.6,PAPER,true,-1,true)
@@ -209,3 +220,5 @@ func _wheel() -> void:
 	draw_circle(center,7,GOLD,true,-1,true)
 	_label(Vector2(218,39),"落点",PAPER,15)
 	_label(Vector2(218,67),"—" if rolled.is_empty() else str(rolled[0]),GOLD,24)
+	draw_line(Vector2(285,34),Vector2(301,34),JADE,2.4,true)
+	_label(Vector2(293,55),"所选范围",PAPER,12)
