@@ -55,6 +55,8 @@ var _table_view_active := false
 var _last_world_frame: Array = []
 var _lift_menu := false
 var _exchange_menu := false
+var _counter_view_active := false
+var _pre_counter_view := Transform3D.IDENTITY
 var _speech: Node
 var _dialogue_bubble: CanvasLayer
 var _pending_floor := 0
@@ -168,6 +170,7 @@ func _notification(what:int) -> void:
 func _switch_room(index:int, from_lift:=false) -> void:
  _finish_world_table()
  _dismiss_dialogue()
+ _restore_counter_view()
  _exchange_menu=false
  _pending_floor=0
  _pending_nudge=Vector3.ZERO
@@ -320,7 +323,9 @@ func handle_input(event:InputEvent) -> bool:
   if aim>0:
    _press_lift_button(aim)
    return true
- if event is InputEventMouseMotion and _table_view_active and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and screen.world_pointer_available(event.position):
+ if event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and (
+  (_table_view_active and screen.world_pointer_available(event.position))
+  or (_exchange_menu and screen.counter_pointer_available(event.position))):
   var angle:=view.rotation
   angle.y=wrapf(angle.y-event.screen_relative.x*.0021,-PI,PI)
   angle.x=clampf(angle.x-event.screen_relative.y*.0021,-1.22,1.22)
@@ -533,7 +538,7 @@ func _interact(target:String) -> void:
  if _pending_floor>0:return
  _dismiss_dialogue()
  var cast:=set_piece.get_node_or_null("CasinoStaff")
- if cast and cast.has_method("cue_for"):cast.cue_for(target)
+ if target!="cashier" and cast and cast.has_method("cue_for"):cast.cue_for(target)
  match target:
   "entrance":
    _switch_room(1)
@@ -569,9 +574,45 @@ func _receipts() -> void:
  screen.show_receipts()
 
 func _exchange() -> void:
+ var at_counter:=_target()=="cashier"
+ var opening:=not _exchange_menu
  _capture(false)
  _exchange_menu=true
- screen.show_exchange(Farm.coins,Farm.casino_chips,Economy.exchange_limit(Farm.coins,Farm.casino_chips),Economy.FARM_RESERVE,Farm.casino_membership_tier if _target()=="cashier" else 0)
+ if at_counter and opening:
+  _counter_view_active=true
+  _pre_counter_view=view.transform
+  var staff:=set_piece.get_node_or_null("CasinoStaff")
+  if staff:
+   staff.cue_for("cashier")
+   _frame_cashier(staff.get_node_or_null("CrewCashier") as Node3D)
+ screen.show_exchange(Farm.coins,Farm.casino_chips,Economy.exchange_limit(Farm.coins,Farm.casino_chips),Economy.FARM_RESERVE,Farm.casino_membership_tier if at_counter else 0)
+
+func _frame_cashier(clerk:Node3D) -> void:
+ if clerk==null:return
+ var eye:=view.global_position
+ var crown:=clerk.get_node_or_null("MotionBody/MotionCrown") as Node3D
+ var face:=clerk.global_position+Vector3.UP*1.39
+ if crown:face=crown.to_global(Vector3(0,.16,.33))
+ var to_actor:=face-eye
+ if to_actor.length_squared()<.32:return
+ # The player stays exactly where they are. Don't turn into a service post;
+ # only compose the staffed desk when its face is directly visible.
+ var ray:=PhysicsRayQueryParameters3D.create(eye,face,1,[body.get_rid()])
+ var hit:=view.get_world_3d().direct_space_state.intersect_ray(ray)
+ if not hit.is_empty() and hit.collider.get_parent()!=clerk:return
+ var viewport:=view.get_viewport().get_visible_rect()
+ if viewport.size.x<1. or viewport.size.y<1.:return
+ var ray_local:=view.project_local_ray_normal(viewport.position+viewport.size*Vector2(.33,.47))
+ view.global_basis=WorldCamera.upright_aim(to_actor.normalized(),ray_local)
+func _restore_counter_view() -> void:
+ if not _counter_view_active:return
+ view.transform=_pre_counter_view
+ _counter_view_active=false
+
+func _cashier_completed(kind:String) -> void:
+ if _target()!="cashier":return
+ var staff:=set_piece.get_node_or_null("CasinoStaff")
+ if staff:staff.service_completed(kind)
 
 func _table(target: String) -> void:
  if screen.is_open():return
@@ -627,6 +668,7 @@ func _table_sound(kind:String, phase:String) -> void:
 
 func _close_panel() -> void:
  _finish_world_table()
+ _restore_counter_view()
  _dismiss_dialogue()
  _pending_floor=0
  _pending_nudge=Vector3.ZERO
@@ -666,6 +708,7 @@ func _action(kind:String,payload:Variant) -> void:
     screen.notice("未能保存会员卡，钱包和会员档位均未改。")
     return
    _exchange()
+   _cashier_completed("membership")
    screen.notice(("银穗卡" if payload==2 else "金穗卡")+"已办理，未扣款。")
    _staff_talk("cashier","卡办好了。电梯布置在右侧。")
    _update_hud()
@@ -681,6 +724,7 @@ func _action(kind:String,payload:Variant) -> void:
     screen.notice("未能保存。余额未变，请稍后再试。")
     return
    _exchange()
+   _cashier_completed(kind)
    screen.notice(("已换入 %d 筹码" if kind=="buy" else "已兑回 %d 金币")%amount)
    _update_hud()
   "observe":

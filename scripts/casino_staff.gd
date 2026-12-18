@@ -10,7 +10,7 @@ const PETAL_BLOOM := "res://assets/casino_staff/petal_bloom.tscn"
 const ROSTER := [
 	[
 		["CrewDiceDealer","dice_dealer",0,Vector3(-1.09,0,-1.68),16.0,"table"],
-		["CrewCashier","cashier",1,Vector3(-8.75,0,1.12),4.0,"cashier"],
+		["CrewCashier","cashier",1,Vector3(-8.83,0,1.12),2.0,"cashier"],
 		["CrewMechanic","mechanic",2,Vector3(4.93,0,-3.47),69.0,"secondary"],
 	],
 	[
@@ -57,6 +57,16 @@ func cue_for(station: String) -> bool:
 	motion.call("cue")
 	return true
 
+## A stored counter transaction can notify the front-desk gesture; opening
+## the form or failing to save does not call this. The cast owns no payment.
+func service_completed(kind: String) -> bool:
+	if kind not in ["membership","buy","redeem"]:return false
+	var motion: Node = _stations.get("cashier")
+	if not is_instance_valid(motion) or not motion.has_method("service_completed"):
+		return false
+	motion.call("service_completed",kind)
+	return true
+
 func _add_worker(spec: Array, floor_number: int, seed_value: int) -> void:
 	var actor := Node3D.new()
 	var role := String(spec[1])
@@ -77,7 +87,9 @@ func _add_worker(spec: Array, floor_number: int, seed_value: int) -> void:
 	# Read as creatures over 1.1 m counters from standing first person, not
 	# an unrecognizable lump behind the dice or wheel.
 	if morph==0:rise*=1.40 if floor_number!=2 else 1.21
-	elif role=="cashier":rise*=1.13
+	elif role=="cashier":
+		breadth*=1.04
+		rise*=1.18
 	elif role=="mechanic":rise*=1.12
 	var body := Node3D.new()
 	body.name = &"MotionBody"
@@ -288,11 +300,15 @@ func _limb(actor: Node3D, label: StringName, side: float, floor_number: int,
 	# The head cannot be the only sign that a visitor is facing a dealer.
 	if role=="dice_dealer":y+=.16 if working else .11
 	elif role=="croupier":y+=.30 if working else .13
-	if role=="cashier":y+=.10
+	# The actual counter is 1.10 m high and the grille starts at 1.78 m.
+	# Keep the clerk's working wrists in that public handover window.
+	if role=="cashier":y+=.305 if working else .35
 	root.position = Vector3(side*.165*breadth,y,.043)
 	actor.add_child(root)
 	var reach := [.33,.389,.355][floor_number-1] as float
 	var tip := Vector3(side*(.087 if working else .13),.105 if working else -.28,reach if working else .19)
+	if role=="cashier":
+		tip=Vector3(side*(.105 if working else .15),.195 if working else .095,.475 if working else .367)
 	if working and role == "croupier":tip += Vector3(side*.104,.072,0)
 	if working and role in ["dice_dealer","card_dealer"]:
 		# Lift one tool-bearing tendril above the table, sideways from the props.
@@ -439,11 +455,18 @@ func _workwear(body: Node3D, crown: Node3D, floor_number: int, morph: int, role:
 				cloth.bow(Vector3(.003,.905,.26),.93,"805048","e6cc96")
 				cloth.sprig(Vector3(.21,.81,.22),-.60,"e7bc76")
 			elif morph==1:
-				cloth.apron(.91,.46,.28,.31,.98,"755342","dcc29a",true)
-				cloth.block(Vector3(.003,.63,.300),Vector3(.245,.095,.027),"b07c51",Basis(Vector3.FORWARD,.08))
-				cloth.bar(Vector3(-.08,.65,.326),Vector3(-.055,.747,.319),.015,"e9cf99")
-				cloth.bar(Vector3(-.051,.647,.327),Vector3(-.023,.733,.322),.012,"645946")
-				top.bow(Vector3(-.248,.19,.181),.68,"3e715e","dfc58c")
+				# Single stem of pressed leaf on the apron; patched cuff and
+				# brass shop spectacles read at the service window's height.
+				cloth.apron(.99,.49,.274,.31,1.08,"355750","ceaf7a",true)
+				cloth.bead(Vector3(-.077,.960,.249),Vector3(.109,.045,.026),"ded0ac",Basis(Vector3.FORWARD,.36))
+				cloth.bead(Vector3(.067,.960,.249),Vector3(.109,.045,.026),"ded0ac",Basis(Vector3.FORWARD,-.36))
+				cloth.star(Vector3(.008,.904,.289),.047,"dcb075")
+				cloth.block(Vector3(-.006,.683,.307),Vector3(.232,.104,.024),"875f47",Basis(Vector3.FORWARD,.04))
+				cloth.block(Vector3(-.008,.694,.323),Vector3(.214,.076,.014),"a78059",Basis(Vector3.FORWARD,.04))
+				cloth.stripe(Vector3(-.106,.72,.33),Vector3(.093,.728,.33),.016,"e7cc94")
+				cloth.sprig(Vector3(-.10,.717,.25),.67,"a2b685")
+				top.cashier_peak()
+				top.cashier_spectacles()
 			else:
 				cloth.apron(.83,.38,.28,.30,.99,"496166","a3b8a5",false)
 				cloth.stripe(Vector3(-.18,.78,.20),Vector3(.16,.51,.253),.050,"bf8b54")
@@ -529,7 +552,10 @@ func _equip(actor: Node3D, role: String, socket: Node3D) -> void:
 			tool.disc(Vector3(0,.084,.015),.064,.010,"ac8860")
 			tool.disc(Vector3(0,.090,.015),.048,.006,"44342c")
 		"cashier":
-			tool.ledger("356158",false)
+			# An open ledger (two gathering sections, leather spine and a
+			# paper tab) stays attached to the hand. No UI graphic on the desk.
+			offset=Vector3(0,.042,.033)
+			tool.cashier_ledger()
 		"mechanic":
 			tool.bar(Vector3(-.025,-.01,-.03),Vector3(.055,.12,.11),.025,"a3a9a5")
 			tool.bar(Vector3(.052,.118,.10),Vector3(.087,.144,.111),.023,"afb6af")
@@ -716,6 +742,47 @@ class PropKit:
 			var z:float=depth+.041
 			block(Vector3(0,lerpf(lower,upper,.38),z),Vector3(.139,.071,.018),trim)
 			block(Vector3(0,lerpf(lower,upper,.38)+.008,z+.008),Vector3(.126,.047,.013),base)
+
+	func cashier_peak() -> void:
+		# Fitted 1920s clerk cap; its round crown is a sewn section,
+		# brim mates with the existing mushroom swelling instead of hovering.
+		var turn:=Basis(Vector3.FORWARD,-.11)
+		bead(Vector3(.08,.364,.010),Vector3(.271,.109,.260),"405d54",turn)
+		bead(Vector3(.080,.324,.063),Vector3(.276,.041,.256),"9b865e",turn)
+		bead(Vector3(.05,.316,.226),Vector3(.236,.023,.133),"35524e",turn)
+		round_bar(Vector3(-.150,.342,.158),Vector3(-.261,.464,.156),.011,"b4a06d")
+		round_bar(Vector3(-.261,.464,.156),Vector3(-.291,.489,.157),.011,"e8c7a1")
+		bead(Vector3(.203,.345,.259),Vector3(.041,.038,.020),"c9ac75")
+
+	func cashier_spectacles() -> void:
+		# Small rounded half-rims and a bridge with eye highlights unobscured.
+		# Using plain geometry keeps the cap, attire and lenses one surface.
+		for side:float in [-1.,1.]:
+			var center:=Vector3(.011+side*.079,.134,.377)
+			var previous:=center+Vector3(-.052,.01,0)
+			for j in range(1,9):
+				var theta:=PI+float(j)/8.*PI
+				var next:=center+Vector3(.052*cos(theta),.01+.038*sin(theta),0)
+				bar(previous,next,.007,"896745")
+				previous=next
+			bar(center+Vector3(.052*side,.01,0),center+Vector3(.080*side,.027,-.039),.007,"896745")
+		round_bar(Vector3(-.016,.145,.378),Vector3(.038,.145,.378),.006,"b0875d")
+
+	func cashier_ledger() -> void:
+		var tilt:=Basis(Vector3.RIGHT,deg_to_rad(44.))
+		var origin:=Vector3(0,.045,.022)
+		for side:float in [-1.,1.]:
+			var leaf:=tilt*Basis(Vector3.FORWARD,-side*.11)
+			var at:=origin+tilt*Vector3(side*.067,0,0)
+			block(at,Vector3(.145,.014,.183),"485e55",leaf)
+			block(at+leaf*Vector3(0,.009,0),Vector3(.129,.009,.165),"eee1bf",leaf)
+			for n in 4:
+				block(at+leaf*Vector3(-side*.005,.015,-.048+n*.028),
+					Vector3(.084,.003,.004),"a08c70",leaf)
+			if side>0.:
+				block(at+leaf*Vector3(.031,.012,.087),Vector3(.021,.007,.046),"b76659",leaf)
+		bar(origin+tilt*Vector3(0,.010,-.089),origin+tilt*Vector3(0,.010,.089),.009,"b69a68")
+		block(origin+tilt*Vector3(-.053,.019,-.045),Vector3(.087,.006,.065),"92a68b",tilt*Basis(Vector3.UP,-.19))
 
 	func ledger(cover:String, tall:bool) -> void:
 		var basis:=Basis(Vector3.RIGHT,deg_to_rad(56.0 if tall else 28.0))

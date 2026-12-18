@@ -57,7 +57,7 @@ static func plan(view: Camera3D, floor_id: int, station: String,
 		return {}
 	var uv := composition_uv.clamp(Vector2(.24,.27),Vector2(.76,.73))
 	var sightline := view.project_local_ray_normal(viewport.position+viewport.size*uv)
-	var world_basis := _upright_aim((focus-eye).normalized(),sightline)
+	var world_basis := upright_aim((focus-eye).normalized(),sightline)
 	var posed := Transform3D(world_basis,eye)
 	return {"transform":person.global_transform.affine_inverse()*posed,"focus":focus,"eye_lift":lift}
 
@@ -80,7 +80,7 @@ static func _clear_eye_lift(view: Camera3D,space: PhysicsDirectSpaceState3D,eye:
 	var sweep := space.cast_motion(test)
 	return sweep.size() == 2 and sweep[0] >= .998
 
-static func _upright_aim(direction: Vector3, ray: Vector3) -> Basis:
+static func upright_aim(direction: Vector3, ray: Vector3) -> Basis:
 	# Solve the off-centre camera ray directly. Rotating about X then Y keeps
 	# the room horizon level, unlike aligning two camera bases by quaternion.
 	var max_y := maxf(Vector2(ray.y,ray.z).length(),.01)

@@ -6,13 +6,14 @@ extends Node
 ## One real, local work beat, not a win/loss or a visitor prompt.
 signal work_contact
 
-const CONTACT_PHASE := {"cashier":.265,"tea_server":.68,"steward":.68}
+const CONTACT_PHASE := {"cashier":.32,"tea_server":.68,"steward":.68}
 const PERIOD := {
-	"dice_dealer":5.4, "cashier":4.8, "mechanic":6.2,
+	"dice_dealer":5.4, "cashier":6.15, "mechanic":6.2,
 	"card_dealer":5.2, "tea_server":6.8, "usher":7.6,
 	"croupier":6.4, "steward":6.9, "curator":8.1
 }
 const CUE_TIME := 1.48
+const COUNTER_HANDOVER_TIME := 1.90
 const REST_MARKERS := [&"MotionBody",&"MotionCrown",&"MotionLeft",&"MotionRight"]
 
 var _actor: Node3D
@@ -29,6 +30,8 @@ var _game: Node3D
 var _surface_is_near := false
 var _work_yaw := 0.0
 var _attention := 0.0
+var _service_age := -1.0
+var _service_kind := ""
 
 func setup(actor: Node3D, role: String, seed_value: int=0) -> void:
 	_actor=actor
@@ -45,6 +48,8 @@ func setup(actor: Node3D, role: String, seed_value: int=0) -> void:
 	_period=float(PERIOD.get(role,6.7))+.043*posmod(seed_value,5)
 	_clock=_period*fposmod(float(posmod(seed_value,137))*.618033989,1.)
 	_cue_age=-1.
+	_service_age=-1.
+	_service_kind=""
 	_debt=0.
 	_attention=0.
 	_game=null
@@ -78,6 +83,8 @@ func set_motion_enabled(on: bool) -> void:
 	if not on:
 		_attention=0.
 		_cue_age=-1.
+		_service_age=-1.
+		_service_kind=""
 		_debt=0.
 		_apply(true)
 	set_process(on and not _markers.is_empty())
@@ -88,11 +95,20 @@ func cue() -> void:
 	if _enabled and _cue_age<0.:
 		_cue_age=0.
 
+## Input comes only from a caller that already committed the requested
+## front-desk operation. This is a bounded presentation clock, no result logic.
+func service_completed(kind: String) -> void:
+	if not _enabled or _role!="cashier" or kind not in ["membership","buy","redeem"]:return
+	_service_kind=kind
+	_service_age=0.
+	_cue_age=-1.
+	_apply()
+
 func advance_pose(delta: float) -> void:
 	if not _enabled or not is_instance_valid(_actor) or _markers.is_empty():return
 	var step:=maxf(0.,delta)
 	var prev:=_clock/_period
-	var was_greeting:=_cue_age>=0.
+	var was_greeting:=_cue_age>=0. or _service_age>=0.
 	_clock=fposmod(_clock+step,_period)
 	# Listen only to a committed visual replay; never consult its values,
 	# wager or wallet. A preview/free observation/instant result stays neutral.
@@ -104,6 +120,11 @@ func advance_pose(delta: float) -> void:
 	if _cue_age>=0.:
 		_cue_age+=step
 		if _cue_age>=CUE_TIME:_cue_age=-1.
+	if _service_age>=0.:
+		_service_age+=step
+		if _service_age>=COUNTER_HANDOVER_TIME:
+			_service_age=-1.
+			_service_kind=""
 	_apply()
 	# A callback on the crossed pose, regardless of normal render cadence.
 	# A long pause/seek or a greeting shouldn't cause a burst of foley.
@@ -166,11 +187,28 @@ func _apply(still: bool=false) -> void:
 			crown.x+=1.9*reach
 			body.y+=.85*pass_work
 		"cashier":
-			# The active tendril angles the tally stack; the other counts twice.
-			left+=Vector3(-5.*recover,-6.*recover,-3.*pass_work)
-			right+=Vector3(12.*tap,5.*reach,3.*tap)
-			crown.x+=2.3*tap
-			crown.y-=1.0*recover
+			# Distinct idle reading and marking beats; hands stay above the
+			# counter. A greeting looks up, but does not mime giving change.
+			var inspect:=_beat(t,.11,.24,.47,.66)
+			var tally:=_beat(t,.26,.32,.35,.41)+_beat(t,.46,.50,.53,.59)
+			left+=Vector3(-9.0*inspect,-9.0*inspect,-4.0*inspect)
+			right+=Vector3(13.0*tally,17.5*inspect,7.0*tally)
+			crown.x+=2.4*inspect-2.7*ack
+			crown.y+=.9*inspect
+			right+=Vector3(-7.*ack,8.*ack,-3.5*ack)
+			if _service_age>=0.:
+				var phase:=_service_age/COUNTER_HANDOVER_TIME
+				var weight:=_beat(phase,.0,.21,.67,1.)
+				var place:=_beat(phase,.18,.33,.59,.88)
+				# Rotate the two wrists towards the clear handover bay while
+				# the crown looks up. Membership pauses longer
+				# at the presentation angle; other exchanges settle sooner.
+				var show:=weight if _service_kind=="membership" else place
+				left=left.lerp(Vector3(14.0,14.0,4.0),weight)
+				right=right.lerp(Vector3(-16.0,24.0,4.0),show)
+				crown.x=lerpf(crown.x,-2.7,weight)
+				crown.y=lerpf(crown.y,1.3,weight)
+				body.z+=1.25*weight
 		"mechanic":
 			left+=Vector3(4.*reach,-3.*reach,0.)
 			right+=Vector3(15.*tap-4.*recover,3.*tap,-9.*reach)

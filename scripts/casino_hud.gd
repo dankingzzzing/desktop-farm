@@ -39,6 +39,14 @@ var _veil: ColorRect
 var _card: PanelContainer
 var _eyebrow: Label
 var _heading: Label
+var _dialog_return: Button
+var _dialog_close: Button
+var _dialog_scroll: ScrollContainer
+var _counter_dock_active := false
+var _exchange_mode := ""
+var _exchange_revision := 0
+var _standard_dialog_skin: StyleBoxFlat
+var _counter_dialog_skin: StyleBoxFlat
 var _board_slot: VBoxContainer
 var _world_receipt_slot: VBoxContainer
 var _body: VBoxContainer
@@ -158,14 +166,99 @@ func close_panel() -> void:
 
 
 func show_exchange(coins: int, chips: int, limit: int, reserve: int, member_tier := 1) -> void:
-	_open("金穗会馆  /  FRONT DESK", "前台 · 会员与筹码" if member_tier>0 else "兑换筹码")
-	_add_text(_body, "1 枚金币 ⇄ 1 枚筹码。筹码只在游戏内使用，离场时可换回农场金币。", MUTED)
+	if member_tier <= 0:
+		_show_exit_exchange(coins, chips, limit, reserve)
+		return
+	var restoring := _modal_open and _exchange_mode == "cashier"
+	var old_scroll := _dialog_scroll.scroll_vertical if restoring else 0
+	var previous_focus := get_viewport().gui_get_focus_owner()
+	var focus_id := ""
+	if restoring and is_instance_valid(previous_focus) and _card.is_ancestor_of(previous_focus):
+		focus_id = str(previous_focus.name)
+		# Successful transfers rebuild the form. Return to its amount, not to a
+		# transfer button that could repeat via the keyboard.
+		if focus_id in ["CasinoBuyChips", "CasinoRedeemChips"]:
+			focus_id = "CasinoCounterAmount"
+	_open("一楼 · 前台", "会员与筹码")
+	_exchange_mode = "cashier"
+	_counter_dock_active = true
+	_veil.color.a = 0.0
+	_veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_card.add_theme_stylebox_override("panel", _counter_dialog_skin)
+	_heading.add_theme_font_size_override("font_size", 24)
+	_dialog_return.hide()
+	_metric_line("%s 金币" % _amount(coins), "%s 筹码" % _amount(chips))
+	_add_text(_body, "筹码兑换", GOLD, 19)
+	_add_text(_body, "1 金币 ⇄ 1 筹码，仅在游戏内使用。", MUTED, 16)
+	_add_text(_body, "最多买入 %s 枚，保留 %s 金币用于农场。" % [_amount(limit), _amount(reserve)], MUTED, 15)
+	_make_counter_amount(limit, chips)
+	_divider()
+	_member_cards(coins, chips, member_tier)
+	_layout()
+	_restore_counter_focus(_exchange_revision, old_scroll, focus_id)
+
+
+func _make_counter_amount(limit: int, chips: int) -> void:
+	var amount := LineEdit.new()
+	amount.name = "CasinoCounterAmount"
+	amount.accessibility_name = "兑换数量（整数）"
+	amount.tooltip_text = "填入正整数，再选择买入或兑回。"
+	amount.placeholder_text = "兑换数量"
+	amount.max_length = 18
+	amount.text = "1"
+	amount.custom_minimum_size.y = 42
+	_body.add_child(amount)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	_body.add_child(row)
+	var buy := _button(row, "用金币买入", true)
+	buy.name = "CasinoBuyChips"
+	buy.accessibility_name = "用金币买入筹码"
+	buy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var sell := _button(row, "兑回金币")
+	sell.name = "CasinoRedeemChips"
+	sell.accessibility_name = "将筹码兑回金币"
+	sell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var update := func(input: String) -> void:
+		var quantity := _counter_quantity(input)
+		buy.disabled = quantity < 1 or quantity > limit
+		sell.disabled = quantity < 1 or quantity > chips
+	amount.text_changed.connect(update)
+	update.call(amount.text)
+	buy.pressed.connect(func() -> void:
+		var quantity := _counter_quantity(amount.text)
+		if quantity > 0 and quantity <= limit:
+			action.emit("buy", quantity))
+	sell.pressed.connect(func() -> void:
+		var quantity := _counter_quantity(amount.text)
+		if quantity > 0 and quantity <= chips:
+			action.emit("redeem", quantity))
+
+
+func _counter_quantity(input: String) -> int:
+	var clean := input.strip_edges()
+	return clean.to_int() if clean.is_valid_int() else 0
+
+
+func _restore_counter_focus(revision: int, scroll_position: int, focus_id: String) -> void:
+	# Apply only after the new scroll content has a valid range. A quick
+	# Escape or switch to another panel must not restore obsolete focus.
+	await get_tree().process_frame
+	if revision != _exchange_revision or not counter_is_open():
+		return
+	_dialog_scroll.scroll_vertical = scroll_position
+	var focus := _card.find_child(focus_id, true, false) as Control if not focus_id.is_empty() else null
+	if not is_instance_valid(focus) or (focus is Button and (focus as Button).disabled):
+		focus = _dialog_close
+	focus.grab_focus()
+
+
+func _show_exit_exchange(coins: int, chips: int, limit: int, reserve: int) -> void:
+	_open("一楼 · 出入口", "筹码结账")
+	_exchange_mode = "exit"
+	_add_text(_body, "1 枚金币 ⇄ 1 枚筹码。这里仅处理筹码兑换，办理会员卡请到一楼前台。", MUTED)
 	_metric_line("%s 金币" % _amount(coins), "%s 筹码" % _amount(chips))
 	_divider()
-	if member_tier>0:
-		_member_cards(coins, chips, member_tier)
-		_divider()
-		_add_text(_body, "筹码兑换", GOLD, 19)
 	var form := VBoxContainer.new()
 	form.add_theme_constant_override("separation", 8)
 	_body.add_child(form)
@@ -470,42 +563,63 @@ func _bet() -> void:
 
 
 func show_counter_line(speaker: String, text: String) -> void:
-	var old := _body.get_node_or_null("CasinoCounterDialogue")
-	if old!=null:
-		_body.remove_child(old)
+	var host := _world_receipt_slot if counter_is_open() else _body
+	var old := host.get_node_or_null("CasinoCounterDialogue")
+	if old != null:
+		host.remove_child(old)
 		old.queue_free()
 	var callout := PanelContainer.new()
 	callout.name = "CasinoCounterDialogue"
 	callout.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	callout.add_theme_stylebox_override("panel",_box(JADE,RIM,9,9))
-	_body.add_child(callout)
-	_body.move_child(callout,0)
-	var caption := _add_text(callout,"%s：%s"%[speaker,text],IVORY,16)
-	caption.accessibility_live=AccessibilityServer.LIVE_POLITE
+	callout.add_theme_stylebox_override("panel", _box(JADE, RIM, 9, 9))
+	host.add_child(callout)
+	if host == _world_receipt_slot:
+		host.show()
+	else:
+		host.move_child(callout, 0)
+	var caption := _add_text(callout, "%s：%s" % [speaker, text], IVORY, 16)
+	caption.accessibility_live = AccessibilityServer.LIVE_POLITE
 	var expiry := Timer.new()
 	expiry.one_shot = true
 	callout.add_child(expiry)
-	expiry.timeout.connect(callout.queue_free)
-	expiry.start(5.)
+	expiry.timeout.connect(func() -> void:
+		if callout.get_parent() != host:
+			return
+		host.remove_child(callout)
+		callout.queue_free()
+		if host == _world_receipt_slot and host.get_child_count() == 0:
+			host.hide())
+	expiry.start(5.0)
+
 
 func _member_cards(coins: int, chips: int, member_tier: int) -> void:
-	var heading := "会员卡"
-	if member_tier >= 3: heading += " · 金穗"
-	elif member_tier == 2: heading += " · 银穗"
-	_add_text(_body, heading, GOLD, 19)
-	_add_text(_body, "办卡免费，按金币与可兑筹码合计核验。会员卡会保存，上楼仍会核对余额。", MUTED, 15)
-	for tier: int in [2,3]:
-		var name_on_card := "银穗卡" if tier==2 else "金穗卡"
+	_add_text(_body, "会员卡", GOLD, 19)
+	_add_text(_body, "办卡免费，按金币与可兑筹码合计核验。上楼时仍需复核余额。", MUTED, 15)
+	for tier: int in [2, 3]:
+		var name_on_card := "银穗卡" if tier == 2 else "金穗卡"
 		var min_wallet := Economy.membership_minimum(tier)
-		var covered := member_tier>=tier
-		var eligible := Economy.meets_membership_assets(tier,coins,chips)
-		var status := "已开通" if covered else ("免费办理" if eligible else "余额未达标")
-		var button := _button(_body,"%s · %dF · %s · %s"%[name_on_card,tier,_amount(min_wallet),status],eligible and not covered)
-		button.name = "CasinoMembership%d"%tier
+		var covered := member_tier >= tier
+		var eligible := Economy.meets_membership_assets(tier, coins, chips)
+		var status := "已开通" if covered else ("免费办理" if eligible else "未达标")
+		var badge := PanelContainer.new()
+		badge.add_theme_stylebox_override("panel", _box(JADE, RIM, 9, 9))
+		_body.add_child(badge)
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		badge.add_child(row)
+		var copy := VBoxContainer.new()
+		copy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		copy.add_theme_constant_override("separation", 1)
+		row.add_child(copy)
+		_add_text(copy, "%s · %dF" % [name_on_card, tier], IVORY, 17)
+		_add_text(copy, "%s 金币门槛" % _amount(min_wallet), MUTED, 14)
+		var button := _button(row, status, eligible and not covered)
+		button.name = "CasinoMembership%d" % tier
+		button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		button.disabled = covered or not eligible
-		button.tooltip_text = "包括二楼和三楼" if tier==3 else "可进入二楼"
-		button.accessibility_name = button.text
-		button.pressed.connect(func() -> void: action.emit("membership",tier))
+		button.tooltip_text = "包括二楼和三楼" if tier == 3 else "可进入二楼"
+		button.accessibility_name = "%s，%d 楼，%s 金币门槛，%s" % [name_on_card, tier, _amount(min_wallet), status]
+		button.pressed.connect(func() -> void: action.emit("membership", tier))
 
 
 func _update_table(chips: int) -> void:
@@ -620,7 +734,9 @@ func _build_modal() -> void:
 	_veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_card = PanelContainer.new()
 	_card.name = "CasinoDialog"
-	_card.add_theme_stylebox_override("panel", _box(INK, RIM, 16, 23))
+	_standard_dialog_skin = _box(INK, RIM, 16, 23)
+	_counter_dialog_skin = _box(Color("#162322f7"), Color("#887654"), 14, 16)
+	_card.add_theme_stylebox_override("panel", _standard_dialog_skin)
 	_veil.add_child(_card)
 	var stack := VBoxContainer.new()
 	stack.add_theme_constant_override("separation", 12)
@@ -643,6 +759,9 @@ func _build_modal() -> void:
 	close.name = "CasinoDialogClose"
 	close.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	close.pressed.connect(func() -> void: action.emit("close", null))
+	close.tooltip_text = "关闭（Esc）"
+	_dialog_return = leave
+	_dialog_close = close
 	var divider := HSeparator.new()
 	stack.add_child(divider)
 	_board_slot = VBoxContainer.new()
@@ -654,6 +773,7 @@ func _build_modal() -> void:
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.follow_focus = true
+	_dialog_scroll = scroll
 	stack.add_child(scroll)
 	_body = VBoxContainer.new()
 	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -694,6 +814,17 @@ func world_pointer_available(at: Vector2) -> bool:
 	return not _card.visible or not Rect2(Vector2.ZERO,_card.size).has_point(local_point)
 
 
+func counter_is_open() -> bool:
+	return _counter_dock_active and _modal_open
+
+
+func counter_pointer_available(at: Vector2) -> bool:
+	if not counter_is_open() or not is_instance_valid(_card):
+		return false
+	var local_point := _card.get_global_transform_with_canvas().affine_inverse() * at
+	return not Rect2(Vector2.ZERO, _card.size).has_point(local_point)
+
+
 func _layout() -> void:
 	if not is_instance_valid(_card):
 		return
@@ -702,7 +833,15 @@ func _layout() -> void:
 	var width := minf(maxf(280.0, _screen.size.x - 32.0), 628.0)
 	var ceiling := 487.0 if _body.has_node("CasinoLiftPicker") else 640.0
 	var height := minf(maxf(320.0, _screen.size.y - 52.0), ceiling)
-	if _world_table_active:
+	if _counter_dock_active:
+		var counter_margin := 14.0 if _screen.size.x < 1100.0 else 22.0
+		var counter_width := minf(clampf(_screen.size.x * .34, 290.0, 398.0), _screen.size.x - 2.0 * counter_margin)
+		var counter_height := minf(maxf(220.0, _screen.size.y - 98.0), 548.0)
+		var dock_top := -22.0 - counter_height * .5
+		var dock_bottom := -22.0 + counter_height * .5
+		_edges(_card, 1, .5, 1, .5, -counter_width - counter_margin, dock_top, -counter_margin, dock_bottom)
+		_edges(_notice_card, 1, .5, 1, .5, -counter_width - counter_margin, dock_bottom + 8.0, -counter_margin, dock_bottom + 56.0)
+	elif _world_table_active:
 		var dock_width:=clampf(_screen.size.x*.34,280.0,405.0)
 		dock_width=minf(dock_width,_screen.size.x-16.)
 		var dock_margin := 12.0 if _screen.size.x<760. else 20.0
@@ -717,7 +856,8 @@ func _layout() -> void:
 	else: _edges(_ledger_button,1,0,1,0,-238,20,-132,62)
 	_edges(_reticle, 0.5, 0.5, 0.5, 0.5, -16, -19, 16, 17)
 	_edges(_hint_card, 0.5, 1, 0.5, 1, -width * 0.5, -80, width * 0.5, -26)
-	_edges(_notice_card, 0.5, 1, 0.5, 1, -width * 0.5, -138, width * 0.5, -94)
+	if not _counter_dock_active:
+		_edges(_notice_card, 0.5, 1, 0.5, 1, -width * 0.5, -138, width * 0.5, -94)
 
 
 func _refresh_chrome() -> void:
@@ -742,6 +882,13 @@ func _open(eyebrow: String, title: String) -> void:
 func _clear_content() -> void:
 	_dismiss_notice()
 	_board_slot.hide()
+	_counter_dock_active = false
+	_exchange_mode = ""
+	_exchange_revision += 1
+	_dialog_scroll.scroll_vertical = 0
+	_card.add_theme_stylebox_override("panel", _standard_dialog_skin)
+	_heading.add_theme_font_size_override("font_size", 29)
+	_dialog_return.show()
 	_world_table_active = false
 	_world_dock_toggle.hide()
 	_card.show()
