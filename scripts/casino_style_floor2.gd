@@ -1,6 +1,6 @@
 extends RefCounted
 ## F2's enclosed card salon: a suspended timber-and-cloth ceiling inside the
-## common shell. Only overhead fittings; original table, lift and routes stay put.
+## common shell, plus working furniture. Original tables, lifts and routes stay put.
 
 const WALNUT := Color("38272d")
 const POLISHED := Color("65434a")
@@ -64,6 +64,7 @@ static func build(root: Node3D) -> void:
 	_commit(suite, fabric, "PleatedCanopies")
 	_commit(suite, wood, "SuspendedWalnutRibs")
 	_commit(suite, metal, "BrassInlaysAndTies")
+	_fitout(root)
 
 static func _surface(roughness: float, metallic: float) -> SurfaceTool:
 	var result := SurfaceTool.new()
@@ -78,13 +79,14 @@ static func _surface(roughness: float, metallic: float) -> SurfaceTool:
 	result.set_material(mat)
 	return result
 
-static func _commit(parent: Node3D, builder: SurfaceTool, label: String) -> void:
+static func _commit(parent: Node3D, builder: SurfaceTool, label: String, cast_shadows := false) -> void:
 	var mesh := MeshInstance3D.new()
 	mesh.name = label
 	mesh.mesh = builder.commit()
 	# The existing table key is deliberately aimed through the centre opening.
 	# Avoid casting a hard lower roof shadow from the fake directional fill.
-	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if not cast_shadows:
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mesh)
 
 static func _quad(builder: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, normal: Vector3, tint: Color) -> void:
@@ -159,3 +161,186 @@ static func _fixture(parent: Node3D, at: Vector3) -> void:
 	light.omni_range = 2.82
 	light.omni_attenuation = 1.68
 	parent.add_child(light)
+
+# Three eye-level reads: dressed sitting nook, compact dealer workstation,
+# and the tea crew's cart. Every object is on existing furniture, except the
+# cart in the east service bay, which has one bounded body of its own.
+static func _fitout(root: Node3D) -> void:
+	var suite := Node3D.new()
+	suite.name = "VelvetSalonFurniture"
+	root.add_child(suite)
+	var cloth := _surface(0.90, 0.0)
+	var wood := _surface(0.66, 0.0)
+	var metal := _surface(0.52, 0.48)
+	var porcelain := _surface(0.37, 0.0)
+	_wingback(cloth, wood, metal)
+	_shoe(wood, metal, porcelain)
+	_cart(wood, metal, porcelain)
+	_commit(suite, cloth, "WingbackVelvetAndWelting", true)
+	_commit(suite, wood, "WalnutFurnitureAndDealingShoe", true)
+	_commit(suite, metal, "CarvedMountsAndWorkingHardware", true)
+	_commit(suite, porcelain, "PorcelainTeaServiceAndPaper", true)
+
+	var body := StaticBody3D.new()
+	body.name = "TeaCartFurnitureBody"
+	body.collision_mask = 0
+	body.position = Vector3(10.80, 0.61, -4.17)
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(1.49, 1.22, 0.85)
+	var collider := CollisionShape3D.new()
+	collider.shape = shape
+	body.add_child(collider)
+	suite.add_child(body)
+
+static func _wingback(cloth: SurfaceTool, wood: SurfaceTool, metal: SurfaceTool) -> void:
+	# New material wraps the existing east bench instead of installing another
+	# sofa into its circulation. A rounded crown and small swept wings read in
+	# silhouette; tall piece remains at the original backrest z-plane.
+	var p := Vector3(10.80, 0.0, 3.79)
+	_cuboid(wood, p + Vector3.UP * 1.11, Vector3(2.68, 0.41, 0.38), WALNUT)
+	for i in 18:
+		var x0 := lerpf(-1.354, 1.354, float(i) / 18.0)
+		var x1 := lerpf(-1.354, 1.354, float(i+1) / 18.0)
+		for j in 8:
+			var v0 := float(j) / 8.0
+			var v1 := float(j+1) / 8.0
+			var a := _wing_pt(x0, v0) + p
+			var b := _wing_pt(x1, v0) + p
+			var c := _wing_pt(x1, v1) + p
+			var d := _wing_pt(x0, v1) + p
+			var normal := (b-a).cross(d-a).normalized()
+			var lift := 0.19 + 0.06 * cos(((x0+x1)*0.5 + (v0+v1)*0.24)*TAU*2.0) + 0.05 * normal.y
+			_quad(cloth, a, b, c, d, normal, VELVET_EDGE.lerp(Color("9a5364"), lift + 0.26))
+		var edge_a := p + _wing_pt(x0, 1.0) - Vector3.BACK * 0.032
+		var edge_b := p + _wing_pt(x1, 1.0) - Vector3.BACK * 0.032
+		_beam(wood, edge_a + Vector3.UP*0.002, edge_b + Vector3.UP*0.002, 0.079, POLISHED)
+		_beam(metal, edge_a + Vector3.BACK*0.043, edge_b + Vector3.BACK*0.043, 0.019, BRASS_LIGHT)
+		var back_a := edge_a - Vector3.BACK*0.167
+		var back_b := edge_b - Vector3.BACK*0.167
+		_quad(wood, back_a - Vector3.UP*0.79, back_b - Vector3.UP*0.79, back_b, back_a, Vector3.FORWARD, WALNUT)
+		_quad(wood, back_a, back_b, edge_b, edge_a, Vector3.UP, POLISHED)
+	for side: float in [-1., 1.]:
+		var edge_x := 1.345*side
+		var b := p + Vector3(edge_x, 1.18, 0.32)
+		var m := p + Vector3(edge_x, 1.32, 0.22)
+		var t := p + _wing_pt(edge_x, 1.0) - Vector3.BACK*0.026
+		_beam(wood, b, m, 0.076, POLISHED)
+		_beam(wood, m, t, 0.076, POLISHED)
+		_quad(cloth, b - Vector3.UP*0.19, b, m, p+Vector3(edge_x, 1.13, .12), Vector3.RIGHT*side, VELVET)
+		_quad(cloth, p+Vector3(edge_x, 1.13, .12), m, t, t-Vector3.UP*0.63, Vector3.RIGHT*side, VELVET_EDGE)
+	for i in 7:
+		var xx := (i-3)*0.337
+		for v: float in [0.43, 0.68]:
+			var q := p + _wing_pt(xx+(0.13 if v < 0.6 else 0.0), v) + Vector3.BACK*.009
+			_beam(metal, q, q+Vector3.BACK*0.015, 0.027, BRASS)
+
+static func _wing_pt(x: float, v: float) -> Vector3:
+	var y := lerpf(1.06, 1.72 + 0.24 * cos(x / 1.355 * PI * .50), v)
+	var z := 0.22 + 0.048 * sin(v*PI) - 0.028 * cos((x*2.9+v*0.5)*TAU) * cos(v*TAU*2.)
+	return Vector3(x, y, z)
+
+static func _shoe(wood: SurfaceTool, metal: SurfaceTool, paper: SurfaceTool) -> void:
+	# Hollow draw end and inset card edges, never a solid painted wedge.
+	var p := Vector3(0.548, 1.157, -0.510)
+	var b := Basis(Vector3.UP, -0.19)
+	_cuboid(wood, p+Vector3.UP*.028, Vector3(.376,.055,.608), WALNUT, b)
+	var floor_f := p+b*Vector3(0,.045,.24)
+	var floor_r := p+b*Vector3(0,.145,-.248)
+	_ramp(wood, floor_f, floor_r, b.x, .282, WALNUT)
+	for side: float in [-1.0, 1.0]:
+		var f := p+b*Vector3(side*.173,.061,.271)
+		var r := p+b*Vector3(side*.173,.186,-.278)
+		_quad(wood, f-Vector3.UP*.04, r-Vector3.UP*.157, r, f, b.x*side, POLISHED)
+		_beam(metal, f,f.lerp(r,.66)-Vector3.UP*.006,.019,BRASS)
+		_beam(wood, f-Vector3.UP*.039, r-Vector3.UP*.143, .027, WALNUT)
+	_cuboid(wood, p+b*Vector3(0,.102,-.265), Vector3(.345,.180,.043), WALNUT, b)
+	# Twelve separate visible paper leaves across the exposed belly of the shoe.
+	var deck_basis := b*Basis(Vector3.RIGHT, -0.18)
+	for i in 12:
+		var off := float(i)
+		_cuboid(paper, p+b*Vector3(0,.089+off*.0051,-.003-off*.0023), Vector3(.229,.0044,.311), Color("dbcea9") if i%3 else Color("b9a488"), deck_basis)
+	_cuboid(paper, p+b*Vector3(0,.149,-.026), Vector3(.229,.009,.310), Color("67394c"), deck_basis)
+	_ramp(metal, p+b*Vector3(0,.054,.282),p+b*Vector3(0,.057,.215), b.x, .252, BRASS_LIGHT)
+
+static func _cart(wood: SurfaceTool, metal: SurfaceTool, china: SurfaceTool) -> void:
+	var p := Vector3(10.80, 0.0, -4.17)
+	# Visible open side and lower shelf. Wheels, posts and carry rail shape one
+	# service silhouette; all fit outside the footpath to both game tables.
+	for sx: float in [-1.0, 1.0]:
+		for sz: float in [-1.0, 1.0]:
+			var x := .452*sx
+			var z := .294*sz
+			_beam(metal, p+Vector3(x,.19,z), p+Vector3(x,.962,z), .041, BRASS)
+			var wheel := p+Vector3(x,.119,z)
+			var axle := Basis(Vector3.RIGHT, PI/2.)
+			_lathe(wood, wheel, [Vector2(.093,-.034),Vector2(.116,-.023),Vector2(.116,.028),Vector2(.093,.040)], WALNUT, axle)
+			_lathe(metal, wheel, [Vector2(.004,.043),Vector2(.089,.043),Vector2(.092,.031)], BRASS, axle)
+			_cuboid(metal,wheel+Vector3(0,.090,0),Vector3(.060,.115,.051),BRASS)
+	for h: float in [.339,.906]:
+		_cuboid(wood, p+Vector3.UP*h, Vector3(1.086,.079,.668), WALNUT)
+		_cuboid(wood, p+Vector3.UP*(h+.045), Vector3(1.019,.022,.598), POLISHED)
+		for side: float in [-1.0,1.0]:
+			_beam(metal, p+Vector3(-.52,h+.047,.319*side),p+Vector3(.52,h+.047,.319*side),.035,BRASS)
+		_beam(metal,p+Vector3(.536,h+.046,-.29),p+Vector3(.536,h+.046,.29),.034,BRASS)
+	for s: float in [-1.0,1.0]:
+		_beam(metal,p+Vector3(-.455,.895,s*.254),p+Vector3(-.651,1.069,s*.254),.043,BRASS)
+	_beam(wood,p+Vector3(-.651,1.069,-.254),p+Vector3(-.651,1.069,.254),.061,WALNUT)
+
+	var pot := p+Vector3(.13,.962,-.039)
+	_lathe(china,pot,[Vector2(.075,0),Vector2(.130,.030),Vector2(.153,.086),Vector2(.149,.141),Vector2(.126,.182),Vector2(.077,.195),Vector2(.085,.204),Vector2(.017,.230)],Color("e9c7a8"))
+	_lathe(china,pot,[Vector2(.028,.228),Vector2(.029,.242),Vector2(.009,.264)],Color("e9c7a8"))
+	_lathe(metal,pot,[Vector2(.151,.104),Vector2(.152,.117)],Color("496278"))
+	var lip := pot+Vector3(.140,.099,0)
+	var throat := pot+Vector3(.190,.102,0)
+	var tip := pot+Vector3(.245,.168,0)
+	_beam(china,lip,throat,.078,Color("e9c7a8"))
+	_beam(china,throat,tip,.050,Color("e9c7a8"))
+	_beam(wood,tip,tip+Vector3(.009,.009,0),.025,WALNUT)
+	var prev := pot+Vector3(-.129,.043,0)
+	for i in range(1,10):
+		var theta := float(i)*PI/9.0
+		var q := pot+Vector3(-.142-.070*sin(theta), .105-.062*cos(theta),0)
+		_beam(china,prev,q,.028,Color("e9c7a8"))
+		prev = q
+	_beam(china,prev,pot+Vector3(-.129,.161,0),.028,Color("e9c7a8"))
+
+	for x: float in [-.32, -.145]:
+		var q := p+Vector3(x,.964,.14 if x < -.2 else .17)
+		_lathe(china,q,[Vector2(.003,0),Vector2(.076,0),Vector2(.087,.013),Vector2(.042,.021),Vector2(.037,.028),Vector2(.054,.079),Vector2(.055,.092),Vector2(.046,.093),Vector2(.041,.085),Vector2(.030,.041),Vector2(.004,.041)],Color("e9c7a8"))
+		_lathe(metal,q,[Vector2(.052,.075),Vector2(.054,.083)],Color("496278"))
+		for k in 2:
+			_cuboid(wood,p+Vector3(x+.027,.408+.043*k,-.023),Vector3(.227,.041,.232), VELVET if k else VELVET_EDGE,Basis(Vector3.UP,k*.09))
+	# A ledger on the lower shelf, visually paired with the usher's worn book.
+	_cuboid(wood,p+Vector3(.205,.404,.011),Vector3(.293,.045,.200),WALNUT)
+	_cuboid(china,p+Vector3(.205,.425,.011),Vector3(.270,.036,.189),Color("c5ae91"))
+	_cuboid(wood,p+Vector3(.203,.448,.010),Vector3(.293,.011,.205),VELVET_EDGE)
+
+static func _cuboid(out: SurfaceTool, p: Vector3, dim: Vector3, color: Color, b := Basis.IDENTITY) -> void:
+	var x := b.x*dim.x*0.5
+	var y := b.y*dim.y*0.5
+	var z := b.z*dim.z*0.5
+	_quad(out,p-x-y+z,p+x-y+z,p+x+y+z,p-x+y+z,b.z,color)
+	_quad(out,p+x-y-z,p-x-y-z,p-x+y-z,p+x+y-z,-b.z,color)
+	_quad(out,p+x-y+z,p+x-y-z,p+x+y-z,p+x+y+z,b.x,color)
+	_quad(out,p-x-y-z,p-x-y+z,p-x+y+z,p-x+y-z,-b.x,color)
+	_quad(out,p-x+y+z,p+x+y+z,p+x+y-z,p-x+y-z,b.y,color)
+	_quad(out,p-x-y-z,p+x-y-z,p+x-y+z,p-x-y+z,-b.y,color)
+
+static func _ramp(out: SurfaceTool, from: Vector3, to: Vector3, axis: Vector3, width: float, color: Color) -> void:
+	var edge := axis*width*.5
+	var normal := axis.cross(to-from).normalized()
+	_quad(out,from-edge,from+edge,to+edge,to-edge,normal,color)
+
+static func _lathe(out: SurfaceTool, p: Vector3, profile: Array[Vector2], color: Color, basis := Basis.IDENTITY) -> void:
+	for i in range(profile.size()-1):
+		var lo := profile[i]
+		var hi := profile[i+1]
+		for j in 12:
+			var t := float(j)*TAU/12.0
+			var u := float(j+1)*TAU/12.0
+			var a := Vector3(cos(t)*lo.x,lo.y,sin(t)*lo.x)
+			var b := Vector3(cos(u)*lo.x,lo.y,sin(u)*lo.x)
+			var c := Vector3(cos(u)*hi.x,hi.y,sin(u)*hi.x)
+			var d := Vector3(cos(t)*hi.x,hi.y,sin(t)*hi.x)
+			var normal := basis*((c-b).cross(b-a).normalized())
+			_quad(out,p+basis*a,p+basis*b,p+basis*c,p+basis*d,normal,color)

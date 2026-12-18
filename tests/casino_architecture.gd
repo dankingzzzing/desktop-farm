@@ -162,6 +162,16 @@ func interior(cam:Camera3D,level:int) -> void:
 		var glass:=structural("PanoramaSafetyGlass")
 		var night:=structural("PanoramaNightBackdrop")
 		expect(sill!=null and pier!=null and glass!=null and night!=null and bounds(pier).size.y>2.5,"F3 panorama has separate physical sill, piers, safety glazing and distant scenic backdrop")
+		var vista:=stage.get_node_or_null("GlasshouseSkyLounge/RiverDistrictDepth") as MeshInstance3D
+		var glints:=stage.get_node_or_null("GlasshouseSkyLounge/RiverDistrictGlints") as MeshInstance3D
+		expect(vista!=null and glints!=null and vista.mesh!=null and glints.mesh!=null
+			and vista.mesh.get_surface_count()==1 and glints.mesh.get_surface_count()==1,
+			"F3 skyline and lights use two bounded native vertex-color batches")
+		if vista!=null and vista.mesh!=null and glass!=null and night!=null:
+			var vista_bounds:=vista.get_aabb()
+			expect(vista_bounds.size.z>20. and vista_bounds.end.z<glass.position.z
+				and vista_bounds.position.z>night.position.z,
+				"F3 multiple parallax depth bands behind collision-safe glazing")
 		var indoor_grid:=x_grid("PanoramaWindowPier")
 		expect(indoor_grid.size()==4 and indoor_grid==facade_pier_x,"F3 exactly shares the exterior's three-bay rear window grid")
 		if sill!=null and glass!=null and night!=null:

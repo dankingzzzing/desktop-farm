@@ -34,6 +34,7 @@ const DYES := [
 ]
 const LEFT_ROLES := ["cashier", "tea_server", "usher", "steward"]
 const SIDES := 20
+static var _tissue_material: StandardMaterial3D
 var _stations: Dictionary = {}
 var _held: Array[Dictionary] = []
 
@@ -127,10 +128,15 @@ func _root_shape(body: Node3D, crown: Node3D, dark: Color, mid: Color, light: Co
 			[.111,.086,.005],dark,mid,.72)
 	crown.position = Vector3(.048,.991,-.014)
 	crown.rotation.z = -.14 + morph*.125
+	if morph == 0:
+		# Angle the dealer cap so the underside reads above the display dice.
+		crown.rotation.x = -.17
+		crown.position += Vector3(-.075,.048,0)
 	_profile(crown,"ScallopedPileus",[
 		Vector4(.072,-.082,.065,.01),Vector4(.23,-.034,.18,-.02),Vector4(.39,.092,.30,-.004),
 		Vector4(.385,.149,.32,.018),Vector4(.31,.275,.29,.074),Vector4(.17,.389,.17,.14),
 		Vector4(.002,.430,.002,.156)],dark,light,.113,.7+morph*.8)
+	_pileus_lamellae(crown, dark, mid, light, morph)
 	# CC0 shelf mushrooms remain visibly grown only on the mechanic's flank;
 	# the underlying stock/pileus stays original and does not depend on an asset.
 	if morph == 2:
@@ -220,6 +226,34 @@ func _conch_shape(body: Node3D, crown: Node3D, dark: Color, mid: Color, light: C
 		flange_sizes.append(.006+sin(t*PI)*.048)
 	_pipe(crown,"MottledShellSkirt",flange,flange_sizes,mid,light,.72)
 
+func _pileus_lamellae(parent: Node3D, dark: Color, mid: Color, light: Color, morph:int) -> void:
+	# One shallow mesh under the cap, not another array of parts to animate.
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in 15:
+		var angle := TAU * float(i) / 15.0 + morph*.36
+		var outer := .82 + .12*cos(i*1.86+morph)
+		var inner := .112 + .022*sin(i*1.66)
+		var rad := Vector2(cos(angle),sin(angle))
+		var side := Vector2(-rad.y,rad.x)*(.009+.003*cos(i*2.3))
+		var a := Vector3(rad.x*inner, -.086, rad.y*inner*.82)
+		var b := Vector3(rad.x*.235, -.056, rad.y*.235*.78)
+		var c := Vector3(rad.x*.355*outer, .025, rad.y*.337*outer*.82)
+		var depth := .022+.008*sin(i*1.8)
+		for outline:Vector3 in [
+			a + Vector3(side.x,0,side.y), b - Vector3(0,depth,0), c + Vector3(side.x,0,side.y),
+			c - Vector3(side.x,0,side.y), b - Vector3(0,depth,0), a - Vector3(side.x,0,side.y)
+		]:
+			surface.set_color(mid.lerp(dark,.43) if outline.y < -.064 else light.lerp(mid,.7))
+			surface.add_vertex(outline)
+	surface.generate_normals()
+	var ribs := MeshInstance3D.new()
+	ribs.name = &"PileusLamellae"
+	ribs.mesh = surface.commit()
+	ribs.material_override = _skin_material()
+	parent.add_child(ribs)
+
+
 func _attach_growth(parent: Node3D, path: String, label: StringName,
 		at: Vector3, angle: Vector3, dim: Vector3) -> Node3D:
 	if not ResourceLoader.exists(path):
@@ -245,11 +279,16 @@ func _limb(actor: Node3D, label: StringName, side: float, floor_number: int,
 	var y := [ .835, .90, .94 ][floor_number-1] as float
 	var role:=String(actor.get_meta("role",""))
 	if role in ["dice_dealer","card_dealer","croupier"]:y+=.18
-	elif role=="cashier":y+=.10
+	if working and role in ["dice_dealer","card_dealer"]:y+=.105
+	if role=="cashier":y+=.10
 	root.position = Vector3(side*.165*breadth,y,.043)
 	actor.add_child(root)
 	var reach := [.33,.389,.355][floor_number-1] as float
 	var tip := Vector3(side*(.087 if working else .13),.105 if working else -.28,reach if working else .19)
+	if working and role in ["dice_dealer","card_dealer"]:
+		# Lift one tool-bearing tendril above the table, sideways from the props.
+		# Its anchored base, actor collision and interaction station stay fixed.
+		tip += Vector3(side*.137,.091,0)
 	var points: Array[Vector3] = [
 		Vector3(-side*.053,0,-.082),Vector3(side*.094,.005,.03),Vector3(side*.146,-.08,.13),
 		tip+Vector3(side*.054,-.059,-.084),tip]
@@ -277,11 +316,20 @@ func _profile(parent: Node3D, label: String, rings: Array, dark: Color,
 			var a := TAU*float(j)/float(SIDES)
 			var speed := 1.0 + warp*(sin(3.0*a+seed_value+i*.67)*.56
 				+ cos(5.0*a+i*.26)*.47 + sin(8.0*a+seed_value)*.23)
+			# Add fine structural furrows to velvet folds and mineral bedding to shell feet.
+			if label == "LongitudinalMembrane":
+				speed -= .035*pow(maxf(0.0,cos(5.0*a+seed_value)),2.0)
+			elif label == "HewnAnchor":
+				speed += .028*cos(i*2.55 + .60*sin(a*3.0))
 			v.append(Vector3(shape.w+cos(a)*shape.x*speed,
 				shape.y+sin(a*2.0+seed_value)*minf(.031,shape.x*.19),
 				sin(a)*shape.z*speed))
 			var base := lerpf(.09,.64,float(i)/float(rings.size()-1))
 			var tint := base + .16*cos(a+seed_value) + .11*sin(5.0*a+i*.63) + .055*cos(11.0*a+float(i))
+			if label == "LongitudinalMembrane":
+				tint -= .09*maxf(0.0,cos(5.0*a+seed_value))
+			elif label == "HewnAnchor":
+				tint += .085*cos(i*2.55 + .60*sin(a*3.0))
 			colors.append(dark.lerp(light,clampf(tint,0.0,.96)))
 		rows.append(v)
 		tints.append(colors)
@@ -328,13 +376,18 @@ func _skin(parent: Node3D, label: String, rows: Array[PackedVector3Array], tints
 	var result := MeshInstance3D.new()
 	result.name = StringName(label)
 	result.mesh = painter.commit()
-	var material := StandardMaterial3D.new()
-	material.vertex_color_use_as_albedo = true
-	material.vertex_color_is_srgb = true
-	material.roughness = .9
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	result.material_override = material
+	result.material_override = _skin_material()
 	parent.add_child(result)
+
+
+static func _skin_material() -> StandardMaterial3D:
+	if _tissue_material == null:
+		_tissue_material = StandardMaterial3D.new()
+		_tissue_material.vertex_color_use_as_albedo = true
+		_tissue_material.vertex_color_is_srgb = true
+		_tissue_material.roughness = .9
+		_tissue_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return _tissue_material
 
 func _equip(actor: Node3D, role: String, socket: Node3D) -> void:
 	var tool := PropKit.new()

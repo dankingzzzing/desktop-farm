@@ -392,6 +392,7 @@ func build_exterior() -> Node3D:
 	_box(Vector3(0,5.13,10.35),Vector3(5.83,1.12,0.23),"ink")
 	_text("G O L D E N   S H E A F",Vector3(0,5.13,10.50),0.40)
 	_estate_crown()
+	preload("res://scripts/casino_model_exterior_detail.gd").apply(self)
 	_atmosphere(true)
 	_wash(Vector3(0,3.2,8),Color("ffe2b2"),2.0,14.0)
 	var sun := DirectionalLight3D.new()
@@ -871,7 +872,7 @@ func _salon_shell(n: int) -> void:
 			_wall(Vector3(x,3.54,-18),Vector3(.85,4.78,.4),"limestone","PanoramaWindowPier")
 		# The view lies beyond glass, with a physical stop for the visitor.
 		_collision(Vector3(0,3.57,-18.06),Vector3(WIDTH,4.85,.11),"PanoramaSafetyGlass")
-		_wall(Vector3(0,4.1,-22.2),Vector3(41.,9.8,.42),"night","PanoramaNightBackdrop")
+		_wall(Vector3(0,5.2,-47.0),Vector3(109.,16.8,.42),"night","PanoramaNightBackdrop")
 	else:
 		_wall(Vector3(0,3.40,-18),Vector3(WIDTH,6.8,.4),skin,"Rear")
 	_wall(Vector3(0,3.40,18),Vector3(30.4,6.8,.4),skin,"Front")
@@ -1072,19 +1073,11 @@ func _upper_panorama() -> void:
 	for j in 7:
 		var x:=-12.45+4.15*j
 		var c:=Vector3(x,3.55,-17.52)
-		# Skyline set is beyond the window plane; posts and upper/lower frames stay at the opening.
+		# The city model lives beyond the glass; mullions stay at the actual opening.
 		_box(c+Vector3(-2.02,0,0.16),Vector3(0.083,4.82,0.11),"gold")
 		_box(c+Vector3(2.02,0,0.16),Vector3(0.083,4.82,0.11),"gold")
 		for y: float in [-2.36,2.36]:
 			_box(c+Vector3(0,y,0.16),Vector3(4.10,0.085,0.14),"gold")
-		for k in 8:
-			var xx:=-1.77+0.50*k
-			var h:=0.31+0.091*((k*17+j*13)%16)
-			_box(c+Vector3(xx*1.12,-2.21+h*0.5,-2.47),Vector3(0.44,h,0.07),"navy" if k%3 else "glass")
-			if (k+j)%3==0:
-				_box(c+Vector3(xx*1.12+0.05,-2.12+h*0.61,-2.419),Vector3(0.071,0.097,0.022),"lamp")
-			var star:=c+Vector3(xx,0.14+1.50*sin(j*2.5+k*1.43),-3.30)
-			_round(star,Vector3.ONE*(0.115 if k%4==0 else 0.065),"lamp","orb")
 	var points:=[Vector3(-4.3,4.60,-17.29),Vector3(-2.73,5.42,-17.29),Vector3(-1.14,4.80,-17.29),Vector3(0.42,5.19,-17.29),Vector3(2.12,4.90,-17.29),Vector3(3.55,5.45,-17.29)]
 	for j in points.size():
 		var p:Vector3=points[j]
@@ -1127,6 +1120,7 @@ func build_floor(floor_number: int) -> Node3D:
 	_pendants(n)
 	_table(n,accent)
 	_venue_set(n,accent)
+	preload("res://scripts/casino_model_props_detail.gd").build(self, n)
 	_atmosphere(false,n)
 	if n==1:
 		_exchange_desk()

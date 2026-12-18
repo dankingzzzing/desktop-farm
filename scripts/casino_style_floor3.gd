@@ -22,7 +22,9 @@ static func build(root: Node3D) -> void:
 		_build_side_aisle(pieces, side)
 	_build_west_banquette(wing, pieces)
 	_build_east_listening_nook(wing, pieces)
+	_viewing_furniture(wing, pieces)
 	_flush(wing, pieces)
+	_build_river_vista(wing)
 	# Warm objects above the table axis stand forward; cool stone and glass
 	# recede. Only two local, shadowless accent lights beyond the main hall.
 	_light(wing, "SkyLoungeWestCove", Vector3(-10.20, 3.57, -12.60), Color("f1ba8f"), 0.83, 5.90)
@@ -132,6 +134,257 @@ static func _build_east_listening_nook(wing: Node3D, parts: Dictionary) -> void:
 	_cylinder(parts,"shadow",c+Vector3(-.04,1.146,.30),Vector3(.399,.018,.399))
 	_cylinder(parts,"bronze",c+Vector3(-.04,1.158,.30),Vector3(.070,.012,.070))
 	_solid(wing,"ListeningRecordCabinet",c+Vector3.UP*.505,Vector3(.87,1.01,1.72))
+
+static func _build_river_vista(wing: Node3D) -> void:
+	# Stage the vista in several actual depth bands. Its geometry is outside
+	# the playable room, has no hitboxes and does not borrow the scene lights.
+	var land := SurfaceTool.new()
+	var lights := SurfaceTool.new()
+	land.begin(Mesh.PRIMITIVE_TRIANGLES)
+	lights.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_sky_gradient(land, lights)
+	# Draw distant rolling hills in two irregular layers with clean silhouettes.
+	_hills(land, -44.2, Color("384656"), [2.6,3.0,2.75,3.76,3.4,3.12,3.54,4.05,3.72,3.19,3.10,3.50,2.96])
+	_hills(land, -40.7, Color("293c4b"), [2.21,2.44,2.32,2.75,2.27,2.5,2.19,2.62,2.12,2.41,2.84,2.35,2.48])
+	_vista_box(land, Vector3(0,1.21,-32.66), Vector3(100,.42,28.22), Color("263646"))
+	_vista_box(land, Vector3(0,1.43,-27.0), Vector3(88,.022,10.2), Color("2e4d5b"))
+	# A second dark quay runs across the river. Rows behind it never extend
+	# into the glazing or stand in the first-person walking corridor.
+	_vista_box(land,Vector3(0,1.61,-32.83),Vector3(88,.39,2.2),Color("364650"))
+	_vista_box(land,Vector3(0,1.82,-32.79),Vector3(88,.084,2.22),Color("405661"))
+	var distant := [
+		Vector3(-37.0,2.01,-37.1),Vector3(-30.5,1.18,-38.5),Vector3(-24.8,1.94,-35.8),
+		Vector3(-19.6,1.67,-37.3),Vector3(-14.1,2.10,-38.0),Vector3(-8.2,1.76,-35.6),
+		Vector3(-1.3,1.11,-36.7),Vector3(5.1,1.7,-37.8),Vector3(11.6,1.55,-38.4),
+		Vector3(19.3,1.72,-35.6),Vector3(23.7,1.21,-36.3),Vector3(28.4,2.33,-38.8),
+		Vector3(33.0,1.92,-37.8),Vector3(37.5,1.49,-36.4)]
+	for i in distant.size():
+		var p: Vector3 = distant[i]
+		var w := 2.46+.23*((i*7)%6)
+		var d := 2.04+.31*((i*5)%4)
+		_town_house(land,lights,Vector3(p.x,1.76,p.z),Vector3(w,p.y,d),i,false)
+	# Near quay structures remain asymmetric, leaving room to see across the
+	# canyon of roofs towards the bridge instead of rendering a solid wall.
+	var quay := [
+		Vector3(-20.2,1.72,-27.6), Vector3(-16.36,1.17,-28.7),
+		Vector3(-13.25,1.88,-29.5), Vector3(-9.5,1.08,-30.3),
+		Vector3(9.3,1.61,-30.1), Vector3(13.75,1.39,-28.9),
+		Vector3(17.21,1.76,-29.4), Vector3(20.82,1.05,-27.65)]
+	for i in quay.size():
+		var p: Vector3 = quay[i]
+		var w := 2.45+.27*((i*7)%4)
+		var d := 1.41+.35*((i*5)%4)
+		_vista_box(land,Vector3(p.x,1.56,p.z),Vector3(w+.89,.29,d+1.06),Color("394851"))
+		_town_house(land,lights,Vector3(p.x,1.70,p.z),Vector3(w,p.y,d),i,true)
+	_river_bridge(land,lights)
+	_riverside_tower(land,lights)
+	# A handful of penumbra streaks instead of glowing billboard city blocks.
+	for i in 31:
+		var x := -27.2+float(i)*1.77+.59*sin(float(i)*3.17)
+		var z := -22.0-float((i*11)%7)*.53
+		var c := Color("527181") if i%7==0 else Color("3b5c6c")
+		_vista_box(land,Vector3(x,1.445,z),Vector3(.26+.16*(i%5),.010,.030+.014*(i%4)),c)
+	for i in 13:
+		var edge := -1.0 if i%2==0 else 1.0
+		var x := edge*(7.5+floorf(float(i)*.5)*1.62)
+		var z := -27.52+float(i%3)*.64
+		_vista_box(lights,Vector3(x,1.452,z),Vector3(.07,.018,.57+.075*(i%4)),Color("9b7872"))
+	_vista_mesh(wing,land,"RiverDistrictDepth")
+	_vista_mesh(wing,lights,"RiverDistrictGlints")
+
+static func _sky_gradient(land: SurfaceTool, lights: SurfaceTool) -> void:
+	var heights := [1.25,3.4,5.6,9.3,16.2,62.0]
+	var colors := [Color("4a596c"),Color("43526a"),Color("364762"),Color("293b58"),Color("1b2b48"),Color("1b2b48")]
+	for j in heights.size()-1:
+		var bottom: float = heights[j]
+		var top: float = heights[j+1]
+		var a := Vector3(-119,bottom,-46.2)
+		var b := Vector3(119,bottom,-46.2)
+		var c := Vector3(119,top,-46.2)
+		var d := Vector3(-119,top,-46.2)
+		land.set_normal(Vector3.BACK)
+		for i in [0,2,1,0,3,2]:
+			var color: Color = colors[j] if i<2 else colors[j+1]
+			land.set_color(color.srgb_to_linear())
+			var verts := [a,b,c,d]
+			land.add_vertex(verts[i])
+	for i in 30:
+		var x := -38.7+2.92*float(i)
+		var y := 4.38+4.61*fposmod(sin(2.664*float(i)+.08)*7.15,1.0)
+		var size := .091 if i%6 == 1 else .039+.021*float(i%3)
+		var p := Vector3(x,y,-46.05)
+		var c := Color("e2cbae") if i%6 == 1 else Color("b4bdcf")
+		_vista_quad(lights,p+Vector3.UP*size,p+Vector3.RIGHT*size*.52,
+			p+Vector3.DOWN*size,p+Vector3.LEFT*size*.52,c,Vector3.BACK)
+
+static func _hills(st: SurfaceTool, z: float, tint: Color, heights: Array) -> void:
+	for i in heights.size()-1:
+		var x := -54.6+8.95*i
+		var p := Vector3(x, heights[i], z)
+		var q := Vector3(x+8.95, heights[i+1], z)
+		_vista_quad(st,Vector3(p.x,1.20,z),Vector3(q.x,1.20,z),q,p,tint,Vector3.BACK)
+
+static func _town_house(land: SurfaceTool, lights: SurfaceTool, base: Vector3, size: Vector3, i: int, near: bool) -> void:
+	var palette := [Color("424f5c"),Color("4b505e"),Color("52616c"),Color("534f5c")]
+	var colors := [Color("714b4d"),Color("394954"),Color("4c5263"),Color("68515b")]
+	var paint: Color = palette[i%4]
+	var roof: Color = colors[(i*3)%4]
+	if not near:
+		paint = paint.lerp(Color("3b4d5e"),.42)
+		roof = roof.lerp(Color("374958"),.53)
+	_vista_box(land,base+Vector3.UP*size.y*.5,size,paint)
+	var half_width := size.x*.5+.11
+	var half_length := size.z*.5+.13
+	var top := base+Vector3.UP*size.y
+	var rise := .39 + .18*(i%3)
+	var ridge := top+Vector3(0,rise,0)
+	var a := top+Vector3(-half_width,0,half_length)
+	var b := top+Vector3(half_width,0,half_length)
+	var c := top+Vector3(half_width,0,-half_length)
+	var d := top+Vector3(-half_width,0,-half_length)
+	if i%4 == 2:
+		var cap := top+Vector3.UP*.11
+		_vista_box(land,cap,Vector3(size.x+.20,.21,size.z+.21),roof)
+		_vista_box(land,cap+Vector3.UP*.19,Vector3(size.x*.71,.19,size.z*.75),paint.darkened(.20))
+		_vista_box(land,cap+Vector3(0,.35,-.06),Vector3(size.x*.66,.14,size.z*.67),roof)
+	else:
+		var front_ridge := ridge+Vector3(0,0,half_length)
+		var back_ridge := ridge-Vector3(0,0,half_length)
+		_vista_tri(land,a,b,front_ridge,paint.lightened(.06),Vector3.BACK)
+		_vista_tri(land,d,c,back_ridge,paint.darkened(.08),Vector3.FORWARD)
+		_vista_quad(land,b,c,back_ridge,front_ridge,roof.lightened(.14),Vector3.UP)
+		_vista_quad(land,a,d,back_ridge,front_ridge,roof,Vector3.UP)
+		if near and i%2:
+			_vista_box(land,ridge+Vector3(.34,.09,-.14),Vector3(.21,.37,.28),paint.darkened(.10))
+	var storeys := 2 if size.y>1.5 else 1
+	for row in storeys:
+		for j in 3:
+			if not near and (i+j+row*2)%3 != 2: continue
+			var win := base+Vector3((j-1)*size.x*.28, .43+row*.56, size.z*.5+.022)
+			_vista_box(land,win,Vector3(.26,.32,.042),paint.darkened(.42))
+			if (i+j*5+row*3)%4 != 1:
+				_vista_box(lights,win+Vector3(0,0,.028),Vector3(.166,.227,.021),
+					Color("d1a97e") if near else Color("ac9f95"))
+
+static func _river_bridge(land: SurfaceTool, lights: SurfaceTool) -> void:
+	# Two true open arch spans; the water and back bank can be seen through
+	# the openings when walking laterally behind the panoramic glass.
+	var z := -29.19
+	var stone := Color("56616b")
+	_vista_box(land,Vector3(.02,2.28,z),Vector3(15.7,.18,1.8),stone.lightened(.075))
+	for x: float in [-7.55,0.,7.55]:
+		_vista_box(land,Vector3(x,1.78,z),Vector3(.51,.91,1.60),stone.darkened(.18))
+		_vista_box(land,Vector3(x,1.49,z),Vector3(.77,.12,1.74),stone)
+	for mid: float in [-3.83,3.83]:
+		for k in 14:
+			var a := PI*float(k)/14.0
+			var b := PI*float(k+1)/14.0
+			var p := Vector3(mid+3.60*cos(a),1.50+.65*sin(a),z+.74)
+			var q := Vector3(mid+3.60*cos(b),1.50+.65*sin(b),z+.74)
+			_vista_quad(land,p,q,Vector3(q.x,2.25,q.z),Vector3(p.x,2.25,p.z),stone,Vector3.BACK)
+			_vista_quad(land,p,q,q-Vector3.BACK*1.46,p-Vector3.BACK*1.46,stone.darkened(.24),Vector3.DOWN)
+	_vista_box(land,Vector3(0,2.43,z+.73),Vector3(15.4,.080,.10),stone.darkened(.19))
+	for x: float in [-6.84,-3.85,0.,3.85,6.84]:
+		_vista_box(land,Vector3(x,2.56,z+.75),Vector3(.080,.44,.080),stone.darkened(.22))
+		_vista_box(lights,Vector3(x,2.77,z+.75),Vector3(.13,.10,.132),Color("ecd2a5"))
+
+static func _riverside_tower(land: SurfaceTool, lights: SurfaceTool) -> void:
+	# A weather station in a stepped old clock tower, deliberately offset
+	# right of centre. The deck is a silhouette, not a luminous game marker.
+	var p := Vector3(7.65,1.76,-36.25)
+	var body := Color("566473")
+	var roof := Color("405263")
+	_vista_box(land,p+Vector3.UP*1.42,Vector3(2.4,2.84,2.03),body)
+	_vista_box(land,p+Vector3.UP*3.04,Vector3(2.17,.48,1.78),body.lightened(.10))
+	_vista_box(land,p+Vector3.UP*3.60,Vector3(1.25,.74,1.37),body)
+	_vista_box(land,p+Vector3.UP*4.02,Vector3(1.43,.16,1.49),roof)
+	var e := p+Vector3.UP*4.09
+	var tip := e+Vector3(0,.80,0)
+	var a := e+Vector3(-.68,0,.69)
+	var b := e+Vector3(.68,0,.69)
+	var c := e+Vector3(.68,0,-.69)
+	var d := e+Vector3(-.68,0,-.69)
+	_vista_tri(land,a,b,tip,roof.lightened(.16),Vector3.BACK)
+	_vista_tri(land,b,c,tip,roof,Vector3.RIGHT)
+	_vista_tri(land,c,d,tip,roof,Vector3.FORWARD)
+	_vista_tri(land,d,a,tip,roof.lightened(.10),Vector3.LEFT)
+	_vista_box(land,tip+Vector3.UP*.10,Vector3(.051,.23,.051),roof)
+	_vista_box(land,p+Vector3(0,3.58,.706),Vector3(.52,.51,.048),roof.darkened(.22))
+	_vista_box(lights,p+Vector3(0,3.58,.742),Vector3(.41,.40,.034),Color("dbc5aa"))
+	for j in 3:
+		_vista_box(lights,p+Vector3((j-1)*.51,2.56,1.04),Vector3(.128,.42,.020),Color("b89987"))
+
+static func _vista_box(st: SurfaceTool,p: Vector3, size: Vector3,tint: Color) -> void:
+	var h := size*.5
+	var a:=p+Vector3(-h.x,-h.y,h.z)
+	var b:=p+Vector3(h.x,-h.y,h.z)
+	var c:=p+Vector3(h.x,h.y,h.z)
+	var d:=p+Vector3(-h.x,h.y,h.z)
+	var e:=p+Vector3(-h.x,-h.y,-h.z)
+	var f:=p+Vector3(h.x,-h.y,-h.z)
+	var g:=p+Vector3(h.x,h.y,-h.z)
+	var i:=p+Vector3(-h.x,h.y,-h.z)
+	_vista_quad(st,a,b,c,d,tint,Vector3.BACK)
+	_vista_quad(st,b,f,g,c,tint.darkened(.17),Vector3.RIGHT)
+	_vista_quad(st,f,e,i,g,tint.darkened(.26),Vector3.FORWARD)
+	_vista_quad(st,e,a,d,i,tint.darkened(.13),Vector3.LEFT)
+	_vista_quad(st,d,c,g,i,tint.lightened(.07),Vector3.UP)
+	_vista_quad(st,e,f,b,a,tint.darkened(.40),Vector3.DOWN)
+
+static func _vista_quad(st: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,d: Vector3,tint: Color, axis: Vector3) -> void:
+	_vista_tri(st,a,b,c,tint,axis)
+	_vista_tri(st,a,c,d,tint,axis)
+
+static func _vista_tri(st: SurfaceTool,a: Vector3,b: Vector3,c: Vector3,tint: Color,axis: Vector3) -> void:
+	st.set_color(tint.srgb_to_linear())
+	_face(st,a,b,c,axis)
+
+static func _vista_mesh(wing: Node3D,surface: SurfaceTool,label: String) -> void:
+	var material := StandardMaterial3D.new()
+	material.vertex_color_use_as_albedo = true
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	surface.set_material(material)
+	surface.index()
+	var mesh := MeshInstance3D.new()
+	mesh.name = label
+	mesh.mesh = surface.commit()
+	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	wing.add_child(mesh)
+
+static func _viewing_furniture(wing: Node3D, parts: Dictionary) -> void:
+	# Open fan-back silhouettes flank a tiny writing table. Neither chair nor
+	# rug extends onto the main x=0 promenade.
+	var anchor := Vector3(-4.85,0,-14.08)
+	_box(parts,"carpet",anchor+Vector3(.15,.024,-.18),Vector3(3.94,.019,2.42),.09)
+	for n in 2:
+		var p := anchor+Vector3(-1.23+2.43*n,0,.23)
+		var yaw := -.21+.39*n
+		var orient := Basis(Vector3.UP,yaw)
+		_box(parts,"wood",p+Vector3.UP*.335,Vector3(.76,.12,.77),yaw)
+		_piece(parts,"p","velvet",p+Vector3.UP*.433,orient.scaled_local(Vector3(.74,.134,.75)))
+		for side: float in [-1.0,1.0]:
+			_bar(parts,"wood",p+orient*Vector3(side*.318,.357,.31),p+orient*Vector3(side*.429,.022,.39),.072,.076)
+			_bar(parts,"wood",p+orient*Vector3(side*.317,.357,-.30),p+orient*Vector3(side*.393,.022,-.38),.068,.071)
+			_bar(parts,"bronze",p+orient*Vector3(side*.324,.42,.29),p+orient*Vector3(side*.420,1.18,.45),.071,.092)
+			_bar(parts,"wood",p+orient*Vector3(side*.339,.676,-.30),p+orient*Vector3(side*.386,.702,.29),.115,.096)
+		for j in 6:
+			var rel := float(j-2.5)/2.5
+			var crown := p+orient*Vector3(.385*rel,1.29-.087*rel*rel,.44)
+			var foot := p+orient*Vector3(.208*rel,.514,.29)
+			_bar(parts,"wood",foot,crown,.047,.052)
+			if j>0:
+				var previous := float(j-3.5)/2.5
+				var last := p+orient*Vector3(.385*previous,1.29-.087*previous*previous,.44)
+				_bar(parts,"bronze",last,crown,.098,.089)
+		_solid(wing,"FanbackViewingChair",p+Vector3.UP*.635,Vector3(.87,1.27,.94),yaw)
+	var at := anchor+Vector3(0,0,-.54)
+	_cylinder(parts,"shadow",at+Vector3.UP*.06,Vector3(.57,.12,.57))
+	_cylinder(parts,"bronze",at+Vector3.UP*.28,Vector3(.074,.4,.074))
+	_cylinder(parts,"stone",at+Vector3.UP*.533,Vector3(.76,.08,.76))
+	_box(parts,"wood",at+Vector3(-.09,.589,-.037),Vector3(.32,.037,.23),.28)
+	_box(parts,"paper",at+Vector3(-.09,.611,-.037),Vector3(.287,.012,.208),.28)
+	_solid(wing,"VistaWritingTable",at+Vector3.UP*.286,Vector3(.75,.575,.75))
+
 
 static func _light(wing: Node3D, light_name: String, at: Vector3, color: Color, energy: float, reach: float) -> void:
 	var light := OmniLight3D.new()

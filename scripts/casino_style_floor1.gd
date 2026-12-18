@@ -8,12 +8,15 @@ const PALETTE := {
 	"tar": Color("302c33"), "walnut": Color("69503b"), "putty": Color("a39473"),
 	"oxide": Color("835146"), "ceramic": Color("456c65"), "edge": Color("b38a53"),
 	"amber": Color("f7c277"), "sea": Color("83d4bd"), "linen": Color("ead5a6"),
-	"carpet": Color("354747"), "pile": Color("495f51"), "stitch": Color("a9ab75")
+	"carpet": Color("354747"), "pile": Color("495f51"), "stitch": Color("a9ab75"),
+	"rubber": Color("2c3235"), "brass": Color("a88a56"), "steel": Color("737f82"),
+	"painted": Color("394e52"), "parchment": Color("bea272")
 }
 
 var _root: Node3D
 var _solid: StaticBody3D
 var _pieces: Dictionary = {}
+var _round_pieces: Dictionary = {}
 
 static func build(stage: Node3D) -> void:
 	var kit := new()
@@ -25,13 +28,26 @@ static func build(stage: Node3D) -> void:
 	kit._root.add_child(kit._solid)
 	kit._canopy()
 	kit._play_pockets()
+	kit._equipment()
 	kit._service_bank()
 	kit._flush()
 
 func _box(at: Vector3, size: Vector3, tint: String, rotation := Basis.IDENTITY) -> void:
-	if not _pieces.has(tint):
-		_pieces[tint] = []
-	(_pieces[tint] as Array).append(Transform3D(rotation.scaled_local(size), at))
+	_batch(_pieces,at,size,tint,rotation)
+
+func _round(at: Vector3, size: Vector3, tint: String, rotation := Basis.IDENTITY) -> void:
+	_batch(_round_pieces,at,size,tint,rotation)
+
+func _batch(group: Dictionary, at: Vector3, size: Vector3, tint: String, rotation: Basis) -> void:
+	if not group.has(tint):
+		group[tint] = []
+	(group[tint] as Array).append(Transform3D(rotation.scaled_local(size),at))
+
+func _rod(a: Vector3, b: Vector3, diameter: float, tint: String) -> void:
+	var tangent := (b-a).normalized()
+	var normal := Vector3.BACK if absf(tangent.dot(Vector3.BACK)) < .94 else Vector3.UP
+	var cross := tangent.cross(normal).normalized()
+	_round(a.lerp(b,.5),Vector3(diameter,a.distance_to(b),diameter),tint,Basis(cross,tangent,cross.cross(tangent)))
 
 func _solid_box(id: String, at: Vector3, size: Vector3) -> void:
 	var body := CollisionShape3D.new()
@@ -42,31 +58,87 @@ func _solid_box(id: String, at: Vector3, size: Vector3) -> void:
 	body.position = at
 	_solid.add_child(body)
 
+func _finish(tint: String) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = PALETTE[tint]
+	mat.roughness = .88
+	if tint in ["amber","sea","edge","brass","steel"]:
+		mat.roughness = .58
+	if tint in ["edge","brass","steel"]:
+		mat.metallic = .30
+	if tint in ["amber","sea"]:
+		mat.emission_enabled = true
+		mat.emission = PALETTE[tint]
+		mat.emission_energy_multiplier = .52
+	return mat
+
 func _flush() -> void:
-	var unit := BoxMesh.new()
-	for tint: String in _pieces:
-		var transforms: Array = _pieces[tint]
+	_render_group(_pieces,BoxMesh.new(),"Trim_")
+	var cylinder := CylinderMesh.new()
+	cylinder.radial_segments = 12
+	cylinder.rings = 1
+	cylinder.height = 1.0
+	_render_group(_round_pieces,cylinder,"Hardware_")
+
+func _render_group(group: Dictionary, unit: PrimitiveMesh, prefix: String) -> void:
+	for tint: String in group:
+		var transforms: Array = group[tint]
 		var layer := MultiMeshInstance3D.new()
-		layer.name = "Trim_" + tint
+		layer.name = prefix + tint
 		var mesh := MultiMesh.new()
 		mesh.transform_format = MultiMesh.TRANSFORM_3D
 		mesh.mesh = unit
 		mesh.instance_count = transforms.size()
 		for i in transforms.size():
-			mesh.set_instance_transform(i, transforms[i])
-		var mat := StandardMaterial3D.new()
-		mat.albedo_color = PALETTE[tint]
-		mat.roughness = .89 if tint not in ["amber","sea","edge"] else .58
+			mesh.set_instance_transform(i,transforms[i])
 		if tint in ["amber","sea"]:
-			mat.emission_enabled = true
-			mat.emission = PALETTE[tint]
-			mat.emission_energy_multiplier = .52
 			# Diffusers are a visible housing for the genuine key lights.
 			layer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		layer.multimesh = mesh
-		layer.material_override = mat
+		layer.material_override = _finish(tint)
 		_root.add_child(layer)
-	_pieces.clear()
+	group.clear()
+
+# An octagonal cut plate routed through thickness, not a decal or an
+# octagonal cylinder pretending to be a rectangular sheet.
+func _plate(id: String, at: Vector3, width: float, height: float, cut: float, depth: float, tint: String, orient := Basis.IDENTITY) -> void:
+	var x := width * .5
+	var y := height * .5
+	var d := depth * .5
+	var outline := PackedVector2Array([
+		Vector2(-x+cut,-y),Vector2(x-cut,-y),Vector2(x,-y+cut),Vector2(x,y-cut),
+		Vector2(x-cut,y),Vector2(-x+cut,y),Vector2(-x,y-cut),Vector2(-x,-y+cut)
+	])
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for j in outline.size():
+		var p := outline[j]
+		var q := outline[(j+1)%outline.size()]
+		var p0 := Vector3(p.x,p.y,-d)
+		var q0 := Vector3(q.x,q.y,-d)
+		var p1 := Vector3(p.x,p.y,d)
+		var q1 := Vector3(q.x,q.y,d)
+		_triangle(surface,Vector3(0,0,d),q1,p1,Vector3.BACK)
+		_triangle(surface,Vector3(0,0,-d),p0,q0,Vector3.FORWARD)
+		var edge := q-p
+		var outward := Vector3(edge.y,-edge.x,0).normalized()
+		_triangle(surface,p0,q1,q0,outward)
+		_triangle(surface,p0,p1,q1,outward)
+	var plate := MeshInstance3D.new()
+	plate.name = id
+	plate.mesh = surface.commit()
+	plate.material_override = _finish(tint)
+	plate.position = at
+	plate.basis = orient
+	_root.add_child(plate)
+
+func _triangle(mesh: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, facing: Vector3) -> void:
+	mesh.set_normal(facing)
+	mesh.add_vertex(a)
+	mesh.set_normal(facing)
+	mesh.add_vertex(b)
+	mesh.set_normal(facing)
+	mesh.add_vertex(c)
 
 func _title(copy: String, at: Vector3, height: float, angle := 0.0, tint := "linen") -> void:
 	var text := Label3D.new()
@@ -156,13 +228,100 @@ func _play_pockets() -> void:
 	_box(Vector3(6.48,3.112,-6.030),Vector3(4.14,.082,.077),"ceramic")
 	_box(Vector3(6.48,2.682,-6.029),Vector3(4.14,.049,.071),"edge")
 	_title("弹 珠 间",Vector3(6.48,2.901,-6.034),.232,0.0,"amber")
-	# Two neighboring repair compartments explain the one playable cabinet.
-	for x: float in [5.12,7.85]:
-		_box(Vector3(x,1.54,-6.114),Vector3(1.01,1.41,.11),"oxide")
-		_box(Vector3(x,1.52,-6.050),Vector3(.83,1.25,.051),"walnut")
-		for j in 5:
-			_box(Vector3(x,1.07+j*.165,-6.008),Vector3(.69,.052,.029),"edge")
-		_box(Vector3(x,1.995,-6.004),Vector3(.60,.12,.031),"ceramic")
+	# Tools and spare components mount to the back wall. These have no
+	# emissive play indicators or false interaction targets.
+	_spare_reel(Vector3(5.10,1.52,-6.106))
+	_parts_organizer(Vector3(7.88,1.51,-6.108))
+
+func _equipment() -> void:
+	_dice_bench_joinery()
+	_peg_service()
+
+func _dice_bench_joinery() -> void:
+	var forward := Basis(Vector3.RIGHT,PI/2.0)
+	# Slim rounded forearm rail follows the existing table edge and stops
+	# short of both aisle corners. Face bolts remain out of the felt.
+	_rod(Vector3(-2.094,1.107,1.184),Vector3(2.094,1.107,1.184),.074,"rubber")
+	for side: float in [-1.,1.]:
+		var x := side * 1.72
+		_plate("DiceTrestleJoinerL" if side<0. else "DiceTrestleJoinerR",Vector3(x,.976,1.179),.42,.176,.032,.026,"painted")
+		for dx: float in [-.145,.145]:
+			_round(Vector3(x+dx,.98,1.198),Vector3(.044,.018,.044),"steel",forward)
+			_box(Vector3(x+dx,.98,1.210),Vector3(.022,.006,.003),"rubber",Basis(Vector3.BACK,side*.31))
+		_box(Vector3(x,.946,1.197),Vector3(.077,.023,.008),"brass")
+	# Routed inlay on the long apron marks this as an adapted carpenter's
+	# trestle. It sits below the player-facing lip and behind all input hints.
+	_plate("DiceApronMakersMark",Vector3(0,.956,1.182),.79,.147,.035,.025,"walnut")
+	_box(Vector3(0,.912,1.198),Vector3(.627,.012,.009),"brass")
+	_title("金 穗   ·   01",Vector3(0,.976,1.198),.076,0.,"linen")
+	for i in 4:
+		var x := -.9+i*.6
+		_box(Vector3(x,.34,.098),Vector3(.36,.011,.013),"brass")
+		_box(Vector3(x+.1,.31,.099),Vector3(.22,.008,.012),"painted")
+
+func _peg_service() -> void:
+	var sideplate := Basis(Vector3.UP,PI/2.)
+	var c := Vector3(7.475,.826,-2.745)
+	# Flush service gear cover on the big wooden side of the actual cabinet.
+	# Follow the existing cabinet envelope; never cover ball, rails or crank.
+	_plate("PegGearboxServiceDoor",c,.76,.285,.054,.017,"rubber",sideplate)
+	_plate("PegGearboxEnamel",c+Vector3.RIGHT*.011,.695,.235,.044,.013,"painted",sideplate)
+	var axle := c+Vector3(.022,.009,-.095)
+	var facing := Basis(Vector3.BACK,-PI/2.0)
+	_round(axle,Vector3(.168,.017,.168),"brass",facing)
+	_round(axle+Vector3.RIGHT*.012,Vector3(.109,.012,.109),"rubber",facing)
+	_round(axle+Vector3.RIGHT*.021,Vector3(.054,.017,.054),"steel",facing)
+	for j in 5:
+		_box(c+Vector3(.021,-.048+j*.023,.215),Vector3(.008,.008,.161),"steel")
+	for y: float in [-.084,.084]:
+		for z: float in [-.282,.282]:
+			_round(c+Vector3(.023,y,z),Vector3(.027,.014,.027),"brass",facing)
+	# Distinct scuffed maker's plaque on the unused corner of the back-box.
+	var label := Vector3(7.02,2.097,-3.471)
+	_plate("PegCabinetSerialPlate",label,.391,.097,.023,.012,"rubber")
+	_title("机 械 · 02",label+Vector3.BACK*.007,.062,0.,"parchment")
+
+func _spare_reel(at: Vector3) -> void:
+	var facing := Basis(Vector3.RIGHT,PI/2.0)
+	_plate("SpareDriveCradle",at,1.01,1.35,.14,.097,"walnut")
+	_plate("SpareDriveInset",at+Vector3.BACK*.051,.87,1.196,.115,.026,"painted")
+	var hub := at+Vector3(0,.067,.100)
+	# Ring with genuine open spaces between spokes. Axle and keeper show
+	# how this replacement part is carried by its wall-mounted cradle.
+	var ring := TorusMesh.new()
+	ring.inner_radius = .283
+	ring.outer_radius = .325
+	ring.rings = 24
+	ring.ring_segments = 8
+	var rim_mesh := MeshInstance3D.new()
+	rim_mesh.name = "SpareDriveContinuousRim"
+	rim_mesh.mesh = ring
+	rim_mesh.material_override = _finish("steel")
+	rim_mesh.position = hub
+	rim_mesh.basis = facing
+	_root.add_child(rim_mesh)
+	for j in 5:
+		var theta := TAU * j / 5.0
+		var rim := hub+Vector3(cos(theta),sin(theta),0)*.304
+		_rod(hub,rim,.035,"brass")
+	_round(hub,Vector3(.157,.056,.157),"steel",facing)
+	_round(hub+Vector3.BACK*.029,Vector3(.079,.028,.079),"brass",facing)
+	_box(at+Vector3(0,-.395,.093),Vector3(.76,.074,.145),"walnut")
+	_box(at+Vector3(0,-.364,.165),Vector3(.70,.027,.017),"edge")
+	_title("备 用 轮",at+Vector3(0,.520,.068),.10,0.,"parchment")
+
+func _parts_organizer(at: Vector3) -> void:
+	_plate("PartsBoard",at,.94,1.26,.128,.094,"walnut")
+	_plate("PartsBoardLacquer",at+Vector3.BACK*.052,.806,1.136,.098,.023,"oxide")
+	for j in 3:
+		var y := -.356+j*.229
+		var shift := -.024 if j%2==0 else .037
+		_plate("PartsOrganizerDrawer"+str(j),at+Vector3(shift,y,.076),.67,.175,.032,.035,"painted")
+		for x: float in [-.075,.075]:
+			_rod(at+Vector3(shift+x,y,.102),at+Vector3(shift+x,y,.141),.023,"brass")
+		_rod(at+Vector3(shift-.075,y,.141),at+Vector3(shift+.075,y,.141),.025,"brass")
+		_box(at+Vector3(shift+.208,y,.102),Vector3(.121,.042,.007),"parchment")
+	_title("配 件 匣",at+Vector3(.02,.458,.067),.10,0.,"parchment")
 
 func _asset(id: String, scene: PackedScene, at: Vector3, scale_factor := 1.0) -> void:
 	# Source license and original author are tracked with the packaged scenes.
