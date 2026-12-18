@@ -1,6 +1,8 @@
 # 金穗会馆 · 非人角色造型素材
 
-实际使用的两套素材均由 **Quaternius** 创作，出自作者公开的 [Stylized Nature MegaKit](https://poly.pizza/bundle/Stylized-Nature-MegaKit-T34GZFA0fm)。两项作者发布页均标注 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)。其余 NPC 身体、壳体、岗位装束和动作由项目自行实现，不包含人类模型。
+新版折耳兔与鸭嘴勤务员的源文件、校验值和授权见 [角色资源许可](CHARACTER_CREDITS.md)。以下两件是旧版仍保留的菌冠、花瓣配件。
+
+实际使用的两套素材均由 **Quaternius** 创作，出自作者公开的 [Stylized Nature MegaKit](https://poly.pizza/bundle/Stylized-Nature-MegaKit-T34GZFA0fm)。两项作者发布页均标注 [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)。原有九名工作人员的身体、壳体、岗位装束和动作由项目自行实现，不包含人类模型。
 
 | 场景 | 原始模型 | X × Y × Z（归一尺寸） | 三角面 |
 | --- | --- | --- | --- |

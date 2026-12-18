@@ -3,6 +3,10 @@ extends Node
 ## only: it never moves the actor or its anchors, changes collision, or reads
 ## the outcome of a round. The organic model keeps its authored proportions.
 
+## One real, local work beat, not a win/loss or a visitor prompt.
+signal work_contact
+
+const CONTACT_PHASE := {"cashier":.265,"tea_server":.68,"steward":.68}
 const PERIOD := {
 	"dice_dealer":5.4, "cashier":4.8, "mechanic":6.2,
 	"card_dealer":5.2, "tea_server":6.8, "usher":7.6,
@@ -21,6 +25,10 @@ var _period := 6.
 var _cue_age := -1.
 var _debt := 0.
 var _enabled := true
+var _game: Node3D
+var _surface_is_near := false
+var _work_yaw := 0.0
+var _attention := 0.0
 
 func setup(actor: Node3D, role: String, seed_value: int=0) -> void:
 	_actor=actor
@@ -38,16 +46,37 @@ func setup(actor: Node3D, role: String, seed_value: int=0) -> void:
 	_clock=_period*fposmod(float(posmod(seed_value,137))*.618033989,1.)
 	_cue_age=-1.
 	_debt=0.
+	_attention=0.
+	_game=null
+	_surface_is_near=false
+	if is_inside_tree():_bind_work_surface()
 	_apply(not _enabled)
 	set_process(_enabled and not _markers.is_empty())
 
+func _bind_work_surface() -> void:
+	# The floor constructs the two real surfaces and the cast before entering
+	# the tree. Only a worker assigned to this particular table observes it.
+	if not is_instance_valid(_actor) or not _actor.is_inside_tree():return
+	var station:=String(_actor.get_meta(&"station",""))
+	if station not in ["table","secondary"]:return
+	_game=_actor.get_node_or_null("../../CasinoLiveTable" if station=="table" else "../../CasinoLiveSecondary") as Node3D
+	if _game!=null:
+		var local_target:=_actor.to_local(_game.global_position)
+		var bearing:=rad_to_deg(atan2(local_target.x,local_target.z))
+		# A shared station key must never make a worker across the room
+		# (or turned away from the apparatus) mime the game remotely.
+		_surface_is_near=Vector2(local_target.x,local_target.z).length()<=3.2 and absf(bearing)<=48.
+		_work_yaw=clampf(bearing,-12.,12.)
+
 func _ready() -> void:
+	_bind_work_surface()
 	_farm=get_node_or_null("/root/Farm")
 	set_process(_enabled and not _markers.is_empty())
 
 func set_motion_enabled(on: bool) -> void:
 	_enabled=on
 	if not on:
+		_attention=0.
 		_cue_age=-1.
 		_debt=0.
 		_apply(true)
@@ -55,17 +84,34 @@ func set_motion_enabled(on: bool) -> void:
 
 ## Short acknowledgment. It does not read wagers, balances, or results.
 func cue() -> void:
+	if is_instance_valid(_game) and not _surface_is_near:return
 	if _enabled and _cue_age<0.:
 		_cue_age=0.
 
 func advance_pose(delta: float) -> void:
 	if not _enabled or not is_instance_valid(_actor) or _markers.is_empty():return
 	var step:=maxf(0.,delta)
+	var prev:=_clock/_period
+	var was_greeting:=_cue_age>=0.
 	_clock=fposmod(_clock+step,_period)
+	# Listen only to a committed visual replay; never consult its values,
+	# wager or wallet. A preview/free observation/instant result stays neutral.
+	var attending:=false
+	if _surface_is_near and is_instance_valid(_game) and _game.get_meta(&"recorded_play",false):
+		var progress:=float(_game.get_meta(&"replay_progress",1.0))
+		attending=is_finite(progress) and progress>=0.0 and progress<1.0
+	_attention=move_toward(_attention,1. if attending else 0.,step*(8.5 if attending else 3.6))
 	if _cue_age>=0.:
 		_cue_age+=step
 		if _cue_age>=CUE_TIME:_cue_age=-1.
 	_apply()
+	# A callback on the crossed pose, regardless of normal render cadence.
+	# A long pause/seek or a greeting shouldn't cause a burst of foley.
+	if not attending and _attention==0. and not was_greeting and step>0. and step<.35 and _actor.is_visible_in_tree() and CONTACT_PHASE.has(_role):
+		var now:=_clock/_period
+		var mark:=float(CONTACT_PHASE[_role])
+		if (prev<mark and now>=mark) or (now<prev and (mark>prev or mark<=now)):
+			work_contact.emit()
 
 func _process(delta: float) -> void:
 	if not is_instance_valid(_actor) or not _actor.is_visible_in_tree():return
@@ -162,9 +208,43 @@ func _apply(still: bool=false) -> void:
 			right+=Vector3(7.*reach-6.*recover,9.*recover,-4.*reach)
 			crown.x+=1.8*reach-2.0*recover
 			crown.y+=2.*recover
-	crown.x=clampf(crown.x-2.6*ack,-3.0,3.0)
-	crown.y=clampf(crown.y+.8*ack,-3.0,3.0)
-	body.z+=.4*ack
+	# An individual greeting reads even without a face. On-duty hands hold
+	# their tools; the other tendril can invite, fan or shade the ledge.
+	match _role:
+		"dice_dealer", "card_dealer", "croupier":
+			left+=Vector3(-7.,-9.,4.)*ack
+			crown+=Vector3(-2.5,1.,.9)*ack
+		"cashier":
+			right+=Vector3(-6.,-4.,2.)*ack
+			crown+=Vector3(-2.2,-2.8,0.)*ack
+		"tea_server":
+			right+=Vector3(-5.,-6.,2.)*ack
+			crown+=Vector3(2.,1.5,.6)*ack
+		"usher", "steward":
+			right+=Vector3(-4.,6.,3.)*ack
+			body.y+=1.3*ack
+		_:
+			crown+=Vector3(-2.1,.7,.6)*ack
+
+	# During the recorded tabletop motion let the busier idle movement settle
+	# into a task-specific watch pose; planted roots and hitboxes don't move.
+	# The free hand pulls clear of the player's view rather than miming a win.
+	if _attention>0.:
+		var ease:=smoothstep(0.,1.,_attention)
+		var watch_left:=Vector3(-3.,-4.,2.)
+		var watch_right:=Vector3(-4.,4.,-2.)
+		match _role:
+			"card_dealer":watch_right=Vector3(-5.,9.,-1.) # hand returns to deck
+			"croupier":watch_right=Vector3(-3.,-7.,1.) # park rake to one side
+			"tea_server":
+				watch_left=Vector3(0.,1.1,0.) # leave porcelain level
+				watch_right=Vector3(-8.,-8.,3.)
+			"steward":watch_left=Vector3(-5.,5.,-2.)
+			"mechanic":watch_right=Vector3(-4.,4.,-6.)
+		left=left.lerp(watch_left,ease)
+		right=right.lerp(watch_right,ease)
+		crown=crown.lerp(Vector3(6.0+.34*breathe,_work_yaw,1.0*breathe),ease)
+		body=body.lerp(Vector3(.85,_work_yaw*.18,.35*breathe),ease)
 	_rotate(&"MotionBody",body)
 	_rotate(&"MotionCrown",crown)
 	_rotate(&"MotionLeft",left)

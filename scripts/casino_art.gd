@@ -1147,5 +1147,6 @@ func build_floor(floor_number: int) -> Node3D:
 	# Only interiors instantiate staff; exterior remains light. Fail on a missing
 	# rig or script at build time instead of silently depicting an empty room.
 	_stage.add_child(preload("res://scripts/casino_staff.gd").new().build(n))
+	_stage.add_child(preload("res://scripts/casino_guests.gd").new().build(n))
 	_live_games(n)
 	return _end()

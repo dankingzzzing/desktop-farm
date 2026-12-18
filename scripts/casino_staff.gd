@@ -1,5 +1,5 @@
 extends Node3D
-## Three indigenous casino species: root-sack, velvet-pod, and a void conch.
+## Three indigenous casino species: cap clerks, velvet moth-buds, and pearl conchs.
 ## Appearance and gesture are presentation only; the floor owns station events.
 
 const MOTION := "res://scripts/casino_staff_motion.gd"
@@ -9,32 +9,34 @@ const PETAL_BLOOM := "res://assets/casino_staff/petal_bloom.tscn"
 # Stable worker name, role, palette index, planted station, angle, station cue.
 const ROSTER := [
 	[
-		["CrewDiceDealer","dice_dealer",0,Vector3(-1.36,0,-2.16),16.0,"table"],
+		["CrewDiceDealer","dice_dealer",0,Vector3(-1.09,0,-1.68),16.0,"table"],
 		["CrewCashier","cashier",1,Vector3(-8.75,0,1.12),4.0,"cashier"],
-		["CrewMechanic","mechanic",2,Vector3(-0.76,0,-8.74),-138.0,"secondary"],
+		["CrewMechanic","mechanic",2,Vector3(4.93,0,-3.47),69.0,"secondary"],
 	],
 	[
-		["CrewCardDealer","card_dealer",0,Vector3(0,0,-1.58),-4.0,"table"],
+		["CrewCardDealer","card_dealer",0,Vector3(-.91,0,-1.53),13.0,"table"],
 		["CrewTeaServer","tea_server",1,Vector3(6.78,0,-4.43),-12.0,"secondary"],
 		["CrewUsher","usher",2,Vector3(-4.56,0,4.93),28.0,"lift"],
 	],
 	[
-		["CrewCroupier","croupier",0,Vector3(1.36,0,-2.17),-16.0,"table"],
+		["CrewCroupier","croupier",0,Vector3(.94,0,-1.75),-12.0,"table"],
 		["CrewSteward","steward",1,Vector3(6.52,0,-4.51),-9.0,"secondary"],
 		["CrewCurator","curator",2,Vector3(-3.85,0,-2.97),12.0,""],
 	]
 ]
 # Wall and body should not merge under the actual floor lighting. Colors are
-# broken with tissue-side shading, not eyes, markings resembling expressions,
-# metallic joints, or glowing panels.
+# broken with tissue-side shading; cuteness comes from the fitted crown, not
+# metallic joints or glowing panels.
 const DYES := [
-	[["58583f","8a946d","cfc5a1"],["655642","9a8874","d1b9a0"],["716547","bfb17f","b9a468"]],
-	[["453947","98758f","d7b3a2"],["50443f","978377","c1a389"],["473840","84586b","a28288"]],
-	[["454157","9493a8","d0c3aa"],["3d4653","677581","b8af95"],["433c4a","897582","bba398"]],
+	[["6a5641","aa8667","d89773"],["766150","b29a79","ddbc92"],["656343","a7a379","afae78"]],
+	[["563f52","ad819b","e0b3b7"],["65504d","bd9385","e3c7a6"],["4f4051","94677c","c29399"]],
+	[["474459","a4a6bb","e3d4bd"],["414e59","879ba6","ccd0bd"],["504559","a58e9e","d4bdae"]],
 ]
 const LEFT_ROLES := ["cashier", "tea_server", "usher", "steward"]
 const SIDES := 20
 static var _tissue_material: StandardMaterial3D
+# Mesh geometry is immutable; do not rebuild loops every time the lift returns.
+static var _fitted_meshes: Dictionary = {}
 var _stations: Dictionary = {}
 var _held: Array[Dictionary] = []
 
@@ -74,8 +76,9 @@ func _add_worker(spec: Array, floor_number: int, seed_value: int) -> void:
 	var rise := [1.0, 1.035, .92][morph] as float
 	# Read as creatures over 1.1 m counters from standing first person, not
 	# an unrecognizable lump behind the dice or wheel.
-	if morph==0:rise*=1.21
+	if morph==0:rise*=1.40 if floor_number!=2 else 1.21
 	elif role=="cashier":rise*=1.13
+	elif role=="mechanic":rise*=1.12
 	var body := Node3D.new()
 	body.name = &"MotionBody"
 	body.scale = Vector3(breadth,rise,breadth)
@@ -87,6 +90,7 @@ func _add_worker(spec: Array, floor_number: int, seed_value: int) -> void:
 		1: _root_shape(body,crown,dark,mid,light,morph)
 		2: _pod_shape(body,crown,dark,mid,light,morph)
 		3: _conch_shape(body,crown,dark,mid,light,morph)
+	_workwear(body,crown,floor_number,morph,role)
 	var left := _limb(actor, &"MotionLeft", 1.0, floor_number, breadth, dark, mid, light, role in LEFT_ROLES)
 	var right := _limb(actor, &"MotionRight", -1.0, floor_number, breadth, dark, mid, light, not role in LEFT_ROLES)
 	var grip := (left if role in LEFT_ROLES else right).get_node("WorkGripSocket") as Node3D
@@ -280,11 +284,16 @@ func _limb(actor: Node3D, label: StringName, side: float, floor_number: int,
 	var role:=String(actor.get_meta("role",""))
 	if role in ["dice_dealer","card_dealer","croupier"]:y+=.18
 	if working and role in ["dice_dealer","card_dealer"]:y+=.105
+	# Lift the shoulder and the working tip above the opaque table edge.
+	# The head cannot be the only sign that a visitor is facing a dealer.
+	if role=="dice_dealer":y+=.16 if working else .11
+	elif role=="croupier":y+=.30 if working else .13
 	if role=="cashier":y+=.10
 	root.position = Vector3(side*.165*breadth,y,.043)
 	actor.add_child(root)
 	var reach := [.33,.389,.355][floor_number-1] as float
 	var tip := Vector3(side*(.087 if working else .13),.105 if working else -.28,reach if working else .19)
+	if working and role == "croupier":tip += Vector3(side*.104,.072,0)
 	if working and role in ["dice_dealer","card_dealer"]:
 		# Lift one tool-bearing tendril above the table, sideways from the props.
 		# Its anchored base, actor collision and interaction station stay fixed.
@@ -389,6 +398,127 @@ static func _skin_material() -> StandardMaterial3D:
 		_tissue_material.cull_mode = BaseMaterial3D.CULL_DISABLED
 	return _tissue_material
 
+# Each worker has two fitted meshes, not a swarm of free-floating accessories:
+# cloth deforms with the trunk; small growths and crown ornaments turn with the crown.
+func _workwear(body: Node3D, crown: Node3D, floor_number: int, morph: int, role: String) -> void:
+	if _fitted_meshes.has(role):
+		var cached:Array=_fitted_meshes[role]
+		var vest:=MeshInstance3D.new()
+		vest.name=StringName("WorkAttire_"+role)
+		vest.mesh=cached[0]
+		body.add_child(vest)
+		var crest:=MeshInstance3D.new()
+		crest.name=StringName("CrownSignature_"+role)
+		crest.mesh=cached[1]
+		crown.add_child(crest)
+		return
+	var cloth := PropKit.new()
+	var top := PropKit.new()
+	match floor_number:
+		1:
+			# Soft mushroom cap with cream patches following the slope, stitched
+			# canvas and a differently cut uniform for each job, not shared recolors.
+			# A little pale cap margin peeks through the ochre cuticle; the
+			# bead eyes are part of the organic form, not a projected face.
+			top.bead(Vector3(.011,.137,.305),Vector3(.191,.084,.067),"e4ca98",Basis(Vector3.FORWARD,.055))
+			for sign_x:float in [-1.,1.]:
+				var eye:=Vector3(.011+sign_x*.079,.148+sign_x*.004,.364)
+				top.bead(eye,Vector3(.022,.027,.014),"493b36")
+				top.bead(eye+Vector3(-.005,.008,.013),Vector3(.006,.007,.004),"fff0cd")
+			var spots := [
+				[.03,.35,.16,.103],[-.14,.25,.18,.076],[.23,.26,.15,.061],
+				[.28,.17,-.13,.069],[-.17,.23,-.18,.082],[.12,.35,-.15,.055]]
+			for s: Array in spots:
+				var sx:=float(s[0])
+				var sz:=float(s[2])
+				var at:=Vector3(sx,float(s[1]),sz)
+				var outward:=Vector3((sx-.10)*2.7,1.,sz*3.0).normalized()
+				top.bead(at,Vector3(float(s[3])*.95,.019,float(s[3])*.72),"f1ddb1",Basis(Quaternion(Vector3.UP,outward)))
+			if morph==0:
+				cloth.apron(.90,.43,.26,.31,1.0,"386855","8eb294",true)
+				cloth.bow(Vector3(.003,.905,.26),.93,"805048","e6cc96")
+				cloth.sprig(Vector3(.21,.81,.22),-.60,"e7bc76")
+			elif morph==1:
+				cloth.apron(.91,.46,.28,.31,.98,"755342","dcc29a",true)
+				cloth.block(Vector3(.003,.63,.300),Vector3(.245,.095,.027),"b07c51",Basis(Vector3.FORWARD,.08))
+				cloth.bar(Vector3(-.08,.65,.326),Vector3(-.055,.747,.319),.015,"e9cf99")
+				cloth.bar(Vector3(-.051,.647,.327),Vector3(-.023,.733,.322),.012,"645946")
+				top.bow(Vector3(-.248,.19,.181),.68,"3e715e","dfc58c")
+			else:
+				cloth.apron(.83,.38,.28,.30,.99,"496166","a3b8a5",false)
+				cloth.stripe(Vector3(-.18,.78,.20),Vector3(.16,.51,.253),.050,"bf8b54")
+				cloth.bead(Vector3(.152,.515,.264),Vector3(.082,.070,.035),"875c38")
+				top.sprig(Vector3(.21,.27,.082),.62,"91af72")
+		2:
+			# Rounded velvet-moth feelers grow out of the bud. The cups and
+			# cards remain the only things in the character's working hand.
+			top.bead(Vector3(-.015,.48,.301),Vector3(.132,.098,.067),"e9c8b2")
+			for sign_x:float in [-1.,1.]:
+				var eye:=Vector3(-.015+sign_x*.060,.494,.359)
+				top.bead(eye,Vector3(.020,.024,.013),"593e48")
+				top.bead(eye+Vector3(-.004,.007,.012),Vector3(.005,.006,.004),"ffe3cd")
+			var crest_y:float=[.69,.62,.66][morph]
+			var tips: Array=[Vector2(-.22,.23),Vector2(.215,.28)]
+			for i in 2:
+				var sign_x:float=[-1.,1.][i]
+				var tip:Vector2=tips[i]
+				var base:=Vector3(sign_x*.095,crest_y-.10,.024)
+				var elbow:=base+Vector3(sign_x*.038,.17,0.)
+				var finish:=Vector3(tip.x,crest_y+tip.y,.053)
+				top.round_bar(base,elbow,.026,"bca08f")
+				top.round_bar(elbow,finish,.021,"d5b99a")
+				top.bead(finish,Vector3(.052,.095,.043),"eac9af",Basis(Vector3.FORWARD,sign_x*.80))
+			if morph==0:
+				cloth.apron(.95,.40,.29,.32,1.10,"603d53","cb9b87",false)
+				cloth.bow(Vector3(0,1.03,.294),1.2,"ead9b6","a87163")
+				top.bead(Vector3(-.21,.63,.12),Vector3(.040,.080,.032),"de8e96",Basis(Vector3.FORWARD,-.6))
+			elif morph==1:
+				cloth.apron(.94,.36,.30,.36,1.12,"8f625a","e4c7a7",true)
+				cloth.fan_rosette(Vector3(-.02,.93,.329),.110,"e9d4b0","b88868")
+				top.sprig(Vector3(.155,.55,.13),.55,"d9b18a")
+			else:
+				cloth.apron(.89,.46,.305,.33,.97,"704355","cf9c91",false)
+				cloth.stripe(Vector3(-.175,.94,.22),Vector3(.17,.65,.275),.078,"c89c79")
+				cloth.fan_rosette(Vector3(-.14,.94,.286),.085,"d79a9f","eac394")
+		3:
+			# Nautilus: a nonfacial, pearlescent peek of mantle and soft curled
+			# palps. The nacre grows along the actual spiral rather than hovering.
+			for i in 7:
+				var f:float=.30+.085*i
+				var a:float=-1.65+f*TAU*.93
+				var r:float=.355-f*.251
+				var p:=Vector3(cos(a)*r*1.16,sin(a)*r*1.25,-.085+f*.225+.045*sin(a))
+				var tube:float=.024+pow(1.-f,1.36)*.204
+				top.bead(p+Vector3(0,0,tube*.77),Vector3(.025,.026,.022)*(1.12-f*.35),"ecdaba")
+			top.bead(Vector3(-.076,-.059,.154),Vector3(.158,.113,.111),"c3bcc8",Basis(Vector3.FORWARD,.15))
+			for i in 2:
+				var s:float=[-1.,1.][i]
+				top.bead(Vector3(-.076+s*.120,-.095,.203),Vector3(.098,.041,.051),"ddc9bb",Basis(Vector3.FORWARD,s*.30))
+				var stalk:=Vector3(-.076+s*.083,-.005,.209)
+				top.bead(stalk,Vector3(.042,.054,.041),"d7c9c6",Basis(Vector3.FORWARD,s*.23))
+				top.bead(stalk+Vector3(0,.012,.039),Vector3(.020,.024,.013),"49495d")
+				top.bead(stalk+Vector3(-.004,.020,.050),Vector3(.005,.007,.005),"f5e9da")
+			match morph:
+				0:
+					cloth.apron(.90,.45,.24,.28,1.0,"304c5b","b29a78",false)
+					cloth.fan_rosette(Vector3(-.096,.94,.227),.118,"ece0c1","b09868")
+					cloth.braid(Vector3(-.11,.88,.195),Vector3(.198,.78,.158),"cda978")
+					top.sprig(Vector3(.064,.19,.019),.56,"bc9a67")
+				1:
+					cloth.apron(.96,.38,.23,.31,1.13,"4b5764","b7a181",true)
+					cloth.bow(Vector3(0,.956,.263),1.1,"c1ab84","868499")
+					cloth.braid(Vector3(-.14,.93,.237),Vector3(.195,.84,.16),"d4b989")
+				2:
+					cloth.apron(.89,.46,.24,.28,1.0,"4b4d65","a99eb3",false)
+					cloth.stripe(Vector3(-.18,.93,.19),Vector3(.180,.62,.217),.062,"9e8882")
+					cloth.star(Vector3(.091,.72,.278),.080,"e9cd92")
+					top.sprig(Vector3(-.13,.20,.025),-.64,"cec1ad")
+	var vest:=cloth.finish("WorkAttire_"+role)
+	var crest:=top.finish("CrownSignature_"+role)
+	_fitted_meshes[role]=[vest.mesh,crest.mesh]
+	body.add_child(vest)
+	crown.add_child(crest)
+
 func _equip(actor: Node3D, role: String, socket: Node3D) -> void:
 	var tool := PropKit.new()
 	var offset := Vector3(0,.027,.027)
@@ -453,6 +583,7 @@ func _process(_delta: float) -> void:
 		object.position = actor.to_local(hand.global_position)+Vector3(link.offset)
 
 class PropKit:
+	static var _unit_bead:SphereMesh
 	var st:=SurfaceTool.new()
 
 	func _init() -> void:
@@ -493,6 +624,98 @@ class PropKit:
 		if axis.length()<.001:return
 		var b:=Basis(Quaternion(Vector3.UP,axis.normalized()))
 		block((p+q)*.5,Vector3(w,axis.length(),w),c,b)
+
+
+	# Semi-ellipsoids, hemmed cloth, handmade fittings and ribbons are baked
+	# with the rest of their pivot into one indexed draw surface.
+	func bead(p:Vector3,r:Vector3,c:String,b:=Basis.IDENTITY) -> void:
+		if _unit_bead==null:
+			_unit_bead=SphereMesh.new()
+			_unit_bead.radius=1.
+			_unit_bead.height=2.
+			_unit_bead.radial_segments=12
+			_unit_bead.rings=5
+		solid(_unit_bead,p,r,c,b)
+
+	func round_bar(a:Vector3,b:Vector3,r:float,c:String) -> void:
+		var axis:=b-a
+		if axis.length()<.001:return
+		var dir:=Basis(Quaternion(Vector3.UP,axis.normalized()))
+		bead((a+b)*.5,Vector3(r,axis.length()*.54,r),c,dir)
+
+	func stripe(a:Vector3,b:Vector3,width:float,c:String) -> void:
+		var delta:=b-a
+		var by:=delta.normalized()
+		var bx:=by.cross(Vector3.BACK).normalized()
+		var bz:=bx.cross(by).normalized()
+		block((a+b)*.5,Vector3(width,delta.length(),.018),c,Basis(bx,by,bz))
+
+	func bow(p:Vector3,k:float,c:String,button:String) -> void:
+		for i in 2:
+			var s:=float(2*i-1)
+			var r:=Basis(Vector3.FORWARD,s*.37)
+			bead(p+Vector3(s*.064,.012,.006)*k,Vector3(.078,.049,.025)*k,c,r)
+			stripe(p+Vector3(s*.016,-.003,0)*k,p+Vector3(s*.041,-.072,0)*k,.035*k,c)
+		bead(p+Vector3(0,0,.02)*k,Vector3(.038,.035,.022)*k,button)
+
+	func sprig(p:Vector3,tilt:float,c:String) -> void:
+		var b:=Basis(Vector3.FORWARD,tilt)
+		round_bar(p,p+b*Vector3(.018,.19,0),.009,c)
+		for i in 4:
+			var s:=float(2*(i%2)-1)
+			bead(p+b*Vector3(s*.030,.047+i*.034,0),Vector3(.027,.056,.013),c,b*Basis(Vector3.FORWARD,s*.72))
+
+	func fan_rosette(p:Vector3,r:float,c:String,center:String) -> void:
+		for i in 6:
+			var angle:=TAU*i/6.
+			var dir:=Vector3(sin(angle),cos(angle),0)
+			bead(p+dir*r*.48,Vector3(r*.31,r*.52,r*.17),c,Basis(Vector3.FORWARD,angle))
+		bead(p+Vector3(0,0,r*.18),Vector3(r*.35,r*.35,r*.21),center)
+
+	func braid(a:Vector3,b:Vector3,c:String) -> void:
+		var last:=a
+		for i in range(1,8):
+			var t:=float(i)/7.
+			var p:=a.lerp(b,t)+Vector3(0,-.072*sin(PI*t),.072*sin(PI*t))
+			round_bar(last,p,.010,c)
+			last=p
+
+	func star(p:Vector3,r:float,c:String) -> void:
+		for i in 4:
+			var angle:=i*PI/4.
+			bead(p,Vector3(r*.15,r*(.68 if i%2 else 1.),r*.16),c,Basis(Vector3.FORWARD,angle))
+
+	func apron(upper:float,lower:float,depth:float,radius:float,spread:float,base:String,trim:String,pocket:bool) -> void:
+		# Wrap the front contour instead of treating the uniform like a flat sticker.
+		# Normals point outward; Godot front faces wind clockwise.
+		var rows:Array[PackedVector3Array]=[]
+		var count:=10
+		for j in 4:
+			var row:=PackedVector3Array()
+			var f:=float(j)/3.
+			for i in count+1:
+				var t:=float(i)/count
+				var a:float=(t*2.-1.)*(spread+.15*f)
+				var hem:=.027*(1.-cos(a))+.010*cos(t*TAU*3.)*f
+				row.append(Vector3(sin(a)*(radius+.012*f),lerpf(upper,lower,f)+hem,
+					(depth+.016*sin(f*PI))*cos(a)+.014*cos(a*7.)*f))
+			rows.append(row)
+		for j in 3:
+			for i in count:
+				for v:Vector2i in [Vector2i(j,i),Vector2i(j,i+1),Vector2i(j+1,i+1),
+					Vector2i(j,i),Vector2i(j+1,i+1),Vector2i(j+1,i)]:
+					var loc:=rows[v.x][v.y]
+					st.set_color(Color(base).lightened(.044 if v.y%3==0 else .0))
+					st.set_normal(Vector3(loc.x,.025,loc.z).normalized())
+					st.add_vertex(loc)
+		for i in count:
+			bar(rows[3][i],rows[3][i+1],.014,trim)
+			if i in [1,2,7,8]:
+				bar(rows[0][i],rows[0][i+1],.017,trim)
+		if pocket:
+			var z:float=depth+.041
+			block(Vector3(0,lerpf(lower,upper,.38),z),Vector3(.139,.071,.018),trim)
+			block(Vector3(0,lerpf(lower,upper,.38)+.008,z+.008),Vector3(.126,.047,.013),base)
 
 	func ledger(cover:String, tall:bool) -> void:
 		var basis:=Basis(Vector3.RIGHT,deg_to_rad(56.0 if tall else 28.0))

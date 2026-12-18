@@ -7,12 +7,20 @@ const BED_GAIN := .063095734
 const ENGINE_GAIN := .039810717
 const TABLE_KINDS := ["dice", "peg", "cards", "cup", "wheel", "race"]
 const TRANSITIONS := ["entry", "lift", "park"]
+# Only the nearest work prop speaks; no unsolicited distant play or crowd reactions.
+const STAFF_ROLES := ["cashier", "tea_server", "steward"]
+const STAFF_RADIUS := 5.5
 
 var _beds: Array[AudioStreamPlayer] = []
 var _cached_cues: Dictionary = {}
 var _table: AudioStreamPlayer
 var _transition: AudioStreamPlayer
 var _engine: AudioStreamPlayer
+var _staff_voice: AudioStreamPlayer3D
+var _staff_motion: Node
+var _ear: Camera3D
+var _staff_role := ""
+var _modal: Callable
 var _room := 0
 var _motion := 0.0
 var _can_play := false
@@ -41,6 +49,63 @@ func set_room(index: int) -> void:
 		_motion = 0.0
 	if _can_play and _audible():
 		_switch_bed()
+
+# The casino renders in its own SubViewport/World3D. The emitter must share
+# that world with the visitor's ears, rather than live on the CanvasLayer.
+func bind_staff_room(floor_root: Node3D, listener: Camera3D, panel_open: Callable) -> void:
+	if is_instance_valid(_staff_motion) and _staff_motion.is_connected(&"work_contact", _staff_contact):
+		_staff_motion.disconnect(&"work_contact", _staff_contact)
+	if is_instance_valid(_staff_voice):
+		_staff_voice.stop()
+		_staff_voice.queue_free()
+	_staff_voice = null
+	_staff_motion = null
+	_staff_role = ""
+	_ear = listener
+	_modal = panel_open
+	if not is_instance_valid(listener) or not listener.is_inside_tree():
+		return
+	# No other world listener is created or moved.
+	listener.get_viewport().audio_listener_enable_3d = _room != 0
+	if _room < 1 or _room > STAFF_ROLES.size():
+		return
+	var cast := floor_root.get_node_or_null("CasinoStaff")
+	if cast == null:
+		return
+	_staff_role = STAFF_ROLES[_room - 1]
+	for worker in cast.get_children():
+		if str(worker.get_meta(&"role", "")) != _staff_role:
+			continue
+		var motion := worker.get_node_or_null("RoleMotion")
+		var prop := worker.get_node_or_null("WorkProp_" + _staff_role) as Node3D
+		if motion == null or not motion.has_signal(&"work_contact") or prop == null:
+			return
+		_staff_motion = motion
+		_staff_voice = AudioStreamPlayer3D.new()
+		_staff_voice.name = "StaffPropFoley"
+		_staff_voice.max_distance = STAFF_RADIUS
+		_staff_voice.unit_size = 1.3
+		_staff_voice.volume_db = -23.
+		_staff_voice.max_db = -25.
+		_staff_voice.doppler_tracking = AudioStreamPlayer3D.DOPPLER_TRACKING_DISABLED
+		prop.add_child(_staff_voice)
+		_staff_motion.connect(&"work_contact", _staff_contact)
+		return
+
+func _staff_contact() -> void:
+	if not is_instance_valid(_staff_voice) or not is_instance_valid(_ear) or not _audible():
+		return
+	if not _staff_voice.is_visible_in_tree() or not _ear.is_current() or _ear.get_world_3d() != _staff_voice.get_world_3d():
+		return
+	if _ear.global_position.distance_squared_to(_staff_voice.global_position) >= STAFF_RADIUS * STAFF_RADIUS:
+		return
+	if _modal.is_valid() and bool(_modal.call()):
+		return
+	var key := "staff:" + _staff_role
+	if not _cached_cues.has(key):
+		_cached_cues[key] = _make_staff_contact(_staff_role)
+	_staff_voice.stream = _cached_cues[key]
+	_staff_voice.play()
 
 func set_arrival_motion(speed: float) -> void:
 	_motion = clampf(speed, 0.0, 1.0) if _room == 0 else 0.0
@@ -89,11 +154,13 @@ func _silence() -> void:
 	_transition.stop()
 	_engine.stop()
 	_engine.volume_linear = SILENT
+	if is_instance_valid(_staff_voice):
+		_staff_voice.stop()
 	_can_play = false
 
 func _process(delta: float) -> void:
 	if not _audible():
-		if _can_play or _table.playing or _transition.playing:
+		if _can_play or _table.playing or _transition.playing or (is_instance_valid(_staff_voice) and _staff_voice.playing):
 			_silence()
 		return
 	if not _can_play:
@@ -167,6 +234,25 @@ static func _make_bed(room_index: int) -> AudioStreamWAV:
 			_note(data, 3.30, 2.43, 146.83, .25, .58, .06)
 			_note(data, 4.28, 1.45, 440., .13, .39, .09)
 	return _wav(data, true)
+
+static func _make_staff_contact(role: String) -> AudioStreamWAV:
+	var data := PackedFloat32Array()
+	data.resize(roundi(RATE * .29))
+	match role:
+		"cashier":
+			# Finger pad taps the dry paper tally; no coin or cash-register flourish.
+			_grain(data, .012, .075, .43, .13, .20, 4871)
+			_note(data, .015, .067, 182., .17, .10, .09)
+		"tea_server":
+			# A cup settles against a saucer on the tray. No jingling fanfare.
+			_note(data, .012, .145, 716., .19, .026, .18)
+			_note(data, .014, .072, 1171., .080, .038, .03)
+			_grain(data, .011, .038, .17, .08, .52, 4951)
+		"steward":
+			# Soft brush of a page/binding opposite the horse table.
+			_grain(data, .012, .184, .55, .32, .24, 5059)
+			_grain(data, .140, .085, .19, .20, .12, 5077)
+	return _wav(data, false)
 
 static func _make_engine() -> AudioStreamWAV:
 	# A steady small motor rather than an animated throttle stinger.

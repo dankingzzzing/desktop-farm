@@ -142,6 +142,7 @@ func _switch_room(index:int, from_lift:=false) -> void:
  floor_index=index
  set_piece=art.build_exterior() if index==0 else art.build_floor(index)
  art.add_child(set_piece)
+ soundscape.bind_staff_room(set_piece,view,screen.is_open)
  var lift_arrival:=from_lift and index>0
  body.position=LIFT_LANDING if lift_arrival else PARK + Vector3(0,.02,1.3 if index==0 else 0.)
  body.velocity=Vector3.ZERO

@@ -14,7 +14,7 @@ const TWO := "CasinoLiftFloor2"
 
 func _initialize() -> void:
 	print("CASINO_STAFF_LIFT_PID ",OS.get_process_id())
-	create_timer(145.).timeout.connect(func():quit(90))
+	create_timer(235.).timeout.connect(func():quit(90))
 	call_deferred("_run")
 
 func settle() -> void:
@@ -103,6 +103,62 @@ const LEFT_HAND_DUTIES := ["cashier","tea_server","usher","steward"]
 const SPECIES := ["root_sack","velvet_pod","void_conch"]
 const BODY_SURFACES := ["FurrowedStock","VelvetRhizome","HewnAnchor"]
 
+# A node may be "visible" yet be buried inside a creature or behind a rail.
+# At the visitor's real eye, compare A/B/A frames toggling only that worker's
+# wardrobe, with gameplay paused. Count stable changed pixels inside the
+# projected costume boxes, not animated lights elsewhere in the room.
+func wardrobe_pixels(actor: Node3D, camera: Camera3D, target: SubViewport) -> bool:
+	var role := str(actor.get_meta("role"))
+	var parts: Array[MeshInstance3D] = []
+	for prefix in ["WorkAttire_","CrownSignature_"]:
+		var part := actor.find_child(prefix+role,true,false) as MeshInstance3D
+		if part==null or not part.is_visible_in_tree() or part.mesh==null:
+			return verify(false,"missing visible signature on "+role)
+		parts.append(part)
+	return await visible_pixels(parts,role+" wardrobe",camera,target)
+
+func visible_pixels(parts: Array[MeshInstance3D], tag: String, camera: Camera3D, target: SubViewport) -> bool:
+	var bounds := Rect2()
+	var has_point := false
+	for part in parts:
+		var box := part.get_aabb()
+		for i in 8:
+			var at := part.to_global(box.get_endpoint(i))
+			if camera.is_position_behind(at):continue
+			var uv := camera.unproject_position(at)
+			if not has_point:bounds = Rect2(uv,Vector2.ZERO);has_point=true
+			else:bounds = bounds.expand(uv)
+	if not verify(has_point and bounds.has_area() and bounds.intersects(Rect2(Vector2.ZERO,Vector2(target.size))),tag+" projects into first-person view"):return false
+	if DisplayServer.get_name()=="headless":return true
+	var was_paused:=paused
+	paused=true
+	await RenderingServer.frame_post_draw
+	var before: Image=target.get_texture().get_image()
+	for part in parts:part.visible=false
+	await RenderingServer.frame_post_draw
+	var hidden: Image=target.get_texture().get_image()
+	for part in parts:part.visible=true
+	await RenderingServer.frame_post_draw
+	var restored: Image=target.get_texture().get_image()
+	paused=was_paused
+	if before==null or hidden==null or restored==null or before.get_size()!=target.size or hidden.get_size()!=target.size or restored.get_size()!=target.size:
+		return verify(false,tag+" viewport readback")
+	var crop:=Rect2i(bounds.grow(2).intersection(Rect2(Vector2.ZERO,Vector2(target.size))))
+	var changed:=0
+	for y in range(crop.position.y,crop.end.y):
+		for x in range(crop.position.x,crop.end.x):
+			var a:=before.get_pixel(x,y)
+			var b:=hidden.get_pixel(x,y)
+			var c:=restored.get_pixel(x,y)
+			var ab:=maxf(absf(a.r-b.r),maxf(absf(a.g-b.g),absf(a.b-b.b)))
+			var ac:=maxf(absf(a.r-c.r),maxf(absf(a.g-c.g),absf(a.b-c.b)))
+			if ab>.045 and ac<ab*.35:changed+=1
+	var coverage:=float(changed)/maxf(1.,float(crop.get_area()))
+	print("CASINO_STAFF_SURFACE ",tag," visible_changed_pixels=",changed," silhouette_fill=",snappedf(coverage,.001)," viewport=",target.size)
+	if not tag.ends_with("wardrobe"):
+		if not verify(coverage>.10,tag+" readable above the minimum share of its projected model bounds"):return false
+	return verify(changed>=12,tag+" changes the actual image and is not inside another mesh")
+
 func cast_and_motion(level:int) -> bool:
 	var staff: Node=visit.set_piece.get_node_or_null("CasinoStaff")
 	if not verify(staff!=null,"F%d staff cast exists in the actual room"%level):return false
@@ -111,6 +167,9 @@ func cast_and_motion(level:int) -> bool:
 		var role:=str(ROLES[level-1][i])
 		var actor:=staff.get_node_or_null(str(CAST[level-1][i])) as Node3D
 		if not verify(actor!=null and actor.get_meta("role","")==role and actor.is_visible_in_tree(),"named working role "+str(CAST[level-1][i])):return false
+		var attire:=actor.find_child("WorkAttire_"+role,true,false) as MeshInstance3D
+		var signature:=actor.find_child("CrownSignature_"+role,true,false) as MeshInstance3D
+		if not verify(attire!=null and signature!=null and visible_mesh_under(actor.get_node("MotionBody")) and attire.mesh!=null and signature.mesh!=null and attire.mesh.get_surface_count()>0 and signature.mesh.get_surface_count()>0 and attire.is_visible_in_tree() and signature.is_visible_in_tree() and attire.get_parent().name==&"MotionBody" and signature.get_parent().name==&"MotionCrown","visible duty wardrobe and species signature are part of the actual rig: "+role):return false
 		var motion:=actor.get_node_or_null("RoleMotion")
 		var body:=actor.get_node_or_null("MotionBody") as Node3D
 		var crown:=actor.find_child("MotionCrown",true,false) as Node3D
@@ -149,23 +208,63 @@ func look_at_crown(actor: Node3D) -> void:
 	# Aim at the seam between crown and torso so both expression and prop read.
 	visit.view.look_at(crown.global_position-Vector3.UP*.15,Vector3.UP)
 
+func photo_guests(level:int) -> bool:
+	var crew: Node3D=visit.set_piece.get_node_or_null("CasinoGuests")
+	if not verify(crew!=null and crew.is_visible_in_tree(),"F%d new visitors actually attached to the room"%level):return false
+	var expected: Array = [["arcade_helper","bench_visitor"],["coatroom_attendant","salon_visitor"],["lounge_attendant","window_visitor"]][level-1]
+	var pair:Array[Node3D]=[]
+	var sets:Array=[]
+	for id in ["JuniorAttendant","HouseGuest"]:
+		var actor:=crew.get_node_or_null(id) as Node3D
+		if not verify(actor!=null and actor.is_visible_in_tree() and actor.get_world_3d()==visit.view.get_world_3d(),"F%d real 3D %s"%[level,id]):return false
+		var footprint:=actor.find_child("OffAisleFootprint",false,false) as StaticBody3D
+		if not verify(actor.get_meta("guest_role","")==expected[pair.size()] and footprint!=null and not footprint.find_children("*","CollisionShape3D",false,false).is_empty() and actor.find_children("*","Label3D",true,false).is_empty(),"F%d %s has assigned role, planted footprint and no floating sign"%[level,id]):return false
+		var meshes:Array[MeshInstance3D]=[]
+		for part: MeshInstance3D in actor.find_children("*","MeshInstance3D",true,false):
+			if part.mesh!=null and part.is_visible_in_tree() and part.mesh.get_surface_count()>0:meshes.append(part)
+		if not verify(not meshes.is_empty(),"F%d %s has actual model surfaces"%[level,id]):return false
+		pair.append(actor)
+		sets.append(meshes)
+	var at:Vector3=(pair[0].global_position+pair[1].global_position)*.5
+	var walk:Array[Vector2]=[]
+	# All stations are seen from the public side of their own installation.
+	# Move the real capsule, never warp the eye into decorative space.
+	match level:
+		1: walk=[Vector2(0.,8.85), Vector2(at.x+.09,8.85), Vector2(at.x+.13,at.z+2.65)]
+		2: walk=[Vector2(3.22,4.89), Vector2(4.22,2.30),Vector2(at.x,at.z-2.32)]
+		3: walk=[Vector2(-5.15,3.17),Vector2(-7.87,-.46),Vector2(-7.92,-6.4),Vector2(at.x+.10,at.z+2.84)]
+	for stop in walk:
+		if not verify(await leg(stop),"F%d public guest route (%.2f,%.2f)"%[level,stop.x,stop.y]):return false
+	visit.view.look_at(at+Vector3.UP*.51,Vector3.UP)
+	await settle()
+	for i in pair.size():
+		if not await visible_pixels(sets[i], "F%d %s"%[level,pair[i].name],visit.view,visit.room):return false
+	await record_frame("guest_floor%d"%level)
+	walk.reverse()
+	for j in range(1,walk.size()):
+		if not await leg(walk[j]):return false
+	return verify(await leg(Vector2(0.,6.4)),"F%d returns to the aisle from visitor recess"%level)
+
 func photo_station(level:int) -> bool:
 	if level>1 and not verify(await from_lift_through_foyer(),"F%d walks the public cross-corridor from the lift"%level):return false
 	if not verify(await leg(Vector2(0.,6.4)),"F%d walks in from lift without NPC blocking"%level):return false
+	if not await photo_guests(level):return false
 	var point:Vector2
 	var hero:String
 	match level:
 		1:
 			if not await leg(Vector2(-4.8,4.45)):return false
-			point=Vector2(-8.85,3.68);hero="CrewCashier"
+			point=Vector2(-8.74,2.86);hero="CrewCashier"
 		2:
 			point=Vector2(-2.65,6.35);hero="CrewUsher"
 		_:
 			if not await leg(Vector2(-4.75,2.96)):return false
-			point=Vector2(-4.82,-1.12);hero="CrewCurator"
+			point=Vector2(-5.57,-2.79);hero="CrewCurator"
 	if not verify(await leg(point),"F%d reachable visitor photo station"%level):return false
 	var actor:=visit.set_piece.get_node("CasinoStaff/"+hero) as Node3D
 	look_at_crown(actor)
+	await settle()
+	if not await wardrobe_pixels(actor,visit.view,visit.room):return false
 	await record_frame("staff_floor%d"%level)
 	if level==1:
 		if not await leg(Vector2(-4.8,4.45)):return false
@@ -179,9 +278,11 @@ func photo_station(level:int) -> bool:
 	# room visible rather than covered by the transaction sheet.
 	if not verify(cast_node.cue_for("table"),"F%d shop interaction routes to the actual dealer"%level):return false
 	for step in 15:await process_frame
+	if not await wardrobe_pixels(dealer,visit.view,visit.room):return false
 	await record_frame("dealer_floor%d"%level)
 	await invoke_world()
 	if not verify(visit.screen.is_open() and visit._table_target=="table","F%d open table for viewing without a wager"%level):return false
+	await record_frame("arrival_table_floor%d"%level,true)
 	visit.handle_input(key_down(KEY_ESCAPE))
 	if not await leg(Vector2(0.,12.)):return false
 	return verify(await leg(EYE_STOP) and visit._target()=="lift","F%d real route to lift faceplate"%level)
@@ -286,6 +387,10 @@ func _run() -> void:
 	if not farm.test_mode or not Array(OS.get_cmdline_user_args()).any(func(a):return a.begins_with("--save-dir=")) or farm.save_dir==OS.get_user_data_dir() or not DirAccess.get_files_at(farm.save_dir).is_empty() or not DirAccess.get_directories_at(farm.save_dir).is_empty():
 		quit(2)
 		return
+	if DisplayServer.get_name()!="headless":
+		root.mode=Window.MODE_WINDOWED
+		root.size=Vector2i(1280,800)
+		await settle()
 	var ok:=await test_tour()
 	if not ok and failures==0:verify(false,"tour completed all stations")
 	if is_instance_valid(visit):

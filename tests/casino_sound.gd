@@ -1,6 +1,8 @@
 extends SceneTree
 
 const Sound := preload("res://scripts/casino_sound.gd")
+const Staff := preload("res://scripts/casino_staff.gd")
+var _panel_open := false
 var _total := 0
 var _failed := 0
 
@@ -96,6 +98,7 @@ func _run() -> void:
 	mix.audible = true
 	mix._process(.01)
 	_check(mix._beds[2].playing and not mix._table.playing, "returning resumes the bed, not obsolete one-shots")
+	await _staff_world(mix)
 	mix._silence()
 	mix.queue_free()
 	# AudioServer removes stopped streams on its next mix/update cycle.
@@ -105,3 +108,59 @@ func _run() -> void:
 		await process_frame
 	print("CASINO_SOUND ", _total - _failed, "/", _total)
 	quit(0 if _failed == 0 else 1)
+
+func _staff_world(mix: MixProbe) -> void:
+	var vp := SubViewport.new()
+	vp.own_world_3d = true
+	root.add_child(vp)
+	var ear := Camera3D.new()
+	vp.add_child(ear)
+	ear.make_current()
+	var different := {}
+	var old_motion: Node = null
+	for level in range(1,4):
+		var floor_root := Node3D.new()
+		vp.add_child(floor_root)
+		floor_root.add_child(Staff.new().build(level))
+		mix.set_room(level)
+		mix.bind_staff_room(floor_root,ear,func():return _panel_open)
+		if is_instance_valid(old_motion):
+			_check(not old_motion.is_connected(&"work_contact",mix._staff_contact), "previous floor releases contact signals")
+		var voice := mix._staff_voice
+		_check(is_instance_valid(voice), "level %d attaches physical staff prop emitter" % level)
+		if not is_instance_valid(voice): continue
+		old_motion = mix._staff_motion
+		var role: String = Sound.STAFF_ROLES[level-1]
+		_check(vp.audio_listener_enable_3d and voice.get_world_3d() == ear.get_world_3d() and voice.get_parent().name == StringName("WorkProp_"+role), "real prop and cameras share one listener world")
+		var clip := Sound._make_staff_contact(role)
+		different[clip.data.hex_encode().sha256_text()] = true
+		var peak := _peak(clip.data)
+		_check(_silent_edges(clip.data) and peak > 800 and peak < 15000 and clip.loop_mode == AudioStreamWAV.LOOP_DISABLED and voice.max_db<=-24., "short, soft, nonlooping "+role+" contact")
+		ear.global_position = voice.global_position + Vector3.RIGHT*(Sound.STAFF_RADIUS + .1)
+		old_motion.emit_signal(&"work_contact")
+		_check(not voice.playing and voice.stream == null, "no remote staff foley across room")
+		ear.global_position = voice.global_position + Vector3(0,0,1.)
+		_panel_open = true
+		old_motion.emit_signal(&"work_contact")
+		_check(not voice.playing, "no work foley over active table/panel")
+		_panel_open = false
+		mix.audible = false
+		old_motion.emit_signal(&"work_contact")
+		_check(not voice.playing, "no muted staff foley")
+		mix.audible = true
+		old_motion.emit_signal(&"work_contact")
+		_check(voice.playing and voice.stream!=null and voice.max_distance<=5.5, "near a worker actual contact triggers its own 3D clip")
+		mix.audible = false
+		mix._process(.01)
+		_check(not voice.playing, "focus loss cancels spatial contact")
+		mix.audible = true
+		mix._process(.01)
+		_check(not voice.playing, "no obsolete contact queued on resume")
+	mix.set_room(0)
+	var outdoor := Node3D.new()
+	vp.add_child(outdoor)
+	mix.bind_staff_room(outdoor,ear,func():return false)
+	_check(mix._staff_voice == null and not vp.audio_listener_enable_3d and not old_motion.is_connected(&"work_contact",mix._staff_contact), "return outside releases emitter and room-local listener")
+	_check(different.size() == 3, "three original distinct work sounds")
+	vp.queue_free()
+	await process_frame
