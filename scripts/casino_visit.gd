@@ -15,6 +15,7 @@ const LIFT := Vector3(9,0,9)
 # Keep lift arrivals in the same east-wall foyer on every floor.
 const LIFT_LANDING := LIFT + Vector3(-.55,.02,.34)
 const LiftControl := preload("res://scripts/casino_lift_control.gd")
+const WorldCamera := preload("res://scripts/casino_world_camera.gd")
 const TABLE := Vector3(0,0,0)
 const CASHIER := Vector3(-9,0,3)
 const REACH := 2.7
@@ -26,6 +27,10 @@ var art: Node3D
 var set_piece: Node3D
 var soundscape: Node
 var _table_target := ""
+var _world_actor: Node3D
+var _pre_table_view := Transform3D.IDENTITY
+var _table_view_active := false
+var _last_world_frame: Array = []
 var _lift_menu := false
 var _lift_wallet: Array = []
 var _lift_reticle: Label
@@ -125,6 +130,7 @@ func _notification(what:int) -> void:
   _capture(false)
 
 func _switch_room(index:int, from_lift:=false) -> void:
+ _finish_world_table()
  _lift_menu=false
  _lift_wallet=[]
  _table_target=""
@@ -184,6 +190,7 @@ func _finish_arrival() -> void:
 
 func _process(delta:float) -> void:
  if not active:return
+ if _table_view_active:_sync_world_frame()
  if stage=="drive":
   _ride+=delta*(1.65 if get_window().has_focus() and Input.is_physical_key_pressed(KEY_W) else 1.)
   var t:=clampf(_ride/3.8,0.,1.)
@@ -265,6 +272,12 @@ func handle_input(event:InputEvent) -> bool:
   if aim>0:
    _press_lift_button(aim)
    return true
+ if event is InputEventMouseMotion and _table_view_active and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and screen.world_pointer_available(event.position):
+  var angle:=view.rotation
+  angle.y=wrapf(angle.y-event.screen_relative.x*.0021,-PI,PI)
+  angle.x=clampf(angle.x-event.screen_relative.y*.0021,-1.22,1.22)
+  view.rotation=angle
+  return true
  if event is InputEventMouseMotion and _walking_input():
   body.rotate_y(-event.screen_relative.x*.0021)
   _pitch=clampf(_pitch-event.screen_relative.y*.0021,-1.22,1.22)
@@ -385,17 +398,59 @@ func _exchange() -> void:
  screen.show_exchange(Farm.coins,Farm.casino_chips,Economy.exchange_limit(Farm.coins,Farm.casino_chips),Economy.FARM_RESERVE)
 
 func _table(target: String) -> void:
+ if screen.is_open():return
+ _world_actor=set_piece.get_node_or_null("CasinoLiveSecondary" if target=="secondary" else "CasinoLiveTable") as Node3D
+ if not is_instance_valid(_world_actor):
+  screen.notice("这张桌的实体模型尚未准备好。")
+  return
  _cup={}
  _table_target=target
+ _pre_table_view=view.transform
+ _table_view_active=true
+ _last_world_frame=[]
+ body.velocity.x=0.
+ body.velocity.z=0.
  _capture(false)
+ # E at the physical table takes the first-person standing pose; no teleports.
+ var framing:=WorldCamera.plan(view,floor_index,target,Vector2(.42,.48),true)
+ if not framing.is_empty():view.transform=framing.transform
  screen.show_table(floor_index,Side.rules(floor_index) if target=="secondary" else Economy.floor_rules(floor_index),Farm.casino_chips,
-  Economy.can_enter(floor_index,Farm.coins,Farm.casino_chips))
+  Economy.can_enter(floor_index,Farm.coins,Farm.casino_chips),true)
+ _sync_world_frame()
+
+
+func _sync_world_frame() -> void:
+ if not is_instance_valid(_world_actor):return
+ var frame: Array = screen.world_replay_frame()
+ if frame.size()!=3 or frame==_last_world_frame:return
+ _world_actor.call("present",frame[1],frame[2])
+ _world_actor.set_meta("replay_progress",frame[2])
+ _world_actor.set_meta("recorded_play",not frame[1].is_empty() and frame[0]!="observe")
+ _last_world_frame=frame
+
+
+func _finish_world_table() -> void:
+ if not _table_view_active:return
+ var frame: Array = screen.world_replay_frame()
+ if is_instance_valid(_world_actor) and frame.size()==3:
+  # A saved round may finish visually off-screen; a free observation is discarded.
+  if frame[0]=="observe":_world_actor.call("present",{},1.)
+  elif not frame[1].is_empty():_world_actor.call("present",frame[1],1.)
+  _world_actor.set_meta("replay_progress",1.0)
+  _world_actor.set_meta("recorded_play",not frame[1].is_empty() and frame[0]!="observe")
+ _world_actor=null
+ _last_world_frame=[]
+ view.transform=_pre_table_view
+ _table_view_active=false
 
 func _table_sound(kind:String, phase:String) -> void:
  if phase=="start":soundscape.play_table(kind)
- elif phase=="reveal":soundscape.play_reveal(kind)
+ elif phase=="reveal":
+  _sync_world_frame()
+  soundscape.play_reveal(kind)
 
 func _close_panel() -> void:
+ _finish_world_table()
  soundscape.stop_table()
  _lift_menu=false
  _table_target=""
@@ -439,6 +494,7 @@ func _action(kind:String,payload:Variant) -> void:
    if floor_index!=2 or _target()!="secondary" or _table_target!="secondary" or not screen.is_open() or not _cup.is_empty():return
    _cup=Side.cup_challenge(_rng)
    screen.observe_cups(_cup)
+   _sync_world_frame()
   "bet":
    if floor_index==0 or not screen.is_open() or _table_target not in ["table","secondary"] or _target()!=_table_target or not payload is Dictionary:return
    if not screen.can_confirm_round():return
@@ -457,6 +513,7 @@ func _action(kind:String,payload:Variant) -> void:
    _cup={}
    screen.set_table_allowed(Economy.can_enter(floor_index,Farm.coins,Farm.casino_chips))
    screen.show_result(result)
+   _sync_world_frame()
    _update_hud()
 
 func _leave() -> void:

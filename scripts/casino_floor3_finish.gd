@@ -19,7 +19,6 @@ static func build(a: Node3D) -> void:
 	_horizon_cradle(a)
 	_turn_wheel(a)
 	_betting_cloth(a)
-	_derby_tack(a)
 
 static func _window_lenses(a: Node3D) -> void:
 	# Three wide structural heads, not seven more picture frames. The centre
@@ -191,34 +190,6 @@ static func _betting_cloth(a: Node3D) -> void:
 	a._box(rest, Vector3(0.28,0.040,0.17), "wood")
 	a._box(rest+Vector3.UP*0.018, Vector3(0.23,0.012,0.122), "night")
 	a._round(rest + Vector3(0.060,0.053,0), Vector3.ONE*0.065, "ivory", "orb")
-
-static func _derby_tack(a: Node3D) -> void:
-	# All three remain their authored lane colours. The cut of a saddle and the
-	# silhouette of a mane read at eye height before any miniature details do.
-	for lane in 3:
-		var c := Vector3(6.5-0.97+lane*0.76, 1.19, -3.0-0.48+lane*0.48)
-		var leather: String = ["wood", "deepwine", "wood"][lane]
-		var cloth: String = ["mint", "rose", "stone"][lane]
-		a._round(c + Vector3(-0.017,0.334,0), Vector3(0.167,0.035,0.156), cloth, "orb")
-		a._round(c + Vector3(-0.021,0.353,0), Vector3(0.132,0.050,0.125), leather, "orb")
-		a._beam(c+Vector3(0.032,0.316,0),c+Vector3(0.083,0.394,0),0.049,leather)
-		a._beam(c+Vector3(0.083,0.394,0),c+Vector3(0.131,0.449,0),0.052,leather)
-		a._beam(c+Vector3(0.131,0.449,0),c+Vector3(0.188,0.453,0),0.049,leather)
-		# A fitted strap, not a second coplanar muzzle: its polygon stays outside
-		# the head even at the midpoints when seen at a low, grazing view angle.
-		var nose_center := c+Vector3(0.266,0.410,0)
-		for j in 12:
-			var p0 := nose_center + Vector3(0,cos(j*TAU/12.0),sin(j*TAU/12.0))*0.051
-			var p1 := nose_center + Vector3(0,cos((j+1)*TAU/12.0),sin((j+1)*TAU/12.0))*0.051
-			a._beam(p0,p1,0.010,leather)
-		for s: float in [-1.0, 1.0]:
-			a._box(c+Vector3(-0.020,0.306,s*0.066),Vector3(0.127,0.058,0.014),cloth)
-			var hand := c+Vector3(0.036,0.343,s*0.057)
-			var low := c+Vector3(0.143,0.324,s*0.054)
-			var bit := c+Vector3(0.261,0.400,s*0.046)
-			a._beam(hand,low,0.010,leather)
-			a._beam(low,bit,0.010,leather)
-			a._round(bit, Vector3.ONE*0.016, "gold", "orb")
 
 # Statement pieces are authored for this room's eight unequal sightlines.
 # The specular rim, faceted plaster shell and flush stone inlay are separate

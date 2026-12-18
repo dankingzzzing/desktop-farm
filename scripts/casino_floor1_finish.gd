@@ -150,11 +150,6 @@ static func _dice_felt(a: Node3D) -> void:
 			a._box(panel+Vector3(d*0.35,0,-0.106),Vector3(0.11,0.002,0.013),"mint")
 		_felt_type(a,"2–6" if s<0.0 else "8–12",panel+Vector3.UP*0.003,0.14,"DiceLow" if s<0.0 else "DiceHigh")
 	_felt_type(a,"7  ·  和",Vector3(0,a.ARCADE_FELT_TOP+.0055,0.79),0.078,"DicePush")
-	# The original tops are five/four and their front faces one. Complete their
-	# other upright faces: opposite faces sum to seven; pips sit on the lacquer.
-	_die_faces(a,a.ARCADE_DICE[0],3)
-	_die_faces(a,a.ARCADE_DICE[1],2)
-
 static func _felt_type(a: Node3D, value: String, p: Vector3, height: float, id: String) -> void:
 	var label := Label3D.new()
 	label.name = id
@@ -167,26 +162,6 @@ static func _felt_type(a: Node3D, value: String, p: Vector3, height: float, id: 
 	label.rotation.x = -PI/2.
 	label.position = p
 	a._stage.add_child(label)
-
-static func _die_faces(a: Node3D, p: Vector3, right: int) -> void:
-	var half_face: float = a.ARCADE_DIE_SIZE*.5 + .0007
-	var row: float = a.ARCADE_DIE_SIZE*.245
-	const PIP := Vector3(.032,.002,.032)
-	for side: float in [-1.0,1.0]:
-		var n := right if side > 0.0 else 7-right
-		for y: int in [-1,0,1]:
-			for z: int in [-1,0,1]:
-				var exists := false
-				if n <= 3:
-					exists = (y == z and (y != 0 or n == 3))
-				else:
-					exists = (y != 0 and z != 0) or (n == 5 and y == 0 and z == 0)
-				if exists:
-					a._draw("oct","ink",p+Vector3(side*half_face,y*row,z*row),PIP,Basis(Vector3.BACK,PI/2.0))
-	for x: float in [-row,row]:
-		for y: float in [-row,0.0,row]:
-			a._draw("oct","ink",p+Vector3(x,y,-half_face),PIP,Basis(Vector3.RIGHT,PI/2.0))
-
 
 # Inexpensive market-hall joinery: trusses bear on corbels, with the
 # machinery along a service wall, rather than suspended ornaments in an atrium.

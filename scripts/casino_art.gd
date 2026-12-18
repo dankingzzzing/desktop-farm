@@ -29,8 +29,6 @@ const EXTERIOR_BACK := EXTERIOR_FRONT - DEPTH
 const BACK_WINDOW_COLUMNS := [-14.47,-6.22,6.22,14.47]
 const CLOTHS := ["baize_jade", "baize_wine", "baize_navy"]
 const ARCADE_FELT_TOP := 1.150
-const ARCADE_DIE_SIZE := 0.176
-const ARCADE_DICE := [Vector3(-.19, ARCADE_FELT_TOP+ARCADE_DIE_SIZE*.5, .16), Vector3(.22, ARCADE_FELT_TOP+ARCADE_DIE_SIZE*.5, -.10)]
 var _cloth_texture: ImageTexture
 var _finish_textures: Dictionary = {}
 var _batches: Dictionary = {}
@@ -492,17 +490,6 @@ func _lounge(x: float, z: float, skin: String) -> void:
 	for s in [-1,1]:
 		_box(Vector3(x+s*1.83,0.73,z+0.01),Vector3(0.22,0.54,1.32),"gold")
 
-func _die(at: Vector3, pips: int, tint: String) -> void:
-	_box(at,Vector3.ONE*ARCADE_DIE_SIZE,tint)
-	var face := ARCADE_DIE_SIZE*.5 + .0007
-	var pip_spacing := ARCADE_DIE_SIZE*.245
-	for j in pips:
-		var offset := Vector2.ZERO
-		if j<4 and pips!=1:
-			offset = Vector2(-pip_spacing if j%2==0 else pip_spacing,-pip_spacing if j<2 else pip_spacing)
-		_round(at+Vector3(offset.x,face,offset.y),Vector3(.037,.002,.037),"ink","oct")
-	_round(at+Vector3(0,0,face),Vector3(.041,.041,.002),"ink","orb")
-
 func _table_profile(n: int) -> void:
 	match n:
 		1:
@@ -577,10 +564,7 @@ func _table(n: int, felt: String) -> void:
 		_round(pos+Vector3.UP*0.62,Vector3(0.67,0.15,0.67),felt)
 		_round(pos+Vector3.UP*0.09,Vector3(0.50,0.09,0.50),"wood")
 		_collision(pos+Vector3.UP*0.34,Vector3(0.54,0.69,0.54),"Stool")
-	if n==1:
-		_die(ARCADE_DICE[0],5,"paper")
-		_die(ARCADE_DICE[1],4,"ivory")
-	elif n==3:
+	if n==3:
 		_round(Vector3(-0.26,1.388,0.0),Vector3(0.58,0.052,0.58),"navy","oct")
 		_round(Vector3(-0.26,1.424,0.0),Vector3(0.24,0.112,0.24),"gilt","oct")
 		_round(Vector3(-0.26,1.500,0.0),Vector3(0.103,0.075,0.103),"gilt","orb")
@@ -728,7 +712,6 @@ func _peg_cabinet(p: Vector3) -> void:
 		_draw("box","gold",c+tilt*Vector3(-0.85+j*0.243,0.20,0.51),Vector3(0.028,0.09,0.28),tilt)
 	for j in 3:
 		_draw("box","mint",c+tilt*Vector3(-0.243+0.243*j,0.17,-0.66),Vector3(0.14,0.025,0.08),tilt)
-	_round(c+tilt*Vector3(-0.243,0.265,-0.58),Vector3.ONE*0.13,"paper","orb")
 
 func _tea_counter(p: Vector3) -> void:
 	_round(p+Vector3.UP*1.05,Vector3(2.65,0.15,1.75),"gold","oct")
@@ -738,17 +721,6 @@ func _tea_counter(p: Vector3) -> void:
 	for j in 3:
 		var cup:=p+Vector3(-0.67+j*0.67,1.24,0.03)
 		_round(cup,Vector3(0.57,0.06,0.57),"gold")
-		_round(cup+Vector3.UP*0.17,Vector3(0.48,0.28,0.48),"paper","teacup")
-		_round(cup+Vector3.UP*0.049,Vector3(0.482,0.023,0.482),"navy")
-		_round(cup+Vector3.UP*0.319,Vector3(0.25,0.028,0.25),"ivory")
-		_round(cup+Vector3.UP*0.336,Vector3(0.19,0.012,0.19),"blue")
-		for side:float in [-1.0,1.0]:
-			_draw("orb","navy",cup+Vector3(side*0.057,0.17,0.185),Vector3(0.082,0.031,0.021),Basis(Vector3.BACK,side*0.57))
-	var flower:=p+Vector3(0.72,1.25,0.43)
-	for k in 5:
-		var a:=k*TAU/5.
-		_round(flower+Vector3(cos(a)*0.06,0,sin(a)*0.06),Vector3(0.085,0.04,0.085),"gilt","orb")
-	_round(flower+Vector3.UP*0.025,Vector3.ONE*0.05,"rose","orb")
 
 func _derby_case(p: Vector3) -> void:
 	_box(p+Vector3.UP*1.04,Vector3(2.96,0.16,1.73),"gold")
@@ -757,21 +729,8 @@ func _derby_case(p: Vector3) -> void:
 		_beam(p+Vector3(-1.33,1.20,-0.73+k*0.48),p+Vector3(1.33,1.20,-0.73+k*0.48),0.033,"gilt")
 	for k in 3:
 		var tint:String=["jade","rose","gilt"][k]
-		var c:=p+Vector3(-0.97+k*0.76,1.19,-0.48+k*0.48)
-		_beam(c+Vector3(-0.29,0,0),c+Vector3(0.29,0,0),0.065,tint)
-		_draw("orb",tint,c+Vector3(0,0.25,0),Vector3(0.42,0.19,0.15))
-		_beam(c+Vector3(0.10,0.24,0),c+Vector3(0.18,0.41,0),0.12,tint)
-		_round(c+Vector3(0.23,0.41,0),Vector3(0.20,0.10,0.10),tint,"orb")
-		for side: float in [-1.0,1.0]:
-			_round(c+Vector3(0.17,0.477,side*0.041),Vector3(0.052,0.092,0.045),tint,"cone")
-			_round(c+Vector3(0.229,0.43,side*0.050),Vector3.ONE*0.024,"black","orb")
-		_beam(c+Vector3(0.112,0.32,0),c+Vector3(0.161,0.424,0),0.084,"wood")
 		for j in 5:
 			_box(p+Vector3(1.10,1.187,-0.68+k*0.48+j*0.09),Vector3(0.09,0.013,0.09),"paper" if j%2 else "ink")
-		for s: float in [-1.0,1.0]:
-			_beam(c+Vector3(s*0.14,0.20,-0.04),c+Vector3(s*0.18,0.05,-0.04),0.044,tint)
-			_beam(c+Vector3(s*0.11,0.21,0.05),c+Vector3(s*0.061,0.04,0.06),0.042,tint)
-		_beam(c+Vector3(-0.15,0.31,0),c+Vector3(-0.27,0.21,0.03),0.062,"wood")
 		var end:=p+Vector3(1.22,1.19,-0.48+k*0.48)
 		_box(end+Vector3.UP*0.10,Vector3(0.038,0.22,0.035),"gold")
 		_box(end+Vector3(-0.075,0.20,0),Vector3(0.15,0.081,0.03),tint)
@@ -1117,6 +1076,26 @@ func _focus_table(n: int) -> void:
 	key.shadow_enabled = true
 	_stage.add_child(key)
 
+func _live_games(floor_number: int) -> void:
+	var main_kind: String = ["dice","cards","wheel"][floor_number-1]
+	var side_kind: String = ["peg","cup","race"][floor_number-1]
+	var main_script := load("res://scripts/casino_world_main.gd") as Script
+	var side_script := load("res://scripts/casino_world_side.gd") as Script
+	if main_script==null or side_script==null:
+		push_error("Missing world casino models")
+		return
+	var main_actor: Node3D = main_script.build(main_kind)
+	var side_actor: Node3D = side_script.build(side_kind)
+	main_actor.name="CasinoLiveTable"
+	main_actor.set_meta("game_kind",main_kind)
+	main_actor.position=Vector3(0.,[1.150,1.157,1.150][floor_number-1],0.)
+	_stage.add_child(main_actor)
+	side_actor.name="CasinoLiveSecondary"
+	side_actor.set_meta("game_kind",side_kind)
+	side_actor.position=Vector3(6.5,[1.24,1.24,1.19][floor_number-1],-3.0)
+	_stage.add_child(side_actor)
+
+
 func build_floor(floor_number: int) -> Node3D:
 	var n := clampi(floor_number,1,3)
 	var accent: String = ["jade","wine","navy"][n-1]
@@ -1168,4 +1147,5 @@ func build_floor(floor_number: int) -> Node3D:
 	# Only interiors instantiate staff; exterior remains light. Fail on a missing
 	# rig or script at build time instead of silently depicting an empty room.
 	_stage.add_child(preload("res://scripts/casino_staff.gd").new().build(n))
+	_live_games(n)
 	return _end()

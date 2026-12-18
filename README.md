@@ -107,7 +107,7 @@
 
 会馆电梯有可瞄准的实体楼层键：靠近后用准星对准按钮，再按 **E** 或点击左键；不瞄准直接按 **E** 打开选层面板，也可以用鼠标、数字 **1–3** 或方向键与 **Enter** 选层。楼层按钮分别显示本层、可达与锁定，到站有提示；换层后会从同一侧电梯门外进入大厅，不会跳回正门。柜台、骰桌、牌桌与轮盘旁是怪诞的非人职员。认岗位要看剪影、所持道具和动作，而不是人脸。他们不会自动开局或花费筹码。
 
-[看桌局揭晓和氛围实机图](docs/screenshots/casino_round_review.jpg) · [看三轮去浮字后的实机导览](docs/screenshots/casino_wayfinding_review.jpg) · [看暮色入口和桌边氛围对照](docs/screenshots/casino_atmosphere_review.jpg) · [看第一人称近景建模复审](docs/screenshots/casino_model_review.jpg) · [会馆整体构造与动线](docs/casino-architecture.md) · [从入口找电梯](docs/screenshots/casino_lift_location.jpg) · [看电梯与怪诞职员的实机演示](docs/screenshots/casino_staff_lift.jpg) · [看 NPC 模型许可和演示验收](docs/casino-staff-lift.md)
+[看六种真实 3D 桌局的第一人称实拍](docs/screenshots/casino_world_games.jpg) · [看桌局揭晓和氛围实机图](docs/screenshots/casino_round_review.jpg) · [看三轮去浮字后的实机导览](docs/screenshots/casino_wayfinding_review.jpg) · [看暮色入口和桌边氛围对照](docs/screenshots/casino_atmosphere_review.jpg) · [看第一人称近景建模复审](docs/screenshots/casino_model_review.jpg) · [会馆整体构造与动线](docs/casino-architecture.md) · [从入口找电梯](docs/screenshots/casino_lift_location.jpg) · [看电梯与怪诞职员的实机演示](docs/screenshots/casino_staff_lift.jpg) · [看 NPC 模型许可和演示验收](docs/casino-staff-lift.md)
 
 
 一楼筹码柜台可用金币等额兑换筹码，至少留 **60 金币** 在农场钱包。电梯按 **钱包金币＋现有筹码** 判断门槛，不计农场地产、不要求达成剧情任务。选好金额和选项后，才会开始一局。

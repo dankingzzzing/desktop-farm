@@ -44,6 +44,7 @@ func play(id: String, data: Dictionary, tempo:=1.0) -> void:
 	if id == "observe": length = 3.55*_tempo
 	elif id == "race": length = 0.2 + 0.19 * sample.values.size()
 	elif id == "peg": length = 1.5
+	elif id == "cup" and not sample.get("values",[]).is_empty(): length = .48
 	elif MAIN_REVEAL_SECONDS.has(id):
 		_recorded_main_values = _main_values(id, sample.get("values"))
 		if not _recorded_main_values.is_empty():

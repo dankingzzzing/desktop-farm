@@ -40,6 +40,7 @@ var _card: PanelContainer
 var _eyebrow: Label
 var _heading: Label
 var _board_slot: VBoxContainer
+var _world_receipt_slot: VBoxContainer
 var _body: VBoxContainer
 var _modal_open := false
 var _table_balance: Label
@@ -58,6 +59,8 @@ var _stake_shortcuts: Array[Button] = []
 var _bet_preview: Label
 var _slow_follow: CheckButton
 var _tableau: Control
+var _world_table_active := false
+var _world_dock_toggle: Button
 var _direct_results := false
 var _side_id := ""
 var _cup_ready := false
@@ -183,8 +186,14 @@ func show_exchange(coins: int, chips: int, limit: int, reserve: int) -> void:
 	amount.value_changed.connect(update)
 
 
-func show_table(floor: int, rules: Dictionary, chips: int, allowed: bool) -> void:
+func show_table(floor: int, rules: Dictionary, chips: int, allowed: bool, world_table := false) -> void:
 	_open("第 %d 层  /  TABLE" % floor, str(rules.get("title", "游戏桌")))
+	_world_table_active = world_table
+	if _world_table_active:
+		_veil.color.a = 0.0
+		_veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_world_dock_toggle.text = "隐藏控制"
+		_world_dock_toggle.show()
 	_table_floor = floor
 	_side_id = str(rules.get("id",""))
 	_table_min = maxi(int(rules.get("min_bet", 1)), 1)
@@ -193,6 +202,8 @@ func show_table(floor: int, rules: Dictionary, chips: int, allowed: bool) -> voi
 	_tableau = Tableau.new()
 	_tableau.name = "CasinoTableau"
 	_board_slot.add_child(_tableau)
+	# The original presenter is now only a shared clock during a world session.
+	_tableau.visible = not _world_table_active
 	_board_slot.show()
 	_layout()
 	_tableau.show_table(_side_id if not _side_id.is_empty() else _main_id(floor))
@@ -204,6 +215,8 @@ func show_table(floor: int, rules: Dictionary, chips: int, allowed: bool) -> voi
 	direct.button_pressed = _direct_results
 	direct.toggled.connect(_set_direct_results)
 	_board_slot.add_child(direct)
+	if _world_table_active:
+		_add_text(_board_slot, "在场景内查看 · 右键拖动视角", MUTED, 14)
 	_add_text(_body, str(rules.get("rules", "")), MUTED)
 	if _side_id == "cup":
 		_observe = _button(_body, "观察藏花与换位 · 免费")
@@ -254,10 +267,12 @@ func show_table(floor: int, rules: Dictionary, chips: int, allowed: bool) -> voi
 	_bet_preview.name = "CasinoStakePreview"
 	var status := PanelContainer.new()
 	status.add_theme_stylebox_override("panel", _box(Color("#1b2c2d"), Color("#455951"), 9, 12))
-	_body.add_child(status)
-	_table_result = _add_text(status, "确认后才开始一局。关闭桌面不会押注。", MUTED, 17)
+	var status_host: VBoxContainer = _world_receipt_slot if _world_table_active else _body
+	status_host.add_child(status)
+	if _world_table_active:_world_receipt_slot.show()
+	_table_result = _add_text(status, "仅在你确认后开始一局。", MUTED, 16)
 	_table_result.name = "CasinoBetResult"
-	_table_button = _button(_body, "确认投注 · 仅此一局", true)
+	_table_button = _button(status_host, "确认投注 · 仅此一局", true)
 	_table_button.name = "CasinoPlayOneRound"
 	_table_button.pressed.connect(_bet)
 	_update_table(chips)
@@ -601,9 +616,39 @@ func _build_modal() -> void:
 	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_body.add_theme_constant_override("separation", 10)
 	scroll.add_child(_body)
+	_world_receipt_slot = VBoxContainer.new()
+	_world_receipt_slot.name = "CasinoWorldReceipt"
+	_world_receipt_slot.add_theme_constant_override("separation",6)
+	stack.add_child(_world_receipt_slot)
+	_world_receipt_slot.hide()
 	# Keep the bar above the scrim, so failed exchanges are readable.
 	_screen.move_child(_notice_card, -1)
+	_world_dock_toggle = _button(_screen, "隐藏控制")
+	_world_dock_toggle.name = "CasinoWorldDockToggle"
+	_world_dock_toggle.tooltip_text = "隐藏控制面板，可完整查看第一人称桌面。Esc 离桌。"
+	_world_dock_toggle.pressed.connect(_toggle_world_dock)
+	_world_dock_toggle.hide()
 	_veil.hide()
+
+
+func _toggle_world_dock() -> void:
+	if not _world_table_active or not _modal_open:return
+	_card.visible = not _card.visible
+	_world_dock_toggle.text = "隐藏控制" if _card.visible else "显示控制"
+
+
+
+func world_replay_frame() -> Array:
+	if not _world_table_active or not _modal_open or not is_instance_valid(_tableau):
+		return []
+	return [_tableau.kind, _tableau.sample, clampf(_tableau.elapsed/_tableau.length,0.,1.) if _tableau.length>0. else 1.]
+
+
+func world_pointer_available(at: Vector2) -> bool:
+	if not _world_table_active or not _modal_open or not is_instance_valid(_card):
+		return false
+	var local_point := _card.get_global_transform_with_canvas().affine_inverse()*at
+	return not _card.visible or not Rect2(Vector2.ZERO,_card.size).has_point(local_point)
 
 
 func _layout() -> void:
@@ -614,7 +659,15 @@ func _layout() -> void:
 	var width := minf(maxf(280.0, _screen.size.x - 32.0), 628.0)
 	var ceiling := 487.0 if _body.has_node("CasinoLiftPicker") else 640.0
 	var height := minf(maxf(320.0, _screen.size.y - 52.0), ceiling)
-	_edges(_card, 0.5, 0.5, 0.5, 0.5, -width * 0.5, -height * 0.5, width * 0.5, height * 0.5)
+	if _world_table_active:
+		var dock_width:=clampf(_screen.size.x*.34,280.0,405.0)
+		dock_width=minf(dock_width,_screen.size.x-16.)
+		var dock_margin := 12.0 if _screen.size.x<760. else 20.0
+		var dock_height:=minf(maxf(244.0,_screen.size.y-2.*dock_margin-48.),650.0)
+		_edges(_world_dock_toggle,1,0,1,0,-dock_margin-125.,dock_margin,-dock_margin,dock_margin+38.)
+		_edges(_card,1,.5,1,.5,-dock_width-dock_margin,24.-dock_height*.5,-dock_margin,24.+dock_height*.5)
+	else:
+		_edges(_card, 0.5, 0.5, 0.5, 0.5, -width * 0.5, -height * 0.5, width * 0.5, height * 0.5)
 	_edges(_brand, 0, 0, 0, 0, 20, 20, 282, 90)
 	_edges(_leave_button, 1, 0, 1, 0, -122, 20, -20, 62)
 	if _screen.size.x<545: _edges(_ledger_button,1,0,1,0,-126,70,-20,112)
@@ -646,9 +699,18 @@ func _open(eyebrow: String, title: String) -> void:
 func _clear_content() -> void:
 	_dismiss_notice()
 	_board_slot.hide()
+	_world_table_active = false
+	_world_dock_toggle.hide()
+	_card.show()
+	_veil.color.a = 0.73
+	_veil.mouse_filter = Control.MOUSE_FILTER_STOP
 	for board in _board_slot.get_children():
 		_board_slot.remove_child(board)
 		board.queue_free()
+	_world_receipt_slot.hide()
+	for receipt in _world_receipt_slot.get_children():
+		_world_receipt_slot.remove_child(receipt)
+		receipt.queue_free()
 	for child in _body.get_children():
 		_body.remove_child(child)
 		child.queue_free()

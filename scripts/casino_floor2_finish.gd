@@ -148,61 +148,13 @@ static func _cup_cabinet(a: Node3D) -> void:
 			a._beam(stud,stud+Vector3(0,-0.045,0.048),0.021,"gold")
 		a._beam(f+Vector3(-0.105,-0.027,0.085),f+Vector3(0.105,-0.027,0.085),0.024,"gold")
 
-	# Connect two existing cobalt leaves with a taper-following wheat stem; the three
-	# inverted porcelain cups no longer read as faces. No extra piece masks the hidden flower.
-	for j in 3:
-		var cup := Vector3(6.5-0.67+j*0.67,1.24,-2.97)
-		var foot := cup+Vector3(0,0.080,0.232)
-		var mid := cup+Vector3(0,0.186,0.197)
-		var tip := cup+Vector3(0,0.246,0.173)
-		a._beam(foot,mid,0.012,"navy")
-		a._beam(mid,tip,0.009,"navy")
-		a._draw("orb","navy",tip,Vector3(0.025,0.044,0.011),Basis(Vector3.RIGHT,-0.33))
-		for direction:float in [-1.0,1.0]:
-			a._beam(mid-Vector3.UP*0.049,cup+Vector3(direction*0.063,0.174,0.181),0.010,"navy")
-			a._draw("orb","blue",cup+Vector3(direction*0.037,0.118,0.210),Vector3(0.055,0.017,0.011),Basis(Vector3.BACK,direction*0.59))
-
 static func _card_stroke(a:Node3D, origin:Vector3, axes:Basis, xy0:Vector2, xy1:Vector2, width:float, ink:String) -> void:
 	# Flat print, not raised octagonal beams. Local XY follows the card's XZ plane.
 	var v := xy1-xy0
 	var mid := (xy1+xy0)*0.5
 	a._draw("box",ink,origin+axes*Vector3(mid.x,0,mid.y),Vector3(width,0.0012,v.length()+width*0.30),axes*Basis(Vector3.UP,atan2(v.x,v.y)))
 
-static func _pip(a:Node3D, p:Vector3, b:Basis, is_diamond:bool, r:float) -> void:
-	if is_diamond:
-		a._draw("box","wine",p,Vector3(r*1.22,0.0012,r*1.22),b*Basis(Vector3.UP,PI/4.0))
-	else:
-		for off in [Vector2(0,-0.45),Vector2(-0.44,0.10),Vector2(0.44,0.10)]:
-			a._round(p+b*Vector3(off.x*r,0,off.y*r),Vector3(r*1.12,0.0012,r*1.12),"ink")
-		a._draw("box","ink",p+b*Vector3(0,0,0.55*r),Vector3(r*0.46,0.0012,r*1.0),b)
-
-static func _face(a:Node3D, p:Vector3, angle:float, ace:bool) -> void:
-	var b := Basis(Vector3.UP,angle)
-	a._draw("box","paper",p,Vector3(0.235,0.0042,0.350),b)
-	var top := p+Vector3.UP*0.0027
-	if ace: _pip(a,top,b,true,0.038)
-	else:
-		for x:float in [-0.045,0.045]:
-			for z:float in [-0.090,0.0,0.090]:
-				_pip(a,top+b*Vector3(x,0,z),b,false,0.021)
-		_pip(a,top+b*Vector3(0,0,-0.045),b,false,0.020)
-	var ink := "wine" if ace else "ink"
-	for k in 2:
-		var corner := b*Basis(Vector3.UP,k*PI)
-		var q := top+corner*Vector3(-0.086,0,-0.131)
-		if ace:
-			_card_stroke(a,q,corner,Vector2(-0.009,0.013),Vector2(0,-0.014),0.0038,ink)
-			_card_stroke(a,q,corner,Vector2(0,-0.014),Vector2(0.009,0.013),0.0038,ink)
-			_card_stroke(a,q,corner,Vector2(-0.005,0.002),Vector2(0.005,0.002),0.0038,ink)
-		else:
-			_card_stroke(a,q,corner,Vector2(-0.009,-0.014),Vector2(0.009,-0.014),0.0045,ink)
-			_card_stroke(a,q,corner,Vector2(0.009,-0.014),Vector2(-0.005,0.014),0.0045,ink)
-		_pip(a,q+corner*Vector3(0,0,0.029),corner,ace,0.0085)
-
 static func _sample_deal(a:Node3D) -> void:
-	# A static sample of one player card and one house card, never a claimed run result.
-	_face(a,Vector3(-0.42,1.161,0.35),-0.15,true)
-	_face(a,Vector3(0.12,1.161,-0.09),0.16,false)
 	var p := Vector3(0.92,1.176,0.10)
 	var b := Basis(Vector3.UP,-0.105)
 	a._draw("box","paper",p,Vector3(0.236,0.038,0.35),b)

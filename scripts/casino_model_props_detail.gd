@@ -2,16 +2,6 @@ extends RefCounted
 ## Metric, static details for two already playable table stations. Nothing in
 ## this layer handles input, scores, collision, or station placement.
 
-const PORCELAIN_PROFILE := [
-	Vector2(.000, 0.), Vector2(.068, 0.), Vector2(.078, .008),
-	Vector2(.078, .016), Vector2(.067, .022), Vector2(.043, .025),
-	Vector2(.040, .036), Vector2(.052, .049), Vector2(.051, .060),
-	Vector2(.036, .073), Vector2(.012, .078), Vector2(.000, .078),
-]
-const PORCELAIN_GLAZES := [
-	"bfae88", "dad0af", "d2bc82", "e0d5b7", "dbd1b1",
-	"e7d7b2", "eae2ce", "eee4ca", "e8dbbf", "e5d8bb", "e4d4ab",
-]
 const DRUM_PROFILE := [
 	Vector2(.000, 0.), Vector2(.068, 0.), Vector2(.082, .012),
 	Vector2(.081, .036), Vector2(.069, .049), Vector2(.067, .062),
@@ -24,24 +14,7 @@ const DRUM_FINISH := [
 
 static func build(a: Node3D, floor_number: int) -> void:
 	match floor_number:
-		2: _porcelain_grips(a)
 		3: _derby_gantry(a)
-
-static func _porcelain_grips(a: Node3D) -> void:
-	# Matching small white ceramic grips, not unique tells in the shell game.
-	# Ground height sits on each existing 0.19 m blue collar; all three use
-	# exactly the same model, orientation and materials.
-	var mesh := _turn_profile(PORCELAIN_PROFILE, PORCELAIN_GLAZES, 20, .43, .04)
-	var caps := MultiMesh.new()
-	caps.transform_format = MultiMesh.TRANSFORM_3D
-	caps.mesh = mesh
-	caps.instance_count = 3
-	for j in caps.instance_count:
-		caps.set_instance_transform(j, Transform3D(Basis.IDENTITY, Vector3(5.83 + .67 * j, 1.580, -2.97)))
-	var renderer := MultiMeshInstance3D.new()
-	renderer.name = "PorcelainGripCaps"
-	renderer.multimesh = caps
-	a._stage.add_child(renderer)
 
 static func _derby_gantry(a: Node3D) -> void:
 	# Scale finish scaffold, with the feet on the existing hardwood case.

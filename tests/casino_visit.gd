@@ -35,7 +35,7 @@ func show_case(name:String) -> void:
 
 func click_in_room(control:Control) -> void:
  var scroll:=casino.screen.find_child("CasinoDialogScroll",true,false) as ScrollContainer
- if scroll!=null:
+ if scroll!=null and scroll.is_ancestor_of(control):
   await process_frame
   scroll.ensure_control_visible(control)
   await process_frame
@@ -157,11 +157,11 @@ func run() -> void:
  var board:Control=casino.screen._tableau
  var panel:Control=casino.screen._card
  check(not casino.screen._notice_card.visible and not casino.screen._hint_card.visible,"desk clears previous error and suppresses the action hint over its panel")
- check(board.get_parent().name=="CasinoPinnedTableau" and panel.get_global_rect().encloses(board.get_global_rect()),"actual play surface is pinned outside the scrolling inputs")
+ check(not board.visible and casino.screen._world_table_active and casino._world_actor!=null,"the actual table is in 3D while the HUD clock is hidden")
  if "--compact" in OS.get_cmdline_user_args():
   var physical_width:float=panel.size.x*casino.screen.transform.get_scale().x*root.size.x/root.get_visible_rect().size.x
-  check(physical_width>540 and physical_width<root.size.x,"compact mode retains actually readable pixels, not a miniature desktop UI")
- var area_before:=board.get_global_rect()
+  check(physical_width>=240 and physical_width<root.size.x*.62,"compact mode limits the side dock without shrinking table controls")
+ var actor_before:Transform3D=casino._world_actor.global_transform
  var opening:int=farm.casino_chips
  var quick:=button("CasinoQuickStake10")
  var fields:=casino.screen.find_child("CasinoBetWager",true,false) as SpinBox
@@ -176,16 +176,16 @@ func run() -> void:
  else:await click_in_room(button("CasinoPlayOneRound"))
  if DisplayServer.get_name()!="headless" and root.has_focus() and not farm.muted:
   var sound:Node=casino.soundscape
-  check(sound._active_bed>=0 and sound._beds[sound._active_bed].get_meta("room_index")==1,"native focused room publishes first floor ambience")
-  check(sound._cue.stream!=null,"actual committed shot plays table foley")
+  check(sound._room==1 and sound._beds[1].playing,"native focused room publishes first floor ambience")
+  check(sound._table.stream!=null,"actual committed shot plays table foley")
   farm.muted=true
   await process_frame
   await process_frame
-  check(sound._active_bed==-1 and not sound._cue.playing,"game mute silences bed and table without moving wallet")
+  check(not sound._beds.any(func(bed):return bed.playing) and not sound._table.playing,"game mute silences bed and table without moving wallet")
   farm.muted=false
   await process_frame
   await process_frame
- check(board.get_global_rect()==area_before,"button click and scrolling never move the game surface")
+ check(casino._world_actor.global_transform.is_equal_approx(actor_before),"button clicks and scrolling never move the world table")
  var peg_receipt:Dictionary=casino.screen._record.duplicate(true)
  check(peg_receipt.get("id","")=="peg" and farm.casino_chips==opening+int(peg_receipt.get("delta",-9999)),"one peg shot commits the displayed payout")
  await _action("bet",{"wager":5,"choice":"left"})

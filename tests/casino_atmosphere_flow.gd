@@ -79,8 +79,8 @@ func watch_finished(board: Control) -> void:
 
 func mid_viewport(board: Control) -> void:
 	if DisplayServer.get_name() != "headless":
-		verify(screen._card.get_global_rect().encloses(board.get_global_rect()),
-			"tableau remains inside the pinned desk after resize, %s" % str(root.size))
+		verify(screen._world_table_active and not board.visible and screen._veil.color.a==0.,
+			"3D view is not covered by a replay surface after resize, %s" % str(root.size))
 
 func test_main(floor_no: int) -> bool:
 	var index := floor_no-1
@@ -142,7 +142,7 @@ func test_main(floor_no: int) -> bool:
 	verify(finishes == 1 and cues.count(id+":reveal") == 1 and screen._history.size() == history+1
 		and visit._rng.state == state, "%s completed replay is inert on a second completion" % id)
 	var scroll := screen.find_child("CasinoDialogScroll",true,false) as ScrollContainer
-	if scroll != null:
+	if scroll != null and scroll.is_ancestor_of(screen._table_result):
 		scroll.ensure_control_visible(screen._table_result)
 		await step_frames()
 	await shot(id+"_receipt")
@@ -193,7 +193,7 @@ func test_direct() -> bool:
 		"direct results skip motion but show one genuine stored outcome")
 	verify(cues == ["cards:reveal"] and finishes == 1,"direct mode has one truthful reveal and no synthetic start cue")
 	var scroll := screen.find_child("CasinoDialogScroll",true,false) as ScrollContainer
-	if scroll != null:
+	if scroll != null and scroll.is_ancestor_of(screen._table_result):
 		scroll.ensure_control_visible(screen._table_result)
 		await step_frames()
 	await shot("direct_receipt")
