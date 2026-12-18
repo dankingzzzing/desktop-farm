@@ -61,18 +61,10 @@ func run() -> void:
   stable=stable and light.is_finite() and sun_dir.is_normalized() and moon_dir.is_normalized()
  check(stable,"finite day cycle and unit sky directions")
  sample(22.)
- var small: float=mat.get_shader_parameter("moon_radius")
- var story=farm.moon_story
- farm.paused=true
- farm.progress_data[story.SAVE_KEY]["stage"]=story.Stage.REPLY
- sample(22.)
- check(is_equal_approx(mat.get_shader_parameter("moon_radius"),small),"unread reply does not reveal the story")
- check(story.read_reply(farm),"read first reply while clock is paused")
- sample(22.)
- check(float(mat.get_shader_parameter("moon_radius"))>small*2.,"story moon grows without advancing time")
- farm.progress_data[story.SAVE_KEY]["stage"]=story.Stage.EPILOGUE
- sample(22.)
- check(is_equal_approx(mat.get_shader_parameter("moon_radius"),small),"epilogue restores ordinary moon")
+ var radius: float=mat.get_shader_parameter("moon_radius")
+ check(radius>0.,"ordinary moon remains visible at night")
+ sample(1.)
+ check(is_equal_approx(float(mat.get_shader_parameter("moon_radius")),radius),"ordinary sky has a stable moon size over the night")
  env.background_mode=Environment.BG_CLEAR_COLOR
  farm.paused=false
  sample(12.,true,4.)

@@ -40,7 +40,6 @@ var selected: Dictionary={}
 var _stamp=""
 var quality_toggle: Button
 var bait_recipes: VBoxContainer
-var moon_order_button: Button
 var _notice := ""
 var _notice_until := 0
 
@@ -206,8 +205,6 @@ func build(owner_hud: CanvasLayer):
  kitchen_tabs.append(book_tab)
  kitchen_tabs.append(_tab(head,"厨房饵料",_page.bind(2),"KitchenBaitTab",132,"fish"))
  _flex(head)
- moon_order_button=_skin(hud.button(head,"月亮订单",func():hud.town_ui.open("moon"),"moon",Vector2(155,40)))
- moon_order_button.name="KitchenMoonOrder"
  _skin(hud.button(head,"溪谷实验台  ›",func():hud.lab_ui.open(),"",Vector2(132,40)),"tab")
  _skin(hud.button(head,"",hud.close_modals,"close",Vector2(42,42)),"tab").tooltip_text="关闭厨房"
  _build_experiment(box)
@@ -518,16 +515,6 @@ func notice(value: String) -> void:
  _notice_until=Time.get_ticks_msec()+4200
  status.text=value
 
-func open_moon_recipe() -> void:
- if not Farm.moon_story.can_cook(Farm):return
- if not Farm.construction.built("kitchen"):
-  hud.buildings.open("kitchen")
-  return
- open()
- practice=false
- _page(0)
- steps.begin(Farm.moon_story.current_recipe(Farm),1,true)
-
 func open_order_recipe(recipe: String,amount: int) -> void:
  if not Farm.kitchen.RECIPES.has(recipe):return
  open()
@@ -588,9 +575,6 @@ func _clear(parent: Node):
 
 func refresh(force: bool=false):
  if not panel or not panel.visible:return
- moon_order_button.visible=Farm.moon_story.needs_meal(Farm)
- if moon_order_button.visible:
-  moon_order_button.text="回信箱装车" if Farm.moon_story.meal_ready(Farm) else "查看月亮订单"
  var busy=not Farm.kitchen_data.is_empty()
  rack.available=not busy
  wait_box.visible=busy

@@ -1,9 +1,0 @@
-[gd_scene format=3]
-
-[ext_resource type="Script" path="res://combat/topdown_prototype/map02/map02.gd" id="1"]
-
-[node name="Map02TimberValley" type="Node3D"]
-script = ExtResource("1")
-enemy_count = 3
-battlefield_title = "Map02 · 溪谷林场"
-roster_hint = "小野猪 · 蘑菇怪 · 林角鹿"

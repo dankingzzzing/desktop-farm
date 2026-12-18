@@ -40,9 +40,8 @@ var kitchen_ui: Node
 var buildings: Node
 var garage: Node
 var town_ui: Node
-var moonrise: ColorRect
-var moon_shortcut: Button
 var build_shortcut: Button
+var business_shortcut: Button
 var daily_heading: Label
 var animal_portrait: TextureRect
 var animal_nickname: Label
@@ -176,7 +175,7 @@ func build() -> void:
  set_management(false)
  journal_button=button(management,"牧场小日记",func():journal_ui.open(),"basket",Vector2(190,44))
  journal_button.name="OpenRanchJournal"
- var story_records:=button(management,"主线记录",journal_ui.open_story,"app",Vector2(190,44))
+ var story_records:=button(management,"溪谷复兴",journal_ui.open_story,"app",Vector2(190,44))
  story_records.name="OpenStoryJournal"
  var ranches:=button(management,"牧场开发",outpost_ui.open,"paw",Vector2(190,44))
  ranches.name="OpenOutpostManagement"
@@ -190,16 +189,13 @@ func build() -> void:
  garage=preload("res://scripts/pickup_garage.gd").new();add_child(garage);garage.build(self)
  button(management,"运货车库",garage.open,"coin",Vector2(190,42)).name="OpenPickupGarage"
  town_ui=preload("res://scripts/town_ui.gd").new();add_child(town_ui);town_ui.build(self)
- moonrise=preload("res://scripts/moonrise.gd").new()
- add_child(moonrise)
- moonrise.setup(self)
  var story=button(management,"溪谷复兴",func():journal_ui.open_campaign(),"leaf",Vector2(190,42));story.name="OpenValleyStory"
  var market=button(management,"行情走势",func():town_ui.open("market"),"coin",Vector2(190,42));market.name="OpenMarketQuotes"
  var town=button(management,"信箱 · 报纸",town_ui.open_mailbox,"",Vector2(190,42));town.name="OpenTownNewspaper"
  kitchen_ui=preload("res://scripts/kitchen_ui.gd").new();add_child(kitchen_ui);kitchen_ui.build(self)
  var kitchen=button(management,"林间小厨房",func():kitchen_ui.open(),"",Vector2(190,42));kitchen.name="OpenKitchen"
  lab_ui=preload("res://scripts/lab_ui.gd").new();add_child(lab_ui);lab_ui.build(self)
- var forge_button:=button(management,"铸剑工坊",func():get_parent().locate_forge(),"",Vector2(190,42))
+ var forge_button:=button(management,"锻造工坊",func():get_parent().locate_forge(),"",Vector2(190,42))
  forge_button.name="LocateForgeWorkshop"
  forge_button.icon=preload("res://scripts/forge_art.gd").icon("anvil")
  forge_button.add_theme_constant_override("icon_max_width",24)
@@ -703,7 +699,7 @@ func _task_card() -> void:
  var v:=VBoxContainer.new()
  v.add_theme_constant_override("separation",6)
  tutorial.add_child(v)
- # New letters arrive and completed chores leave. Keep the bottom edge
+ # Optional shortcuts come and go. Keep the bottom edge
  # fixed rather than drifting upward a row each time a line disappears.
  tutorial.minimum_size_changed.connect(func():
   tutorial.offset_top=tutorial.offset_bottom-tutorial.get_combined_minimum_size().y
@@ -712,9 +708,9 @@ func _task_card() -> void:
  build_shortcut=button(v,"开荒手账 · B",func():buildings.open(),"leaf")
  _shell_button(build_shortcut,Vector2(0,36),HUD_LEAF)
  build_shortcut.name="OpenStarterConstruction"
- moon_shortcut=button(v,"月亮来信",func():town_ui.open("moon"),"moon")
- _shell_button(moon_shortcut,Vector2(0,36),Color("faebc9"))
- moon_shortcut.name="OpenMoonLetter"
+ business_shortcut=button(v,"接单赚钱",func():journal_ui.open_orders(),"basket")
+ _shell_button(business_shortcut,Vector2(0,36),Color("faebc9"))
+ business_shortcut.name="OpenFarmBusiness"
  task_label=text(v,"三件小事 · 奖励 80 金币",15,INK)
  task_detail=text(v,"○ 添粮   ○ 加水   ○ 收获",15,HUD_INK)
  ready_label=text(v,"可以收获啦",15,Color("4d6b40"))
@@ -1293,11 +1289,7 @@ func select_animal(id: int) -> void:
 func refresh() -> void:
  if yard_shortcut and management_scroll.visible:_yard_hint()
  if not root:return
- var moon_hint: String=Farm.moon_story.shortcut_text(Farm)
  build_shortcut.visible=not Farm.construction.built("coop") or not Farm.construction.built("house")
- moon_shortcut.visible=not moon_hint.is_empty()
- if moon_shortcut.visible and moon_shortcut.text!=moon_hint:moon_shortcut.text=moon_hint
- daily_heading.visible=not moon_shortcut.visible
  if journal_button:journal_button.text="Lv.%d · 订单与布置"%Farm.journey.level()
  money.text = str(Farm.coins)
  supplies.text = "%d  ·  种子 %d" % [Farm.feed,Farm.seeds]
@@ -1417,7 +1409,6 @@ func toggle_help() -> void:
 
 func close_modals() -> void:
  if creator_ui:creator_ui.close()
- if moonrise and moonrise.visible:moonrise.finish()
  dismiss_navigation()
  shop.hide()
  settings.hide()
@@ -1450,7 +1441,7 @@ func modal_open() -> bool:
  if (buildings and buildings.panel.visible) or (garage and garage.panel.visible):return true
  if creator_ui and creator_ui.is_open():return true
  if outpost_ui and outpost_ui.panel.visible:return true
- return (moonrise and moonrise.visible) or (lab_ui and lab_ui.panel.visible) or (fishing and fishing.ui and (fishing.ui.book.visible or fishing.ui.merchant.visible)) or (kitchen_ui!=null and kitchen_ui.panel.visible) or (town_ui!=null and (town_ui.panel.visible or town_ui.market_panel.visible)) or (journal_ui!=null and journal_ui.panel.visible) or (actions!=null and actions.is_open()) or shop.visible or settings.visible or help_panel.visible or (field_ui!=null and (field_ui.field_panel.visible or field_ui.plot_panel.visible or field_ui.book_panel.visible))
+ return (lab_ui and lab_ui.panel.visible) or (fishing and fishing.ui and (fishing.ui.book.visible or fishing.ui.merchant.visible)) or (kitchen_ui!=null and kitchen_ui.panel.visible) or (town_ui!=null and (town_ui.panel.visible or town_ui.market_panel.visible)) or (journal_ui!=null and journal_ui.panel.visible) or (actions!=null and actions.is_open()) or shop.visible or settings.visible or help_panel.visible or (field_ui!=null and (field_ui.field_panel.visible or field_ui.plot_panel.visible or field_ui.book_panel.visible))
 
 func toggle_pause() -> void:
  Farm.paused = not Farm.paused

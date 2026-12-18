@@ -2,7 +2,6 @@ extends RefCounted
 
 const Guild := preload("res://scripts/forge_guild.gd")
 const SAVE_KEY := "smithy"
-const STORY_BLANK := "moon"
 const FRENZY_SECONDS := 3.60
 const FRENZY_MIN_SECONDS := 1.85
 const FRENZY_CHANCE := 5
@@ -38,7 +37,6 @@ const HIGH_FORMS := {
  "reed_spear":["谷浪双芒","风轮穗枪","谷潮连锋","长风冠枪"],
  "field_shield":["田纹环盾","麦垛护盾","金谷塔盾","四季护阵"],
  "mill_hammer":["磨坊双响","月轮砧锤","石磨回声","万谷雷锤"],
- "moon":["望月双锋","皎轮封印剑","双月封印剑","环月封印剑"],
  "pumpkin":["裂瓜斧锤","藤环堡锤","双瓜重锤","金田巨锤"],
  "tomato":["赤萼双弯","熟霞环刀","双果赤锋","霞冠巨刃"],
  "corn":["分穗三叉枪","金箍叉枪","双向谷枪","万穗长戟"],
@@ -52,7 +50,7 @@ const STATS := ["sharp","body","tone"]
 const BUFF_HITS := 3
 
 const OUTCOMES := ["steady","crit","chip","shatter"]
-const OUTCOME_NAMES := {"steady":"稳铸","crit":"暴击","chip":"损伤","shatter":"碎裂"}
+const OUTCOME_NAMES := {"steady":"稳铸","crit":"妙铸","chip":"损伤","shatter":"碎裂"}
 const OUTCOME_COLORS := {"steady":"c5d3ae","crit":"fbd588","chip":"e6a476","shatter":"ff9688"}
 const GIANTS := {
  "pumpkin":{"forms":["南瓜锤坯","金瓜钉锤","藤冠南瓜锤","丰年王锤"],"prefix":"瓜纹","tint":"e9a158","boost":Vector3i(0,10,7),"note":"韧性 +10、共鸣 +7","lore":"厚实的瓜棱环成锤头，果梗和细藤护住铜箍，异变后会长出一圈锤钉。"},
@@ -90,8 +88,6 @@ const STOCK := {
   "forms":["青垛盾胚","田脊圆盾","叶沿护盾","垄纹金盾"],"lore":"盾沿层层叠合，背面有两条握带。铆钉沿田垄一样的轮廓排开。"},
  "mill_hammer":{"name":"磨石锤胚","cost":29,"item":"flour","element":"磨霜","tint":"c7ba9e","base":Vector3i(20,29,20),"bias":Vector3i(0,3,1),
   "forms":["磨石锤胚","双箍工锤","厚脊磨锤","石纹重锤"],"lore":"双面锤头压着石磨的细白纹，横向铁箍随强化逐渐加厚。"},
- STORY_BLANK:{"name":"守护者的封印坯","cost":0,"item":"","element":"月辉","tint":"a9dfed","base":Vector3i(23,24,27),"bias":Vector3i(1,1,2),
-  "forms":["守护者的封印坯","月印短刃","月核封印剑","弦月封印剑"],"lore":"月辉会在剑尖汇合，亮起紫线时能沿着寄生连接切入月心。"}
 }
 
 var rng := RandomNumberGenerator.new()
@@ -105,7 +101,7 @@ func setup(farm: Node) -> void:
  var source: Variant=saved.get("draft")
  if source is Dictionary:
   var id:=_known(source,"id",STOCK)
-  if id!="" and (id!=STORY_BLANK or story_available(farm)):
+  if id!="":
    saved_draft=_new_job(id)
    for key in STATS+["heat","strain","brittle","soaks","mutation","meal_left","quench_left","rainbow_lock","quenches"]:
     var limit: int={"brittle":60,"soaks":5,"rainbow_lock":FRENZY_COOLDOWN,"mutation":3,"meal_left":BUFF_HITS,"quench_left":2}.get(key,100)
@@ -155,9 +151,6 @@ func _new_job(id: String) -> Dictionary:
   "giant":"","meal":"","meal_left":0,"quench":"","quench_left":0,"last":"","rainbow_lock":0,"frenzy":0.,"mutation":0,
   "quenches":0,"finish":"","quench_checked":false,"begun":0}
 
-func story_available(farm: Node) -> bool:
- return farm.moon_story.stage(farm)==farm.moon_story.Stage.FORGE
-
 func state(farm: Node) -> Dictionary:
  return farm.progress_data[SAVE_KEY]
 
@@ -166,7 +159,6 @@ func draft(farm: Node) -> Dictionary:
 
 func can_begin(farm: Node,id: String) -> bool:
  if not STOCK.has(id) or not draft(farm).is_empty():return false
- if id==STORY_BLANK:return story_available(farm)
  var stock: Dictionary=STOCK[id]
  return farm.coins>=int(stock["cost"]) and (stock["item"]=="" or int(farm.inventory.get(stock["item"],0))>0)
 
@@ -212,7 +204,7 @@ func next_morph(job: Dictionary) -> int:
 
 func family(job: Dictionary) -> String:
  var fruit: String=job.get("giant","")
- return fruit if fruit!="" and job["id"]!=STORY_BLANK else job["id"]
+ return fruit if fruit!="" else job["id"]
 
 func weapon_kind(job: Dictionary) -> String:
  match family(job):
@@ -255,7 +247,6 @@ func multiplier(job: Dictionary) -> float:
  return 1.+.36*(1.-exp(-float(mutations(job))/5.))
 
 func price(job: Dictionary) -> int:
- if job["id"]==STORY_BLANK:return 0
  if int(job["strain"])>=100:return 4
  var refinement:=67.*(1.-exp(-float(job["hits"])/18.))
  var finish:=8. if TEMPER_FINISHES.has(job.get("finish","")) else 0.
@@ -263,7 +254,7 @@ func price(job: Dictionary) -> int:
  return mini(Guild.MAX_ESTIMATE,roundi(base*multiplier(job)))
 
 func finished(job: Dictionary) -> bool:
- return can_strike(job) and int(job["hits"])>=MIN_HITS and (job["id"]!=STORY_BLANK or grade(job)>=2)
+ return can_strike(job) and int(job["hits"])>=MIN_HITS
 
 func can_strike(job: Dictionary) -> bool:
  return not job.is_empty() and int(job["strain"])<100
@@ -419,7 +410,6 @@ func start_firing(job: Dictionary) -> Dictionary:
  return {"faces":Vector2.ONE*float(job["heat"]),"pressure":.0,"exposed":0,"hold":.0,"peak":float(job["heat"])}
 
 func stoke(farm: Node) -> bool:
- if draft(farm).get("id")==STORY_BLANK:return true
  var stocks: Dictionary=farm.construction.data()["materials"]
  if int(stocks["wood"])<1:return false
  stocks["wood"]-=1
@@ -488,14 +478,12 @@ func resolve_quench(job: Dictionary,elapsed: float) -> Dictionary:
 func settle(farm: Node,scrap: bool=false,destination: String="sell",reserve: int=105) -> bool:
  var job:=draft(farm)
  if job.is_empty() or (not scrap and not finished(job)):return false
- var story: bool=job["id"]==STORY_BLANK
- if story and not story_available(farm):return false
- if (story or scrap) and destination!="sell":return false
+ if scrap and destination!="sell":return false
  var data:=state(farm)
  var old_book: Dictionary=data["book"].duplicate(true)
- var award: int=(0 if story else 4) if scrap else price(job)
+ var award: int=4 if scrap else price(job)
  var old_guild: Dictionary={}
- if not story and not scrap:
+ if not scrap:
   old_guild=guild.data(farm).duplicate(true)
   var transfer:=guild.receive(farm,appraisal(job),destination,reserve)
   if transfer.is_empty():return false
@@ -505,16 +493,16 @@ func settle(farm: Node,scrap: bool=false,destination: String="sell",reserve: int
   var existing: Dictionary=data["book"].get(id,{})
   var value:=price(job)
   var record:={"id":job["id"],"form":form(job),"hits":job["hits"],"giant":job["giant"],"mutation":job["mutation"],"grade":grade(job),"value":value,"finish":job.get("finish","")}
-  if story or record["hits"]>int(existing.get("hits",-1)) or value>int(existing.get("value",-1)):
+  if record["hits"]>int(existing.get("hits",-1)) or value>int(existing.get("value",-1)):
    data["book"][id]=record
  data["draft"]={}
  farm.coins+=award
- var saved: bool=farm.moon_story.finish_route(farm,"forge") if story and not scrap else farm.save_game()
+ var saved: bool=farm.save_game()
  if not saved:
   farm.coins-=award
   data["draft"]=job
   data["book"]=old_book
   if not old_guild.is_empty():farm.progress_data[Guild.SAVE_KEY]=old_guild
   return false
- if not (story and not scrap):farm.changed.emit()
+ farm.changed.emit()
  return true

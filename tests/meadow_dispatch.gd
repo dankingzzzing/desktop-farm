@@ -111,9 +111,6 @@ func _live() -> void:
  game.forge_station.active=true
  check(comic._blocked(),"workshop")
  game.forge_station.active=false
- game.moon_expedition.active=true
- check(comic._blocked(),"expedition")
- game.moon_expedition.active=false
  game.recipe_discovery.show()
  check(comic._blocked(),"recipe discovery")
  game.recipe_discovery.hide()

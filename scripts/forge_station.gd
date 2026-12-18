@@ -128,7 +128,7 @@ func _build() -> void:
  _image(brand,"anvil",35)
  var heading:=VBoxContainer.new()
  brand.add_child(heading)
- _line(heading,"溪谷铸剑工坊",24).autowrap_mode=TextServer.AUTOWRAP_OFF
+ _line(heading,"溪谷锻造工坊",24).autowrap_mode=TextServer.AUTOWRAP_OFF
  exam_clock=_line(heading,"",16,GOLD)
  exam_clock.hide()
  exit_button=_key(screen,"退出工位 · Esc","ForgeExit",leave,Vector2(174,50))
@@ -565,7 +565,7 @@ func _fit() -> void:
   guild_ledger.size=available/zoom
 
 func enter(from_panorama: bool=false) -> bool:
- if active or game.moon_expedition.active:return false
+ if active:return false
  var field: Node3D=game.field_control
  if from_panorama:
   if field.active:return false
@@ -720,7 +720,7 @@ func _use_supply(kind: String) -> void:
   return
  _scrap_pending=false
  var item: String=Farm.PRODUCTS[id]["name"]
- _notice("融入巨型%s · 武器外形已改变。"%item if giant else "%s已食用，加成持续三锤。"%item)
+ _notice("融入巨型%s · 作品造型已改变。"%item if giant else "%s已食用，加成持续三锤。"%item)
  _refill_supplies()
  _refresh()
 
@@ -802,7 +802,7 @@ func handle_input(event: InputEvent) -> void:
    workshop.drag_workpiece(event.position)
    var job: Dictionary=Farm.smithy.draft(Farm)
    var target: String=workshop.device_at(event.position)
-   var fueled: bool=target!="heat" or job.get("id","")==Rules.STORY_BLANK or Farm.construction.stock("wood")>0
+   var fueled: bool=target!="heat" or Farm.construction.stock("wood")>0
    workshop.set_drop_hover(target if fueled and target!="" and Farm.smithy.can_treat(job,target) else "")
    get_viewport().set_input_as_handled()
  elif event is InputEventMouseButton:
@@ -1032,15 +1032,13 @@ func _finish() -> void:
  if _busy():return
  var job: Dictionary=Farm.smithy.draft(Farm)
  if not Farm.smithy.finished(job):return
- if job["id"]==Rules.STORY_BLANK:_close_work("sell",105)
- else:
-  _clear_press()
-  _locked=true
-  await workshop.frame_finished_work().finished
-  _show_burst("%s 级成品"%Rules.GRADES[Farm.smithy.grade(job)],GOLD)
-  await get_tree().create_timer(.55).timeout
-  _locked=false
-  guild_ledger.open("sale")
+ _clear_press()
+ _locked=true
+ await workshop.frame_finished_work().finished
+ _show_burst("%s 级成品"%Rules.GRADES[Farm.smithy.grade(job)],GOLD)
+ await get_tree().create_timer(.55).timeout
+ _locked=false
+ guild_ledger.open("sale")
 
 func _open_guild() -> void:
  if _busy():return
@@ -1051,7 +1049,6 @@ func _close_work(destination: String,reserve: int) -> void:
  if _busy():return
  var job: Dictionary=Farm.smithy.draft(Farm)
  if not Farm.smithy.finished(job):return
- var story: bool=job["id"]==Rules.STORY_BLANK
  var before: int=Farm.coins
  var name_copy: String=Farm.smithy.title(job)
  var grade: String=Rules.GRADES[Farm.smithy.grade(job)]
@@ -1062,11 +1059,6 @@ func _close_work(destination: String,reserve: int) -> void:
  _clear_press()
  _scrap_pending=false
  guild_ledger.hide()
- if story:
-  leave()
-  game.hud.town_ui.open("moon")
-  game.hud.show_toast("封印剑已铸成 · 月心入口已开放")
-  return
  var status: String={"sell":"已售出","auction":"已挂牌 · 次日结算","contract":"已交付 · 公会经验已到账"}[destination]
  var payout:=Farm.coins-before
  if payout<0:status+=" · 挂牌费 %d 金币"%-payout
@@ -1087,7 +1079,7 @@ func _scrap() -> void:
   return
  _clear_press()
  _scrap_pending=false
- _notice("坯料已回收。" if job["id"]==Rules.STORY_BLANK else "回收坯料 +4 金币")
+ _notice("回收坯料 +4 金币")
  _refresh()
 
 func _refresh() -> void:
@@ -1096,9 +1088,7 @@ func _refresh() -> void:
  var job: Dictionary=forge.draft(Farm)
  var working:=not job.is_empty()
  var on_bench:=_treatment.is_empty()
- var story: bool=job.get("id","")==Rules.STORY_BLANK
  var book_data: Dictionary=forge.state(Farm)["book"]
- var can_story: bool=forge.story_available(Farm)
  bench_panel.visible=on_bench
  bench_actions.visible=working
  tour_button.disabled=not _can_tour()
@@ -1120,14 +1110,14 @@ func _refresh() -> void:
  if working:
   _refresh_supplies(job)
   _refresh_material(job)
- else:_refresh_stock(book_data,can_story)
+ else:_refresh_stock(book_data)
  _refresh_appraisal(job)
  var form_id: int=forge.form(job) if working else 0
  var color: Color=forge.tint(job) if working else Color.WHITE
  workshop.show_blade(job,form_id,color)
  if _treatment!="":workshop._rim.hide()
  _chain_status(job)
- action_hint.visible=working or can_story
+ action_hint.visible=working
  action_hint.text="点按或按住锤击 · 向左拖回炉，向右拖淬火"
  if working and not forge.can_strike(job):action_hint.text="本件已碎裂 · 选择回收可清空工位"
  elif forge.is_frenzy(job):action_hint.text="虹纹期间应力冻结 · 快速点按，倒计时结束即停锤"
@@ -1137,18 +1127,15 @@ func _refresh() -> void:
  elif int(job.get("quench_left",0))>0:
   var profile: Dictionary=Rules.QUENCH_PROFILES.get(job.get("quench",""),{})
   if not profile.is_empty():action_hint.text="%s · 下 %d 锤生效   %s"%[profile["label"],job["quench_left"],profile["hint"]]
- elif story:action_hint.text="主线委托 · 强化 +%d 且达到 B 级可交付"%Rules.MIN_HITS
- elif can_story and not working:action_hint.text="主线封印坯已备好。选「守护者的封印坯」开始委托。"
- heat_button.disabled=_busy() or not forge.can_treat(job,"heat") or (not story and Farm.construction.stock("wood")<1)
- heat_button.tooltip_text="送入炉膛 · 消耗 1 份木料" if not story else "送入炉膛"
+ heat_button.disabled=_busy() or not forge.can_treat(job,"heat") or Farm.construction.stock("wood")<1
+ heat_button.tooltip_text="送入炉膛 · 消耗 1 份木料"
  cool_button.tooltip_text="火候至少 38 且已有应力 · 选色带，按空格或 E 提起"
  cool_button.disabled=_busy() or not forge.can_treat(job,"quench")
  hammer_button.disabled=chart.is_empty() or _treatment!=""
  finish_button.disabled=_busy() or not forge.finished(job)
- finish_button.text="交付封印剑" if story else "收工结算"
+ finish_button.text="收工结算"
  if working and forge.can_strike(job) and int(job.hits)<Rules.MIN_HITS:
   finish_button.text="还差 %d 锤"%(Rules.MIN_HITS-int(job.hits))
- elif story and forge.can_strike(job) and not forge.finished(job):finish_button.text="尚需 B 级"
  scrap_button.disabled=_busy() or not working
  scrap_button.text="确认回收" if _scrap_pending else "回收坯料"
  exit_button.disabled=_locked
@@ -1168,19 +1155,18 @@ func _refresh_appraisal(job: Dictionary) -> void:
   workshop.set_appraisal("—","铁砧空闲","")
   return
  var forge=Farm.smithy
- var story: bool=job["id"]==Rules.STORY_BLANK
  var name_copy: String="%s · %s 级"%[forge.title(job),Rules.GRADES[forge.grade(job)]]
  var detail: String="落锤 %d 次"%int(job["hits"])
  if not forge.can_strike(job):
   detail="碎料可回收"
  elif not forge.finished(job):
   detail="火候 %d · 应力 %d · 脆化 %d"%[job.heat,job.strain,job.brittle]
- elif not story and forge.finished(job):
+ else:
   var piece: Dictionary=forge.appraisal(job)
   detail="直售 %d · 经验 +%d"%[forge.guild.buyer_quote(Farm,piece),forge.guild.experience_for(piece)]
- workshop.set_appraisal("封印委托" if story else "%s 金币"%_coins(forge.price(job)),name_copy,detail)
+ workshop.set_appraisal("%s 金币"%_coins(forge.price(job)),name_copy,detail)
 
-func _refresh_stock(book_data: Dictionary,can_story: bool) -> void:
+func _refresh_stock(book_data: Dictionary) -> void:
  var forge=Farm.smithy
  var filter: String=weapon_filter.get_selected_metadata()
  var total:=0
@@ -1189,14 +1175,14 @@ func _refresh_stock(book_data: Dictionary,can_story: bool) -> void:
   var spec: Dictionary=Rules.STOCK[key]
   var row: Button=pick[key]
   var eligible: bool=forge.can_begin(Farm,key)
-  var matches: bool=(key!=Rules.STORY_BLANK or can_story) and (filter=="" or forge.weapon_kind({"id":key})==filter)
+  var matches: bool=filter=="" or forge.weapon_kind({"id":key})==filter
   row.visible=matches and (eligible or not ready_filter.button_pressed)
   if not matches:continue
   total+=1
   if eligible:available+=1
   row.disabled=_busy() or not eligible
   var price:=int(spec.cost)
-  var cost: String="主线 · 无需金币" if key==Rules.STORY_BLANK else "%d 金币"%price
+  var cost: String="%d 金币"%price
   if spec.item!="":
    var item: String=Farm.PRODUCTS[spec.item]["name"]
    cost+="  ·  "+("缺"+item if int(Farm.inventory.get(spec.item,0))<1 else item+" ×1")
@@ -1221,7 +1207,7 @@ func _refresh_stock(book_data: Dictionary,can_story: bool) -> void:
  for child in book.get_children():
   book.remove_child(child)
   child.queue_free()
- if book_data.is_empty():_line(book,"完成的武器会记在这里。",16,MUTED)
+ if book_data.is_empty():_line(book,"完成的工艺品会记在这里。",16,MUTED)
  for record in book_data.values():
   var row:=HBoxContainer.new()
   book.add_child(row)

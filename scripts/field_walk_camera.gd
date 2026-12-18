@@ -46,8 +46,7 @@ func can_walk() -> bool:
   and game.fishing.stage==game.fishing.Stage.IDLE
   and not game.hud.modal_open() and not game.hud.management_scroll.visible
   and not game.decorating.active and not game.building_editor.active and not game.forge_station.active
-  and not game.moon_expedition.active and not (game.intro and game.intro.active)
-  and not game.has_node("StoryExpeditionLayer"))
+  and not (game.intro and game.intro.active))
 
 func toggle() -> void:
  if active:

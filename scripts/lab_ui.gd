@@ -1,11 +1,9 @@
 extends Node
 
-const Story=preload("res://scripts/moon_story.gd")
 const Lab=preload("res://scripts/lab_workbench.gd")
 const Instrument=preload("res://scripts/lab_instrument.gd")
 const Slot=preload("res://scripts/lab_sample_slot.gd")
 const Gauge=preload("res://scripts/lab_purity_bar.gd")
-const Trace=preload("res://scripts/lab_moon_trace.gd")
 const Motion=preload("res://scripts/ui_motion.gd")
 const PAPER=Color("e4e5cd")
 const MINT=Color("bde093")
@@ -81,15 +79,7 @@ var target_plot: OptionButton
 var stock_scroll: ScrollContainer
 var feedback: Control
 var bottle_feedback: Control
-var moon_sample: VBoxContainer
 var sensor_case: PanelContainer
-var moon_monitor: PanelContainer
-var moon_readout: Label
-var moon_objective: Label
-var moon_actions: Array[Button]=[]
-var _moon_trace: Trace
-var _moon_cards: Array[PanelContainer]=[]
-var _moon_states: Array[Label]=[]
 const Reaction=preload("res://scripts/lab_reaction.gd")
 
 func build(host: CanvasLayer) -> void:
@@ -124,7 +114,6 @@ func build(host: CanvasLayer) -> void:
  _page_tabs.append(_tab(tabs,"新手教学",func():_page(1),115))
  _page_tabs.append(_tab(tabs,"试剂商人",func():_page(2),115))
  _page_tabs.append(_tab(tabs,"成品柜",func():_page(3),113))
- _page_tabs.append(_tab(tabs,"月亮样本",func():_page(4),115))
  body=VBoxContainer.new();body.size_flags_vertical=Control.SIZE_EXPAND_FILL;left_col.add_child(body)
  _build_controls()
  manual=VBoxContainer.new()
@@ -143,7 +132,6 @@ func build(host: CanvasLayer) -> void:
  remedies.size_flags_vertical=Control.SIZE_EXPAND_FILL
  left_col.add_child(remedies)
  _build_sensor(content)
- _build_moon_sample(left_col,content)
  status=hud.text(page_root,"",17,AMBER)
  status.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
  status.custom_minimum_size.y=34
@@ -353,112 +341,6 @@ func _bar_style(color: Color) -> StyleBoxFlat:
  style.set_corner_radius_all(3)
  return style
 
-func _build_moon_sample(left: VBoxContainer,right: Control) -> void:
- moon_sample=VBoxContainer.new()
- moon_sample.add_theme_constant_override("separation",11)
- moon_sample.size_flags_vertical=Control.SIZE_EXPAND_FILL
- left.add_child(moon_sample)
- hud.text(moon_sample,"守护者交来的试样",27,PAPER)
- moon_objective=hud.text(moon_sample,"",17,MUTED)
- moon_objective.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
- var captions:=["研成粉末，能量支路才会在检测仪上显影。","滤掉悬浮颗粒，确认两条支路分别通往哪里。","将料理的能量接入其中一条支路。"]
- var headers:=["研磨","过滤","分流"]
- for index in headers.size():
-  var card:=_panel(moon_sample,"35413c","6a8174",Vector2(0,98),8)
-  var column:=VBoxContainer.new()
-  column.add_theme_constant_override("separation",5)
-  card.add_child(column)
-  _moon_cards.append(card)
-  var heading:=HBoxContainer.new()
-  column.add_child(heading)
-  hud.text(heading,"0%d   %s"%[index+1,headers[index]],20,PAPER).size_flags_horizontal=Control.SIZE_EXPAND_FILL
-  var phase: Label=hud.text(heading,"",16,MINT)
-  phase.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
-  _moon_states.append(phase)
-  hud.text(column,captions[index],16,MUTED)
-  if index<2:
-   var action: String=Story.SAMPLE_ACTIONS[index]
-   var key:=_key(column,"开始"+headers[index],_operate_moon_sample.bind(action),118)
-   key.name=["MoonGrind","MoonFilter"][index]
-   key.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
-   moon_actions.append(key)
-  else:
-   var choices:=HBoxContainer.new()
-   choices.add_theme_constant_override("separation",8)
-   column.add_child(choices)
-   var bright:=_key(choices,"接入银亮支路",_operate_moon_sample.bind("route"),164)
-   bright.name="MoonRouteSample"
-   moon_actions.append(bright)
-   var dark:=_key(choices,"接入暗色支路",_operate_moon_sample.bind("dark"),164)
-   dark.name="MoonDarkBranch"
-   moon_actions.append(dark)
- var book:=_key(moon_sample,"返回月亮来信",func():hud.town_ui.open("moon"),180)
- book.name="MoonSampleContinue"
- moon_monitor=_panel(right,"323c40","829393",Vector2(348,524),15)
- var display:=VBoxContainer.new()
- display.add_theme_constant_override("separation",13)
- moon_monitor.add_child(display)
- hud.text(display,"能量流向 · 检测仪",23,Color("d5e8e7"))
- var glass:=_panel(display,"222b37","53656d",Vector2(0,300),10)
- glass.size_flags_vertical=Control.SIZE_EXPAND_FILL
- var scope:=VBoxContainer.new()
- scope.add_theme_constant_override("separation",12)
- glass.add_child(scope)
- _moon_trace=Trace.new()
- _moon_trace.name="MoonSignal"
- _moon_trace.size_flags_vertical=Control.SIZE_EXPAND_FILL
- scope.add_child(_moon_trace)
- moon_readout=hud.text(scope,"",18,Color("c2e5d6"))
- moon_readout.custom_minimum_size.y=116
- moon_readout.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
- moon_readout.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
- hud.text(display,"实验记录随主线进度保存。",15,MUTED)
-
-func open_moon_sample() -> void:
- if not Farm.construction.built("warehouse"):
-  hud.buildings.open("warehouse")
-  return
- open()
- _page(4)
-
-func _operate_moon_sample(action: String) -> void:
- if busy>0.:return
- if action=="dark":
-  status.text="暗色支路连着饕影。检测仪阻止了分流，请试银亮支路。"
-  _moon_trace.display(2,true)
-  Motion.reveal(moon_readout)
-  return
- status.text=Farm.moon_story.sample_operation(Farm,action)
- _refresh_moon_sample()
- Motion.reveal(moon_readout)
-
-func _refresh_moon_sample() -> void:
- var phase: int=Farm.moon_story.stage(Farm)
- var step: int=Story.SAMPLE_ACTIONS.size() if phase>Story.Stage.STUDY else Farm.moon_story.sample_step(Farm)
- _moon_trace.display(step)
- _chip.text="月亮样本   ·   %d / %d"%[step,Story.SAMPLE_ACTIONS.size()]
- var open_case:=phase==Story.Stage.STUDY and not Farm.paused and busy<=0.
- var carrots:=int(Farm.inventory.get("carrot",0))
- var wheat:=int(Farm.inventory.get("wheat",0))
- moon_objective.text="胡萝卜 %d / 1    小麦 %d / 1    ·    完成分流后结算。"%[mini(carrots,1),mini(wheat,1)]
- if step>=Story.SAMPLE_ACTIONS.size():moon_objective.text="试样已结算   ·   检测记录已归档"
- for index in _moon_states.size():
-  var current:=index==step
-  var tag: Label=_moon_states[index]
-  tag.text="已完成" if index<step else ("当前步骤" if current else "待解锁")
-  tag.add_theme_color_override("font_color",MINT if current else MUTED)
-  var border:=_moon_cards[index].get_theme_stylebox("panel") as StyleBoxFlat
-  border.bg_color=Color("384c43") if current else Color("303835")
-  border.border_color=Color("a6c99c") if current else Color("526157")
- for index in moon_actions.size():
-  moon_actions[index].disabled=not open_case or step!=mini(index,2) or carrots<1 or wheat<1
- match step:
-  0:moon_readout.text="等待研磨\n\n颗粒挡住了探头。\n先把样本研成细粉。"
-  1:moon_readout.text="检测到两条支路\n银亮与暗色，终点尚不清晰。\n\n过滤掉悬浮颗粒，再看流向。"
-  2:moon_readout.text="银亮支路    →    月亮\n暗色支路    →    饕影\n\n让晚饭的能量只流向月亮。"
-  _:moon_readout.text="月亮已接通    ·    饕影已隔离\n\n月牙蜜派的原料已入仓。"
-
-
 func _panel(parent: Node,fill: String,edge: String,minimum: Vector2,corner: int=5) -> PanelContainer:
  var slot: PanelContainer=hud.panel(parent,minimum)
  slot.add_theme_stylebox_override("panel",_shell(fill,edge,corner,12))
@@ -519,7 +401,7 @@ func open() -> void:
  hud.present_panel(panel)
  hud._modal_backdrop.show()
  status.text=""
- _page(4 if Farm.moon_story.stage(Farm)==Story.Stage.STUDY else 0)
+ _page(0)
  hud.call_deferred("_fit_layout")
 
 func _page(next: int) -> void:
@@ -528,16 +410,11 @@ func _page(next: int) -> void:
  manual.visible=page==1
  stock_scroll.visible=page==2
  remedies.visible=page==3
- moon_sample.visible=page==4
- sensor_case.visible=page!=4
- moon_monitor.visible=page==4
- _page_tabs[4].visible=Farm.moon_story.stage(Farm)>=Story.Stage.STUDY
  for index in _page_tabs.size():_page_tabs[index].set_pressed_no_signal(page==index)
  if page==2:_shop()
  if page==3:_show_remedies()
- status.text=_hint() if page!=4 else ""
+ status.text=_hint()
  _refresh()
- if page==4:_refresh_moon_sample()
 
 func _load_selected() -> void:
  var id: String=formula.get_item_metadata(formula.selected)
@@ -608,7 +485,6 @@ func _process(delta: float) -> void:
  status.text=pending.call()
  pending=Callable()
  _refresh()
- if page==4:_refresh_moon_sample()
  set_process(false)
 
 func _dose(key: String) -> void:

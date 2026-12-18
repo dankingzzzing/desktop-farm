@@ -29,7 +29,6 @@ func run() -> void:
   return
  preload("res://tests/established_farm.gd").prepare(farm)
  var fields=farm.fields
- var moon=farm.moon_story
  var path: String=farm.save_dir
  farm.coins=6200;farm.seeds=150
  check(farm.Layout.MAX_PLOTS==36 and farm.Layout.FIELD_SECTIONS.size()==6 and farm.plots.size()==12,"six areas retain the original starting farm")
@@ -77,16 +76,6 @@ func run() -> void:
  check(is_equal_approx(float(improved.progress)-.02,(float(baseline.progress)-.02)*fields.SOIL_GROWTH),"fertile soil improves the real growth rate by 20 percent")
  farm.cultivation.tick(improved,100.,"rain");farm.cultivation.tick(baseline,100.,"rain")
  check(int(farm.cultivation.result(improved).amount)==int(farm.cultivation.result(baseline).amount)+2,"grown harvests include both terrain bonuses")
- check(farm.elements.choose("fire") and farm.elements.charges("fire")==3,"the loadout uses actual inventory and caps the number of casts")
- check(farm.load_game(false) and farm.plots.size()==36 and fields.level(fields.DEW)==5 and farm.elements.selected()=="fire" and farm.get_animal(goat_id).type=="milk_goat","land, specialization, equipped element and goat survive a real save reload")
-
- farm.progress_data.moon_story.stage=moon.Stage.BRIDGE
- stock=farm.inventory.duplicate(true);batches=farm.inventory_lots.duplicate(true);coins=farm.coins
- check(not moon.finish_route(farm,"bridge","","fire",4),"route settlement rejects more than three casts")
- farm.save_dir=path.path_join("missing/farm")
- check(not moon.finish_route(farm,"bridge","","fire",2) and farm.coins==coins and farm.inventory==stock and farm.inventory_lots==batches and moon.stage(farm)==moon.Stage.BRIDGE,"the element and story reward roll back together if saving fails")
- farm.save_dir=path
- check(moon.finish_route(farm,"bridge","","fire",2) and farm.inventory.ember_pepper==stock.ember_pepper-2 and farm.coins==coins+100,"winning settles only the used crops and grants the original route reward")
- check(not moon.finish_route(farm,"bridge","","fire",2),"settlement cannot pay or consume twice")
+ check(farm.load_game(false) and farm.plots.size()==36 and fields.level(fields.DEW)==5 and farm.lots.eligible("ember_pepper")>0 and farm.get_animal(goat_id).type=="milk_goat","land, specialization, harvested crops and goat survive a real save reload")
  print("ELEMENTAL FARM checks=",checks," failures=",failures)
  quit(0 if failures==0 else 1)

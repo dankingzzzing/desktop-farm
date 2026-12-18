@@ -40,7 +40,7 @@ func tick(delta: float,game: Node3D) -> void:
  var size:=sun*(1.-smoothstep(12.,18.,distance))
  if (size<=.01 or Farm.weather=="rain" or not dock.is_visible_in_tree()
   or game.fishing.stage!=game.fishing.Stage.IDLE or game.building_editor.active
-  or game.forge_station.active or game.moon_expedition.active):
+  or game.forge_station.active):
   if visible:
    hide()
    if sun<=.01 or Farm.weather=="rain":

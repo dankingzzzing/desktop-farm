@@ -469,9 +469,6 @@ func animate(delta: float,motion: Vector3,carrying: bool,gesture: String,action:
      arms[index].rotation.y=pull.x*.53
      arms[index].rotation.z+=pull.x*.25
      arms[index].rotation.x+=pull.y*.31-effort*.17
-  elif gesture=="expedition_swing" and index==1:
-   arms[index].rotation=Vector3(-.82-1.12*pose,-.52+action*1.0,-.33)
-   elbows[index].rotation.x=-.51-.36*pose
   elif gesture.begins_with("resource_") and index==1:
    var chop:=smoothstep(.22,.67,pose)
    arms[index].rotation=Vector3(-2.12+chop*2.00,0.,-.32+chop*.48)

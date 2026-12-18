@@ -36,7 +36,6 @@ var action_feedback: Node3D
 var harvest_fx: Control
 var recipe_discovery: Control
 var field_control: Node3D
-var moon_expedition: Node3D
 var forge_station: CanvasLayer
 var fishing: Node3D
 var _hd_fullscreen:=false
@@ -105,9 +104,6 @@ func _ready() -> void:
  fishing=preload("res://scripts/fishing.gd").new()
  add_child(fishing);fishing.setup(self)
  field_control.setup_prompt()
- moon_expedition=preload("res://scripts/moon_expedition.gd").new()
- add_child(moon_expedition)
- moon_expedition.setup(self)
  forge_station=preload("res://scripts/forge_station.gd").new()
  add_child(forge_station)
  forge_station.setup(self)
@@ -136,7 +132,6 @@ func _ready() -> void:
  music = preload("res://scripts/meadow_music.gd").new()
  add_child(music)
  _apply_quality()
- preload("res://combat/topdown_prototype/expedition_hub/farm_meal_service.gd").recover(Farm)
  _world_ready=true
  field_control.set_active(true)
  hud.set_field_mode(true)
@@ -154,8 +149,7 @@ func _ready() -> void:
 func _show_farm_arrival(creator_reload: bool) -> void:
  if creator_reload:hud.show_toast("创建者数据已保存并加载。")
  elif Farm.offline_report != "":hud.show_toast(Farm.offline_report)
- elif not Farm.construction.built("house"):hud.show_toast("从三畦小田开荒。按 B 建房，按 G 布置庭院。")
- elif Farm.moon_story.stage(Farm)==Farm.moon_story.Stage.LETTER:hud.show_toast("信箱里有一封月亮寄来的信。")
+ elif not Farm.construction.built("house"):hud.show_toast("收下成熟胡萝卜，去经营手账的市集出售，或按 B 看开荒与扩建。")
  elif not Farm.tasks["reward"]:hud.show_toast("欢迎回家。先添点牧草，再收下今天的小礼物吧")
 
 func _check_animal_models() -> bool:
@@ -379,7 +373,7 @@ func _process(delta: float) -> void:
  if not _world_ready:return
  if field_control.first_person.active and not field_control.first_person.can_walk():
   field_control.first_person.leave()
- if (intro and intro.active) or hud.moonrise.visible or moon_expedition.active or forge_station.active:return
+ if (intro and intro.active) or forge_station.active:return
  if field_control.active:
   var axis:=Vector2.ZERO
   var can_move: bool=get_window().has_focus() and not Farm.paused and not hud.modal_open() and not decorating.active
@@ -457,16 +451,6 @@ func _input(event: InputEvent) -> void:
   return
  if forge_station.active:
   forge_station.handle_input(event)
-  return
- if moon_expedition.active:
-  moon_expedition.handle_input(event)
-  return
- if hud.moonrise.visible:
-  if event is InputEventKey and event.pressed and not event.echo:
-   match event.keycode:
-    KEY_ESCAPE,KEY_ENTER,KEY_SPACE:hud.moonrise.finish()
-    KEY_F11:toggle_fullscreen()
-   get_viewport().set_input_as_handled()
   return
  if hud.kitchen_ui.steps.visible:
   if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_F11:
@@ -634,7 +618,7 @@ func _input(event: InputEvent) -> void:
   get_window().position = _window_origin+DisplayServer.mouse_get_position()-_drag_origin
 
 func _unhandled_input(event: InputEvent) -> void:
- if not _world_ready or moon_expedition.active or field_control.first_person.active:return
+ if not _world_ready or field_control.first_person.active:return
  if forge_station.active:
   forge_station.click_bench(event)
   return
@@ -963,36 +947,3 @@ func _companion_action(id: int) -> void:
  if not actor or not actor.adventure:return
  if actor.adventure.phase=="home":actor.adventure.request_trip()
  _camera_target=actor.position+Vector3.UP*.3;_pan=Vector3.ZERO;_camera_size=7.;_update_camera()
-
-func open_story_expedition(route: String) -> bool:
- if not Farm.moon_story.can_story_travel(Farm,route) or has_node("StoryExpeditionLayer"):
-  return false
- field_control.first_person.leave()
- var layer := CanvasLayer.new()
- layer.name = "StoryExpeditionLayer"
- layer.layer = 90
- layer.process_mode = Node.PROCESS_MODE_ALWAYS
- var container := SubViewportContainer.new()
- container.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
- container.stretch = true
- var expedition_view := SubViewport.new()
- expedition_view.own_world_3d = true
- expedition_view.handle_input_locally = false
- expedition_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
- var hub = load("res://combat/topdown_prototype/expedition_hub/story_expedition.tscn").instantiate()
- hub.route = route
- var previous_mode := process_mode
- hub.return_requested.connect(func():
-  remove_child(layer)
-  layer.queue_free()
-  Farm.paused = false
-  process_mode = previous_mode
- , CONNECT_DEFERRED | CONNECT_ONE_SHOT)
- hud.close_modals()
- Farm.paused = true
- process_mode = Node.PROCESS_MODE_DISABLED
- add_child(layer)
- layer.add_child(container)
- container.add_child(expedition_view)
- expedition_view.add_child(hub)
- return true

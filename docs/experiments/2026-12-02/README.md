@@ -1,5 +1,7 @@
 # 《桌面农场》开发与实验周报 · 2026-12-02
 
+> 历史周报，记录当时的提交与实验；涉及已移除功能的场景、入口和测试不适用于当前自由经营版。查阅当时的源码请使用文中固定提交。
+
 ## 对比范围
 
 以上周末（2026-11-29）仓库快照 [`b745fc8`](https://github.com/dankingzzzing/desktop-farm/commit/b745fc8) 为基线。团队版 `ea6ab97` 已包含本周的新厨房、工坊和正式主线，独立远征提交 `c399a00` 合入后得到验证版本 `eb1e407`。本次源码合并只新增 `combat/` 下的 63 个文件。正式农场和启动脚本使用团队版，验证使用隔离存档。
@@ -22,7 +24,7 @@
 
 相较基线新增检查站、Map02_Test、Map03_Test 三张白盒。武器已支持轻击、蓄力重击、闪避、多目标空间命中和两套测试配置。四类普通敌人复用追击、导航和避让，并区分突进、重型控制与远程弹体。扩展守卫有独立韧性、破韧眩晕及四套可配置攻击。固定 HUD、受击数字、传送门和皮卡方向、料理补给及 BUFF 为相同流程提供反馈。
 
-可用 Godot 4.7.2 打开 [`expedition_preparation.tscn`](../../../combat/integration/expedition_preparation.tscn) 后按 F6，使用独立模拟账本。团队版五章仍从农场信箱进入。新版远征尚待接正式农时、装备所有权、专属送餐料理、库存与奖励。怪物为占位模型，正式骨骼动画、送餐演出及人工键鼠手感仍待验收。
+可用 Godot 4.7.2 打开 [`expedition_preparation.tscn`](https://github.com/dankingzzzing/desktop-farm/blob/133372ffaeaa062a8e2f1511df62dbce8e6fe43f/combat/integration/expedition_preparation.tscn) 后按 F6，使用独立模拟账本。团队版五章仍从农场信箱进入。新版远征尚待接正式农时、装备所有权、专属送餐料理、库存与奖励。怪物为占位模型，正式骨骼动画、送餐演出及人工键鼠手感仍待验收。
 
 ## 合并版验证
 

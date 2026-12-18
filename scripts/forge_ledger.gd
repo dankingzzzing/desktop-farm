@@ -147,8 +147,6 @@ func _guild() -> void:
   var draft: Dictionary=forge.draft(Farm)
   if draft.is_empty():
    _line("工位还没有作品。选好样式后，可以在这里查达标项。",16)
-  elif draft.id==Rules.STORY_BLANK:
-   _line("当前是主线封印委托的作品，不用于公会交付。",16)
   else:
    var finished: bool=forge.finished(draft)
    if _contract_preview(active,forge.appraisal(draft),finished):
@@ -236,8 +234,8 @@ func _contract_preview(active: Dictionary,piece: Dictionary,finished: bool) -> b
 func _sale() -> void:
  var forge: RefCounted=Farm.smithy
  var draft: Dictionary=forge.draft(Farm)
- if draft.is_empty() or draft.id==Rules.STORY_BLANK or not forge.finished(draft):
-  _line("锻成一件武器后，在工位选择收工结算。",19,LIGHT)
+ if draft.is_empty() or not forge.finished(draft):
+  _line("锻好一件工艺品后，在工位选择收工结算。",19,LIGHT)
   return
  var piece: Dictionary=forge.appraisal(draft)
  var quote: int=forge.guild.buyer_quote(Farm,piece)

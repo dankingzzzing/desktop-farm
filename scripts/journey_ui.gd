@@ -53,7 +53,7 @@ func build(owner_hud: CanvasLayer) -> void:
  var tabs:=HBoxContainer.new()
  tabs.add_theme_constant_override("separation",5)
  Paper.group(body,Paper.LINEN,4,4).add_child(tabs)
- for spec in [["邻里订单","basket"],["成长与陪伴","heart"],["庭院布置","leaf"],["主线记录","app"]]:
+ for spec in [["邻里订单","basket"],["成长与陪伴","heart"],["庭院布置","leaf"],["溪谷复兴","app"]]:
   var index:=_tabs.size()
   var button:=Paper.button(hud.button(tabs,spec[0],_switch_tab.bind(index),spec[1],Vector2(0,44)))
   button.name="RanchPage_%d"%index
@@ -101,16 +101,16 @@ func notice(value: String) -> void:
  notes.text=value
  _notice_timer.start()
 
+func open_orders() -> void:
+ tab=0
+ open()
+
 func open_story() -> void:
  tab=STORY_TAB
  open()
 
-func open_moon_story() -> void:
- story_journal.show_line(StoryJournal.Line.MOON)
- open_story()
-
 func open_campaign(chapter: int=-1) -> void:
- story_journal.show_line(StoryJournal.Line.VALLEY,chapter)
+ story_journal.show_campaign(chapter)
  open_story()
 
 func _switch_tab(index: int) -> void:
@@ -131,7 +131,7 @@ func refresh(force: bool=false) -> void:
  scroll.visible=not is_story
  notes.visible=not is_story
  if is_story:
-  title.text="主线记录"
+  title.text="溪谷复兴"
   story_journal.refresh(force)
   return
  var d: Dictionary=Farm.progress_data
@@ -164,13 +164,14 @@ func refresh(force: bool=false) -> void:
   2:_decor()
  if _notice_timer.is_stopped():notes.text=_tip
 
-func _heading(heading: String,caption: String) -> void:
+func _heading(heading: String,caption: String) -> HBoxContainer:
  var row:=HBoxContainer.new()
  row.custom_minimum_size.y=42
  content.add_child(row)
  var lead: Label=hud.text(row,heading,23,Paper.INK)
  lead.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  hud.text(row,caption,17,Paper.MUTED)
+ return row
 
 func _column(parent: Control,width: int=0) -> VBoxContainer:
  var col:=VBoxContainer.new()
@@ -188,7 +189,12 @@ func _orders() -> void:
  for i in orders.size():
   ready_flags.append(Farm.journey.can_deliver(i))
   if ready_flags[i]:ready+=1
- _heading("第 %d 天的委托"%Farm.day,"可装车 %d 单   ·   载量 %d 份"%[ready,Farm.pickup.capacity()] if Farm.delivery.is_empty() else "运货车在路上，回程后再装车")
+ var choices:=_heading("第 %d 天的委托"%Farm.day,"可装车 %d 单   ·   载量 %d 份"%[ready,Farm.pickup.capacity()] if Farm.delivery.is_empty() else "运货车在路上，回程后再装车")
+ choices.add_theme_constant_override("separation",7)
+ var market: Button=Paper.button(hud.button(choices,"市集卖货",func():hud.town_ui.open("market"),"",Vector2(108,42)))
+ market.name="BusinessOpenMarket"
+ var mail: Button=Paper.button(hud.button(choices,"料理委托",hud.town_ui.open_mailbox,"",Vector2(108,42)))
+ mail.name="BusinessOpenDishMail"
  _tip="未完成的订单会保留，已完成的次日换新。净收已扣油费，装车时锁定。"
  for i in orders.size():
   var order: Dictionary=orders[i]

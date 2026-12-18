@@ -342,11 +342,9 @@ func _refresh_guide() -> void:
   _guide_card("01  搭一间小屋","先建农舍，鸡舍、厨房与仓库就能开工。","选农舍","site:house")
  elif not rules.built("coop") or not rules.built("kitchen"):
   var next: String="coop" if not rules.built("coop") else "kitchen"
-  _guide_card("02  把炊烟请回来","第一只母鸡能分两次收蛋。留两份番茄，两枚蛋，等厨房开火。","选"+rules.site_name(next),"site:"+next)
- elif not work.first_dinner_delivered() and not rules.data()["established"]:
-  _guide_card("03  月亮的第一顿饭","仓库番茄 %d/2 · 鸡蛋 %d/2。炒好后从信箱的月亮信装车。"%[int(Farm.inventory.get("tomato",0)),int(Farm.inventory.get("egg",0))],"读月亮信","moon")
+  _guide_card("想做料理？","鸡蛋可直接卖；想做料理，再把番茄和蛋留给厨房。","选"+rules.site_name(next),"site:"+next)
  elif not rules.built("warehouse"):
-  _guide_card("04  建仓与购车","建好仓库就能分箱预留货物，并购买自己的皮卡。","选仓库","site:warehouse")
+  _guide_card("建仓扩经营","建好仓库就能分箱预留货物，并购买自己的皮卡。","选仓库","site:warehouse")
  elif not Farm.pickup.owned():
   _guide_card("04  买一辆皮卡","用经营收入购车。要多装货可以加车斗，要早返程可以先改动力。","去车库","garage")
  else:
@@ -363,7 +361,6 @@ func _guide() -> void:
   "claim":Farm.construction.operations.claim_starter()
   "garage":hud.garage.open()
   "valley":hud.journal_ui.open_campaign()
-  "moon":hud.town_ui.open("moon")
   _:
    if guide_action.begins_with("site:"):_select(guide_action.trim_prefix("site:"))
    else:_locate(guide_action)

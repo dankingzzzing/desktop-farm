@@ -139,13 +139,6 @@ func run() -> void:
  game.forge_station.leave()
  music._process(.1)
  check("back at lake",not music.stream_paused and not bank.stream_paused and not rain.stream_paused)
- farm.progress_data.moon_story.stage=farm.moon_story.Stage.BRIDGE
- check("enter moon mission",game.moon_expedition.enter("bridge"))
- music._process(.1)
- check("mission suppresses farm sounds",music.playing and not bank.has_stream_playback() and not voice.has_stream_playback() and rain.stream_paused)
- game.moon_expedition.leave()
- music._process(.1)
- check("mission restores existing score and rain",bank.playing and score==music.get_stream_playback() and rain_track==rain.get_stream_playback() and rain.playing)
  game.play_prologue()
  music._process(.1)
  check("replayed prologue owns score",music.stream_paused and not bank.playing and rain.stream_paused)
