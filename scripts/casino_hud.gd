@@ -1,0 +1,539 @@
+extends CanvasLayer
+## Presentation only: all wallet rules and settlement belong to the casino controller.
+
+signal action(kind: String, payload: Variant)
+
+const INK := Color("#141f20")
+const JADE := Color("#223535")
+const IVORY := Color("#f7efe0")
+const GOLD := Color("#e9c88b")
+const MUTED := Color("#c5cbbe")
+const RIM := Color("#606453")
+const GOOD := Color("#bde1ba")
+const BAD := Color("#f3b9ae")
+
+var _screen: Control
+var _brand: PanelContainer
+var _nameplate: Label
+var _wallet: Label
+var _hint: Label
+var _hint_card: PanelContainer
+var _reticle: Label
+var _leave_button: Button
+var _notice_card: PanelContainer
+var _notice_label: Label
+var _notice_timer: Timer
+var _arrival: Control
+var _arrival_title: Label
+var _arrival_subtitle: Label
+var _arrival_skip: Button
+var _veil: ColorRect
+var _card: PanelContainer
+var _eyebrow: Label
+var _heading: Label
+var _body: VBoxContainer
+var _modal_open := false
+var _table_balance: Label
+var _table_result: Label
+var _table_wager: SpinBox
+var _table_button: Button
+var _table_floor := 0
+var _table_min := 0
+var _table_max := 0
+var _table_allowed := false
+var _active_table_chips := 0
+var _table_choices: OptionButton
+var _last_floor := -1
+var _last_coins := -1
+var _last_chips := -1
+
+
+func _ready() -> void:
+	layer = 15
+	_screen = Control.new()
+	_screen.name = "CasinoInterface"
+	_screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_screen)
+	_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_screen.theme = _theme()
+	_build_status()
+	_build_arrival()
+	_build_modal()
+	_screen.resized.connect(_layout)
+	_layout()
+
+
+func set_hud(floor: int, coins: int, chips: int, hint: String) -> void:
+	if floor != _last_floor:
+		var names := ["门廊", "翡翠骰桌", "绯红牌室", "金顶轮盘"]
+		var level: String = names[clampi(floor, 0, 3)]
+		_nameplate.text = "金穗会馆  /  %s" % level
+		if floor > 0:
+			_nameplate.text += " · %dF" % floor
+	if coins != _last_coins or chips != _last_chips:
+		_wallet.text = "%s 金币   ·   %s 筹码" % [_amount(coins), _amount(chips)]
+		if _modal_open and _table_floor == floor:
+			_update_table(chips)
+	_last_floor = floor
+	_last_coins = coins
+	_last_chips = chips
+	if _hint.text != hint:
+		_hint.text = hint
+		_hint_card.visible = not hint.is_empty() and not _modal_open and not _arrival.visible
+
+
+func show_arrival(title: String, subtitle: String, skip_allowed: bool) -> void:
+	_arrival_title.text = title
+	_arrival_subtitle.text = subtitle
+	_arrival_skip.visible = skip_allowed
+	_arrival.show()
+	_refresh_chrome()
+
+
+func clear_arrival() -> void:
+	_arrival.hide()
+	_refresh_chrome()
+
+
+func notice(message: String) -> void:
+	_notice_label.text = message
+	_notice_card.visible = not message.is_empty()
+	if _notice_card.visible:
+		_notice_timer.start()
+
+
+func is_open() -> bool:
+	return _modal_open
+
+
+func close_panel() -> void:
+	_modal_open = false
+	_veil.hide()
+	_clear_content()
+	_refresh_chrome()
+
+
+func show_exchange(coins: int, chips: int, limit: int, reserve: int) -> void:
+	_open("柜台  /  CHIPS", "兑换筹码")
+	_add_text(_body, "1 枚金币 ⇄ 1 枚筹码。筹码只在游戏内使用，离场时可换回农场金币。", MUTED)
+	_metric_line("%s 金币" % _amount(coins), "%s 筹码" % _amount(chips))
+	_divider()
+	var form := VBoxContainer.new()
+	form.add_theme_constant_override("separation", 8)
+	_body.add_child(form)
+	_add_text(form, "保留 %s 金币用于经营；当前最多可买入 %s 枚。" % [_amount(reserve), _amount(limit)], MUTED, 16)
+	_add_text(form, "兑换数量", IVORY, 16)
+	var amount := _amount_field(form, 1, maxi(maxi(limit, chips), 1), 1)
+	var buttons := HBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 10)
+	form.add_child(buttons)
+	var buy := _button(buttons, "用金币买入", true)
+	buy.name = "CasinoBuyChips"
+	buy.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	buy.pressed.connect(func() -> void: action.emit("buy", int(amount.value)))
+	var sell := _button(buttons, "换回金币")
+	sell.name = "CasinoRedeemChips"
+	sell.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sell.pressed.connect(func() -> void: action.emit("redeem", int(amount.value)))
+	var update := func(_value: float) -> void:
+		buy.disabled = int(amount.value) > limit
+		sell.disabled = int(amount.value) > chips
+	update.call(amount.value)
+	amount.value_changed.connect(update)
+
+
+func show_table(floor: int, rules: Dictionary, chips: int, allowed: bool) -> void:
+	_open("第 %d 层  /  TABLE" % floor, str(rules.get("title", "游戏桌")))
+	_table_floor = floor
+	_table_min = maxi(int(rules.get("min_bet", 1)), 1)
+	_table_max = maxi(int(rules.get("max_bet", _table_min)), _table_min)
+	_table_allowed = allowed
+	_add_text(_body, str(rules.get("rules", "")), MUTED)
+	_table_balance = _add_text(_body, "", GOLD, 17)
+	_divider()
+	var choices: Array = rules.get("choices", [])
+	var labels: Array = rules.get("labels", [])
+	_add_text(_body, "选择押注", IVORY, 16)
+	_table_choices = OptionButton.new()
+	_table_choices.name = "CasinoBetChoice"
+	_table_choices.custom_minimum_size.y = 42
+	_body.add_child(_table_choices)
+	for idx in range(choices.size()):
+		_table_choices.add_item(str(labels[idx]) if idx < labels.size() else str(choices[idx]))
+		_table_choices.set_item_metadata(idx, str(choices[idx]))
+	if not choices.is_empty():
+		_table_choices.select(0)
+	_add_text(_body, "本局投入（筹码）", IVORY, 16)
+	_table_wager = _amount_field(_body, _table_min, _table_max, _table_min)
+	_table_wager.name = "CasinoBetWager"
+	var status := PanelContainer.new()
+	status.add_theme_stylebox_override("panel", _box(Color("#1b2c2d"), Color("#455951"), 9, 12))
+	_body.add_child(status)
+	_table_result = _add_text(status, "确认后才开始一局。关闭桌面不会押注。", MUTED, 17)
+	_table_result.name = "CasinoBetResult"
+	_table_button = _button(_body, "确认投注 · 仅此一局", true)
+	_table_button.name = "CasinoPlayOneRound"
+	_table_button.pressed.connect(_bet)
+	_update_table(chips)
+
+
+func set_table_allowed(allowed: bool) -> void:
+	if _table_allowed == allowed:
+		return
+	_table_allowed = allowed
+	_update_table(_active_table_chips)
+
+
+func show_result(result: Dictionary) -> void:
+	if not is_instance_valid(_table_result):
+		var error := str(result.get("error", "本局未结算"))
+		notice(error if not error.is_empty() else "本局未结算")
+		return
+	if not bool(result.get("ok", false)):
+		_table_result.text = str(result.get("error", "本局未结算"))
+		_table_result.add_theme_color_override("font_color", BAD)
+		return
+	var delta := int(result.get("delta", 0))
+	var signed := "+" + _amount(delta) if delta > 0 else ("−" + _amount(-delta) if delta < 0 else "±0")
+	_table_result.text = "%s\n%s  ·  余额 %s" % [
+		str(result.get("outcome", "本局已结算")),
+		"退回本金" if bool(result.get("push", false)) else ("%s 筹码" % signed),
+		_amount(int(result.get("chips", 0)))]
+	_table_result.add_theme_color_override("font_color", GOOD if delta > 0 else (BAD if delta < 0 else IVORY))
+	_update_table(int(result.get("chips", 0)))
+
+
+func show_lift(floor: int, coins: int, chips: int, floors: Array) -> void:
+	_open("内厅  /  LIFT", "楼层导览")
+	_add_text(_body, "当前可用资产：%s（金币 + 筹码）" % _amount(coins + mini(chips, 9_223_372_036_854_775_807 - coins)), GOLD, 17)
+	_add_text(_body, "每次下注前都会核对资产。金额不足时，仍可下楼、兑换或返家。", MUTED, 16)
+	for idx in range(floors.size()):
+		var data: Dictionary = floors[idx]
+		var level := int(data.get("floor", idx + 1))
+		var unlocked := bool(data.get("unlocked", false))
+		var selected := level == floor
+		var deck := PanelContainer.new()
+		deck.add_theme_stylebox_override("panel", _box(Color("#1b2c2d"), RIM if selected else Color("#405651"), 10, 12))
+		_body.add_child(deck)
+		var section := VBoxContainer.new()
+		section.add_theme_constant_override("separation", 4)
+		deck.add_child(section)
+		_add_text(section, "%dF  ·  %s" % [level, data.get("title", "楼层")], IVORY, 19)
+		var minimum := int(data.get("asset_min", 0))
+		var requirement := "无资产门槛" if minimum <= 0 else "可用资产至少 %s" % _amount(minimum)
+		_add_text(section, requirement, MUTED, 16)
+		var button := _button(section, "当前所在楼层" if selected else ("前往 %dF" % level if unlocked else "暂未解锁"))
+		button.name = "CasinoLiftFloor%d" % level
+		button.disabled = selected or not unlocked
+		button.pressed.connect(_select_floor.bind(level))
+
+
+func _select_floor(level: int) -> void:
+	action.emit("floor", level)
+
+
+func _bet() -> void:
+	if not is_instance_valid(_table_choices) or _table_choices.selected < 0 or _table_button.disabled:
+		return
+	action.emit("bet", {"wager": int(_table_wager.value), "choice": str(_table_choices.get_selected_metadata())})
+
+
+func _update_table(chips: int) -> void:
+	if not is_instance_valid(_table_balance):
+		return
+	_active_table_chips = chips
+	_table_balance.text = "筹码余额 %s   /   本桌限额 %s–%s" % [
+		_amount(chips), _amount(_table_min), _amount(_table_max)]
+	_table_wager.max_value = maxi(_table_min, mini(chips, _table_max))
+	_table_wager.editable = _table_allowed and chips >= _table_min
+	_table_choices.disabled = not _table_wager.editable
+	_table_button.disabled = not _table_wager.editable or _table_choices.item_count == 0
+	_table_button.text = ("本楼资产不足" if not _table_allowed else
+		("筹码不足 · 请先兑换" if chips < _table_min else "确认投注 · 仅此一局"))
+
+
+func _build_status() -> void:
+	_brand = _floating(_screen, "CasinoStatus")
+	_brand.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+	var stack := VBoxContainer.new()
+	stack.add_theme_constant_override("separation", 2)
+	_brand.add_child(stack)
+	_nameplate = _add_text(stack, "金穗会馆", GOLD, 19, false)
+	_wallet = _add_text(stack, "", IVORY, 17, false)
+	_leave_button = _button(_screen, "返回农场")
+	_leave_button.name = "CasinoLeave"
+	_leave_button.focus_mode = Control.FOCUS_NONE
+	_leave_button.pressed.connect(func() -> void: action.emit("leave", null))
+	_reticle = _add_text(_screen, "·", IVORY, 31, false)
+	_reticle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_reticle.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_reticle.add_theme_color_override("font_shadow_color", Color.BLACK)
+	_reticle.add_theme_constant_override("shadow_offset_x", 1)
+	_reticle.add_theme_constant_override("shadow_offset_y", 1)
+	_hint_card = _floating(_screen, "CasinoInteractPrompt")
+	_hint = _add_text(_hint_card, "", IVORY, 18)
+	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_hint_card.hide()
+	_notice_card = _floating(_screen, "CasinoNotice")
+	_notice_label = _add_text(_notice_card, "", GOLD, 17)
+	_notice_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_notice_card.hide()
+	_notice_timer = Timer.new()
+	_notice_timer.one_shot = true
+	_notice_timer.wait_time = 3.0
+	_notice_timer.timeout.connect(_notice_card.hide)
+	add_child(_notice_timer)
+
+
+func _build_arrival() -> void:
+	_arrival = Control.new()
+	_arrival.name = "CasinoArrival"
+	_arrival.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_screen.add_child(_arrival)
+	_arrival.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_cinema_bar(false)
+	_cinema_bar(true)
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", _box(Color("#192827ed"), GOLD, 10, 15))
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_arrival.add_child(panel)
+	_edges(panel, 0, 1, 0, 1, 24, -163, 347, -30)
+	var stack := VBoxContainer.new()
+	stack.add_theme_constant_override("separation", 4)
+	panel.add_child(stack)
+	_add_text(stack, "溪谷来访  /  THE GOLDEN SHEAF", GOLD, 15)
+	_arrival_title = _add_text(stack, "", IVORY, 27)
+	_arrival_subtitle = _add_text(stack, "", MUTED, 17)
+	_arrival_skip = _button(_arrival, "跳过过场")
+	_edges(_arrival_skip, 1, 1, 1, 1, -142, -78, -22, -31)
+	_arrival_skip.pressed.connect(func() -> void: action.emit("skip", null))
+	_arrival.hide()
+
+
+func _cinema_bar(bottom: bool) -> void:
+	var strip := ColorRect.new()
+	strip.color = Color(0.04, 0.065, 0.06, 0.88)
+	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_arrival.add_child(strip)
+	if bottom:
+		_edges(strip, 0, 1, 1, 1, 0, -21, 0, 0)
+	else:
+		_edges(strip, 0, 0, 1, 0, 0, 0, 0, 21)
+
+
+func _build_modal() -> void:
+	_veil = ColorRect.new()
+	_veil.name = "CasinoDialogBackdrop"
+	_veil.color = Color(0.025, 0.06, 0.057, 0.73)
+	_veil.mouse_filter = Control.MOUSE_FILTER_STOP
+	_screen.add_child(_veil)
+	_veil.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_card = PanelContainer.new()
+	_card.name = "CasinoDialog"
+	_card.add_theme_stylebox_override("panel", _box(INK, RIM, 16, 23))
+	_veil.add_child(_card)
+	var stack := VBoxContainer.new()
+	stack.add_theme_constant_override("separation", 12)
+	_card.add_child(stack)
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 12)
+	stack.add_child(header)
+	var titles := VBoxContainer.new()
+	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	titles.add_theme_constant_override("separation", 1)
+	header.add_child(titles)
+	_eyebrow = _add_text(titles, "", GOLD, 15)
+	_heading = _add_text(titles, "", IVORY, 29)
+	var leave := _button(header, "返家")
+	leave.name = "CasinoDialogReturn"
+	leave.tooltip_text = "筹码会按 1:1 兑回游戏金币。"
+	leave.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	leave.pressed.connect(func() -> void: action.emit("leave", null))
+	var close := _button(header, "关闭")
+	close.name = "CasinoDialogClose"
+	close.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	close.pressed.connect(func() -> void: action.emit("close", null))
+	var divider := HSeparator.new()
+	stack.add_child(divider)
+	var scroll := ScrollContainer.new()
+	scroll.name = "CasinoDialogScroll"
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
+	stack.add_child(scroll)
+	_body = VBoxContainer.new()
+	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_body.add_theme_constant_override("separation", 10)
+	scroll.add_child(_body)
+	# Keep the bar above the scrim, so failed exchanges are readable.
+	_screen.move_child(_notice_card, -1)
+	_veil.hide()
+
+
+func _layout() -> void:
+	if not is_instance_valid(_card):
+		return
+	var width := minf(maxf(280.0, _screen.size.x - 32.0), 628.0)
+	var height := minf(maxf(320.0, _screen.size.y - 52.0), 640.0)
+	_edges(_card, 0.5, 0.5, 0.5, 0.5, -width * 0.5, -height * 0.5, width * 0.5, height * 0.5)
+	_edges(_brand, 0, 0, 0, 0, 20, 20, 282, 90)
+	_edges(_leave_button, 1, 0, 1, 0, -122, 20, -20, 62)
+	_edges(_reticle, 0.5, 0.5, 0.5, 0.5, -16, -19, 16, 17)
+	_edges(_hint_card, 0.5, 1, 0.5, 1, -width * 0.5, -80, width * 0.5, -26)
+	_edges(_notice_card, 0.5, 1, 0.5, 1, -width * 0.5, -138, width * 0.5, -94)
+
+
+func _refresh_chrome() -> void:
+	var roaming := not _arrival.visible and not _modal_open
+	_brand.visible = roaming
+	_reticle.visible = roaming
+	_leave_button.visible = roaming
+	_hint_card.visible = roaming and not _hint.text.is_empty()
+
+
+func _open(eyebrow: String, title: String) -> void:
+	_clear_content()
+	_modal_open = true
+	_eyebrow.text = eyebrow
+	_heading.text = title
+	_veil.show()
+	_refresh_chrome()
+
+
+func _clear_content() -> void:
+	for child in _body.get_children():
+		_body.remove_child(child)
+		child.queue_free()
+	_table_balance = null
+	_table_result = null
+	_table_wager = null
+	_table_choices = null
+	_table_button = null
+	_table_floor = 0
+
+
+func _metric_line(first: String, second: String) -> void:
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", _box(JADE, RIM, 10, 12))
+	_body.add_child(panel)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	panel.add_child(row)
+	var left := _add_text(row, first, IVORY, 18)
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var right := _add_text(row, second, GOLD, 18)
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+
+
+func _divider() -> void:
+	_body.add_child(HSeparator.new())
+
+
+func _amount_field(parent: Node, minimum: int, maximum: int, value: int) -> SpinBox:
+	var spin := SpinBox.new()
+	spin.min_value = minimum
+	spin.max_value = maximum
+	spin.step = 1
+	spin.value = value
+	spin.custom_minimum_size.y = 42
+	parent.add_child(spin)
+	return spin
+
+
+func _button(parent: Node, caption: String, emphasized: bool = false) -> Button:
+	var button := Button.new()
+	button.text = caption
+	button.custom_minimum_size.y = 42
+	if emphasized:
+		button.add_theme_stylebox_override("normal", _box(GOLD, GOLD, 8, 10))
+		button.add_theme_stylebox_override("hover", _box(Color("#fae0ac"), GOLD, 8, 10))
+		button.add_theme_stylebox_override("pressed", _box(Color("#cba261"), GOLD, 8, 10))
+		for style in ["font_color", "font_hover_color", "font_focus_color", "font_pressed_color"]:
+			button.add_theme_color_override(style, INK)
+	parent.add_child(button)
+	return button
+
+
+func _add_text(parent: Node, value: String, color: Color, size: int = 18, wrap: bool = true) -> Label:
+	var label := Label.new()
+	label.text = value
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.add_theme_color_override("font_color", color)
+	label.add_theme_font_size_override("font_size", size)
+	if wrap:
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	parent.add_child(label)
+	return label
+
+
+func _floating(parent: Node, title: String) -> PanelContainer:
+	var panel := PanelContainer.new()
+	panel.name = title
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_theme_stylebox_override("panel", _box(Color("#192827f2"), RIM, 10, 11))
+	parent.add_child(panel)
+	return panel
+
+
+func _edges(control: Control, left: float, top: float, right: float, bottom: float, x0: float, y0: float, x1: float, y1: float) -> void:
+	control.set_anchor(SIDE_LEFT, left)
+	control.set_anchor(SIDE_TOP, top)
+	control.set_anchor(SIDE_RIGHT, right)
+	control.set_anchor(SIDE_BOTTOM, bottom)
+	control.offset_left = x0
+	control.offset_top = y0
+	control.offset_right = x1
+	control.offset_bottom = y1
+
+
+func _theme() -> Theme:
+	var theme := Theme.new()
+	theme.default_font_size = 18
+	var face := SystemFont.new()
+	face.font_names = PackedStringArray(["Microsoft YaHei UI", "Noto Sans CJK SC", "PingFang SC"])
+	theme.default_font = face
+	for control_type in ["Button", "OptionButton"]:
+		theme.set_stylebox("normal", control_type, _box(JADE, RIM, 8, 10))
+		theme.set_stylebox("hover", control_type, _box(Color("#3b504a"), GOLD, 8, 10))
+		theme.set_stylebox("pressed", control_type, _box(Color("#182827"), GOLD, 8, 10))
+		theme.set_stylebox("disabled", control_type, _box(Color("#243030"), Color("#424c46"), 8, 10))
+		theme.set_color("font_color", control_type, IVORY)
+		theme.set_color("font_hover_color", control_type, IVORY)
+		theme.set_color("font_pressed_color", control_type, IVORY)
+		theme.set_color("font_disabled_color", control_type, Color("#a4ada3"))
+		var focus := _box(Color.TRANSPARENT, GOLD, 8, 10)
+		focus.set_border_width_all(2)
+		theme.set_stylebox("focus", control_type, focus)
+	theme.set_stylebox("panel", "PopupMenu", _box(JADE, RIM, 8, 7))
+	theme.set_stylebox("hover", "PopupMenu", _box(Color("#435d54"), GOLD, 4, 6))
+	theme.set_color("font_color", "PopupMenu", IVORY)
+	theme.set_color("font_hover_color", "PopupMenu", IVORY)
+	theme.set_stylebox("normal", "LineEdit", _box(JADE, RIM, 8, 10))
+	theme.set_color("font_color", "LineEdit", IVORY)
+	return theme
+
+
+func _box(fill: Color, border: Color, radius: int, padding: int) -> StyleBoxFlat:
+	var box := StyleBoxFlat.new()
+	box.bg_color = fill
+	box.border_color = border
+	box.set_border_width_all(1)
+	box.set_corner_radius_all(radius)
+	box.content_margin_left = padding
+	box.content_margin_top = padding
+	box.content_margin_right = padding
+	box.content_margin_bottom = padding
+	return box
+
+
+func _amount(number: int) -> String:
+	var plain := str(number)
+	if plain.length() < 4:
+		return plain
+	var grouped := PackedStringArray()
+	while plain.length() > 3:
+		grouped.insert(0, plain.right(3))
+		plain = plain.left(-3)
+	grouped.insert(0, plain)
+	return ",".join(grouped)

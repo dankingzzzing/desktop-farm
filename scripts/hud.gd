@@ -10,6 +10,7 @@ signal quality_changed
 signal pet_requested(id: int)
 signal companion_requested(id: int)
 signal collect_requested(id: int)
+signal casino_requested
 
 const Cartoon=preload("res://scripts/cartoon_art.gd")
 const Creator=preload("res://scripts/creator_mode.gd")
@@ -97,7 +98,6 @@ var _walk_controls: Dictionary={}
 var side_tools: VBoxContainer
 var _hud_idle: float=0.0
 var _views_idle: float=0.0
-var lab_ui: Node
 var management: GridContainer
 var management_scroll: ScrollContainer
 var management_toggle: Button
@@ -194,7 +194,6 @@ func build() -> void:
  var town=button(management,"信箱 · 报纸",town_ui.open_mailbox,"",Vector2(190,42));town.name="OpenTownNewspaper"
  kitchen_ui=preload("res://scripts/kitchen_ui.gd").new();add_child(kitchen_ui);kitchen_ui.build(self)
  var kitchen=button(management,"林间小厨房",func():kitchen_ui.open(),"",Vector2(190,42));kitchen.name="OpenKitchen"
- lab_ui=preload("res://scripts/lab_ui.gd").new();add_child(lab_ui);lab_ui.build(self)
  var forge_button:=button(management,"锻造工坊",func():get_parent().locate_forge(),"",Vector2(190,42))
  forge_button.name="LocateForgeWorkshop"
  forge_button.icon=preload("res://scripts/forge_art.gd").icon("anvil")
@@ -230,7 +229,7 @@ func _fit_layout() -> void:
  var fish_book: Control=fishing.ui.book if fishing and fishing.ui else null
  var fish_merchant: Control=fishing.ui.merchant if fishing and fishing.ui else null
  var creator_panel: Control=creator_ui.panel if creator_ui else null
- for modal in [lab_ui.panel,fish_merchant,fish_book,shop,settings,help_panel,field_ui.field_panel,field_ui.plot_panel,field_ui.book_panel,actions.dialog,actions.guide,journal_ui.panel,outpost_ui.panel,town_ui.panel,town_ui.market_panel,kitchen_ui.panel,creator_panel,buildings.panel,garage.panel]:
+ for modal in [fish_merchant,fish_book,shop,settings,help_panel,field_ui.field_panel,field_ui.plot_panel,field_ui.book_panel,actions.dialog,actions.guide,journal_ui.panel,outpost_ui.panel,town_ui.panel,town_ui.market_panel,kitchen_ui.panel,creator_panel,buildings.panel,garage.panel]:
   if not is_instance_valid(modal):continue
   modal.z_index=100
   if modal.visible:required=required.max(modal.get_combined_minimum_size()+Vector2(50,50))
@@ -299,7 +298,7 @@ func _shell_ledger() -> void:
   "OpenRanchJournal","OpenStoryJournal",
   "OpenOutpostManagement","OpenValleyStory",
   "OpenHomesteadJournal","OpenKitchen",
-  "OpenBuildingEditor","OpenValleyLab",
+  "OpenBuildingEditor",
   "OpenGardenStudio","LocateForgeWorkshop",
   "OpenPickupGarage","OpenFishingBook",
   "OpenMarketQuotes","OpenFishingMerchant",
@@ -1233,7 +1232,6 @@ func show_toast(value: String) -> void:
  if field_ui and (field_ui.field_panel.visible or field_ui.plot_panel.visible):
   field_ui.notice(value)
   return
- if is_instance_valid(lab_ui) and is_instance_valid(lab_ui.panel) and lab_ui.panel.visible:return
  if garage and garage.panel.visible:
   garage.notice(value)
   return
@@ -1423,7 +1421,6 @@ func close_modals() -> void:
   kitchen_ui.panel.hide()
  var fishing: Node3D=get_parent().fishing
  if fishing and fishing.ui:fishing.ui.book.hide();fishing.ui.merchant.hide()
- if lab_ui:lab_ui.panel.hide()
  if buildings:buildings.panel.hide()
  if garage:garage.panel.hide()
  _modal_backdrop.hide()
@@ -1441,7 +1438,7 @@ func modal_open() -> bool:
  if (buildings and buildings.panel.visible) or (garage and garage.panel.visible):return true
  if creator_ui and creator_ui.is_open():return true
  if outpost_ui and outpost_ui.panel.visible:return true
- return (lab_ui and lab_ui.panel.visible) or (fishing and fishing.ui and (fishing.ui.book.visible or fishing.ui.merchant.visible)) or (kitchen_ui!=null and kitchen_ui.panel.visible) or (town_ui!=null and (town_ui.panel.visible or town_ui.market_panel.visible)) or (journal_ui!=null and journal_ui.panel.visible) or (actions!=null and actions.is_open()) or shop.visible or settings.visible or help_panel.visible or (field_ui!=null and (field_ui.field_panel.visible or field_ui.plot_panel.visible or field_ui.book_panel.visible))
+ return (fishing and fishing.ui and (fishing.ui.book.visible or fishing.ui.merchant.visible)) or (kitchen_ui!=null and kitchen_ui.panel.visible) or (town_ui!=null and (town_ui.panel.visible or town_ui.market_panel.visible)) or (journal_ui!=null and journal_ui.panel.visible) or (actions!=null and actions.is_open()) or shop.visible or settings.visible or help_panel.visible or (field_ui!=null and (field_ui.field_panel.visible or field_ui.plot_panel.visible or field_ui.book_panel.visible))
 
 func toggle_pause() -> void:
  Farm.paused = not Farm.paused

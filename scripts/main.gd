@@ -46,6 +46,7 @@ var _loading: CanvasLayer
 var _ssil_on: int = -1
 var _residents_cache: Array = []
 var _residents_dirty:=true
+var casino_visit: CanvasLayer
 
 func _ready() -> void:
  if not _check_animal_models():return
@@ -117,6 +118,7 @@ func _ready() -> void:
  hud.pet_requested.connect(_pet)
  hud.companion_requested.connect(_companion_action)
  hud.collect_requested.connect(_collect)
+ hud.casino_requested.connect(_visit_casino)
  harvest_fx=preload("res://scripts/harvest_fx.gd").new();hud.root.add_child(harvest_fx);harvest_fx.setup(self)
  Farm.harvested.connect(harvest_fx.launch)
  recipe_discovery=preload("res://scripts/recipe_discovery.gd").new()
@@ -145,6 +147,26 @@ func _ready() -> void:
  if intro and intro.active:
   intro.completed.connect(_show_farm_arrival.bind(creator_reload),CONNECT_ONE_SHOT)
  else:_show_farm_arrival(creator_reload)
+
+func _visit_casino() -> void:
+ if not _world_ready or is_instance_valid(casino_visit) or desktop_mode:return
+ if (intro and intro.active) or forge_station.active or fishing.stage!=fishing.Stage.IDLE or building_editor.active or decorating.active:return
+ field_control.first_person.leave()
+ hud.close_modals()
+ hud.hide()
+ world.hide()
+ residents.hide()
+ casino_visit=load("res://scripts/casino_visit.gd").new()
+ casino_visit.name="CasinoVisit"
+ casino_visit.returned.connect(_return_from_casino)
+ add_child(casino_visit)
+
+func _return_from_casino() -> void:
+ casino_visit=null
+ world.show()
+ residents.show()
+ hud.show()
+ hud.show_toast("已回到农场 · 当前钱包 %d 金币"%Farm.coins+(" · %d 筹码仍在会馆，可稍后兑回"%Farm.casino_chips if Farm.casino_chips>0 else ""))
 
 func _show_farm_arrival(creator_reload: bool) -> void:
  if creator_reload:hud.show_toast("创建者数据已保存并加载。")
@@ -371,6 +393,7 @@ func toggle_fullscreen() -> void:
 func _process(delta: float) -> void:
  _apply_frame_limit()
  if not _world_ready:return
+ if is_instance_valid(casino_visit):return
  if field_control.first_person.active and not field_control.first_person.can_walk():
   field_control.first_person.leave()
  if (intro and intro.active) or forge_station.active:return
@@ -438,6 +461,12 @@ func reload_after_creator() -> void:
 
 func _input(event: InputEvent) -> void:
  if not _world_ready:return
+ if is_instance_valid(casino_visit):
+  if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_F11:
+   toggle_fullscreen()
+   get_viewport().set_input_as_handled()
+  elif casino_visit.handle_input(event):get_viewport().set_input_as_handled()
+  return
  var walk=field_control.first_person
  if walk.active and not walk.can_walk():walk.leave()
  if building_editor.active:
@@ -618,7 +647,7 @@ func _input(event: InputEvent) -> void:
   get_window().position = _window_origin+DisplayServer.mouse_get_position()-_drag_origin
 
 func _unhandled_input(event: InputEvent) -> void:
- if not _world_ready or field_control.first_person.active:return
+ if not _world_ready or is_instance_valid(casino_visit) or field_control.first_person.active:return
  if forge_station.active:
   forge_station.click_bench(event)
   return
@@ -699,7 +728,7 @@ func _pick_observation(screen: Vector2) -> void:
  # Intersect actual building/vehicle geometry bounds: a closed roof projects
  # outside its floor rectangle when viewed from a low camera angle.
  var picked_prop="";var prop_distance=nearest
- for label in ["WarehouseLabHatch","FarmWarehouse","DeliveryPickup","EntranceMailbox","GardenKitchenModel","WorkingBeehive_0","WorkingBeehive_1"]:
+ for label in ["FarmWarehouse","DeliveryPickup","EntranceMailbox","GardenKitchenModel","WorkingBeehive_0","WorkingBeehive_1"]:
   var prop: Node3D=world.get_node_or_null(label)
   if not prop or not prop.visible:continue
   if world._geometry_bounds(prop).intersects_ray(origin,direction)==null:continue
@@ -711,7 +740,6 @@ func _pick_observation(screen: Vector2) -> void:
  if picked_prop!="":
   _select(null)
   if picked_prop.begins_with("WorkingBeehive_"):Farm.apiary.collect(Farm,int(picked_prop.trim_prefix("WorkingBeehive_")));return
-  if picked_prop=="WarehouseLabHatch":hud.lab_ui.open();return
   if picked_prop=="GardenKitchenModel":hud.kitchen_ui.open();return
   if picked_prop=="EntranceMailbox":hud.town_ui.open_mailbox();return
   if picked_prop=="DeliveryPickup":hud.garage.open();return

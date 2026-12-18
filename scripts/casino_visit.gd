@@ -1,0 +1,362 @@
+extends CanvasLayer
+## A separate local 3D world: visiting never replaces/reloads the farm.
+signal returned
+
+const Art := preload("res://scripts/casino_art.gd")
+const Economy := preload("res://scripts/casino_economy.gd")
+const Screen := preload("res://scripts/casino_hud.gd")
+const Pickup := preload("res://scripts/pickup_visual.gd")
+const ENTRY := Vector3(0,0,6)
+const PARK := Vector3(0,0,13)
+const EXIT := Vector3(-9,0,9)
+const LIFT := Vector3(9,0,9)
+const TABLE := Vector3(0,0,0)
+const CASHIER := Vector3(-9,0,3)
+const REACH := 2.7
+
+var active := false
+var floor_index := 0
+var stage := ""
+var art: Node3D
+var set_piece: Node3D
+var room: SubViewport
+var screen: CanvasLayer
+var body: CharacterBody3D
+var view: Camera3D
+var vehicle: Node3D
+var _ride := 0.0
+var _steer := 0.0
+var _ended := false
+var _pitch := 0.0
+var _rng := RandomNumberGenerator.new()
+
+func _ready() -> void:
+ layer=140
+ _rng.randomize()
+ var container:=SubViewportContainer.new()
+ container.name="CasinoViewportHost"
+ container.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+ container.stretch=true
+ container.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ add_child(container)
+ room=SubViewport.new()
+ room.name="CasinoWorld"
+ room.own_world_3d=true
+ room.handle_input_locally=false
+ room.render_target_update_mode=SubViewport.UPDATE_ALWAYS
+ room.msaa_3d=get_viewport().msaa_3d
+ container.add_child(room)
+ art=Art.new()
+ room.add_child(art)
+ screen=Screen.new()
+ add_child(screen)
+ screen.layer=layer+1
+ screen.action.connect(_action)
+ body=CharacterBody3D.new()
+ body.name="Visitor"
+ body.floor_snap_length=.25
+ var shape:=CollisionShape3D.new()
+ var capsule:=CapsuleShape3D.new()
+ capsule.radius=.28
+ capsule.height=1.46
+ shape.shape=capsule
+ shape.position.y=.75
+ body.add_child(shape)
+ view=Camera3D.new()
+ view.name="VisitorCamera"
+ view.position.y=1.33
+ view.fov=68.
+ view.near=.05
+ body.add_child(view)
+ room.add_child(body)
+ view.make_current()
+ _switch_room(0)
+ active=true
+ stage="drive"
+ vehicle=Pickup.new()
+ vehicle.name="ArrivalCar"
+ set_piece.add_child(vehicle)
+ var own_pickup:bool=Farm.pickup.owned() and Farm.delivery.is_empty()
+ var paint:Dictionary=Farm.pickup.appearance() if own_pickup else {"body":"527267","roof":"e8d3a7"}
+ vehicle.configure(paint,0,0,2)
+ vehicle.position=Vector3(0,0,28)
+ vehicle.rotation.y=PI
+ body.position=Vector3(2.4,1.0,32)
+ view.look_at(Vector3(0,1.1,12))
+ _capture(false)
+ screen.show_arrival("金穗会馆",("自家皮卡" if own_pickup else "会馆接驳车")+" · W 加速 · A/D 微调方向",true)
+
+func _exit_tree() -> void:
+ if active:_capture(false)
+
+func _notification(what:int) -> void:
+ if what in [NOTIFICATION_APPLICATION_FOCUS_OUT,NOTIFICATION_WM_WINDOW_FOCUS_OUT] and active:
+  _capture(false)
+
+func _switch_room(index:int) -> void:
+ if is_instance_valid(set_piece):
+  art.remove_child(set_piece)
+  set_piece.queue_free()
+ floor_index=index
+ set_piece=art.build_exterior() if index==0 else art.build_floor(index)
+ art.add_child(set_piece)
+ body.position=PARK + (Vector3(0,.02,1.3) if index==0 else Vector3(0,.02,0))
+ body.velocity=Vector3.ZERO
+ body.rotation=Vector3.ZERO
+ view.rotation=Vector3.ZERO
+ _pitch=0.0
+ if index>0:
+  _placard("电梯",LIFT+Vector3(0,2.08,0),Color("f7e1a7"))
+  _placard("筹码柜台" if index==1 else "返回一楼",EXIT+Vector3(0,2.08,0),Color("f7e1a7"))
+  _placard(str(Economy.floor_rules(index).title),TABLE+Vector3(0,1.95,0),Color("f3d79e"))
+  if index==1:_placard("筹码互换",CASHIER+Vector3(0,1.82,0),Color("ead5a6"))
+ else:
+  _placard("金穗会馆 · 入口",ENTRY+Vector3(0,2.25,0),Color("f5ddb1"))
+  _arrival_lanterns()
+ _update_hud()
+
+func _placard(copy:String,at:Vector3,tint:Color) -> void:
+ var sign:=Label3D.new()
+ sign.text=copy
+ sign.font_size=60
+ sign.outline_size=10
+ sign.pixel_size=.004
+ sign.modulate=tint
+ sign.outline_modulate=Color("182326")
+ sign.billboard=BaseMaterial3D.BILLBOARD_ENABLED
+ sign.position=at
+ set_piece.add_child(sign)
+
+func _arrival_lanterns() -> void:
+ const ModelPath := "res://assets/environment/casino_lantern_cc0.glb"
+ var model := load(ModelPath) as PackedScene if ResourceLoader.exists(ModelPath) else null
+ if model==null:return
+ for side in [-1,1]:
+  var mount:=MeshInstance3D.new()
+  var brace:=BoxMesh.new()
+  brace.size=Vector3(.32,.08,.36)
+  mount.mesh=brace
+  var metal:=StandardMaterial3D.new()
+  metal.albedo_color=Color("957649")
+  metal.metallic=.58
+  mount.material_override=metal
+  mount.position=Vector3(side*3.9,1.75,11.)
+  set_piece.add_child(mount)
+  var lamp:=model.instantiate() as Node3D
+  lamp.name="ArrivalLanternLeft" if side<0 else "ArrivalLanternRight"
+  lamp.position=mount.position+Vector3(0,.05,0)
+  lamp.scale=Vector3.ONE*1.15
+  set_piece.add_child(lamp)
+
+func _finish_arrival() -> void:
+ if stage not in ["drive","exit_car"]:return
+ stage="walk"
+ if is_instance_valid(vehicle):
+  vehicle.position=Vector3(0,0,13)
+  vehicle.rotation.y=PI
+ body.position=Vector3(1.85,.025,12.5)
+ body.rotation=Vector3.ZERO
+ view.rotation=Vector3.ZERO
+ _pitch=0.
+ screen.clear_arrival()
+ _capture(true)
+ _update_hud()
+
+func _process(delta:float) -> void:
+ if not active:return
+ if stage=="drive":
+  _ride+=delta*(1.65 if get_window().has_focus() and Input.is_physical_key_pressed(KEY_W) else 1.)
+  var t:=clampf(_ride/3.8,0.,1.)
+  var eased:=smoothstep(0.,1.,t)
+  var steer_input:=0.
+  if get_window().has_focus():
+   steer_input=float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A))
+  _steer=move_toward(_steer,steer_input*1.25*(1.-smoothstep(.62,.98,t)),delta*2.4)
+  vehicle.position=Vector3(_steer,0,lerpf(28.,13.,eased))
+  vehicle.rotation.y=lerp_angle(vehicle.rotation.y,PI-steer_input*.11*(1.-t),minf(delta*8.,1.))
+  var next:=vehicle.position+Vector3(lerpf(3.8,2.1,eased),lerpf(1.0,.15,eased),lerpf(4.6,1.35,eased))
+  body.position=next
+  view.look_at(Vector3(0,1.32,6.8))
+  if t>=1.:
+   vehicle.position=Vector3(0,0,13)
+   vehicle.rotation.y=PI
+   stage="exit_car"
+   _ride=0.
+   screen.show_arrival("已抵达金穗会馆","停靠 · 下车",true)
+ elif stage=="exit_car":
+  _ride+=delta
+  var t:=smoothstep(0.,1.,clampf(_ride/.85,0.,1.))
+  body.position=Vector3(lerpf(2.1,1.85,t),lerpf(.15,.025,t),lerpf(14.35,12.5,t))
+  view.look_at(Vector3(0,1.6,6.))
+  if _ride>=.85:_finish_arrival()
+
+func _physics_process(delta:float) -> void:
+ if not active or stage!="walk":return
+ if not body.is_on_floor():body.velocity.y-=19.*delta
+ else:body.velocity.y=-.2
+ var direction:=Vector2.ZERO
+ if _walking_input():
+  direction=Vector2(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),
+   float(Input.is_physical_key_pressed(KEY_S))-float(Input.is_physical_key_pressed(KEY_W)))
+ var speed:=4.8 if Input.is_physical_key_pressed(KEY_SHIFT) else 3.45
+ var wanted:=body.basis*Vector3(direction.x,0,direction.y).limit_length()*speed
+ body.velocity.x=move_toward(body.velocity.x,wanted.x,delta*23.)
+ body.velocity.z=move_toward(body.velocity.z,wanted.z,delta*23.)
+ body.move_and_slide()
+ if body.position.y < -4.:
+  body.position=PARK+Vector3(0,.06,0)
+  body.velocity=Vector3.ZERO
+ _update_hud()
+
+func _walking_input() -> bool:
+ return get_window().has_focus() and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED and not screen.is_open()
+
+func handle_input(event:InputEvent) -> bool:
+ if not active:return false
+ if event is InputEventKey and event.pressed and not event.echo:
+  var key:Key=event.physical_keycode if event.physical_keycode!=KEY_NONE else event.keycode
+  if stage in ["drive","exit_car"] and key in [KEY_ESCAPE,KEY_ENTER,KEY_SPACE]:
+   _finish_arrival()
+   return true
+  if stage!="walk":return false
+  if key==KEY_ESCAPE:
+   if screen.is_open():_close_panel()
+   elif Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:_capture(false)
+   else:_leave()
+   return true
+  if not screen.is_open() and key==KEY_E:
+   if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED:_capture(true)
+   else:_interact(_target())
+   return true
+  if _walking_input() and key==KEY_SPACE:
+   if body.is_on_floor():body.velocity.y=5.1
+   return true
+ if event is InputEventMouseMotion and _walking_input():
+  body.rotate_y(-event.screen_relative.x*.0021)
+  _pitch=clampf(_pitch-event.screen_relative.y*.0021,-1.22,1.22)
+  view.rotation.x=_pitch
+  return true
+ return false
+
+func _capture(want:bool) -> void:
+ if DisplayServer.get_name()!="headless":
+  Input.mouse_mode=Input.MOUSE_MODE_CAPTURED if want else Input.MOUSE_MODE_VISIBLE
+
+func _target() -> String:
+ var p:=Vector2(body.position.x,body.position.z)
+ var entries:Dictionary={"entrance":ENTRY,"farm":Vector3(5,0,14)} if floor_index==0 else {"lift":LIFT,"exit":EXIT,"table":TABLE}
+ if floor_index==1:entries["cashier"]=CASHIER
+ var best:=REACH
+ var target:=""
+ for key in entries:
+  var spot:Vector3=entries[key]
+  var d:=p.distance_to(Vector2(spot.x,spot.z))
+  if d<best:
+   best=d
+   target=key
+ return target
+
+func _update_hud() -> void:
+ var copy:="WASD 移动 · 空格跳跃 · E 互动"
+ if stage=="walk":
+  if not screen.is_open() and DisplayServer.get_name()!="headless" and Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED:
+   copy="E 继续探索 · Esc 返回农场"
+  else:
+   var texts:={"entrance":"E 进入会馆","farm":"E 上车返回农场","exit":"E 筹码柜台" if floor_index==1 else "E 返回一楼",
+    "cashier":"E 兑换筹码","lift":"E 打开电梯","table":"E 查看本桌规则"}
+   copy=texts.get(_target(),copy)
+ screen.set_hud(floor_index,Farm.coins,Farm.casino_chips,copy)
+
+func _interact(target:String) -> void:
+ match target:
+  "entrance":
+   _switch_room(1)
+   _capture(true)
+  "farm":_leave()
+  "exit":
+   if floor_index>1:
+    _switch_room(1)
+    _capture(true)
+   else:_exchange()
+  "cashier":_exchange()
+  "lift":
+   var floors:Array=[]
+   for i in range(1,4):
+    var rules:=Economy.floor_rules(i)
+    rules["unlocked"]=Economy.can_enter(i,Farm.coins,Farm.casino_chips)
+    floors.append(rules)
+   _capture(false)
+   screen.show_lift(floor_index,Farm.coins,Farm.casino_chips,floors)
+  "table":_table()
+
+func _exchange() -> void:
+ _capture(false)
+ screen.show_exchange(Farm.coins,Farm.casino_chips,Economy.exchange_limit(Farm.coins,Farm.casino_chips),Economy.FARM_RESERVE)
+
+func _table() -> void:
+ _capture(false)
+ screen.show_table(floor_index,Economy.floor_rules(floor_index),Farm.casino_chips,
+  Economy.can_enter(floor_index,Farm.coins,Farm.casino_chips))
+
+func _close_panel() -> void:
+ screen.close_panel()
+ _capture(true)
+ _update_hud()
+
+func _action(kind:String,payload:Variant) -> void:
+ if not active or _ended:return
+ if kind=="skip":_finish_arrival();return
+ if kind=="leave":_leave();return
+ if stage!="walk":return
+ match kind:
+  "close":_close_panel()
+  "floor":
+   if not screen.is_open() or _target()!="lift":return
+   var target:=int(payload)
+   if not Economy.can_enter(target,Farm.coins,Farm.casino_chips):
+    screen.notice("当前资产不够，暂不能进入这一层。")
+    return
+   _switch_room(target)
+   _close_panel()
+  "buy","redeem":
+   if floor_index!=1 or not screen.is_open() or _target() not in ["exit","cashier"]:return
+   var amount:=int(payload)
+   var limit:=Economy.exchange_limit(Farm.coins,Farm.casino_chips) if kind=="buy" else Farm.casino_chips
+   if amount<=0 or amount>limit:
+    screen.notice("请检查金额和当前余额。")
+    return
+   var exchange_delta:=amount if kind=="buy" else -amount
+   if not Farm.set_casino_wallet(Farm.coins-exchange_delta,Farm.casino_chips+exchange_delta):
+    screen.notice("未能保存。余额未变，请稍后再试。")
+    return
+   _exchange()
+   screen.notice(("已换入 %d 筹码" if kind=="buy" else "已兑回 %d 金币")%amount)
+   _update_hud()
+  "bet":
+   if floor_index==0 or not screen.is_open() or _target()!="table" or not payload is Dictionary:return
+   var result:=Economy.settle(floor_index,Farm.coins,Farm.casino_chips,int(payload.get("wager",0)),
+    str(payload.get("choice","")),_rng)
+   if not result.ok:
+    screen.notice(str(result.error))
+    return
+   if not Farm.set_casino_wallet(Farm.coins,int(result.chips)):
+    screen.notice("存档未写入，本局作废，筹码未扣除。")
+    return
+   screen.set_table_allowed(Economy.can_enter(floor_index,Farm.coins,Farm.casino_chips))
+   screen.show_result(result)
+   _update_hud()
+
+func _leave() -> void:
+ if _ended:return
+ if Farm.casino_chips>0 and not Farm.set_casino_wallet(Farm.coins+Farm.casino_chips,0):
+  screen.notice("暂时无法兑回金币。你仍可回农场或稍后重试。")
+  # Chips are already persisted in the same save. A second explicit leave
+  # is available if the disk remains read-only.
+  if not has_meta("cashout_failed"):
+   set_meta("cashout_failed",true)
+   return
+ _ended=true
+ active=false
+ _capture(false)
+ returned.emit()
+ queue_free()

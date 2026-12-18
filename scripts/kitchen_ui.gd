@@ -205,7 +205,6 @@ func build(owner_hud: CanvasLayer):
  kitchen_tabs.append(book_tab)
  kitchen_tabs.append(_tab(head,"厨房饵料",_page.bind(2),"KitchenBaitTab",132,"fish"))
  _flex(head)
- _skin(hud.button(head,"溪谷实验台  ›",func():hud.lab_ui.open(),"",Vector2(132,40)),"tab")
  _skin(hud.button(head,"",hud.close_modals,"close",Vector2(42,42)),"tab").tooltip_text="关闭厨房"
  _build_experiment(box)
  _build_book(box)

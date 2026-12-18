@@ -24,8 +24,9 @@ static func available(point: Dictionary) -> int:
  return maxi(0,daily_stock-maxi(0,int(_taken_today().get(id,0))))
 
 static func landed(key: String,length: float) -> Dictionary:
- var lab=load("res://scripts/lab_workbench.gd")
- var luck: bool=lab.state().get("fortune_armed",false)
+ # Honor the one-shot bonus from an old save without reopening the workbench.
+ var legacy: Variant=Farm.progress_data.get("valley_lab")
+ var luck: bool=legacy is Dictionary and legacy.get("fortune_armed",false)==true
  var stars:=mini(5,Catalog.quality(key,length)+int(luck))
  var row:=record_for(key)
  return {"species":key,"length":length,"stars":stars,"mass":Catalog.mass(key,length),"luck":luck,
@@ -87,8 +88,9 @@ static func settle(catch_data: Dictionary,point: Dictionary,keep: bool,at: Vecto
   lots=Farm.inventory_lots.duplicate(true)
   Farm.lots.add("fish",1,catch_data)
   reward=Farm.journey.award(5,false)
- var lab=load("res://scripts/lab_workbench.gd")
- var spent_luck: bool=bool(catch_data["luck"]) and lab.take_fishing_luck()
+ var legacy: Variant=Farm.progress_data.get("valley_lab")
+ var spent_luck: bool=bool(catch_data.get("luck",false)) and legacy is Dictionary and legacy.get("fortune_armed",false)==true
+ if spent_luck:legacy["fortune_armed"]=false
  if not Farm.save_game():
   if old_survey==null:Farm.progress_data.erase("release_survey")
   else:Farm.progress_data.release_survey=old_survey
@@ -103,7 +105,7 @@ static func settle(catch_data: Dictionary,point: Dictionary,keep: bool,at: Vecto
    Farm.inventory_lots=lots
    Farm.progress_data["xp"]=ranch_xp
    Farm.seeds=seeds
-  if spent_luck:lab.state()["fortune_armed"]=true
+  if spent_luck:legacy["fortune_armed"]=true
   return false
  catch_data["xp"]=xp
  catch_data["survey_reward"]=survey_reward

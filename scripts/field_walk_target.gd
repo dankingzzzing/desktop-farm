@@ -137,8 +137,6 @@ func _work() -> void:
  if is_instance_valid(field.story_pickup):
   var garage: Dictionary=field.story_pickup.contact.garage(field)
   if not garage.is_empty():_offer(garage,field.story_pickup.contact.ray_depth(_eye,_ray))
- if field.lab_hatch and field.lab_hatch.visible and field.position.z>field.lab_hatch.position.z and field.can_reach(field.lab_hatch.position,1.86):
-  _hit({"kind":"lab","id":"lab","point":field.lab_hatch.position+Vector3.UP*.26,"label":"打开实验室"},Vector3(.52,.31,.4))
  if world.kitchen.visible and world.kitchen.can_use_from(field.position):
   _hit({"kind":"kitchen","id":"kitchen","point":world.kitchen.position+Vector3(0.,1.10,-.03),"label":"使用厨房"},Vector3(1.22,.5,.44))
  if world.forge_workshop.can_use_from(field.position):
