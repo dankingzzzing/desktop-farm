@@ -338,6 +338,52 @@ func _door(x: float, accent: String, tag: String) -> void:
 	_text(tag,Vector3(x,3.02,z+0.35),0.22,"paper")
 	_box(Vector3(x,0.036,9.19),Vector3(2.6,0.03,1.45),accent)
 
+func _lift_door(n: int, accent: String) -> void:
+	# The enclosed service core joins the east wall. The door and call panel
+	# sit on its front face, not freestanding in the center of the hall.
+	var wall_color: String=["block_a","parlor_wall","slate"][n-1]
+	var footing: String=["block_mortar","oak_dark","stone_border"][n-1]
+	var trim: String=["utility_trim","oak_mid","limestone_b"][n-1]
+	_wall(Vector3(11.01,3.39,6.83),Vector3(7.60,6.78,1.66),wall_color,"LiftServiceCore")
+	_box(Vector3(12.89,.51,7.676),Vector3(3.87,.98,.108),footing)
+	_box(Vector3(12.89,1.02,7.742),Vector3(3.87,.094,.12),trim)
+	_box(Vector3(12.89,6.28,7.765),Vector3(3.87,.235,.19),trim)
+	_box(Vector3(7.44,.51,7.676),Vector3(.51,.98,.106),footing)
+	for y: float in [3.49,3.61]:
+		_box(Vector3(9.00,y,7.744),Vector3(3.33,.088,.14),trim)
+	# Sliding leaves and a deep reveal, distinct from glazed lobby doors.
+	var at:=Vector3(9,0,7.66)
+	_wall(at+Vector3.UP*1.60,Vector3(3.15,3.2,.25),"ink","LIFTBack")
+	_box(at+Vector3(0,1.67,.16),Vector3(2.96,3.17,.10),"black")
+	for side: float in [-1.,1.]:
+		_box(at+Vector3(side*1.49,1.68,.255),Vector3(.18,3.36,.24),"stone_border")
+		var leaf:=at+Vector3(side*.647,1.63,.235)
+		_box(leaf,Vector3(1.25,2.96,.115),"limestone_b")
+		_box(leaf+Vector3(0,0,.062),Vector3(1.23,2.81,.045),"slate")
+		for j in 8:
+			_box(leaf+Vector3((j-3.5)*.14,0,.088),Vector3(.027,2.71,.011),"limestone_b")
+		_box(at+Vector3(side*1.10,1.64,.348),Vector3(.075,2.91,.048),"copper")
+	_box(at+Vector3(0,3.23,.235),Vector3(3.17,.28,.27),"stone_border")
+	_box(at+Vector3(0,3.252,.377),Vector3(1.48,.165,.037),"ink")
+	_text("LIFT",at+Vector3(0,3.248,.402),.13,"paper")
+	_box(at+Vector3(0,.037,1.25),Vector3(2.62,.03,1.24),accent)
+	# Mount the control on a real side pier, not a floating plaque.
+	_wall(Vector3(10.92,1.66,7.82),Vector3(.67,3.32,.43),"stone_border","LiftControlPier")
+	_box(Vector3(10.92,.15,7.92),Vector3(.80,.25,.55),"limestone_b")
+	_box(Vector3(10.92,3.14,7.92),Vector3(.80,.21,.55),"limestone_b")
+
+func _lift_wayfinding(n: int) -> void:
+	# The portal is outside the straight-ahead entry camera; a suspended plate
+	# is visible from the landing without putting a freestanding prop in the route.
+	var at:=Vector3(2.04,2.57,9.67)
+	var rim: String=["wood","copper","gilt"][n-1]
+	var ceiling := 6.69
+	for side: float in [-1.,1.]:
+		_beam(at+Vector3(side*.43,.13,0),Vector3(at.x+side*.43,ceiling,at.z),.024,rim,"box")
+	_box(at,Vector3(1.47,.28,.073),rim)
+	_box(at+Vector3.BACK*.042,Vector3(1.38,.22,.022),"ink")
+	_text("电梯  →",at+Vector3.BACK*.060,.122,"paper")
+
 func _chandelier(y: float, diam: float, accent: String) -> void:
 	_round(Vector3(0,(y+6.67)*0.5,0),Vector3(0.12,6.67-y,0.12),"copper","oct")
 	_round(Vector3(0,y+0.12,0),Vector3(diam*0.35,0.22,diam*0.35),"gold","oct")
@@ -917,7 +963,9 @@ func build_floor(floor_number: int) -> Node3D:
 	_salon_shell(n)
 	_approach_floor(n)
 	_door(-9.0,"wood","CASH" if n==1 else "LOBBY")
-	_door(9.0,accent,"LIFT")
+	_lift_door(n,accent)
+	_lift_wayfinding(n)
+	_stage.add_child(preload("res://scripts/casino_lift_control.gd").new().build())
 	if n==3:
 		_upper_panorama()
 	_pendants(n)
@@ -946,4 +994,7 @@ func build_floor(floor_number: int) -> Node3D:
 		1: preload("res://scripts/casino_floor1_finish.gd").build(self)
 		2: preload("res://scripts/casino_floor2_finish.gd").build(self)
 		3: preload("res://scripts/casino_floor3_finish.gd").build(self)
+	# Only interiors instantiate staff; exterior remains light. Fail on a missing
+	# rig or script at build time instead of silently depicting an empty room.
+	_stage.add_child(preload("res://scripts/casino_staff.gd").new().build(n))
 	return _end()

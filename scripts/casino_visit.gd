@@ -12,6 +12,7 @@ const ENTRY := Vector3(0,0,6)
 const PARK := Vector3(0,0,13)
 const EXIT := Vector3(-9,0,9)
 const LIFT := Vector3(9,0,9)
+const LiftControl := preload("res://scripts/casino_lift_control.gd")
 const TABLE := Vector3(0,0,0)
 const CASHIER := Vector3(-9,0,3)
 const REACH := 2.7
@@ -23,6 +24,9 @@ var art: Node3D
 var set_piece: Node3D
 var soundscape: Node
 var _table_target := ""
+var _lift_menu := false
+var _lift_wallet: Array = []
+var _lift_reticle: Label
 var _cup: Dictionary = {}
 var _signs: Array[Label3D] = []
 var room: SubViewport
@@ -58,6 +62,23 @@ func _ready() -> void:
  add_child(screen)
  screen.layer=layer+1
  screen.action.connect(_action)
+ _lift_reticle=Label.new()
+ _lift_reticle.name="LiftAim"
+ _lift_reticle.text="+"
+ _lift_reticle.add_theme_font_size_override("font_size",20)
+ _lift_reticle.add_theme_color_override("font_color",Color("f3dab0"))
+ _lift_reticle.add_theme_color_override("font_outline_color",Color("252224"))
+ _lift_reticle.add_theme_constant_override("outline_size",5)
+ _lift_reticle.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+ _lift_reticle.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+ _lift_reticle.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ add_child(_lift_reticle)
+ _lift_reticle.set_anchors_preset(Control.PRESET_CENTER)
+ _lift_reticle.offset_left=-12.
+ _lift_reticle.offset_top=-12.
+ _lift_reticle.offset_right=12.
+ _lift_reticle.offset_bottom=12.
+ _lift_reticle.hide()
  body=CharacterBody3D.new()
  body.name="Visitor"
  body.floor_snap_length=.25
@@ -102,6 +123,8 @@ func _notification(what:int) -> void:
   _capture(false)
 
 func _switch_room(index:int) -> void:
+ _lift_menu=false
+ _lift_wallet=[]
  _table_target=""
  _cup={}
  soundscape.set_room(index)
@@ -251,10 +274,18 @@ func handle_input(event:InputEvent) -> bool:
    return true
   if not screen.is_open() and key==KEY_E:
    if Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED:_capture(true)
-   else:_interact(_target())
+   else:
+    var aim:=_looked_lift_floor()
+    if aim>0:_press_lift_button(aim)
+    else:_interact(_target())
    return true
   if _walking_input() and key==KEY_SPACE:
    if body.is_on_floor():body.velocity.y=5.1
+   return true
+ if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT and stage=="walk" and _walking_input():
+  var aim:=_looked_lift_floor()
+  if aim>0:
+   _press_lift_button(aim)
    return true
  if event is InputEventMouseMotion and _walking_input():
   body.rotate_y(-event.screen_relative.x*.0021)
@@ -281,7 +312,45 @@ func _target() -> String:
    target=key
  return target
 
+func _looked_lift_floor() -> int:
+ if stage!="walk" or floor_index<1 or _target()!="lift" or screen.is_open():return 0
+ var eye:=view.global_position
+ var ray:=PhysicsRayQueryParameters3D.create(eye,eye-view.global_basis.z*3.45,1|LiftControl.PICK_LAYER)
+ ray.collide_with_areas=true
+ ray.exclude=[body.get_rid()]
+ var hit:=view.get_world_3d().direct_space_state.intersect_ray(ray)
+ if hit.is_empty() or not hit.collider is Area3D:return 0
+ return int(hit.collider.get_meta("lift_floor",0))
+
+func _press_lift_button(level:int) -> void:
+ if stage!="walk" or _target()!="lift" or screen.is_open() or level not in [1,2,3]:return
+ if level==floor_index:
+  screen.notice("已在 %dF。"%level)
+ elif not Economy.can_enter(level,Farm.coins,Farm.casino_chips):
+  _interact("lift")
+  _report_lift_lock(level)
+ else:
+  _travel_floor(level)
+
+func _report_lift_lock(level:int) -> void:
+ screen.notice("%dF 暂未解锁 · 可用资产需达到 %d。"%[level,int(Economy.floor_rules(level).asset_min)])
+
+func _travel_floor(level:int) -> void:
+ if level==floor_index or not Economy.can_enter(level,Farm.coins,Farm.casino_chips):return
+ _switch_room(level)
+ _close_panel()
+ screen.notice("已到达 %dF · %s"%[level,LiftControl.FLOOR_TITLE[level-1]])
+
 func _update_hud() -> void:
+ if floor_index>0:
+  var wallet: Array=[floor_index,Farm.coins,Farm.casino_chips]
+  if wallet!=_lift_wallet:
+   _lift_wallet=wallet
+   var control:=set_piece.get_node_or_null("LiftControl")
+   if control:
+    var access: Array[bool]=[true,Economy.can_enter(2,Farm.coins,Farm.casino_chips),Economy.can_enter(3,Farm.coins,Farm.casino_chips)]
+    control.set_access(floor_index,access)
+ _lift_reticle.visible=floor_index>0 and stage=="walk" and not screen.is_open() and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED and _target()=="lift"
  var copy:="WASD 移动 · 空格跳跃 · E 互动 · R 收据"
  if stage=="walk":
   if not screen.is_open() and DisplayServer.get_name()!="headless" and Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED:
@@ -289,10 +358,19 @@ func _update_hud() -> void:
   else:
    var texts:={"entrance":"E 进入会馆","farm":"E 上车返回农场","exit":"E 筹码柜台" if floor_index==1 else "E 返回一楼",
     "cashier":"E 兑换筹码","lift":"E 打开电梯","table":"E 查看本桌规则","secondary":"E 入座 · "+str(Side.TABLES.get(floor_index,{}).get("title","小游戏"))}
-   copy=texts.get(_target(),copy)
+   var station:=_target()
+   copy=texts.get(station,copy)
+   if station=="lift" and not screen.is_open():
+    var selected:=_looked_lift_floor()
+    if selected>0:
+     if selected==floor_index:copy="%dF · 当前楼层"%selected
+     elif Economy.can_enter(selected,Farm.coins,Farm.casino_chips):copy="E / 左键 · 前往 %dF"%selected
+     else:copy="E / 左键 · 查看 %dF 解锁条件"%selected
  screen.set_hud(floor_index,Farm.coins,Farm.casino_chips,copy)
 
 func _interact(target:String) -> void:
+ var cast:=set_piece.get_node_or_null("CasinoStaff")
+ if cast and cast.has_method("cue_for"):cast.cue_for(target)
  match target:
   "entrance":
    _switch_room(1)
@@ -312,6 +390,7 @@ func _interact(target:String) -> void:
     floors.append(rules)
    _capture(false)
    _markers(false)
+   _lift_menu=true
    screen.show_lift(floor_index,Farm.coins,Farm.casino_chips,floors)
   "table","secondary":_table(target)
 
@@ -334,6 +413,7 @@ func _table(target: String) -> void:
   Economy.can_enter(floor_index,Farm.coins,Farm.casino_chips))
 
 func _close_panel() -> void:
+ _lift_menu=false
  _markers(true)
  _table_target=""
  _cup={}
@@ -351,13 +431,13 @@ func _action(kind:String,payload:Variant) -> void:
    if not screen.is_open():_receipts()
   "close":_close_panel()
   "floor":
-   if not screen.is_open() or _target()!="lift":return
-   var target:=int(payload)
+   if not _lift_menu or not screen.is_open() or _target()!="lift" or not payload is int:return
+   var target:int=payload
+   if target not in [1,2,3] or target==floor_index:return
    if not Economy.can_enter(target,Farm.coins,Farm.casino_chips):
-    screen.notice("当前资产不够，暂不能进入这一层。")
+    _report_lift_lock(target)
     return
-   _switch_room(target)
-   _close_panel()
+   _travel_floor(target)
   "buy","redeem":
    if floor_index!=1 or not screen.is_open() or _target() not in ["exit","cashier"]:return
    var amount:=int(payload)

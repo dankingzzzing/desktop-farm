@@ -322,11 +322,12 @@ static func _clerk_booth(a: Node3D) -> void:
 		a._box(r+Vector3(side*1.22,1.69,0),Vector3(0.12,1.28,0.13),"wood")
 		a._collision(r+Vector3(side*1.22,1.69,0),Vector3(0.12,1.28,0.13),"CashierWindowJamb")
 	a._box(r+Vector3(0,2.34,0),Vector3(2.62,0.16,0.18),"wood")
-	a._box(r+Vector3(0,1.48,0),Vector3(2.42,0.064,0.08),"ink")
-	a._collision(r+Vector3.UP*1.78,Vector3(2.42,0.61,0.089),"TicketClerkScreen")
+	# Keep the clerk's face clear at the visitor's standing eye height.
+	a._box(r+Vector3(0,1.81,0),Vector3(2.42,0.057,0.08),"ink")
+	a._collision(r+Vector3.UP*2.055,Vector3(2.42,0.52,0.089),"TicketClerkScreen")
 	for j in 15:
-		a._box(r+Vector3(-1.10+j*0.157,1.91,0),Vector3(0.025,0.80,0.029),"slate")
-	for y: float in [1.64,1.87,2.10]:
+		a._box(r+Vector3(-1.10+j*0.157,2.066,0),Vector3(0.025,0.507,0.029),"slate")
+	for y: float in [1.98,2.15,2.27]:
 		a._box(r+Vector3(0,y,-0.018),Vector3(2.40,0.025,0.025),"slate")
 	# Shelf canopy is deliberately offset towards the counting end.
 	a._draw("box","wood",r+Vector3(-0.17,2.47,0.12),Vector3(3.08,0.092,0.86),Basis(Vector3.RIGHT,0.11))

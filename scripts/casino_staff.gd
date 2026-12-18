@@ -1,0 +1,464 @@
+extends Node3D
+## Three indigenous casino species: root-sack, velvet-pod, and a void conch.
+## Appearance and gesture are presentation only; the floor owns station events.
+
+const MOTION := "res://scripts/casino_staff_motion.gd"
+const SHELF_CAP := "res://assets/casino_staff/shelf_cap.tscn"
+const PETAL_BLOOM := "res://assets/casino_staff/petal_bloom.tscn"
+
+# Stable worker name, role, palette index, planted station, angle, station cue.
+const ROSTER := [
+	[
+		["CrewDiceDealer","dice_dealer",0,Vector3(-1.36,0,-2.16),16.0,"table"],
+		["CrewCashier","cashier",1,Vector3(-8.75,0,1.12),4.0,"cashier"],
+		["CrewMechanic","mechanic",2,Vector3(-0.76,0,-8.74),-138.0,"secondary"],
+	],
+	[
+		["CrewCardDealer","card_dealer",0,Vector3(0,0,-1.58),-4.0,"table"],
+		["CrewTeaServer","tea_server",1,Vector3(6.78,0,-4.43),-12.0,"secondary"],
+		["CrewUsher","usher",2,Vector3(-4.56,0,4.93),28.0,"lift"],
+	],
+	[
+		["CrewCroupier","croupier",0,Vector3(1.36,0,-2.17),-16.0,"table"],
+		["CrewSteward","steward",1,Vector3(6.52,0,-4.51),-9.0,"secondary"],
+		["CrewCurator","curator",2,Vector3(-3.85,0,-2.97),12.0,""],
+	]
+]
+# Wall and body should not merge under the actual floor lighting. Colors are
+# broken with tissue-side shading, not eyes, markings resembling expressions,
+# metallic joints, or glowing panels.
+const DYES := [
+	[["58583f","8a946d","cfc5a1"],["655642","9a8874","d1b9a0"],["716547","bfb17f","b9a468"]],
+	[["453947","98758f","d7b3a2"],["50443f","978377","c1a389"],["473840","84586b","a28288"]],
+	[["454157","9493a8","d0c3aa"],["3d4653","677581","b8af95"],["433c4a","897582","bba398"]],
+]
+const LEFT_ROLES := ["cashier", "tea_server", "usher", "steward"]
+const SIDES := 20
+var _stations: Dictionary = {}
+var _held: Array[Dictionary] = []
+
+func build(floor_number: int) -> Node3D:
+	name = &"CasinoStaff"
+	process_priority = 25
+	if floor_number < 1 or floor_number > 3:
+		return self
+	for i in range(ROSTER[floor_number - 1].size()):
+		_add_worker(ROSTER[floor_number - 1][i],floor_number,floor_number*71+i*37)
+	set_process(not _held.is_empty())
+	return self
+
+func cue_for(station: String) -> bool:
+	var motion: Node = _stations.get(station)
+	if not is_instance_valid(motion) or not motion.has_method("cue"):
+		return false
+	motion.call("cue")
+	return true
+
+func _add_worker(spec: Array, floor_number: int, seed_value: int) -> void:
+	var actor := Node3D.new()
+	var role := String(spec[1])
+	var morph := int(spec[2])
+	actor.name = StringName(spec[0])
+	actor.position = spec[3]
+	actor.rotation.y = deg_to_rad(float(spec[4]))
+	actor.set_meta(&"role",role)
+	actor.set_meta(&"station",String(spec[5]))
+	actor.set_meta(&"species",["root_sack","velvet_pod","void_conch"][floor_number-1])
+	add_child(actor)
+	var colors: Array = DYES[floor_number-1][morph]
+	var dark := Color(String(colors[0]))
+	var mid := Color(String(colors[1]))
+	var light := Color(String(colors[2]))
+	var breadth := [1.0, .87, 1.07][morph] as float
+	var rise := [1.0, 1.035, .92][morph] as float
+	# Read as creatures over 1.1 m counters from standing first person, not
+	# an unrecognizable lump behind the dice or wheel.
+	if morph==0:rise*=1.21
+	elif role=="cashier":rise*=1.13
+	var body := Node3D.new()
+	body.name = &"MotionBody"
+	body.scale = Vector3(breadth,rise,breadth)
+	actor.add_child(body)
+	var crown := Node3D.new()
+	crown.name = &"MotionCrown"
+	body.add_child(crown)
+	match floor_number:
+		1: _root_shape(body,crown,dark,mid,light,morph)
+		2: _pod_shape(body,crown,dark,mid,light,morph)
+		3: _conch_shape(body,crown,dark,mid,light,morph)
+	var left := _limb(actor, &"MotionLeft", 1.0, floor_number, breadth, dark, mid, light, role in LEFT_ROLES)
+	var right := _limb(actor, &"MotionRight", -1.0, floor_number, breadth, dark, mid, light, not role in LEFT_ROLES)
+	var grip := (left if role in LEFT_ROLES else right).get_node("WorkGripSocket") as Node3D
+	_equip(actor,role,grip)
+	var blocker := StaticBody3D.new()
+	blocker.name = &"StaffFootprint"
+	var shape := CollisionShape3D.new()
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = .225
+	capsule.height = 1.55
+	shape.shape = capsule
+	shape.position.y = .775
+	blocker.add_child(shape)
+	actor.add_child(blocker)
+	var motion_type := load(MOTION) as Script
+	if motion_type == null:
+		push_error("Casino staff motion is missing")
+		return
+	var motion = motion_type.new()
+	motion.name = &"RoleMotion"
+	actor.add_child(motion)
+	motion.setup(actor,role,seed_value)
+	var station := String(spec[5])
+	if station != "":
+		_stations[station] = motion
+
+func _root_shape(body: Node3D, crown: Node3D, dark: Color, mid: Color, light: Color, morph: int) -> void:
+	# A low rhizome with irregular cracks, flaring shoulders and no head/neck seam.
+	_profile(body,"FurrowedStock",[
+		Vector4(.001,.005,.001,.012),Vector4(.19,.018,.15,.034),Vector4(.31,.10,.235,.014),
+		Vector4(.30,.25,.252,-.037),Vector4(.24,.47,.254,-.038),Vector4(.285,.69,.259,.007),
+		Vector4(.335,.82,.225,.035),Vector4(.26,.97,.205,.046),Vector4(.14,1.09,.148,.051),
+		Vector4(.002,1.14,.002,.063)],dark,mid,.13,float(morph)*1.8)
+	for i in 4:
+		var angle := float(i)*1.58+.44+float(morph)*.63
+		var dir := Vector3(cos(angle),0,sin(angle))
+		_pipe(body,"GroundRhizome%d"%i,[dir*.16+Vector3.UP*.17,
+			dir*.23+Vector3.UP*.084,dir*(.31+float(i%2)*.04)+Vector3.UP*.028],
+			[.111,.086,.005],dark,mid,.72)
+	crown.position = Vector3(.048,.991,-.014)
+	crown.rotation.z = -.14 + morph*.125
+	_profile(crown,"ScallopedPileus",[
+		Vector4(.072,-.082,.065,.01),Vector4(.23,-.034,.18,-.02),Vector4(.39,.092,.30,-.004),
+		Vector4(.385,.149,.32,.018),Vector4(.31,.275,.29,.074),Vector4(.17,.389,.17,.14),
+		Vector4(.002,.430,.002,.156)],dark,light,.113,.7+morph*.8)
+	# CC0 shelf mushrooms remain visibly grown only on the mechanic's flank;
+	# the underlying stock/pileus stays original and does not depend on an asset.
+	if morph == 2:
+		_attach_growth(body,SHELF_CAP,&"CultivatedShelfGrowth",
+			Vector3(.188,.60,-.045),Vector3(0,.37,-.74),Vector3.ONE*.32)
+
+
+func _pod_shape(body: Node3D, crown: Node3D, dark: Color, mid: Color, light: Color, morph: int) -> void:
+	# Velvet is the cuticle of this species: layered folding lobes, never a robe.
+	_profile(body,"VelvetRhizome",[
+		Vector4(.002,.012,.002,0),Vector4(.23,.033,.216,.013),Vector4(.30,.20,.28,.022),
+		Vector4(.30,.43,.253,-.017),Vector4(.255,.63,.214,-.041),Vector4(.248,.84,.215,.006),
+		Vector4(.285,1.04,.232,.008),Vector4(.195,1.18,.163,.023),Vector4(.005,1.26,.004,.057)
+	],dark,mid,.075,.9+morph)
+	crown.position = Vector3(.006,.63,-.016)
+	for i in 5:
+		var lobe := Node3D.new()
+		lobe.name = StringName("SealedFold%d"%i)
+		lobe.rotation.y = float(i)/5.0*TAU+.45+float(morph)*.21
+		var high := [.86,.71,.56,.66,.97][(i+morph)%5] as float
+		lobe.position = Vector3(cos(lobe.rotation.y)*.175,-.05+float(i%2)*.065,-sin(lobe.rotation.y)*.177)
+		crown.add_child(lobe)
+		_profile(lobe,"LongitudinalMembrane",[
+			Vector4(.012,-.38,.011,-.021),Vector4(.103,-.265,.094,-.005),
+			Vector4(.172,-.085,.103,.043),Vector4(.178,.115,.106,.083),
+			Vector4(.131,high*.48,.092,.094),Vector4(.069,high*.78,.057,.052),
+			Vector4(.022,high*.95,.027,.001),Vector4(.002,high,.002,-.025)
+			],dark,mid.lerp(light,.34+float(i%3)*.14),.078,.73+i*.36)
+	if morph == 2:
+		# Acquired dormant bract from the licensed collection. Face the whole
+		# appendage up/back, flatten the flower and dye it as exposed pod tissue.
+		var growth := _attach_growth(crown,PETAL_BLOOM,&"DormantOcellatedBract",
+			Vector3(.095,.36,-.13),Vector3(-.26,1.32,-.42),Vector3(.29,.37,.23))
+		if growth != null:
+			var parts := growth.find_children("*","MeshInstance3D",true,false)
+			if growth is MeshInstance3D:
+				parts.append(growth)
+			for part: MeshInstance3D in parts:
+				if part.mesh == null:
+					continue
+				for j in part.mesh.get_surface_count():
+					var original := part.get_active_material(j) as StandardMaterial3D
+					if original == null:
+						continue
+					var tissue := original.duplicate() as StandardMaterial3D
+					tissue.albedo_color = mid.lerp(light,.19+.30*original.albedo_color.get_luminance())
+					tissue.roughness = .92
+					part.set_surface_override_material(j,tissue)
+
+
+func _conch_shape(body: Node3D, crown: Node3D, dark: Color, mid: Color, light: Color, morph: int) -> void:
+	# Heavy mineral foot rises into a spiral conch; the opening turns obliquely
+	# aside and is a dark structural recess, not a head with facial features.
+	_profile(body,"HewnAnchor",[
+		Vector4(.002,.006,.002,-.06),Vector4(.227,.034,.192,-.044),Vector4(.275,.15,.237,-.056),
+		Vector4(.244,.37,.209,-.05),Vector4(.194,.58,.189,-.024),Vector4(.254,.79,.209,.01),
+		Vector4(.279,.99,.229,.022),Vector4(.231,1.12,.218,.043),Vector4(.002,1.29,.003,.092)
+	],dark,mid,.09,.5+morph)
+	crown.position = Vector3(.036,1.20,-.033)
+	crown.rotation = Vector3(.025,.48+morph*.2,-.16+float(morph)*.09)
+	var points: Array[Vector3] = []
+	var radii: Array[float] = []
+	for i in 33:
+		var f := float(i)/32.0
+		var a := -1.65+f*TAU*.93
+		var r := .355-f*.251
+		points.append(Vector3(cos(a)*r*1.16,sin(a)*r*1.25,-.085+f*.225 + .045*sin(a)))
+		var flange := pow(maxf(0.0,cos(f*TAU*13.0+.36)),4.0)*.021
+		radii.append(.024+pow(1.0-f,1.36)*.204+flange)
+	_pipe(crown,"LaminatedSpiral",points,radii,mid,light,.74)
+	var secondary := Node3D.new()
+	secondary.position = Vector3(-.16,-.21,-.148)
+	secondary.rotation.z = -.45
+	secondary.scale = Vector3(.79,.78,.81)
+	crown.add_child(secondary)
+	_profile(secondary,"DorsalKeel",[
+		Vector4(.002,-.24,.002,0),Vector4(.085,-.138,.16,-.028),Vector4(.169,.019,.163,-.044),
+		Vector4(.145,.22,.148,-.089),Vector4(.078,.403,.101,-.114),Vector4(.002,.49,.003,-.167)
+	],dark.lightened(.1),light,.14,1.15+morph)
+
+	# A discreet lower flange catches light across the curved shell underside.
+	var flange: Array[Vector3] = []
+	var flange_sizes: Array[float] = []
+	for i in 8:
+		var t := float(i)/7.0
+		flange.append(Vector3(-.23+t*.43,-.28+.12*t+.075*sin(t*PI),-.025-.14*t))
+		flange_sizes.append(.006+sin(t*PI)*.048)
+	_pipe(crown,"MottledShellSkirt",flange,flange_sizes,mid,light,.72)
+
+func _attach_growth(parent: Node3D, path: String, label: StringName,
+		at: Vector3, angle: Vector3, dim: Vector3) -> Node3D:
+	if not ResourceLoader.exists(path):
+		return null
+	var pack := load(path) as PackedScene
+	if pack == null:
+		return null
+	var growth := pack.instantiate() as Node3D
+	if growth == null:
+		return null
+	growth.name = label
+	growth.position = at
+	growth.rotation = angle
+	growth.scale = dim
+	parent.add_child(growth)
+	return growth
+
+
+func _limb(actor: Node3D, label: StringName, side: float, floor_number: int,
+		breadth: float, dark: Color, mid: Color, light: Color, working: bool) -> Node3D:
+	var root := Node3D.new()
+	root.name = label
+	var y := [ .835, .90, .94 ][floor_number-1] as float
+	var role:=String(actor.get_meta("role",""))
+	if role in ["dice_dealer","card_dealer","croupier"]:y+=.18
+	elif role=="cashier":y+=.10
+	root.position = Vector3(side*.165*breadth,y,.043)
+	actor.add_child(root)
+	var reach := [.33,.389,.355][floor_number-1] as float
+	var tip := Vector3(side*(.087 if working else .13),.105 if working else -.28,reach if working else .19)
+	var points: Array[Vector3] = [
+		Vector3(-side*.053,0,-.082),Vector3(side*.094,.005,.03),Vector3(side*.146,-.08,.13),
+		tip+Vector3(side*.054,-.059,-.084),tip]
+	_pipe(root,"CreasedTendril",points,[.112,.109,.079,.045,.023],dark,mid,.86)
+	if working:
+		# A small recurved hook wraps under the tool; no fingers or hinged claws.
+		_pipe(root,"RootFork",[tip+Vector3(0,-.015,-.044),
+			tip+Vector3(-side*.041,.006,-.003),tip+Vector3(-side*.049,.04,.008)],
+			[.035,.031,.007],dark,light,.88)
+		var grip := Node3D.new()
+		grip.name = &"WorkGripSocket"
+		grip.position = tip
+		root.add_child(grip)
+	return root
+
+func _profile(parent: Node3D, label: String, rings: Array, dark: Color,
+		light: Color, warp: float, seed_value: float) -> void:
+	var rows: Array[PackedVector3Array] = []
+	var tints: Array[PackedColorArray] = []
+	var i := 0
+	for shape: Vector4 in rings:
+		var v := PackedVector3Array()
+		var colors := PackedColorArray()
+		for j in SIDES:
+			var a := TAU*float(j)/float(SIDES)
+			var speed := 1.0 + warp*(sin(3.0*a+seed_value+i*.67)*.56
+				+ cos(5.0*a+i*.26)*.47 + sin(8.0*a+seed_value)*.23)
+			v.append(Vector3(shape.w+cos(a)*shape.x*speed,
+				shape.y+sin(a*2.0+seed_value)*minf(.031,shape.x*.19),
+				sin(a)*shape.z*speed))
+			var base := lerpf(.09,.64,float(i)/float(rings.size()-1))
+			var tint := base + .16*cos(a+seed_value) + .11*sin(5.0*a+i*.63) + .055*cos(11.0*a+float(i))
+			colors.append(dark.lerp(light,clampf(tint,0.0,.96)))
+		rows.append(v)
+		tints.append(colors)
+		i += 1
+	_skin(parent,label,rows,tints)
+
+func _pipe(parent: Node3D, label: String, points: Array, sizes: Array,
+		dark: Color, light: Color, depth: float) -> void:
+	var rows: Array[PackedVector3Array] = []
+	var tints: Array[PackedColorArray] = []
+	for i in points.size():
+		var p: Vector3 = points[i]
+		var following: Vector3 = points[mini(points.size()-1,i+1)]
+		var leading: Vector3 = points[maxi(0,i-1)]
+		var tangent := (following-leading).normalized()
+		var u := tangent.cross(Vector3.BACK).normalized()
+		if u.length_squared()<.02:
+			u = tangent.cross(Vector3.UP).normalized()
+		var v := u.cross(tangent).normalized()
+		var curve := PackedVector3Array()
+		var colors := PackedColorArray()
+		for j in SIDES:
+			var a := TAU*float(j)/float(SIDES)
+			curve.append(p+float(sizes[i])*(cos(a)*u+sin(a)*v*depth))
+			var tint := .37 + .25*cos(a-.7) + .15*cos(float(i)*2.66 + .32*cos(a))
+			colors.append(dark.lerp(light,clampf(tint,0.0,.92)))
+		rows.append(curve)
+		tints.append(colors)
+	_skin(parent,label,rows,tints)
+
+func _skin(parent: Node3D, label: String, rows: Array[PackedVector3Array], tints: Array[PackedColorArray]) -> void:
+	var painter := SurfaceTool.new()
+	painter.begin(Mesh.PRIMITIVE_TRIANGLES)
+	painter.set_smooth_group(0)
+	for i in range(rows.size()-1):
+		for j in SIDES:
+			var k := (j+1)%SIDES
+			for ij: Vector2i in [Vector2i(i,j),Vector2i(i,k),Vector2i(i+1,k),
+				Vector2i(i,j),Vector2i(i+1,k),Vector2i(i+1,j)]:
+				painter.set_color(tints[ij.x][ij.y])
+				painter.add_vertex(rows[ij.x][ij.y])
+	painter.index()
+	painter.generate_normals()
+	var result := MeshInstance3D.new()
+	result.name = StringName(label)
+	result.mesh = painter.commit()
+	var material := StandardMaterial3D.new()
+	material.vertex_color_use_as_albedo = true
+	material.vertex_color_is_srgb = true
+	material.roughness = .9
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	result.material_override = material
+	parent.add_child(result)
+
+func _equip(actor: Node3D, role: String, socket: Node3D) -> void:
+	var tool := PropKit.new()
+	var offset := Vector3(0,.027,.027)
+	match role:
+		"dice_dealer":
+			# Shallow turned cup, open rim; visible over a table at visitor height.
+			tool.frustum(Vector3(0,.035,.015),.052,.064,.095,"76533e")
+			tool.disc(Vector3(0,.084,.015),.064,.010,"ac8860")
+			tool.disc(Vector3(0,.090,.015),.048,.006,"44342c")
+		"cashier":
+			tool.ledger("356158",false)
+		"mechanic":
+			tool.bar(Vector3(-.025,-.01,-.03),Vector3(.055,.12,.11),.025,"a3a9a5")
+			tool.bar(Vector3(.052,.118,.10),Vector3(.087,.144,.111),.023,"afb6af")
+			tool.bar(Vector3(.087,.144,.111),Vector3(.080,.175,.147),.023,"afb6af")
+			tool.bar(Vector3(.052,.118,.10),Vector3(.036,.140,.143),.023,"afb6af")
+		"card_dealer":
+			offset.y=.016
+			for i in 3:
+				var t:=Basis(Vector3.UP,deg_to_rad(-20.0+i*17.0))
+				var c:=t*Vector3(0,.005*i,.048)
+				tool.block(c,Vector3(.064,.005,.092),"faf1d8",t)
+				tool.block(c+Vector3.UP*.0037,Vector3(.042,.003,.066),"784659",t)
+				tool.block(c+Vector3.UP*.006,Vector3(.021,.002,.021),"dfc89b",t.rotated(Vector3.UP,PI/4.0))
+		"tea_server":
+			offset=Vector3(0,.015,.04)
+			tool.disc(Vector3.ZERO,.187,.018,"a38156")
+			tool.disc(Vector3.UP*.011,.174,.008,"5b4038")
+			for x:float in [-.070,.064]:
+				tool.disc(Vector3(x,.020,.017),.052,.009,"e8d6ac")
+				tool.frustum(Vector3(x,.051,.017),.028,.039,.057,"f2e6ca")
+				tool.disc(Vector3(x,.080,.017),.032,.004,"915d3c")
+				tool.bar(Vector3(x+.034,.062,.017),Vector3(x+.055,.067,.017),.010,"eee0bd")
+				tool.bar(Vector3(x+.055,.067,.017),Vector3(x+.049,.045,.017),.009,"eee0bd")
+				tool.bar(Vector3(x+.049,.045,.017),Vector3(x+.033,.044,.017),.009,"eee0bd")
+		"usher":
+			tool.ledger("825368",true)
+		"croupier":
+			# Light brass V-tip rake, with the butt behind the hand and tip over the felt.
+			tool.bar(Vector3(.025,-.03,-.10),Vector3(-.17,.028,.58),.018,"b99b70")
+			tool.bar(Vector3(-.17,.028,.58),Vector3(-.22,.028,.63),.016,"745e46")
+			tool.bar(Vector3(-.17,.028,.58),Vector3(-.14,.028,.65),.016,"745e46")
+		"steward":
+			tool.ledger("364a65",true)
+		"curator":
+			tool.bar(Vector3(0,0,-.05),Vector3(-.06,.08,.24),.015,"926a43")
+			tool.bar(Vector3(-.06,.08,.24),Vector3(-.071,.091,.28),.012,"dfbf8c")
+	var working := tool.finish("WorkProp_"+role)
+	actor.add_child(working)
+	# Grab pose is already present in the detached scene, then follows the
+	# tendon each frame: artifacts remain level even under an easing gesture.
+	working.position = socket.get_parent().transform * socket.position + offset
+	_held.append({"actor":actor,"socket":socket,"prop":working,"offset":offset})
+
+func _process(_delta: float) -> void:
+	if not is_visible_in_tree():
+		return
+	for link in _held:
+		var actor: Node3D = link.actor
+		var hand: Node3D = link.socket
+		var object: MeshInstance3D = link.prop
+		object.position = actor.to_local(hand.global_position)+Vector3(link.offset)
+
+class PropKit:
+	var st:=SurfaceTool.new()
+
+	func _init() -> void:
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+
+	func solid(mesh:PrimitiveMesh,p:Vector3,dim:Vector3,ink:String,basis:=Basis.IDENTITY) -> void:
+		var arrays:=mesh.get_mesh_arrays()
+		var v:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+		var n:PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
+		var index:PackedInt32Array=arrays[Mesh.ARRAY_INDEX]
+		var m:=basis.scaled_local(dim)
+		var normal:=m.inverse().transposed()
+		var color:=Color(ink)
+		for j in index:
+			st.set_color(color)
+			st.set_normal((normal*n[j]).normalized())
+			st.add_vertex(m*v[j]+p)
+
+	func block(p:Vector3,dim:Vector3,c:String,b:=Basis.IDENTITY) -> void:
+		var cube:=BoxMesh.new()
+		cube.size=Vector3.ONE
+		solid(cube,p,dim,c,b)
+
+	func frustum(p:Vector3,bottom:float,top:float,h:float,c:String) -> void:
+		var cyl:=CylinderMesh.new()
+		cyl.radial_segments=16
+		cyl.rings=0
+		cyl.bottom_radius=bottom
+		cyl.top_radius=top
+		cyl.height=h
+		solid(cyl,p,Vector3.ONE,c)
+
+	func disc(p:Vector3,r:float,h:float,c:String) -> void:
+		frustum(p,r,r,h,c)
+
+	func bar(p:Vector3,q:Vector3,w:float,c:String) -> void:
+		var axis:=q-p
+		if axis.length()<.001:return
+		var b:=Basis(Quaternion(Vector3.UP,axis.normalized()))
+		block((p+q)*.5,Vector3(w,axis.length(),w),c,b)
+
+	func ledger(cover:String, tall:bool) -> void:
+		var basis:=Basis(Vector3.RIGHT,deg_to_rad(56.0 if tall else 28.0))
+		var origin:=Vector3(0,.035,.032)
+		block(origin,Vector3(.154,.016,.208),cover,basis)
+		block(origin+basis*Vector3(.004,.011,.001),Vector3(.139,.009,.191),"efe3c9",basis)
+		block(origin+basis*Vector3(-.057,.017,.002),Vector3(.009,.004,.188),"bf9a68",basis)
+		for j in 4:
+			block(origin+basis*Vector3(.012,.018,-.056+j*.026),Vector3(.082-j*.008,.0025,.004),"958878",basis)
+
+	func finish(label: String) -> MeshInstance3D:
+		st.index()
+		var mesh:=st.commit()
+		var mat:=StandardMaterial3D.new()
+		mat.vertex_color_use_as_albedo=true
+		mat.vertex_color_is_srgb=true
+		mat.roughness=.78
+		mesh.surface_set_material(0,mat)
+		var out:=MeshInstance3D.new()
+		out.name=StringName(label)
+		out.mesh=mesh
+		return out

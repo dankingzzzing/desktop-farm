@@ -6,11 +6,7 @@ signal action(kind: String, payload: Variant)
 const Economy := preload("res://scripts/casino_economy.gd")
 const Side := preload("res://scripts/casino_side.gd")
 const HISTORY_LIMIT := 8
-const FLOOR_NOTES := [
-	"轻松入门 · 骰子比大小 / 选投口看弹珠",
-	"先看再选 · 翻牌比点 / 找出移动茶盏下的麦花",
-	"多种押法 · 轮盘可选范围或单号 / 三条木驹赛道"
-]
+const LiftPicker := preload("res://scripts/casino_lift_picker.gd")
 const Tableau := preload("res://scripts/casino_tableau.gd")
 const INK := Color("#141f20")
 const JADE := Color("#223535")
@@ -104,8 +100,7 @@ func _fit_window() -> void:
 
 func set_hud(floor: int, coins: int, chips: int, hint: String) -> void:
 	if floor != _last_floor:
-		var names := ["门廊", "翡翠骰桌", "绯红牌室", "金顶轮盘"]
-		var level: String = names[clampi(floor, 0, 3)]
+		var level: String = "门廊" if floor <= 0 else LiftPicker.ROOM_NAMES[clampi(floor-1, 0, 2)]
 		_nameplate.text = "金穗会馆  /  %s" % level
 		if floor > 0:
 			_nameplate.text += " · %dF" % floor
@@ -417,33 +412,14 @@ func _signed(delta:int) -> String:
 	return "+"+_amount(delta) if delta>0 else ("−"+_amount(-delta) if delta<0 else "±0")
 
 func show_lift(floor: int, coins: int, chips: int, floors: Array) -> void:
-	_open("内厅  /  LIFT", "楼层导览")
-	_add_text(_body, "当前可用资产：%s（金币 + 筹码）" % _amount(coins + mini(chips, 9_223_372_036_854_775_807 - coins)), GOLD, 17)
-	_add_text(_body, "每次下注前都会核对资产。金额不足时，仍可下楼、兑换或返家。", MUTED, 16)
-	for idx in range(floors.size()):
-		var data: Dictionary = floors[idx]
-		var level := int(data.get("floor", idx + 1))
-		var unlocked := bool(data.get("unlocked", false))
-		var selected := level == floor
-		var deck := PanelContainer.new()
-		deck.add_theme_stylebox_override("panel", _box(Color("#1b2c2d"), RIM if selected else Color("#405651"), 10, 12))
-		_body.add_child(deck)
-		var section := VBoxContainer.new()
-		section.add_theme_constant_override("separation", 4)
-		deck.add_child(section)
-		_add_text(section, "%dF  ·  %s" % [level, data.get("title", "楼层")], IVORY, 19)
-		_add_text(section,FLOOR_NOTES[clampi(level-1,0,2)],MUTED,16)
-		var minimum := int(data.get("asset_min", 0))
-		var requirement := "无资产门槛" if minimum <= 0 else "可用资产至少 %s" % _amount(minimum)
-		_add_text(section, requirement, MUTED, 16)
-		var button := _button(section, "当前所在楼层" if selected else ("前往 %dF" % level if unlocked else "暂未解锁"))
-		button.name = "CasinoLiftFloor%d" % level
-		button.disabled = selected or not unlocked
-		button.pressed.connect(_select_floor.bind(level))
-
-
-func _select_floor(level: int) -> void:
-	action.emit("floor", level)
+	_open("金穗会馆  /  LIFT", "电梯选层")
+	var picker := LiftPicker.new()
+	_body.add_child(picker)
+	picker.floor_chosen.connect(func(level: int) -> void: action.emit("floor",level))
+	var assets := coins + mini(chips, Economy.MAX_INT - coins)
+	var back := _card.find_child("CasinoDialogClose",true,false) as Button
+	picker.configure(floor, assets, floors, back)
+	_layout()
 
 
 func _bet() -> void:
@@ -608,7 +584,8 @@ func _layout() -> void:
 	if is_instance_valid(_tableau):
 		_tableau.custom_minimum_size.y = 70 if _screen.size.y < 560.0 else 102
 	var width := minf(maxf(280.0, _screen.size.x - 32.0), 628.0)
-	var height := minf(maxf(320.0, _screen.size.y - 52.0), 640.0)
+	var ceiling := 487.0 if _body.has_node("CasinoLiftPicker") else 640.0
+	var height := minf(maxf(320.0, _screen.size.y - 52.0), ceiling)
 	_edges(_card, 0.5, 0.5, 0.5, 0.5, -width * 0.5, -height * 0.5, width * 0.5, height * 0.5)
 	_edges(_brand, 0, 0, 0, 0, 20, 20, 282, 90)
 	_edges(_leave_button, 1, 0, 1, 0, -122, 20, -20, 62)
@@ -634,6 +611,7 @@ func _open(eyebrow: String, title: String) -> void:
 	_eyebrow.text = eyebrow
 	_heading.text = title
 	_veil.show()
+	_layout()
 	_refresh_chrome()
 
 
