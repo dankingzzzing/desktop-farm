@@ -274,6 +274,7 @@ func run() -> void:
  await _action("close")
  await move_to(Vector3(0,0,2.42))
  casino._interact("table")
+ check(not casino.screen._card.is_visible_in_tree() and casino.handle_input(fallback),"wheel opens in-world; Tab opts into the exact-number fallback")
  await process_frame
  var market:=casino.screen.find_child("CasinoWheelMarket",true,false) as OptionButton
  var offered:=casino.screen.find_child("CasinoBetChoice",true,false) as OptionButton
@@ -286,7 +287,10 @@ func run() -> void:
  check(offered.get_selected_metadata()=="dozen:3" and preview.text.contains("12 / 37") and preview.text.contains("180"),"three-dozen market displays real third-band coverage and gross")
  market.select(3)
  market.item_selected.emit(3)
- check(offered.item_count==37 and offered.get_selected_metadata()=="number:0" and preview.text.contains("1 / 37") and preview.text.contains("2,160") and preview.text.contains("2,100"),"straight 0 separates gross, profit and chance")
+ check(offered.item_count==37 and offered.selected<0 and button("CasinoPlayOneRound").disabled,"opening exact numbers never picks 0 for the player")
+ offered.select(0)
+ offered.item_selected.emit(0)
+ check(offered.get_selected_metadata()=="number:0" and preview.text.contains("1 / 37") and preview.text.contains("2,160") and preview.text.contains("2,100"),"explicit straight 0 separates gross, profit and chance")
  await show_case("casino_advanced_wheel")
  var wager_chips:int=farm.casino_chips
  if DisplayServer.get_name()=="headless":await _action("bet",{"wager":60,"choice":"number:0"})

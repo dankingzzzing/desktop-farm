@@ -339,7 +339,10 @@ func _build_wheel() -> void:
 	sphere.radial_segments = 16
 	sphere.rings = 9
 	_ball = _mesh(self,"ActualPocketBall",sphere,Vector3.ZERO,"porcelain",false)
-	_build_indicator(Vector3(.505,0,.674))
+	# Keep the result on a short brass stand above the rear edge of the telegraph,
+	# to the right of the rolling ball; the near register is the selected wager.
+	_build_indicator(Vector3(.99,0,.27),.139)
+	add_child(preload("res://scripts/casino_wheel_controls.gd").new().build())
 
 func _ring_point(radius: float,height: float,angle: float) -> Vector3:
 	return Vector3(sin(angle)*radius,height,cos(angle)*radius)
@@ -374,14 +377,22 @@ func _wheel_digit(surface: SurfaceTool,number: int,angle: float) -> void:
 func _place_wheel(values: PackedInt32Array,time: float) -> void:
 	var spun := values.size()==1
 	_rotor.visible = spun
-	# The neutral spin always follows the same curve, without a false marker.
-	# Only after the rotation has stopped can we place a ball in its actual pocket.
-	_rotor.rotation.y = (1.0-smoothstep(0.0,.84,time))*-TAU*1.42
-	var resolved := spun and time>=.84
-	_ball.visible = resolved
+	# Only an accepted, already-settled round can put a ball on the track.
+	# The printed (stationary) bowl is visible on an empty table; the live
+	# ring takes its place during playback. Its final zero aligns with that bowl.
+	var phase:=clampf(time/.84,0.,1.)
+	_rotor.rotation.y=(1.-smoothstep(0.,1.,phase))*-TAU*1.42
+	_ball.visible=spun
+	if spun:
+		var finish_angle:=WHEEL_ORDER.find(values[0])*TAU/37.
+		var start_angle:=.93
+		# Counter-rotate the ivory ball against the brass pocket ring.
+		var travel:=TAU+fposmod(start_angle-finish_angle,TAU)
+		var angle:=start_angle-travel*(1.-pow(1.-phase,1.65))
+		var settle:=smoothstep(.57,.97,phase)
+		_ball.position=WHEEL_AT+_ring_point(lerpf(.797,.560,settle),lerpf(.287,.267,settle),angle)
+	var resolved:=spun and phase>=1.
 	if resolved:
-		var pocket := WHEEL_ORDER.find(values[0])
-		_ball.position = WHEEL_AT+_ring_point(.560,.267,pocket*TAU/37.0)
 		var tone := "绿" if values[0]==0 else ("红" if values[0] in Economy.RED_POCKETS else "黑")
 		_set_indicator(true,"%d · %s"%[values[0],tone])
 	else:

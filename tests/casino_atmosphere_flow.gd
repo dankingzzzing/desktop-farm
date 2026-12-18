@@ -108,7 +108,8 @@ func test_main(floor_no: int) -> bool:
 	var opening_cap: float = screen._table_wager.max_value
 	cues.clear()
 	bet(payload)
-	if not verify(board.busy and board.length > 0.10 and board.length <= .91,
+	var bounded:bool=(board.length >= 1.35 and board.length <= 1.50) if id=="wheel" else (board.length > .10 and board.length <= .91)
+	if not verify(board.busy and bounded,
 			"%s has brief active animation before result; length %.3f" % [id, board.length]):
 		return false
 	verify(screen._history.size() == history+1 and farm.casino_chips == int(expected.chips)

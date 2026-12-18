@@ -3,6 +3,7 @@ extends "res://tests/casino_staff_lift.gd"
 const MAIN_RULES := preload("res://scripts/casino_economy.gd")
 const SIDE_RULES := preload("res://scripts/casino_side.gd")
 const CONFIG := {
+	"wheel":{"floor":3,"side":false,"node":"WheelControls","choices":["red","black","green","odd","even","dozen:1","dozen:2","dozen:3"],"confirm":"spin","extras":["number_down","number_up"]},
 	"cup":{"floor":2,"side":true,"node":"CupControls","choices":["left","middle","right"],"confirm":"reveal","extras":["observe"]},
 	"cards":{"floor":2,"side":false,"node":"CardControls","tag":"casino_card_action","choices":["high","low"],"confirm":"deal"},
 }
@@ -79,6 +80,7 @@ func card_faces_regression() -> bool:
 	return verify(passed,"high ranks A/K/Q/J and paired ranks displayed by card ID; duplicate same card rejected")
 
 func no_prereveal() -> bool:
+	if kind=="wheel":return not actor.get_node("ActualPocketBall").visible and not actor.get_node("RecordedValueTag").visible
 	if kind=="cup":return not actor.get_node("ObservationFlower").visible
 	if kind=="cards":
 		return not actor.get_node("DealtCard1/Face").visible and not actor.get_node("DealtCard2/Face").visible and not actor.get_node("RecordedValueTag").visible
@@ -111,7 +113,63 @@ func observation(expected_rng:RandomNumberGenerator) -> bool:
 		"three-swap challenge moves unmarked cups while covered; no payment or saved write"):return false
 	return true
 
+func legible_world_label(tag:Label3D) -> bool:
+	var camera:=visit.view as Camera3D
+	var target:=visit.room as SubViewport
+	var box:=tag.get_aabb()
+	var bounds:=Rect2(camera.unproject_position(tag.to_global(box.get_center())),Vector2.ZERO)
+	for i in 8:bounds=bounds.expand(camera.unproject_position(tag.to_global(box.get_endpoint(i))))
+	var clip:=Rect2i(bounds.grow(3.).intersection(Rect2(Vector2.ZERO,Vector2(target.size))))
+	var old:=paused
+	paused=true
+	await RenderingServer.frame_post_draw
+	var first:Image=target.get_texture().get_image()
+	tag.visible=false
+	await RenderingServer.frame_post_draw
+	var blank:Image=target.get_texture().get_image()
+	tag.visible=true
+	await RenderingServer.frame_post_draw
+	var restored:Image=target.get_texture().get_image()
+	paused=old
+	var ink:=0
+	for y in range(clip.position.y,clip.end.y):
+		for x in range(clip.position.x,clip.end.x):
+			var a:=first.get_pixel(x,y)
+			var b:=blank.get_pixel(x,y)
+			var c:=restored.get_pixel(x,y)
+			if absf(a.get_luminance()-b.get_luminance())>.08 and absf(c.get_luminance()-b.get_luminance())>.08 and absf(c.get_luminance()-a.get_luminance())<.06:ink+=1
+	print("PHYSICAL_GLYPH_INK ",tag.name," stable_changed_pixels=",ink," projected=",bounds.size)
+	return verify(ink>=22 and bounds.size.y>=9.,"actual 3D inscription changes readable glyph pixels, not just a positioned invisible label")
+
+func wheel_lands(wheel:Node3D,pocket:int) -> bool:
+	var ring:=wheel.get_node("TurningPocketRing") as MeshInstance3D
+	var ball:=wheel.get_node("ActualPocketBall") as MeshInstance3D
+	var readout:=wheel.get_node("RecordedValueTag/ActualValue") as Label3D
+	var local:=ball.position-ring.position
+	var slot:=posmod(roundi(atan2(local.x,local.z)*37./TAU),37)
+	var order:Array=wheel.get_script().get_script_constant_map()["WHEEL_ORDER"]
+	return ball.visible and order[slot]==pocket and readout.text.begins_with(str(pocket)+" · ")
+
+func wheel_market_regression() -> bool:
+	var inspector:Node3D=load("res://scripts/casino_world_main.gd").build("wheel")
+	var equal:=true
+	for n in 37:
+		inspector.call("present",{"values":[n]},.35)
+		var live_ball:=inspector.get_node("ActualPocketBall") as MeshInstance3D
+		var ring:=inspector.get_node("TurningPocketRing") as MeshInstance3D
+		equal=equal and live_ball.visible and not inspector.get_node("RecordedValueTag").visible and Vector2(live_ball.position.x-ring.position.x,live_ball.position.z-ring.position.z).length()>.7
+		inspector.call("present",{"values":[n]},1.)
+		equal=equal and wheel_lands(inspector,n)
+	inspector.free()
+	return verify(equal,"all 37 real numbered slots match actual ball angle; no false early pocket")
+
 func assert_record(values:Array) -> bool:
+	if kind=="wheel":
+		var ball:=actor.get_node("ActualPocketBall") as MeshInstance3D
+		var tag:=actor.get_node("RecordedValueTag/ActualValue") as Label3D
+		if not verify(wheel_lands(actor,int(values[0])) and not_hidden_by_hint(tag.global_position),"physical settled ball and color-number engraving match the receipt"):return false
+		if not await visible_pixels([ball],"actual wheel ball at its final numbered pocket",visit.view,visit.room):return false
+		if not await legible_world_label(tag):return false
 	if kind=="cup":
 		var flower:=actor.get_node("ObservationFlower") as MeshInstance3D
 		var seat:=actor.get_node("CeramicCup%d"%int(values[1])) as MeshInstance3D
@@ -153,6 +211,7 @@ func test_tour() -> bool:
 	station="secondary" if spec.side else "table"
 	root.size=Vector2i(900,600) if "--narrow" in OS.get_cmdline_user_args() else Vector2i(1280,800)
 	if kind=="cards" and not card_faces_regression():return false
+	if kind=="wheel" and not wheel_market_regression():return false
 	if not await fixture_floor():return false
 	actor=visit.set_piece.get_node("CasinoLiveSecondary" if spec.side else "CasinoLiveTable") as Node3D
 	control=actor.get_node_or_null(spec.node) as Node3D
@@ -223,6 +282,11 @@ func test_tour() -> bool:
 		before=prediction.state
 	for id:String in opts:
 		if not verify(await aim(id) and push_action(id!=opts[0]) and visit._spatial_choice==id and visit._rng.state==before and farm.casino_chips==CHIPS and no_prereveal(),"choosing "+id+" on the physical object spends nothing"):return false
+	if kind=="wheel":
+		if not verify(await aim("number_down") and push_action(true) and visit._spatial_choice=="number:36" and await aim("number_up") and push_action() and visit._spatial_choice=="number:0","both directions wrap 36/0 on the physical two-detent number counter"):return false
+		var digits:=true
+		for n in range(1,37):digits=push_action() and visit._spatial_choice=="number:"+str(n) and digits
+		if not verify(digits and push_action(true) and visit._spatial_choice=="number:0" and visit._rng.state==before and farm.casino_chips==CHIPS,"all 37 numbers are freely reachable without spinning, including 12/13 and 24/25"):return false
 	var initial:int=visit._spatial_stake
 	if not verify(await aim("stake") and push_action(true) and visit._spatial_stake>initial and visit._rng.state==before and visit.screen._history.is_empty(),"stake control adjusts without starting"):return false
 	var wager:int=visit._spatial_stake

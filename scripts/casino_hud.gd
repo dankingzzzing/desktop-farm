@@ -14,6 +14,7 @@ const STATION_COPY := {
 	"peg": ["先选投口", "确认投放", "选择左、中或右投口"],
 	"cards": ["先选玩家牌比庄家大或小", "确认发牌", "判断玩家牌比庄家大或小；同点退还本金"],
 	"cup": ["先选左、中或右盏", "确认揭盏", "免费观察换位结束后，选左盏、中盏或右盏"],
+	"wheel": ["先选颜色、单双、区段或单号", "确认拨轮", "选择轮盘玩法及具体投注项；绿色与单独选 0 均可用"],
 }
 const LiftPicker := preload("res://scripts/casino_lift_picker.gd")
 const Tableau := preload("res://scripts/casino_tableau.gd")
@@ -421,6 +422,8 @@ func set_dice_spatial(spatial: bool) -> void:
 		var first: Control = _dialog_close if _table_choices.disabled else _table_choices
 		if _side_id == "cup" and is_instance_valid(_observe) and not _observe.disabled:
 			first = _observe
+		elif is_instance_valid(_wheel_market) and not _wheel_market.disabled and _table_choices.selected < 0:
+			first = _wheel_market
 		first.grab_focus()
 
 
@@ -439,12 +442,23 @@ func set_dice_values(choice: String, stake: int) -> void:
 	# Opening the keyboard form must not arm the physical roll. No selection
 	# is a real draft state, not a request to restore the form's first option.
 	var selected := -1
+	if _station_id() == "wheel" and not choice.is_empty():
+		# The same number is not the same market: keep green and number:0
+		# distinct, and never change an exact single-number bet to a color bet.
+		for group_index in _wheel_sections.size():
+			var group: Dictionary = _wheel_sections[group_index]
+			if choice in group.values:
+				if _wheel_market.selected != group_index:
+					_wheel_market.select(group_index)
+					_select_market(group_index)
+				break
 	for i in _table_choices.item_count:
 		if str(_table_choices.get_item_metadata(i)) == choice and (_side_id != "cup" or _cup_ready):
 			selected = i
 			break
-	_table_choices.select(selected)
-	if stake >= _table_min and stake <= int(_table_wager.max_value):
+	var stake_valid := stake >= _table_min and stake <= int(_table_wager.max_value)
+	_table_choices.select(selected if stake_valid else -1)
+	if stake_valid:
 		_table_wager.value = stake
 	_update_table(_active_table_chips)
 
@@ -477,7 +491,10 @@ func _select_market(index: int) -> void:
 	if index<0 or index>=_wheel_sections.size(): return
 	var group:Dictionary = _wheel_sections[index]
 	_populate_choices(group.values,group.labels)
-	_update_bet_preview()
+	if _station_spatial_table and is_instance_valid(_table_button):
+		_update_table(_active_table_chips)
+	else:
+		_update_bet_preview()
 
 func _add_quick_stakes() -> void:
 	var spacing: Array = [[5,10],[10,25],[20,40]][clampi(_table_floor-1,0,2)]
@@ -511,6 +528,7 @@ func _update_bet_preview() -> void:
 		_bet_preview.text = "先免费观察藏花与换位；观察不消耗筹码。"
 		return
 	if _table_choices.selected<0:
+		if _station_spatial_table and _station_id() == "wheel": _tableau.set_selection("")
 		if _station_spatial_table:
 			_bet_preview.text = "%s。只有%s时才会扣筹码。" % [_station_copy(0), _station_copy(1)]
 		return

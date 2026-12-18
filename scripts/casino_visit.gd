@@ -59,6 +59,10 @@ const SPATIAL_STATIONS := {
   "secondary":{"path":"CasinoLiveSecondary/CupControls","tag":&"casino_cup_action","commit":"reveal","name":"寻花茶席","press":"揭盏","free_observe":true,
    "intro":"先碰观盏铃看换位，再选碟沿和揭盏","pending":"正在揭开茶盏","select_hint":"对准要选的碟沿，再按揭盏"},
  },
+ 3:{
+  "table":{"path":"CasinoLiveTable/WheelControls","tag":&"casino_wheel_action","commit":"spin","name":"观星轮盘","press":"开盘","wheel":true,
+   "intro":"选下注区，或拨单号，再按开盘","pending":"正在回放转盘和落球","select_hint":"先选一种下注方式，再按开盘；拨号不扣筹码"},
+ },
 }
 
 var active := false
@@ -697,6 +701,7 @@ func _looked_spatial_action(station:String) -> String:
  var config:Dictionary=_station_config(station)
  var aimed:=_looked_station_control(controls,config.tag,STATION_PICK_LAYER,STATION_CONTROL_REACH)
  var rules:Dictionary=Side.TABLES[floor_index] if station=="secondary" else Economy.FLOORS[floor_index]
+ if config.get("wheel",false) and (aimed in ["number_down","number_up"] or Economy.wheel_market(aimed)!=Vector2i.ZERO):return aimed
  if aimed=="observe" and config.get("free_observe",false):return aimed
  return aimed if aimed in rules.choices or aimed in ["stake",config.commit] else ""
 
@@ -727,6 +732,10 @@ func _set_spatial_mode(spatial:bool) -> void:
 func _choice_label(choice:String) -> String:
  var key_labels:Dictionary=_station_config(_table_target).get("labels",{})
  if key_labels.has(choice):return str(key_labels[choice])
+ if _station_config(_table_target).get("wheel",false):
+  for section in _spatial_rules.sections:
+   var idx:int=section.values.find(choice)
+   if idx>=0:return str(section.labels[idx])
  var choices:Array=_spatial_rules.choices
  var names:Array=_spatial_rules.labels
  var index:=choices.find(choice)
@@ -754,17 +763,32 @@ func _refresh_spatial_controls(delta:float) -> void:
  elif phase in ["idle","settled"]:copy="E / 左键 · 免费观察藏花与换位" if aimed=="observe" else "先对准观盏铃 · 免费观察，不扣筹码"
  elif aimed=="observe" and phase=="ready":copy="已看完换位 · 现在请选择一盏"
  elif not enough:copy="筹码不足 · Esc 离桌，到一楼前台兑换"
+ elif not _qualified(floor_index):copy="本楼的会员或可用资产条件未满足 · 不会扣筹码，可 Esc 离桌下楼"
  elif aimed==config.commit:
   if _spatial_can_commit():copy="E / 左键 · %s %d 筹码 · %s"%[config.press,_spatial_stake,_choice_label(_spatial_choice)]
   elif _spatial_stake>Farm.casino_chips:copy="当前筹码不足此档 · 按筹码按钮降到可用档位"
   else:copy=config.select_hint
  elif aimed=="stake":copy="E / 左键 · 切换筹码（目前 %d）"%_spatial_stake
- elif aimed in _spatial_rules.choices:copy="E / 左键 · 选%s · 不扣筹码"%_choice_label(aimed)
+ elif aimed in ["number_up","number_down"]:
+  var next:=_dial_number(aimed)
+  copy="E / 左键 · 拨到 %s · 不扣筹码"%_choice_label(next)
+ elif _spatial_valid_choice(aimed):copy="E / 左键 · 选%s · 不扣筹码"%_choice_label(aimed)
  elif _spatial_receipt_left>0.:copy=_spatial_receipt
  screen.set_dice_hud(copy)
 
+func _dial_number(action:String) -> String:
+ # Entering exact-number mode is explicit. There is no implied bet on zero.
+ var step:=1 if action=="number_up" else -1
+ var current:=int(_spatial_choice.substr(7)) if _spatial_choice.begins_with("number:") else (-1 if step>0 else 0)
+ return "number:%d"%posmod(current+step,37)
+
+func _spatial_valid_choice(choice:String) -> bool:
+ if _spatial_rules.is_empty():return false
+ if _station_config(_table_target).get("wheel",false):return Economy.wheel_market(choice)!=Vector2i.ZERO
+ return choice in _spatial_rules.choices
+
 func _spatial_can_commit() -> bool:
- return not _spatial_rules.is_empty() and _qualified(floor_index) and _spatial_choice in _spatial_rules.choices and _spatial_stake>=int(_spatial_rules.min_bet) and _spatial_stake<=mini(int(_spatial_rules.max_bet),Farm.casino_chips)
+ return _qualified(floor_index) and _spatial_valid_choice(_spatial_choice) and _spatial_stake>=int(_spatial_rules.min_bet) and _spatial_stake<=mini(int(_spatial_rules.max_bet),Farm.casino_chips)
 
 func _activate_spatial_control() -> void:
  if not _spatial_mode or not _spatial_table_open() or not get_window().has_focus():return
@@ -792,6 +816,7 @@ func _activate_spatial_control() -> void:
   var minimum:=int(_spatial_rules.min_bet)
   var maximum:=mini(int(_spatial_rules.max_bet),Farm.casino_chips)
   _spatial_stake=_spatial_stake+STATION_STAKE_STEP if _spatial_stake+STATION_STAKE_STEP<=maximum else minimum
+ elif aimed in ["number_down","number_up"]:_spatial_choice=_dial_number(aimed)
  else:_spatial_choice=aimed # _looked_spatial_action admits only valid IDs.
  controls.press(aimed)
  _refresh_spatial_controls(0.)

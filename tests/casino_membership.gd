@@ -170,6 +170,10 @@ func _visit_membership() -> void:
 		visit.queue_free()
 		return
 	visit._interact(visit._target())
+	var fallback:=InputEventKey.new()
+	fallback.physical_keycode=KEY_TAB
+	fallback.pressed=true
+	check(visit.handle_input(fallback),"explicit wheel keyboard fallback for legacy membership checks")
 	ui._set_direct_results(true)
 	# Deliberate loss with known exact result; not chosen using the live RNG.
 	var fixture_rng := RandomNumberGenerator.new()

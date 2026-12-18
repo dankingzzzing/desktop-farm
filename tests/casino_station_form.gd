@@ -70,6 +70,7 @@ func _run() -> void:
 	screen.close_panel()
 	check(not screen.is_open(), "closed")
 	check_cups()
+	check_wheel()
 	screen.queue_free()
 	await process_frame
 	print("CASINO_STATION_FORM ", passed, "/", passed + failed)
@@ -108,4 +109,39 @@ func check_cups() -> void:
 	check(screen.cup_phase() == "revealing", "no overwrite of a committed reveal")
 	screen._tableau.complete_replay()
 	check(screen.cup_phase() == "settled" and not screen._observe.disabled and screen._table_choices.selected == -1, "new free round only after reveal")
+	screen.close_panel()
+
+func check_wheel() -> void:
+	screen.show_table(3, ECONOMY.floor_rules(3), 1000, true, true, true)
+	check(screen.dice_values().choice == "" and screen._table_button.disabled, "no default wheel bet")
+	screen.set_dice_spatial(false)
+	check(root.gui_get_focus_owner() == screen._wheel_market, "unarmed wheel starts on market selector")
+	for id: String in ["red","black","green","odd","even","dozen:1","dozen:2","dozen:3"]:
+		screen.set_dice_values(id,100)
+		check(screen.dice_values() == {"choice":id,"wager":100} and not screen._table_button.disabled, "wheel market "+id)
+	for n in 37:
+		var id := "number:%d"%n
+		screen.set_dice_values(id,100)
+		check(screen._wheel_market.selected == 3 and screen.dice_values().choice == id and not screen._table_button.disabled, "exact wheel number "+str(n))
+	screen._wheel_market.select(0)
+	screen._wheel_market.item_selected.emit(0)
+	check(screen._table_choices.selected == -1 and screen._table_button.disabled, "manual market change never arms first value")
+	select_option("green")
+	check(screen.dice_values().choice == "green", "green not folded to number:0")
+	screen.set_dice_values("number:99",100)
+	check(screen.dice_values().choice == "" and screen._table_button.disabled, "invalid number never falls back to color")
+	screen.set_dice_values("number:24",10000)
+	check(screen.dice_values().choice == "" and screen._table_button.disabled, "invalid amount never uses stale valid stake")
+	screen.set_dice_values("number:0",100)
+	var typed_wager: LineEdit = screen._table_wager.get_line_edit()
+	typed_wager.grab_focus()
+	typed_wager.text = "313"
+	check(screen.dice_values().choice == "", "focused invalid field disarms when returning to physical")
+	typed_wager.text = "123"
+	check(screen.dice_values() == {"choice":"number:0","wager":123}, "typed amount and exact 0 survive return to physical")
+	screen.show_result({"ok":true,"choice":"number:0","wager":123,"payout":4428,"delta":4305,"chips":5305,
+		"outcome":"0 号","values":[0]})
+	screen._tableau.complete_replay()
+	check(screen._history[0].choice == "0 号 · 绿" and screen._table_button.disabled,
+		"settled receipt preserves exact 0 while clearing the draft")
 	screen.close_panel()
