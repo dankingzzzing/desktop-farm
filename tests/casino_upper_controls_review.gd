@@ -1,0 +1,211 @@
+extends "res://tests/casino_staff_lift.gd"
+## Real foreground first-person inputs on an isolated, explicitly empty synthetic save.
+const MAIN_RULES := preload("res://scripts/casino_economy.gd")
+const SIDE_RULES := preload("res://scripts/casino_side.gd")
+const CONFIG := {
+	"cards":{"floor":2,"side":false,"node":"CardControls","tag":"casino_card_action","choices":["high","low"],"confirm":"deal"},
+}
+var spec: Dictionary
+var kind := "cards"
+var station := "table"
+var control: Node3D
+var actor: Node3D
+const COINS := 100500
+const CHIPS := 400
+
+func _initialize() -> void:
+	print("CASINO_PHYSICAL_PID ",OS.get_process_id())
+	create_timer(105.).timeout.connect(func():quit(90))
+	call_deferred("_run")
+
+func aim(action:String) -> bool:
+	var point:Vector3=control.control_target(action)
+	var eye:=visit.view as Camera3D
+	var old:=eye.rotation
+	eye.look_at(point,Vector3.UP)
+	if visit._spatial_mode and visit._can_point_at_control():
+		var desired:=eye.rotation
+		eye.rotation=old
+		var motion:=InputEventMouseMotion.new()
+		motion.screen_relative=Vector2(-wrapf(desired.y-old.y,-PI,PI),old.x-desired.x)/.0021
+		if not visit.handle_input(motion):return false
+	await physics_frame
+	return visit._looked_spatial_action(station)==action
+
+func push_action(mouse:=false) -> bool:
+	if not mouse or DisplayServer.get_name()=="headless":return visit.handle_input(key_down(KEY_E))
+	var p:=InputEventMouseButton.new()
+	p.button_index=MOUSE_BUTTON_LEFT
+	p.pressed=true
+	var received:bool=visit.handle_input(p)
+	p.pressed=false
+	visit.handle_input(p)
+	return received
+
+func picture(suffix:String) -> void:
+	await record_frame(kind+"_"+suffix,true)
+
+func in_frame(point:Vector3) -> bool:
+	var camera:=visit.view as Camera3D
+	return not camera.is_position_behind(point) and Rect2(Vector2.ZERO,Vector2(visit.room.size)).grow(-3.).has_point(camera.unproject_position(point))
+
+func not_hidden_by_hint(point:Vector3) -> bool:
+	var camera:=visit.view as Camera3D
+	var logical:=root.get_visible_rect().size
+	var projected:=camera.unproject_position(point)*logical/Vector2(visit.room.size)
+	var footer:=visit.screen._hint_card as Control
+	return in_frame(point) and not (footer.get_global_transform_with_canvas()*Rect2(Vector2.ZERO,footer.size)).grow(3.).has_point(projected)
+
+func card_faces_regression() -> bool:
+	# Separate, detached read-only presentation tests for face cards and ties.
+	var inspector:Node3D=load("res://scripts/casino_world_main.gd").build("cards")
+	var passed:=true
+	for pair:Array in [[12,25],[11,10],[9,0]]:
+		inspector.call("present",{"values":pair},1.)
+		for i in range(2):
+			var face:=inspector.get_node("DealtCard%d/Face"%(i+1))
+			passed=passed and face.visible and face.get_node("Suit").text+face.get_node("Rank").text==MAIN_RULES.card_label(int(pair[i]))
+	inspector.call("present",{"values":[12,12]},1.)
+	passed=passed and not inspector.get_node("DealtCard1/Face").visible
+	inspector.free()
+	return verify(passed,"high ranks A/K/Q/J and paired ranks displayed by card ID; duplicate same card rejected")
+
+func no_prereveal() -> bool:
+	if kind=="cards":
+		return not actor.get_node("DealtCard1/Face").visible and not actor.get_node("DealtCard2/Face").visible and not actor.get_node("RecordedValueTag").visible
+	return true
+
+func assert_record(values:Array) -> bool:
+	if kind=="cards":
+		for i in range(2):
+			var f:=actor.get_node("DealtCard%d/Face"%(i+1)) as Node3D
+			var label:String=MAIN_RULES.card_label(int(values[i]))
+			if not verify(f.visible and f.get_node("Suit").text+f.get_node("Rank").text==label,
+				"card %d shows the saved rank and suit, not another draw"%(i+1)):return false
+		var stock:=actor.get_node("DealtCard1/Face/IvoryStock") as MeshInstance3D
+		if not await visible_pixels([stock],"player card visible on actual felt",visit.view,visit.room):return false
+		var tag:=actor.get_node("RecordedValueTag/ActualValue") as Label3D
+		if not verify(tag.is_visible_in_tree() and tag.text.contains(MAIN_RULES.card_label(int(values[0]))) and tag.text.contains(MAIN_RULES.card_label(int(values[1]))) and not_hidden_by_hint(tag.global_position),"both recorded card values visible above footer"):return false
+	return true
+
+func fixture_floor() -> bool:
+	farm.casino_membership_tier=3
+	if not verify(farm.set_casino_wallet(COINS,CHIPS),"isolated fictional wallet"):return false
+	visit=load(VISIT_RESOURCE).new()
+	root.add_child(visit)
+	visit.handle_input(key_down(KEY_ENTER))
+	visit.set_physics_process(false)
+	# Individual game fixture starts at floor entrance. Entrance, guard, and elevator
+	# continuity are tested end-to-end by casino_staff_lift and casino_fitout_walk.
+	visit._switch_room(spec.floor)
+	await physics_frame
+	await physics_frame
+	return verify(await leg(Vector2(0.,6.9)),"real visitor capsule approaches from public foyer")
+
+func test_tour() -> bool:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--game="):kind=arg.trim_prefix("--game=")
+	if not verify(CONFIG.has(kind),"explicit registered station "+kind):return false
+	spec=CONFIG[kind]
+	station="secondary" if spec.side else "table"
+	root.size=Vector2i(900,600) if "--narrow" in OS.get_cmdline_user_args() else Vector2i(1280,800)
+	if kind=="cards" and not card_faces_regression():return false
+	if not await fixture_floor():return false
+	actor=visit.set_piece.get_node("CasinoLiveSecondary" if spec.side else "CasinoLiveTable") as Node3D
+	control=actor.get_node_or_null(spec.node) as Node3D
+	if not verify(control!=null and control.has_method("control_target") and actor.get_meta("game_kind","")==kind,
+		"production "+kind+" actor has its own physical console"):return false
+	var confirm:=str(spec.confirm)
+	var opts:Array=spec.choices
+	var all:=opts.duplicate()
+	all.append_array(spec.get("extras",[]))
+	all.append_array(["stake",confirm])
+	if not verify(not await aim(confirm),"real console cannot be operated from the entrance"):return false
+	if not verify(await leg(Vector2(6.5,-1.25) if spec.side else Vector2(0,2.50)) and visit._target()==station,"standing within original station boundary"):return false
+	var view:=visit.view as Camera3D
+	var body_pose:Transform3D=visit.body.transform
+	visit._rng.seed=7615
+	var before:int=visit._rng.state
+	var file:String=farm.save_dir.path_join("farm.json")
+	var disk:=FileAccess.get_file_as_string(file)
+	if DisplayServer.get_name()!="headless":
+		visit._capture(true)
+		if not verify(await aim(confirm) and push_action(true) and visit._spatial_mode and visit._spatial_choice.is_empty() and no_prereveal() and visit.screen._history.is_empty() and farm.casino_chips==CHIPS,"cold physical confirmation only enters, never settles"):return false
+		visit.handle_input(key_down(KEY_ESCAPE))
+	view.rotation=Vector3.ZERO
+	var opening:Transform3D=view.transform
+	await invoke_world()
+	if not verify(visit._spatial_mode and visit._table_target==station and not visit.screen._card.is_visible_in_tree() and visit.screen._hint_card.is_visible_in_tree() and no_prereveal(),"standing view opens with physical controls only, no result"):return false
+	var framing:Transform3D=view.transform
+	for id:String in all:
+		var point:Vector3=control.control_target(id)
+		if not verify(in_frame(point) and not_hidden_by_hint(point) and view.get_world_3d()==control.get_world_3d(),id+" reachable physical target fits opening frame above hint"):return false
+	await picture("01_standing")
+	for id:String in all:
+		if not verify(await aim(id),"nearest pick matches "+id):return false
+	var blocker:=StaticBody3D.new()
+	var collision:=CollisionShape3D.new()
+	var shape:=BoxShape3D.new()
+	shape.size=Vector3.ONE*.25
+	collision.shape=shape
+	blocker.add_child(collision)
+	blocker.collision_layer=1
+	visit.set_piece.add_child(blocker)
+	blocker.global_position=view.global_position.lerp(control.control_target(confirm),.52)
+	await physics_frame
+	await physics_frame
+	var occluded:bool=visit._looked_spatial_action(station).is_empty()
+	push_action(true)
+	blocker.queue_free()
+	await physics_frame
+	await physics_frame
+	if not verify(occluded and visit._rng.state==before and visit.screen._history.is_empty() and farm.casino_chips==CHIPS,"occluding solid blocks click without spending or RNG"):return false
+	if DisplayServer.get_name()=="headless":return true
+	if not verify(await aim(confirm) and push_action(true) and visit.screen._history.is_empty() and no_prereveal(),"cold confirmation without a selected outcome is inert"):return false
+	visit.handle_input(key_down(KEY_TAB))
+	await settle()
+	if not verify(not visit._spatial_mode and visit.screen._card.is_visible_in_tree(),"Tab opens explicit fallback"):return false
+	visit.handle_input(key_down(KEY_F1))
+	if not verify(visit._spatial_mode and not visit.screen._card.is_visible_in_tree() and visit._spatial_choice.is_empty(),"return from accessibility fallback leaves no implicit selection"):return false
+	for id:String in opts:
+		if not verify(await aim(id) and push_action(id!=opts[0]) and visit._spatial_choice==id and visit._rng.state==before and farm.casino_chips==CHIPS and no_prereveal(),"choosing "+id+" on the physical object spends nothing"):return false
+	var initial:int=visit._spatial_stake
+	if not verify(await aim("stake") and push_action(true) and visit._spatial_stake>initial and visit._rng.state==before and visit.screen._history.is_empty(),"stake control adjusts without starting"):return false
+	var wager:int=visit._spatial_stake
+	var choice:String=visit._spatial_choice
+	view.transform=framing
+	await picture("02_choice")
+	var pending:String=farm.save_dir.path_join("farm.backup.%d.pending"%OS.get_process_id())
+	if not verify(DirAccess.make_dir_absolute(pending)==OK,"intercept only isolated atomic write"):return false
+	var failed:=await aim(confirm) and push_action(true)
+	var intact:bool=FileAccess.get_file_as_string(file)==disk and farm.casino_chips==CHIPS and visit._rng.state==before and visit.screen._history.is_empty() and no_prereveal()
+	if not verify(DirAccess.remove_absolute(pending)==OK and failed and intact,"failed write restores RNG, wallet, disk, and reveals nothing"):return false
+	var oracle:=RandomNumberGenerator.new()
+	oracle.state=before
+	var expected:Dictionary=MAIN_RULES.settle(spec.floor,COINS,CHIPS,wager,choice,oracle) if not spec.side else SIDE_RULES.settle(spec.floor,COINS,CHIPS,wager,choice,oracle)
+	if not verify(await aim(confirm) and push_action() and visit.screen._history.size()==1 and visit.screen._record.values==expected.values and visit.screen._record.wager==wager and farm.casino_chips==expected.chips and visit._rng.state==oracle.state and FileAccess.get_file_as_string(file)!=disk,"E on the physical commit saves one authoritative result before replay"):return false
+	push_action(true)
+	push_action()
+	if not verify(visit.screen._history.size()==1 and farm.casino_chips==expected.chips and visit._rng.state==oracle.state,"busy click and E cannot reroll or double debit"):return false
+	view.transform=framing
+	var collision_free:=create_timer(5.)
+	while collision_free.time_left>0. and float(actor.get_meta("replay_progress",0.))<.28:
+		await process_frame
+	var prog:=float(actor.get_meta("replay_progress",0.))
+	if not verify(prog>=.28 and prog<1. and bool(actor.get_meta("recorded_play",false)),"actual 3D actor replays saved result"):return false
+	var board:Control=visit.screen._tableau
+	board.set_process(false)
+	await picture("03_live")
+	board.set_process(true)
+	var timeout:=create_timer(5.)
+	while timeout.time_left>0. and float(actor.get_meta("replay_progress",0.))<1.:await process_frame
+	if not verify(float(actor.get_meta("replay_progress",0.))>=1. and visit.screen._history.size()==1,"same recorded round completes in world"):return false
+	if not await assert_record(expected.values):return false
+	await picture("04_result")
+	if not verify(await aim(opts[0]) and push_action() and await aim(confirm),"next round armed before focus-out"):return false
+	visit.notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
+	if not verify(Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED,"focus loss releases capture"):return false
+	push_action(true)
+	if not verify(Input.mouse_mode==Input.MOUSE_MODE_CAPTURED and visit._rng.state==oracle.state and visit.screen._history.size()==1,"recapture click never starts another round"):return false
+	visit.handle_input(key_down(KEY_ESCAPE))
+	return verify(not visit.screen.is_open() and view.transform.is_equal_approx(opening) and visit.body.transform.is_equal_approx(body_pose) and farm.casino_chips==expected.chips,"Escape restores original body and eye, without another settlement")

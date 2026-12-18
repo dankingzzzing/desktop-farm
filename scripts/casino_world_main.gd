@@ -268,7 +268,8 @@ func _build_cards() -> void:
 		mark.rotation.z = PI/4.0
 		var inset := _block(back,"DiamondInset",Vector3(0,0,.011),Vector3(.050,.050,.002),"velvet",false)
 		inset.rotation.z = PI/4.0
-	_build_indicator(Vector3(0,0,.405))
+	_build_indicator(Vector3(.82,0,.39),.032)
+	add_child(preload("res://scripts/casino_card_controls.gd").new().build())
 
 func _card_leaf() -> ArrayMesh:
 	var tool := SurfaceTool.new()

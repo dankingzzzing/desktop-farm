@@ -46,10 +46,17 @@ const STATION_CONTROL_REACH := 2.35
 const STATION_STAKE_STEP := 5
 # Only physical stations added to this map take over first-person input.
 const SPATIAL_STATIONS := {
+ 1:{
  "table":{"path":"CasinoLiveTable/DiceControls","tag":&"casino_dice_action","commit":"roll","name":"骰桌","press":"掷骰",
   "intro":"对准小、大或筹码按钮","pending":"正在回放两颗骰子","select_hint":"先按小或大；掷骰前不会扣筹码"},
  "secondary":{"path":"CasinoLiveSecondary/PegControls","tag":&"casino_peg_action","commit":"launch","name":"弹珠台","press":"投珠","frame_uv":Vector2(.50,.40),
   "intro":"对准投口、筹码档位或发射杆","pending":"正在回放弹珠轨迹","select_hint":"先选左、中或右投口；发射前不会扣筹码"},
+ },
+ 2:{
+  "table":{"path":"CasinoLiveTable/CardControls","tag":&"casino_card_action","commit":"deal","name":"绯红牌桌","press":"发牌",
+   "intro":"对准玩家大、庄家大或筹码，再按发牌","pending":"正在翻开玩家与庄家两张牌","select_hint":"先选玩家大或庄家大；按发牌才扣筹码",
+   "labels":{"high":"玩家大","low":"庄家大"}},
+ },
 }
 
 var active := false
@@ -563,7 +570,7 @@ func _update_hud() -> void:
     "cashier":"E 前台 · 会员与筹码","lift":"E 打开电梯","table":"E 查看本桌规则","secondary":"E 入座 · "+str(Side.TABLES.get(floor_index,{}).get("title","小游戏"))}
    var station:=_target()
    copy=texts.get(station,copy)
-   if _spatial_controls_for(station)!=null:copy="E 使用%s · 对准按钮也可点击"%SPATIAL_STATIONS[station].name
+   if _spatial_controls_for(station)!=null:copy="E 使用%s · 对准按钮也可点击"%_station_config(station).name
    if not screen.is_open() and (station!="lift" or _looked_lift_floor()==0):
     var hovered:=_looked_actor()
     if hovered!=null:
@@ -656,9 +663,14 @@ func _cashier_completed(kind:String) -> void:
  var staff:=set_piece.get_node_or_null("CasinoStaff")
  if staff:staff.service_completed(kind)
 
+func _station_config(station:String) -> Dictionary:
+ var stations:Dictionary=SPATIAL_STATIONS.get(floor_index,{})
+ return stations.get(station,{})
+
 func _spatial_controls_for(station:String) -> Node3D:
- if floor_index!=1 or not is_instance_valid(set_piece) or not SPATIAL_STATIONS.has(station):return null
- return set_piece.get_node_or_null(NodePath(str(SPATIAL_STATIONS[station].path))) as Node3D
+ var config:=_station_config(station)
+ if config.is_empty() or not is_instance_valid(set_piece):return null
+ return set_piece.get_node_or_null(NodePath(str(config.path))) as Node3D
 
 func _spatial_table_open() -> bool:
  return _table_view_active and screen.is_open() and _spatial_controls_for(_table_target)!=null
@@ -680,9 +692,9 @@ func _looked_spatial_action(station:String) -> String:
  if stage!="walk" or _target()!=station or _pending_floor>0:return ""
  var controls:=_spatial_controls_for(station)
  if controls==null:return ""
- var config:Dictionary=SPATIAL_STATIONS[station]
+ var config:Dictionary=_station_config(station)
  var aimed:=_looked_station_control(controls,config.tag,STATION_PICK_LAYER,STATION_CONTROL_REACH)
- var rules:Dictionary=Side.TABLES[1] if station=="secondary" else Economy.FLOORS[1]
+ var rules:Dictionary=Side.TABLES[floor_index] if station=="secondary" else Economy.FLOORS[floor_index]
  return aimed if aimed in rules.choices or aimed in ["stake",config.commit] else ""
 
 func _enter_aimed_station() -> bool:
@@ -693,7 +705,7 @@ func _enter_aimed_station() -> bool:
  _dismiss_dialogue()
  _table(station,true)
  # The click that enters the station never settles a round.
- if aimed!=SPATIAL_STATIONS[station].commit:_activate_spatial_control()
+ if aimed!=_station_config(station).commit:_activate_spatial_control()
  return true
 
 func _set_spatial_mode(spatial:bool) -> void:
@@ -710,6 +722,8 @@ func _set_spatial_mode(spatial:bool) -> void:
  _refresh_spatial_controls(0.)
 
 func _choice_label(choice:String) -> String:
+ var key_labels:Dictionary=_station_config(_table_target).get("labels",{})
+ if key_labels.has(choice):return str(key_labels[choice])
  var choices:Array=_spatial_rules.choices
  var names:Array=_spatial_rules.labels
  var index:=choices.find(choice)
@@ -718,7 +732,7 @@ func _choice_label(choice:String) -> String:
 func _refresh_spatial_controls(delta:float) -> void:
  if not _spatial_table_open():return
  var controls:=_spatial_controls_for(_table_target)
- var config:Dictionary=SPATIAL_STATIONS[_table_target]
+ var config:Dictionary=_station_config(_table_target)
  var ready:bool=screen.can_confirm_round()
  var enough:=Farm.casino_chips>=int(_spatial_rules.min_bet)
  var aimed:=_looked_spatial_action(_table_target) if _spatial_mode and _can_point_at_control() else ""
@@ -753,7 +767,7 @@ func _activate_spatial_control() -> void:
  var aimed:=_looked_spatial_action(_table_target)
  if aimed.is_empty():return
  var controls:=_spatial_controls_for(_table_target)
- if aimed==SPATIAL_STATIONS[_table_target].commit:
+ if aimed==_station_config(_table_target).commit:
   if not _spatial_can_commit():
    _refresh_spatial_controls(0.)
    return
@@ -796,7 +810,7 @@ func _table(target: String, keep_aim:=false) -> void:
   # The lower peg controls must clear the bottom prompt on compact
   # windows. Keep both the board and all keys in the safe opening frame.
   var uv:=Vector2(.42,.48)
-  if _spatial_mode:uv=SPATIAL_STATIONS[target].get("frame_uv",Vector2(.50,.46))
+  if _spatial_mode:uv=_station_config(target).get("frame_uv",Vector2(.50,.46))
   var framing:=WorldCamera.plan(view,floor_index,target,uv,true)
   if not framing.is_empty():view.transform=framing.transform
  screen.show_table(floor_index,rules,Farm.casino_chips,

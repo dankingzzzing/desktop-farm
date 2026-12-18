@@ -226,7 +226,7 @@ func try_game(floor_no: int, side: bool) -> bool:
 			and visit.view == camera_ref and visit.body.position.distance_to(body_start) < .04,
 			kind+" E opens at the real desk without relocating the player"):
 		return false
-	if kind in ["dice","peg"]:
+	if visit._spatial_mode:
 		verify(not visit.screen._card.is_visible_in_tree(),kind+" starts with physical controls, not the side dock")
 		var fallback := InputEventKey.new()
 		fallback.pressed = true

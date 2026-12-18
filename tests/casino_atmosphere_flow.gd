@@ -70,7 +70,7 @@ func open_table(floor_no: int, side := false) -> bool:
 	if not verify(visit._target() == who, "F%d reaches production interaction %s" % [floor_no, who]):
 		return false
 	visit._interact(who)
-	if floor_no==1:
+	if visit._spatial_mode:
 		var fallback:=InputEventKey.new()
 		fallback.physical_keycode=KEY_TAB
 		fallback.pressed=true

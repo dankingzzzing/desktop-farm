@@ -7,6 +7,13 @@ signal table_cue(kind: String, phase: String)
 const Economy := preload("res://scripts/casino_economy.gd")
 const Side := preload("res://scripts/casino_side.gd")
 const HISTORY_LIMIT := 8
+# Only these consoles have a physical control path. Each one explicitly names
+# its draft and confirm actions; the underlying choices still come from rules.
+const STATION_COPY := {
+	"dice": ["先选择小或大", "确认掷骰", "骰桌选择小或大"],
+	"peg": ["先选投口", "确认投放", "选择左、中或右投口"],
+	"cards": ["先选玩家牌比庄家大或小", "确认发牌", "判断玩家牌比庄家大或小；同点退还本金"],
+}
 const LiftPicker := preload("res://scripts/casino_lift_picker.gd")
 const Tableau := preload("res://scripts/casino_tableau.gd")
 const INK := Color("#141f20")
@@ -69,9 +76,9 @@ var _slow_follow: CheckButton
 var _tableau: Control
 var _world_table_active := false
 var _world_dock_toggle: Button
-var _floor1_spatial_table := false
-var _floor1_spatial := false
-var _floor1_spatial_hint := ""
+var _station_spatial_table := false
+var _station_spatial := false
+var _station_spatial_hint := ""
 var _direct_results := false
 var _side_id := ""
 var _cup_ready := false
@@ -127,7 +134,7 @@ func set_hud(floor: int, coins: int, chips: int, hint: String) -> void:
 	_last_floor = floor
 	_last_coins = coins
 	_last_chips = chips
-	if _floor1_spatial:
+	if _station_spatial:
 		return
 	if _hint.text != hint:
 		_hint.text = hint
@@ -310,7 +317,7 @@ func show_table(floor: int, rules: Dictionary, chips: int, allowed: bool, world_
 	_layout()
 	_tableau.show_table(_side_id if not _side_id.is_empty() else _main_id(floor))
 	_tableau.finished.connect(_playback_finished)
-	_floor1_spatial_table = physical_controls and world_table and floor == 1 and _side_id in ["", "peg"]
+	_station_spatial_table = physical_controls and world_table and STATION_COPY.has(_station_id())
 	var direct := CheckButton.new()
 	direct.name = "CasinoDirectResults"
 	direct.text = "直接显示结果"
@@ -357,8 +364,8 @@ func show_table(floor: int, rules: Dictionary, chips: int, allowed: bool, world_
 	if not _wheel_sections.is_empty():
 		_select_market(0)
 	else: _populate_choices(choices,labels)
-	if _floor1_spatial_table:
-		_table_choices.accessibility_name = "选择左、中或右投口，未选择时不能确认投放" if _side_id == "peg" else "骰桌选择小或大，未选择时不能确认掷骰"
+	if _station_spatial_table:
+		_table_choices.accessibility_name = "%s，未选择时不能%s" % [_station_copy(2), _station_copy(1)]
 		_table_choices.item_selected.connect(func(_index:int):_update_table(_active_table_chips))
 	else:
 		_table_choices.item_selected.connect(func(_index:int):_update_bet_preview())
@@ -383,23 +390,30 @@ func show_table(floor: int, rules: Dictionary, chips: int, allowed: bool, world_
 	_table_button.name = "CasinoPlayOneRound"
 	_table_button.pressed.connect(_bet)
 	_update_table(chips)
-	if _floor1_spatial_table:
-		_floor1_spatial_hint = "对准台面按钮按 E · Tab 键盘面板 · Esc 离桌"
+	if _station_spatial_table:
+		_station_spatial_hint = "对准台面按钮按 E · Tab 键盘面板 · Esc 离桌"
 		set_dice_spatial(true)
 
 
-## Both physical floor-1 tables share the same modal/receipt clock and the
+## Physical tables share the same modal/receipt clock and the
 ## existing visit methods. Neither visibility nor focus selects an option.
 ## Showing the fallback changes visibility and focus, not the current round.
+func _station_id() -> String:
+	return _side_id if not _side_id.is_empty() else _main_id(_table_floor)
+
+func _station_copy(column: int) -> String:
+	return STATION_COPY[_station_id()][column]
+
+
 func set_dice_spatial(spatial: bool) -> void:
-	if not _floor1_spatial_table or not _modal_open or _floor1_spatial == spatial:
+	if not _station_spatial_table or not _modal_open or _station_spatial == spatial:
 		return
-	_floor1_spatial = spatial
+	_station_spatial = spatial
 	_card.visible = not spatial
 	_world_dock_toggle.visible = not spatial
 	_world_dock_toggle.text = "回到桌面"
 	_world_dock_toggle.tooltip_text = "关闭键盘面板，使用桌面实体按钮（F1）。"
-	_hint.text = _floor1_spatial_hint if spatial else ""
+	_hint.text = _station_spatial_hint if spatial else ""
 	_layout_interaction_hint()
 	_refresh_chrome()
 	if not spatial:
@@ -408,16 +422,16 @@ func set_dice_spatial(spatial: bool) -> void:
 
 
 func set_dice_hud(copy: String) -> void:
-	if not _floor1_spatial_table or _floor1_spatial_hint == copy:
+	if not _station_spatial_table or _station_spatial_hint == copy:
 		return
-	_floor1_spatial_hint = copy
-	if _floor1_spatial:
-		_hint.text = _floor1_spatial_hint
+	_station_spatial_hint = copy
+	if _station_spatial:
+		_hint.text = _station_spatial_hint
 		_refresh_chrome()
 
 
 func set_dice_values(choice: String, stake: int) -> void:
-	if not _floor1_spatial_table or not is_instance_valid(_table_choices) or not is_instance_valid(_table_wager):
+	if not _station_spatial_table or not is_instance_valid(_table_choices) or not is_instance_valid(_table_wager):
 		return
 	# Opening the keyboard form must not arm the physical roll. No selection
 	# is a real draft state, not a request to restore the form's first option.
@@ -433,13 +447,13 @@ func set_dice_values(choice: String, stake: int) -> void:
 
 
 func dice_values() -> Dictionary:
-	if not _floor1_spatial_table or not is_instance_valid(_table_choices) or not is_instance_valid(_table_wager):
+	if not _station_spatial_table or not is_instance_valid(_table_choices) or not is_instance_valid(_table_wager):
 		return {}
 	# F1 is handled before the line edit loses focus. Commit only the draft
 	# text here so a typed amount survives switching back to physical controls.
 	var choice := "" if _table_choices.selected < 0 else str(_table_choices.get_selected_metadata())
 	var amount_field := _table_wager.get_line_edit()
-	if not _floor1_spatial and _table_wager.editable and amount_field.has_focus():
+	if not _station_spatial and _table_wager.editable and amount_field.has_focus():
 		var typed := amount_field.text.strip_edges()
 		var amount := typed.to_int() if typed.length() <= 9 and typed.is_valid_int() else -1
 		if amount < _table_min or amount > int(_table_wager.max_value):
@@ -454,7 +468,7 @@ func _populate_choices(choices: Array, labels: Array) -> void:
 	for idx in choices.size():
 		_table_choices.add_item(str(labels[idx]) if idx<labels.size() else str(choices[idx]))
 		_table_choices.set_item_metadata(idx,str(choices[idx]))
-	if not choices.is_empty(): _table_choices.select(-1 if _floor1_spatial_table else 0)
+	if not choices.is_empty(): _table_choices.select(-1 if _station_spatial_table else 0)
 
 func _select_market(index: int) -> void:
 	if index<0 or index>=_wheel_sections.size(): return
@@ -491,8 +505,8 @@ func _update_bet_preview() -> void:
 		_bet_preview.text="筹码不足。换额不会自动下注。"
 		return
 	if _table_choices.selected<0:
-		if _floor1_spatial_table:
-			_bet_preview.text = "先选投口。只有确认投放时才会扣筹码。" if _side_id == "peg" else "先选择小或大。只有确认掷骰时才会扣筹码。"
+		if _station_spatial_table:
+			_bet_preview.text = "%s。只有%s时才会扣筹码。" % [_station_copy(0), _station_copy(1)]
 		return
 	var wager:=int(_table_wager.value)
 	var choice:=str(_table_choices.get_selected_metadata())
@@ -535,9 +549,9 @@ func show_result(result: Dictionary) -> void:
 		"gross":int(result.get("payout",0)), "net":int(result.get("delta",0)), "end":int(result.get("chips",0))
 	})
 	if _history.size()>HISTORY_LIMIT: _history.pop_back()
-	# Both ways of using a first-floor console require a fresh selection after
+	# Both ways of using a physical console require a fresh selection after
 	# a committed round. A rejected or unsaved action retains the draft.
-	if _floor1_spatial_table:
+	if _station_spatial_table:
 		_table_choices.select(-1)
 	if is_instance_valid(_tableau):
 		_record = result.duplicate(true)
@@ -639,7 +653,7 @@ func show_lift(floor: int, coins: int, chips: int, floors: Array) -> void:
 
 
 func _bet() -> void:
-	if not is_instance_valid(_table_choices) or _table_choices.selected < 0 or _table_button.disabled:
+	if not _modal_open or _station_spatial or not is_instance_valid(_table_choices) or _table_choices.selected < 0 or _table_button.disabled:
 		return
 	action.emit("bet", {"wager": int(_table_wager.value), "choice": str(_table_choices.get_selected_metadata())})
 
@@ -719,15 +733,15 @@ func _update_table(chips: int) -> void:
 		_table_wager.max_value = maxi(_table_min, mini(chips, _table_max))
 	_table_wager.editable = _table_allowed and chips >= _table_min and not _tableau.busy
 	_table_choices.disabled = not _table_wager.editable
-	var needs_choice := _floor1_spatial_table and _table_choices.selected < 0
+	var needs_choice := _station_spatial_table and _table_choices.selected < 0
 	_table_button.disabled = not _table_wager.editable or _table_choices.item_count == 0 or needs_choice or not can_confirm_round()
-	var confirm_text := "确认投放 · 仅此一局" if _floor1_spatial_table and _side_id == "peg" else "确认投注 · 仅此一局"
+	var confirm_text := ("%s · 仅此一局" % _station_copy(1)) if _station_spatial_table else "确认投注 · 仅此一局"
 	_table_button.text = ("未满足本楼会员或余额要求" if not _table_allowed else
 		("筹码不足 · 请先兑换" if chips < _table_min else confirm_text))
 	if is_instance_valid(_tableau):
 		if _tableau.busy: _table_button.text = "正在观察…" if _tableau.kind=="observe" else "正在回放本局…"
 		elif _side_id=="cup" and not _cup_ready and _table_wager.editable: _table_button.text = "请先免费观察换位"
-		elif needs_choice and _table_wager.editable: _table_button.text = "先选投口" if _side_id == "peg" else "先选择小或大"
+		elif needs_choice and _table_wager.editable: _table_button.text = _station_copy(0)
 	if is_instance_valid(_wheel_market): _wheel_market.disabled = not _table_wager.editable
 	for quick in _stake_shortcuts:
 		quick.disabled = not _table_wager.editable or int(quick.get_meta("stake"))>int(_table_wager.max_value) or _tableau.busy
@@ -881,7 +895,7 @@ func _build_modal() -> void:
 
 func _toggle_world_dock() -> void:
 	if not _world_table_active or not _modal_open:return
-	if _floor1_spatial_table:
+	if _station_spatial_table:
 		action.emit("dice_spatial", null)
 		return
 	_card.visible = not _card.visible
@@ -950,7 +964,7 @@ func _layout() -> void:
 
 func _layout_interaction_hint() -> void:
 	var width := minf(maxf(280.0, _screen.size.x - 32.0), 628.0)
-	if _floor1_spatial and _side_id == "peg":
+	if _station_spatial and _side_id == "peg":
 		# In a close look at the bagatelle the launch lever sits along the
 		# bottom edge. Use the clear band above its result board instead.
 		var half := minf(width, 580.0) * .5
@@ -964,10 +978,10 @@ func _layout_interaction_hint() -> void:
 func _refresh_chrome() -> void:
 	var roaming := not _arrival.visible and not _modal_open
 	_brand.visible = roaming
-	_reticle.visible = roaming or _floor1_spatial
+	_reticle.visible = roaming or _station_spatial
 	_leave_button.visible = roaming
 	_ledger_button.visible = roaming
-	_hint_card.visible = (roaming or _floor1_spatial) and not _hint.text.is_empty()
+	_hint_card.visible = (roaming or _station_spatial) and not _hint.text.is_empty()
 
 
 func _open(eyebrow: String, title: String) -> void:
@@ -991,12 +1005,12 @@ func _clear_content() -> void:
 	_heading.add_theme_font_size_override("font_size", 29)
 	_dialog_return.show()
 	_world_table_active = false
-	if _floor1_spatial_table:
+	if _station_spatial_table:
 		_hint.text = ""
 		_world_dock_toggle.tooltip_text = "隐藏控制面板，可完整查看第一人称桌面。Esc 离桌。"
-	_floor1_spatial_table = false
-	_floor1_spatial = false
-	_floor1_spatial_hint = ""
+	_station_spatial_table = false
+	_station_spatial = false
+	_station_spatial_hint = ""
 	_layout_interaction_hint()
 	_world_dock_toggle.hide()
 	_card.show()
