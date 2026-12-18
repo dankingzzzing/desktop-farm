@@ -307,6 +307,9 @@ func _target() -> String:
  for key in entries:
   var spot:Vector3=entries[key]
   var d:=p.distance_to(Vector2(spot.x,spot.z))
+  # The threshold is an open vestibule, not a prompt floating in front of a wall.
+  if key=="entrance" and p.y<spot.z:
+   d=p.distance_to(Vector2(0.,clampf(p.y,0.,spot.z)))
   if d<best:
    best=d
    target=key

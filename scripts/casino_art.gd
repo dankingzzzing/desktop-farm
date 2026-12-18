@@ -21,6 +21,12 @@ const C := {
 }
 const LABELS := ["青玉骰厅", "绯绒牌厅", "星穹轮盘"]
 const ROMAN := ["I", "II", "III"]
+const STOREY := 6.8
+const WIDTH := 30.4
+const DEPTH := 36.4
+const EXTERIOR_FRONT := 4.19
+const EXTERIOR_BACK := EXTERIOR_FRONT - DEPTH
+const BACK_WINDOW_COLUMNS := [-14.47,-6.22,6.22,14.47]
 const CLOTHS := ["baize_jade", "baize_wine", "baize_navy"]
 var _cloth_texture: ImageTexture
 var _finish_textures: Dictionary = {}
@@ -236,13 +242,13 @@ func _facade_bay(x: float, y: float, wall_z: float, wide: float) -> void:
 
 func _estate_crown() -> void:
 	# A lantern pavilion gives the tower a stepped silhouette, rather than a flat slab.
-	_box(Vector3(0,12.96,-0.92),Vector3(4.0,0.35,4.0),"stone")
-	_box(Vector3(0,13.50,-0.92),Vector3(2.58,0.92,2.58),"glass")
+	_box(Vector3(0,20.62,2.94),Vector3(4.0,0.35,4.0),"stone")
+	_box(Vector3(0,21.16,2.94),Vector3(2.58,0.92,2.58),"glass")
 	for sx in [-1,1]:
 		for sz in [-1,1]:
-			_box(Vector3(sx*1.33,13.51,-0.92+sz*1.33),Vector3(0.14,1.12,0.14),"gilt")
-	_round(Vector3(0,14.16,-0.92),Vector3(3.95,0.69,3.95),"navy","cone")
-	_round(Vector3(0,14.58,-0.92),Vector3(0.22,0.37,0.22),"gilt","orb")
+			_box(Vector3(sx*1.33,21.17,2.94+sz*1.33),Vector3(0.14,1.12,0.14),"gilt")
+	_round(Vector3(0,21.82,2.94),Vector3(3.95,0.69,3.95),"navy","cone")
+	_round(Vector3(0,22.24,2.94),Vector3(0.22,0.37,0.22),"gilt","orb")
 	# Native art-deco sunrise medallion, also legible in silhouette at night.
 	var c := Vector3(0,8.53,4.47)
 	_draw("disc","navy",c,Vector3(2.02,0.16,2.02),Basis(Vector3.RIGHT,PI/2))
@@ -263,9 +269,99 @@ func _estate_crown() -> void:
 	# Overlapping plantings screen the flat edge of the map without colliding with the drive.
 	for j in 16:
 		var x := (j-7.5)*3.7
-		var z := -17.0-cos(j*1.7)*2.2
+		var z := -38.0-cos(j*1.7)*2.2
 		var h := 2.8+0.67*((j*7)%5)
 		_round(Vector3(x,h*0.50,z),Vector3(3.1,h,3.1),"hedge" if j%2 else "leaf","cone")
+
+func _estate_structure() -> void:
+	# The 30.4 × 36.4 meter envelope now matches all three interior shells.
+	# A solid perimeter, a real open portal, and separate continuous floor bands.
+	var front := EXTERIOR_FRONT
+	var rear := EXTERIOR_BACK
+	var mid := (front+rear)*.5
+	var total := STOREY*3.
+	for side: float in [-1.,1.]:
+		_wall(Vector3(side*8.83,3.4,front),Vector3(12.74,6.8,.48),"stone","ExteriorFrontBayL" if side<0. else "ExteriorFrontBayR")
+		_wall(Vector3(side*15.,total*.5,mid),Vector3(.4,total,DEPTH),"stone","ExteriorSideWall")
+		_box(Vector3(side*2.54,2.0,front+.36),Vector3(.34,4.0,.88),"ivory")
+		_box(Vector3(side*2.77,2.03,front+.51),Vector3(.16,4.23,.47),"gilt")
+		# Open leaves tuck along the jamb rather than crossing the player path.
+		_box(Vector3(side*2.20,1.50,front-.74),Vector3(.13,3.0,1.58),"ink")
+		_box(Vector3(side*2.125,1.52,front-.67),Vector3(.035,2.53,1.16),"glass")
+		for j in 5:
+			var z:=front-4.3-j*6.72
+			_box(Vector3(side*15.23,10.22,z),Vector3(.31,total,.44),"ivory")
+			for k in 3:
+				var h:=2.80+STOREY*k
+				_box(Vector3(side*15.27,h,z-2.61),Vector3(.19,2.84,3.1),"ink")
+				_box(Vector3(side*15.395,h,z-2.61),Vector3(.08,2.56,2.82),"glass" if k!=2 else "navy")
+	_wall(Vector3(0,5.41,front),Vector3(5.01,2.78,.52),"ivory","ExteriorPortalHeader")
+	_wall(Vector3(0,13.60,front),Vector3(WIDTH,13.60,.54),"stone","ExteriorUpperFacade")
+	# A projecting entrance pavilion and two subordinate balcony bays express
+	# a single venue hierarchy rather than three lines of identical windows.
+	_box(Vector3(0,12.43,front+.49),Vector3(6.42,15.65,.80),"limestone")
+	_box(Vector3(0,18.93,front+.918),Vector3(5.85,1.1,.09),"stone_border")
+	for side: float in [-1.,1.]:
+		var x:=side*3.12
+		_box(Vector3(x,12.61,front+1.02),Vector3(.42,15.19,.36),"ivory")
+		_box(Vector3(x,5.13,front+1.11),Vector3(.55,.56,.47),"limestone_b")
+		for y: float in [7.18,13.72,20.15]:
+			_box(Vector3(x,y,front+1.08),Vector3(.57,.28,.48),"ivory")
+		var bay_x:=side*9.20
+		_box(Vector3(bay_x,7.17,front+.87),Vector3(6.78,.38,1.74),"ivory")
+		_box(Vector3(bay_x,7.39,front+1.06),Vector3(6.55,.11,1.48),"marble")
+		_box(Vector3(bay_x,8.18,front+1.73),Vector3(6.62,.090,.12),"copper")
+		for j in 11:
+			var slot:=bay_x+(j-5)*.636
+			_box(Vector3(slot,7.81,front+1.73),Vector3(.058,.75,.053),"ink")
+		for j in 5:
+			_box(Vector3(bay_x+(j-2)*1.43,6.91,front+.34),Vector3(.34,.32,.68),"limestone_b")
+		_box(Vector3(bay_x,19.34,front+.53),Vector3(6.74,.39,.68),"stone_border")
+		for j in 7:
+			var slot:=bay_x+(j-3)*.91
+			_box(Vector3(slot,19.41,front+.911),Vector3(.155,.183,.046),"copper")
+	for y:float in [7.08,13.82,20.11]:
+		_box(Vector3(0,y,front+.94),Vector3(6.65,.28,.36),"stone_border")
+	_box(Vector3(0,20.33,front+.81),Vector3(7.08,.21,1.16),"ivory")
+	_box(Vector3(0,20.49,front+.23),Vector3(6.78,.18,2.31),"copper")
+	# Back fenestration matches the real upper window openings inside.
+	_wall(Vector3(0,6.8,rear),Vector3(WIDTH,13.6,.42),"stone","ExteriorBackWall")
+	var sill_top:=13.60+1.14
+	_wall(Vector3(0,13.60+.57,rear),Vector3(WIDTH,1.14,.42),"ivory","ExteriorPanoramaSill")
+	_wall(Vector3(0,20.17,rear),Vector3(WIDTH,.46,.43),"ivory","ExteriorPanoramaHeader")
+	for x: float in BACK_WINDOW_COLUMNS:
+		_wall(Vector3(x,17.40,rear),Vector3(.85,5.36,.43),"stone","ExteriorPanoramaPier")
+	for j in BACK_WINDOW_COLUMNS.size()-1:
+		var x1: float=BACK_WINDOW_COLUMNS[j]
+		var x2: float=BACK_WINDOW_COLUMNS[j+1]
+		var x:=(x1+x2)*.5
+		_box(Vector3(x,17.33,rear+.05),Vector3(x2-x1-.84,5.24,.105),"navy")
+		_box(Vector3(x,17.33,rear+.13),Vector3(.105,5.18,.10),"copper")
+	# A player can enter the short vestibule up to its inner threshold.
+	_wall(Vector3(0,1.85,-.40),Vector3(4.44,3.7,.31),"ink","ExteriorVestibuleDoor")
+	_box(Vector3(0,1.65,-.22),Vector3(3.45,2.95,.08),"glass")
+	_box(Vector3(0,.017,1.90),Vector3(4.44,.033,4.72),"arcade_cement")
+	for side: float in [-1.,1.]:
+		_wall(Vector3(side*2.32,1.90,1.9),Vector3(.38,3.8,4.16),"ivory","ExteriorVestibuleJamb")
+		_box(Vector3(side*2.04,1.73,1.38),Vector3(.18,.34,.30),"lamp")
+	_box(Vector3(0,3.85,1.86),Vector3(4.65,.21,4.25),"wood")
+	_box(Vector3(0,3.70,2.25),Vector3(.68,.09,.31),"lamp")
+	_wash(Vector3(0,2.95,1.4),Color("ffdab0"),1.80,5.6)
+	for k in 3:
+		var deck:=STOREY*k
+		_box(Vector3(0,deck+.19,front+.225),Vector3(WIDTH+.15,.27,.40),"ivory")
+		_box(Vector3(0,deck+6.63,front+.22),Vector3(WIDTH+.48,.27,.54),"ivory")
+		for side: float in [-1.,1.]:
+			for xx: float in [4.70,8.78,12.75]:
+				_facade_bay(side*xx,deck+3.4,front+.25,2.52)
+			_box(Vector3(side*15.14,deck+6.57,mid),Vector3(.52,.32,DEPTH+.26),"ivory")
+		for x: float in [-1.63,0.,1.63]:
+			if k>0:_facade_bay(x,deck+3.32,front+.94,1.22)
+	_box(Vector3(0,20.43,mid),Vector3(WIDTH+.65,.31,DEPTH+.51),"ink")
+	_box(Vector3(0,20.62,mid),Vector3(WIDTH-.51,.16,DEPTH-.41),"navy")
+	for side: float in [-1.,1.]:
+		_box(Vector3(side*14.64,20.89,mid),Vector3(.40,.52,DEPTH-.17),"stone")
+	_box(Vector3(0,20.86,front),Vector3(WIDTH-.09,.46,.42),"stone")
 
 func build_exterior() -> Node3D:
 	_begin("GrandArrival")
@@ -280,15 +376,6 @@ func build_exterior() -> Node3D:
 		for z in [15,21,27,33]:
 			_round(Vector3(sx*6.02,0.22,z),Vector3(0.20,0.44,0.20),"copper","oct")
 			_round(Vector3(sx*6.02,0.48,z),Vector3(0.24,0.16,0.24),"lamp","orb")
-		# Symmetric massing; roof setbacks and cornices silhouette the three storeys at a distance.
-		_wall(Vector3(sx*8.6,4.55,-3.0),Vector3(11.2,9.1,12.2),"stone","Wing")
-		_box(Vector3(sx*8.6,8.96,-3.0),Vector3(11.8,0.30,12.7),"ivory")
-		_box(Vector3(sx*8.6,9.28,-3.0),Vector3(11.35,0.38,12.3),"navy")
-		for y in [0.38,3.33,6.37]:
-			_box(Vector3(sx*8.60,y,3.23),Vector3(11.4,0.18,0.52),"ivory")
-		for xx in [5.6,8.85,12.1]:
-			for y in [1.89,4.92,7.94]:
-				_facade_bay(sx*xx,y,3.15,1.72)
 		_column(sx*4.25,10.6,4.0,0.65,false)
 		_column(sx*4.25,5.55,4.0,0.65,false)
 		for z in [7.5,17.8]:
@@ -296,17 +383,7 @@ func build_exterior() -> Node3D:
 		for i in 4:
 			var xx: float = sx*(9.1+i*1.68)
 			_round(Vector3(xx,0.60,8.0),Vector3(2.3,1.23,1.7),"hedge","orb")
-	_wall(Vector3(0,5.83,-2.0),Vector3(6.9,11.66,12.0),"ivory","CentralTower")
-	for i in 3:
-		var w: float = 7.6-i*1.20
-		_box(Vector3(0,11.65+i*0.42,-2.0),Vector3(w,0.46,9.3-i*1.1),"navy" if i!=1 else "gold")
-	for x in [-1.60,0.0,1.60]:
-		_box(Vector3(x,8.1,4.12),Vector3(0.36,6.8,0.38),"gold")
-		_box(Vector3(x,9.2,4.28),Vector3(0.11,4.3,0.12),"gilt")
-	_box(Vector3(0,2.05,4.19),Vector3(4.25,4.10,0.18),"ink")
-	for sx in [-1,1]:
-		_box(Vector3(sx*0.88,1.71,4.34),Vector3(1.63,3.35,0.12),"glass")
-		_box(Vector3(sx*0.19,1.36,4.49),Vector3(0.065,0.60,0.10),"gilt")
+	_estate_structure()
 	_box(Vector3(0,4.12,8.0),Vector3(9.8,0.29,6.7),"ink")
 	_box(Vector3(0,4.31,8.0),Vector3(9.5,0.10,6.5),"gold")
 	_box(Vector3(0,4.52,8.0),Vector3(8.8,0.30,6.15),"jade")
@@ -685,6 +762,74 @@ func _derby_case(p: Vector3) -> void:
 		_box(end+Vector3(-0.075,0.20,0),Vector3(0.15,0.081,0.03),tint)
 
 
+func _arrival_arcade(n: int) -> void:
+	# A room, not a sign stuck in a box: the compressed threshold leads to the
+	# taller hall. Its jambs continue into the same pilaster/cornice vocabulary
+	# as the perimeter. The transverse foyer leaves cashier and lift accessible.
+	var at:=Vector3(0,0,10.20)
+	var pier: String=["wood","oak_dark","limestone"][n-1]
+	var top: String=["arcade_plaster","parlor_wall","stone_border"][n-1]
+	var trim: String=["utility_trim","oak_mid","copper"][n-1]
+	for side: float in [-1.,1.]:
+		var x:=side*2.91
+		_wall(at+Vector3(x,1.58,0),Vector3(.80,3.16,.56),pier,"ArrivalJambLeft" if side<0. else "ArrivalJambRight")
+		_box(at+Vector3(x,.25,0),Vector3(.97,.33,.66),trim)
+		_box(at+Vector3(x,2.92,0),Vector3(.94,.19,.71),trim)
+		_box(at+Vector3(x,3.34,0),Vector3(.65,.72,.42),pier)
+		_box(at+Vector3(x,4.89,0),Vector3(.43,3.4,.35),pier)
+		# Foil at large scale, human scale switch plates remain in the real lift.
+		_box(at+Vector3(side*7.2,2.90,3.66),Vector3(8.5,.23,6.5),pier)
+		_box(at+Vector3(side*7.12,2.76,2.91),Vector3(8.12,.08,5.6),top)
+		for z: float in [12.2,15.86]:
+			_box(Vector3(side*6.30,2.68,z),Vector3(.65,.09,.29),"lamp")
+			_wash(Vector3(side*6.30,2.55,z),Color("ecd4ab"),.44,4.2)
+	_wall(at+Vector3(0,3.14,0),Vector3(6.60,.38,.66),pier,"ArrivalPortalHeader")
+	_box(at+Vector3(0,3.435,0),Vector3(6.40,.25,.84),trim)
+	_box(at+Vector3(0,3.44,3.26),Vector3(5.94,.22,6.40),top)
+	_box(Vector3(0,.030,12.67),Vector3(4.81,.021,3.70),trim)
+	_box(Vector3(0,.045,12.67),Vector3(4.71,.014,3.60),top)
+	# Actual routes remain a straight entrance axis plus transverse foyer.
+	_wash(Vector3(0,3.23,12.55),Color("f2d6ab"),.64,5.4)
+
+func _secondary_bay(n: int) -> void:
+	var z:=-.78
+	var pier: String=["utility_trim","oak_dark","limestone"][n-1]
+	var skin: String=["arcade_plaster","parlor_wall","stone_border"][n-1]
+	var crown: String=["oak_mid","copper","gilt"][n-1]
+	for side: float in [-1.,1.]:
+		var x:=6.48+side*2.73
+		_wall(Vector3(x,1.49,z),Vector3(.33,2.98,.43),pier,"SecondaryBayPostLeft" if side<0. else "SecondaryBayPostRight")
+		_box(Vector3(x,.18,z),Vector3(.43,.28,.53),skin)
+		_box(Vector3(x,2.87,z),Vector3(.46,.27,.60),crown)
+		_box(Vector3(x,3.16,-3.22),Vector3(.38,.27,5.22),pier)
+	_box(Vector3(6.48,3.11,z),Vector3(5.75,.31,.43),pier)
+	_box(Vector3(6.48,3.44,-3.36),Vector3(5.73,.25,5.59),skin)
+	_box(Vector3(6.48,3.30,-3.36),Vector3(4.77,.078,4.96),pier)
+	for x: float in [5.37,7.59]:
+		_box(Vector3(x,3.21,-3.04),Vector3(.79,.10,.29),"lamp")
+	_wash(Vector3(6.47,3.13,-2.47),Color("ffe4bf"),.82,4.1)
+	# The long transverse wall returns to the actual east perimeter. Rooms
+	# are zones of one building, not separate booths scattered over the floor.
+	var west: float=4.30 if n==1 else 4.65 if n==2 else 8.23
+	var east:=14.80
+	var span:=east-west
+	var wall_x:=(east+west)*.5
+	var h: float=2.15 if n==1 else 2.31 if n==2 else 1.11
+	_wall(Vector3(wall_x,h*.5,-6.30),Vector3(span,h,.24),skin,"ServiceWingReturn")
+	_box(Vector3(wall_x,h+.047,-6.30),Vector3(span+.06,.115,.34),crown)
+	_box(Vector3(wall_x,.18,-6.16),Vector3(span,.33,.07),pier)
+	_beam(Vector3(9.16,3.15,-.78),Vector3(14.76,3.15,-.78),.25,pier,"box")
+	if n==2:
+		for k in 5:
+			var xx: float=west+(k+.5)*span/5.
+			_box(Vector3(xx,1.03,-6.153),Vector3(span/5.-.189,1.37,.066),"oak_dark")
+			_box(Vector3(xx,1.04,-6.109),Vector3(span/5.-.385,1.12,.056),"oak_mid")
+	elif n==3:
+		for k in 4:
+			_box(Vector3(west+(k+.5)*span/4.,.60,-6.139),Vector3(.89,.76,.071),"limestone_b")
+	# The primary approach stays open and the aisle continues round the west end.
+	_box(Vector3(6.48,.016,-3.04),Vector3(5.80,.012,5.0),skin)
+
 func _approach_floor(n: int) -> void:
 	match n:
 		1:
@@ -719,7 +864,16 @@ func _salon_shell(n: int) -> void:
 	var floor_skin: String = ["arcade_cement","oak_dark","stone_joint"][n-1]
 	var roof_skin: String = ["arcade_plaster","parlor_wall","night"][n-1]
 	_wall(Vector3(0,-.20,0),Vector3(30.4,.40,36.4),floor_skin,"Ground")
-	_wall(Vector3(0,3.40,-18),Vector3(30.4,6.8,.4),skin,"Rear")
+	if n==3:
+		_wall(Vector3(0,.575,-18),Vector3(WIDTH,1.15,.40),"limestone","PanoramaSill")
+		_wall(Vector3(0,6.41,-18),Vector3(WIDTH,.78,.4),"limestone","PanoramaHeader")
+		for x: float in BACK_WINDOW_COLUMNS:
+			_wall(Vector3(x,3.54,-18),Vector3(.85,4.78,.4),"limestone","PanoramaWindowPier")
+		# The view lies beyond glass, with a physical stop for the visitor.
+		_collision(Vector3(0,3.57,-18.06),Vector3(WIDTH,4.85,.11),"PanoramaSafetyGlass")
+		_wall(Vector3(0,4.1,-22.2),Vector3(41.,9.8,.42),"night","PanoramaNightBackdrop")
+	else:
+		_wall(Vector3(0,3.40,-18),Vector3(WIDTH,6.8,.4),skin,"Rear")
 	_wall(Vector3(0,3.40,18),Vector3(30.4,6.8,.4),skin,"Front")
 	_box(Vector3(0,6.82,0),Vector3(30.4,.29,36.4),roof_skin)
 	for side: float in [-1.,1.]:
@@ -918,7 +1072,7 @@ func _upper_panorama() -> void:
 	for j in 7:
 		var x:=-12.45+4.15*j
 		var c:=Vector3(x,3.55,-17.52)
-		_box(c,Vector3(4.02,4.78,0.19),"night")
+		# Skyline set is beyond the window plane; posts and upper/lower frames stay at the opening.
 		_box(c+Vector3(-2.02,0,0.16),Vector3(0.083,4.82,0.11),"gold")
 		_box(c+Vector3(2.02,0,0.16),Vector3(0.083,4.82,0.11),"gold")
 		for y: float in [-2.36,2.36]:
@@ -926,10 +1080,10 @@ func _upper_panorama() -> void:
 		for k in 8:
 			var xx:=-1.77+0.50*k
 			var h:=0.31+0.091*((k*17+j*13)%16)
-			_box(c+Vector3(xx,-2.21+h*0.5,0.13),Vector3(0.44,h,0.07),"navy" if k%3 else "glass")
+			_box(c+Vector3(xx*1.12,-2.21+h*0.5,-2.47),Vector3(0.44,h,0.07),"navy" if k%3 else "glass")
 			if (k+j)%3==0:
-				_box(c+Vector3(xx+0.05,-2.12+h*0.61,0.18),Vector3(0.071,0.097,0.022),"lamp")
-			var star:=c+Vector3(xx,0.14+1.50*sin(j*2.5+k*1.43),0.15)
+				_box(c+Vector3(xx*1.12+0.05,-2.12+h*0.61,-2.419),Vector3(0.071,0.097,0.022),"lamp")
+			var star:=c+Vector3(xx,0.14+1.50*sin(j*2.5+k*1.43),-3.30)
 			_round(star,Vector3.ONE*(0.115 if k%4==0 else 0.065),"lamp","orb")
 	var points:=[Vector3(-4.3,4.60,-17.29),Vector3(-2.73,5.42,-17.29),Vector3(-1.14,4.80,-17.29),Vector3(0.42,5.19,-17.29),Vector3(2.12,4.90,-17.29),Vector3(3.55,5.45,-17.29)]
 	for j in points.size():
@@ -961,7 +1115,9 @@ func build_floor(floor_number: int) -> Node3D:
 	var accent: String = ["jade","wine","navy"][n-1]
 	_begin("Salon" + str(n))
 	_salon_shell(n)
+	_arrival_arcade(n)
 	_approach_floor(n)
+	_secondary_bay(n)
 	_door(-9.0,"wood","CASH" if n==1 else "LOBBY")
 	_lift_door(n,accent)
 	_lift_wayfinding(n)

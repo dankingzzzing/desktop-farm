@@ -207,6 +207,8 @@ func test_tour() -> bool:
 	visit.handle_input(key_down(KEY_ENTER))
 	visit.set_physics_process(false)
 	if not verify(await leg(Vector2(0.,7.60)) and visit._target()=="entrance","walk up to real entrance"):return false
+	if not verify(await leg(Vector2(0.,1.28)) and visit._target()=="entrance",
+		"walk through the actual exterior portal into the covered vestibule"):return false
 	await invoke_world()
 	for n in [1,2,3]:
 		if not verify(visit.floor_index==n,"arrived in actual floor %d"%n):return false
