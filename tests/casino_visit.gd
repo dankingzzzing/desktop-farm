@@ -267,6 +267,9 @@ func run() -> void:
  await show_case("casino_floor3")
  await move_to(casino.SECONDARY+Vector3(0,0,1.6))
  casino._interact(casino._target())
+ check(not casino.screen._card.is_visible_in_tree() and casino.handle_input(fallback),"race opens in-world; Tab opts into the three horse fallback")
+ var race_choices:=casino.screen._table_choices as OptionButton
+ check(race_choices.item_count==3 and race_choices.selected<0 and str(race_choices.get_item_metadata(2))=="gold","standalone race selector has three horses, not wheel numerals")
  await _action("bet",{"wager":60,"choice":"gold"})
  var race:Dictionary=casino.screen._record.duplicate(true)
  check(race.get("id","")=="race" and race.get("values",[]).size()<=10 and farm.casino_chips==int(race.get("chips",-1)),"third floor keeps an actual wood-horse race timeline")

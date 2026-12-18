@@ -15,6 +15,7 @@ const STATION_COPY := {
 	"cards": ["先选玩家牌比庄家大或小", "确认发牌", "判断玩家牌比庄家大或小；同点退还本金"],
 	"cup": ["先选左、中或右盏", "确认揭盏", "免费观察换位结束后，选左盏、中盏或右盏"],
 	"wheel": ["先选颜色、单双、区段或单号", "确认拨轮", "选择轮盘玩法及具体投注项；绿色与单独选 0 均可用"],
+	"race": ["先选一匹木驹", "确认发车", "选择青玉、绯红或鎏金木驹；三匹木驹的胜率相同"],
 }
 const LiftPicker := preload("res://scripts/casino_lift_picker.gd")
 const Tableau := preload("res://scripts/casino_tableau.gd")
@@ -348,7 +349,9 @@ func show_table(floor: int, rules: Dictionary, chips: int, allowed: bool, world_
 	_divider()
 	var choices: Array = rules.get("choices", [])
 	var labels: Array = rules.get("labels", [])
-	_wheel_sections = rules.get("sections",[])
+	# Side.rules inherits the main floor's limits. The derby is not a
+	# second roulette wheel: expose only its three canonical lane choices.
+	_wheel_sections = rules.get("sections",[]) if _station_id() == "wheel" else []
 	if not _wheel_sections.is_empty():
 		_add_text(_body,"选择玩法",IVORY,16)
 		_wheel_market = OptionButton.new()

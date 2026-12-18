@@ -62,6 +62,8 @@ const SPATIAL_STATIONS := {
  3:{
   "table":{"path":"CasinoLiveTable/WheelControls","tag":&"casino_wheel_action","commit":"spin","name":"观星轮盘","press":"开盘","wheel":true,
    "intro":"选下注区，或拨单号，再按开盘","pending":"正在回放转盘和落球","select_hint":"先选一种下注方式，再按开盘；拨号不扣筹码"},
+  "secondary":{"path":"CasinoLiveSecondary/RaceControls","tag":&"casino_race_action","commit":"start","name":"星轨木驹","press":"发车","frame_uv":Vector2(.50,.40),
+   "intro":"选青玉、绯红或鎏金跑道，再按发车","pending":"正在回放木驹赛程","select_hint":"先选青玉、绯红或鎏金的跑道；发车才扣筹码"},
  },
 }
 

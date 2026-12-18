@@ -71,6 +71,7 @@ func _run() -> void:
 	check(not screen.is_open(), "closed")
 	check_cups()
 	check_wheel()
+	check_derby()
 	screen.queue_free()
 	await process_frame
 	print("CASINO_STATION_FORM ", passed, "/", passed + failed)
@@ -144,4 +145,32 @@ func check_wheel() -> void:
 	screen._tableau.complete_replay()
 	check(screen._history[0].choice == "0 号 · 绿" and screen._table_button.disabled,
 		"settled receipt preserves exact 0 while clearing the draft")
+	screen.close_panel()
+
+func check_derby() -> void:
+	var side = load("res://scripts/casino_side.gd")
+	screen.show_table(3, side.rules(3), 1000, true, true, true)
+	check(screen._wheel_market == null and screen._table_choices.item_count == 3, "derby only offers the three real lanes")
+	check(screen._table_button.disabled and screen.dice_values().choice == "", "no auto-selected horse")
+	screen.set_dice_spatial(false)
+	check(root.gui_get_focus_owner() == screen._table_choices, "derby fallback is immediately usable")
+	for id: String in ["jade","rose","gold"]:
+		select_option(id)
+		check(screen.dice_values().choice == id and not screen._table_button.disabled, "horse "+id)
+	screen.set_dice_values("rose",100)
+	var before := bets.size()
+	screen.set_dice_spatial(true)
+	screen._bet()
+	check(bets.size() == before, "hidden derby form cannot start a round")
+	screen.set_dice_spatial(false)
+	screen._bet()
+	check(bets.size() == before + 1 and bets.back() == {"choice":"rose","wager":100},
+		"real selected runner submits only from keyboard")
+	screen.show_result({"ok":true,"choice":"rose","wager":100,"payout":300,"delta":200,"chips":1200,
+		"outcome":"绯红驹头名","values":[1,1,1,1]})
+	screen._tableau.complete_replay()
+	check(screen._history[0].choice == "绯红驹" and screen._table_button.disabled,
+		"derby receipt names selected runner and resets the next draft")
+	screen.set_dice_values("red",100)
+	check(screen.dice_values().choice == "" and screen._table_button.disabled, "roulette color not a horse")
 	screen.close_panel()

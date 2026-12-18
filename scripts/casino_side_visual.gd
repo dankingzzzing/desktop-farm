@@ -144,7 +144,7 @@ static func _draw_race(board: Control, path: Array, elapsed: float) -> void:
 	var gait := 0.0
 	var valid := path.size()>=4 and path.size()<=10 and path.all(func(k):return k in [0,1,2])
 	if valid:
-		var phase := clampf((elapsed-.12)/.19,0.0,float(path.size()))
+		var phase := clampf((elapsed-.20)/.19,0.0,float(path.size()))
 		step = mini(int(phase),path.size())
 		for i in step:
 			counts[path[i]]+=1.0

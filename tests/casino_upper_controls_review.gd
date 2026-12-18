@@ -3,6 +3,7 @@ extends "res://tests/casino_staff_lift.gd"
 const MAIN_RULES := preload("res://scripts/casino_economy.gd")
 const SIDE_RULES := preload("res://scripts/casino_side.gd")
 const CONFIG := {
+	"race":{"floor":3,"side":true,"node":"RaceControls","choices":["jade","rose","gold"],"confirm":"start"},
 	"wheel":{"floor":3,"side":false,"node":"WheelControls","choices":["red","black","green","odd","even","dozen:1","dozen:2","dozen:3"],"confirm":"spin","extras":["number_down","number_up"]},
 	"cup":{"floor":2,"side":true,"node":"CupControls","choices":["left","middle","right"],"confirm":"reveal","extras":["observe"]},
 	"cards":{"floor":2,"side":false,"node":"CardControls","tag":"casino_card_action","choices":["high","low"],"confirm":"deal"},
@@ -81,6 +82,9 @@ func card_faces_regression() -> bool:
 
 func no_prereveal() -> bool:
 	if kind=="wheel":return not actor.get_node("ActualPocketBall").visible and not actor.get_node("RecordedValueTag").visible
+	if kind=="race":
+		for i in 3:
+			if absf(actor.get_node("WoodHorse%d"%i).position.x+1.09)>.015 or control.get_node("FinishSignal%d/WinningPennant"%(i+1)).visible:return false
 	if kind=="cup":return not actor.get_node("ObservationFlower").visible
 	if kind=="cards":
 		return not actor.get_node("DealtCard1/Face").visible and not actor.get_node("DealtCard2/Face").visible and not actor.get_node("RecordedValueTag").visible
@@ -163,7 +167,35 @@ func wheel_market_regression() -> bool:
 	inspector.free()
 	return verify(equal,"all 37 real numbered slots match actual ball angle; no false early pocket")
 
+func race_at_finish(frame:Node3D,path:Array) -> bool:
+	var beats:=[path.count(0),path.count(1),path.count(2)]
+	for lane in 3:
+		var horse:=frame.get_node("WoodHorse%d"%lane) as MeshInstance3D
+		if absf(horse.position.x-(-1.09+.4725*float(beats[lane])))>.008 or absf(horse.position.z-.48*(lane-1))>.01:return false
+	return beats.count(4)==1 and beats[int(path[-1])]==4
+
+func race_extremes() -> bool:
+	var inspector:Node3D=load("res://scripts/casino_world_side.gd").build("race")
+	var correct:=true
+	for path:Array in [[0,0,0,0],[1,1,1,1],[2,2,2,2],[0,1,2,0,1,2,0,1,2,1]]:
+		inspector.call("present",{"values":path},1.)
+		correct=correct and race_at_finish(inspector,path)
+	inspector.call("present",{"values":[0,0,0,0,2]},1.)
+	for i in 3:correct=correct and is_equal_approx(inspector.get_node("WoodHorse%d"%i).position.x,-1.09)
+	inspector.free()
+	return verify(correct,"4 and 10 beat paths place every horse at its own distance; no movement after invalid post-finish data")
+
 func assert_record(values:Array) -> bool:
+	if kind=="race":
+		var winner:int=values[-1]
+		var horse:=actor.get_node("WoodHorse%d"%winner) as MeshInstance3D
+		if not verify(race_at_finish(actor,values) and str(visit.screen._record.outcome).contains(SIDE_RULES.LANES[winner]),"physical winning horse crosses fourth mark, both other lanes and receipt match all recorded beats"):return false
+		for i in 3:
+			var flag:=control.get_node("FinishSignal%d/WinningPennant"%(i+1)) as Node3D
+			if not verify(flag.visible==(i==winner),"finish post signals only the recorded winning lane "+str(i+1)):return false
+		if not await visible_pixels([horse],"actual winning wooden horse in its lane",visit.view,visit.room):return false
+		var silk:=control.get_node("FinishSignal%d/WinningPennant/Silk"%(winner+1)) as MeshInstance3D
+		if not await visible_pixels([silk],"finish pennant visible above its winning physical lane",visit.view,visit.room):return false
 	if kind=="wheel":
 		var ball:=actor.get_node("ActualPocketBall") as MeshInstance3D
 		var tag:=actor.get_node("RecordedValueTag/ActualValue") as Label3D
@@ -212,6 +244,7 @@ func test_tour() -> bool:
 	root.size=Vector2i(900,600) if "--narrow" in OS.get_cmdline_user_args() else Vector2i(1280,800)
 	if kind=="cards" and not card_faces_regression():return false
 	if kind=="wheel" and not wheel_market_regression():return false
+	if kind=="race" and not race_extremes():return false
 	if not await fixture_floor():return false
 	actor=visit.set_piece.get_node("CasinoLiveSecondary" if spec.side else "CasinoLiveTable") as Node3D
 	control=actor.get_node_or_null(spec.node) as Node3D
@@ -234,13 +267,21 @@ func test_tour() -> bool:
 		visit._capture(true)
 		if not verify(await aim(confirm) and push_action(true) and visit._spatial_mode and visit._spatial_choice.is_empty() and no_prereveal() and visit.screen._history.is_empty() and farm.casino_chips==CHIPS,"cold physical confirmation only enters, never settles"):return false
 		visit.handle_input(key_down(KEY_ESCAPE))
-	view.rotation=Vector3.ZERO
+	# Distinguish ordinary E entry from E aimed at an actual button. The latter
+	# intentionally keeps the player's sightline, just like the cold mouse click tested above.
+	view.look_at(actor.global_position+Vector3(0,1.75,0),Vector3.UP)
+	await physics_frame
+	if not verify(visit._looked_spatial_action(station).is_empty(),"ordinary proximity E is not already targeting a physical control"):return false
 	var opening:Transform3D=view.transform
 	await invoke_world()
 	if not verify(visit._spatial_mode and visit._table_target==station and not visit.screen._card.is_visible_in_tree() and visit.screen._hint_card.is_visible_in_tree() and no_prereveal(),"standing view opens with physical controls only, no result"):return false
 	var framing:Transform3D=view.transform
 	for id:String in all:
 		var point:Vector3=control.control_target(id)
+		if not in_frame(point) or not not_hidden_by_hint(point):
+			var panel:=visit.screen._hint_card as Control
+			print("OPEN_CLIP ",id," uv=",view.unproject_position(point)/Vector2(visit.room.size)," footer=",(panel.get_global_transform_with_canvas()*Rect2(Vector2.ZERO,panel.size))," size=",root.get_visible_rect().size," behind=",view.is_position_behind(point))
+			await picture("clip_"+id.replace(":","_"))
 		if not verify(in_frame(point) and not_hidden_by_hint(point) and view.get_world_3d()==control.get_world_3d(),id+" reachable physical target fits opening frame above hint"):return false
 	await picture("01_standing")
 	for id:String in all:
@@ -311,6 +352,14 @@ func test_tour() -> bool:
 		await process_frame
 	var prog:=float(actor.get_meta("replay_progress",0.))
 	if not verify(prog>=.28 and prog<1. and bool(actor.get_meta("recorded_play",false)),"actual 3D actor replays saved result"):return false
+	if kind=="race":
+		var running:=false
+		var no_flags:=true
+		for i in 3:
+			var horse:=actor.get_node("WoodHorse%d"%i) as MeshInstance3D
+			running=running or horse.position.x>-1.04
+			no_flags=no_flags and not control.get_node("FinishSignal%d/WinningPennant"%(i+1)).visible
+		if not verify(running and no_flags and not race_at_finish(actor,expected.values),"horses visibly leave starting gates before a winner exists"):return false
 	var board:Control=visit.screen._tableau
 	board.set_process(false)
 	await picture("03_live")

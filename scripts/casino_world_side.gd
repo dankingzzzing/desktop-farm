@@ -18,6 +18,7 @@ const DERBY_STEP := .4725
 var _kind: String
 var _ball: Node3D
 var _peg_controls: Node3D
+var _race_controls: Node3D
 var _flower: Node3D
 var _pieces: Array[Node3D] = []
 
@@ -50,6 +51,9 @@ func _setup(kind: String) -> void:
 		"race":
 			for i in 3:
 				_pieces.append(_piece("WoodHorse%d"%i,_horse_model(LANE_TINT[i])))
+			_race_controls=preload("res://scripts/casino_race_controls.gd").new().build()
+			add_child(_race_controls)
+			for lane in 3:_race_controls.call("dress_runner",_pieces[lane],lane)
 	present({},0.0)
 
 func _piece(label: String, mesh: ArrayMesh) -> MeshInstance3D:
@@ -64,7 +68,7 @@ func present(data: Dictionary, progress: float) -> void:
 	match _kind:
 		"peg": _peg(data.get("values",[]) if data.get("ok",true) else [],p)
 		"cup": _cups(data,p)
-		"race": _derby(data.get("values",[]),p)
+		"race": _derby(data.get("values",[]) if data.get("ok",true) and data.get("id","race")=="race" else [],p)
 
 func _peg(path: Variant, p: float) -> void:
 	if not path is Array or path.size()!=5 or not path[0] is int or path[0]<0 or path[0]>2:
@@ -145,9 +149,14 @@ func _derby(path: Variant, p: float) -> void:
 	var positions := [0.0,0.0,0.0]
 	var activity := -1
 	var hop := 0.0
-	if _derby_valid(path):
+	var pitch:=0.0
+	var valid:=_derby_valid(path)
+	_race_controls.call("set_finish",int(path[-1]) if valid and p>=1. else -1)
+	if valid:
 		var duration: float = .20 + .19*path.size()
-		var shown := clampf((duration*p-.12)/.19,0.0,float(path.size()))
+		# Reserve the wind-up at the start. The last beat now ends at the
+		# flagged finish, not 80 ms before the real line judge reacts.
+		var shown := float(path.size()) if p>=1. else clampf((duration*p-.20)/.19,0.0,float(path.size()))
 		var step := mini(int(shown),path.size())
 		for i in step:
 			positions[path[i]]+=1.0
@@ -155,10 +164,13 @@ func _derby(path: Variant, p: float) -> void:
 			activity=path[step]
 			var f := fmod(shown,1.0)
 			positions[activity]+=smoothstep(0.0,1.0,f)
-			hop=pow(sin(PI*f),2.0)*.014
+			# A single cam-driven stride, applied only to the horse recorded on this beat.
+			hop=pow(sin(PI*f),2.0)*.028
+			pitch=sin(TAU*f)*.050
 	for lane in 3:
 		var piece := _pieces[lane]
 		piece.position=Vector3(DERBY_START+DERBY_STEP*positions[lane],hop if lane==activity else 0.0,.48*(lane-1))
+		piece.rotation.z=pitch if lane==activity else 0.0
 
 func _derby_valid(path: Variant) -> bool:
 	if not path is Array or path.size()<4 or path.size()>10:

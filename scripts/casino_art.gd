@@ -728,12 +728,10 @@ func _derby_case(p: Vector3) -> void:
 	for k in 4:
 		_beam(p+Vector3(-1.33,1.20,-0.73+k*0.48),p+Vector3(1.33,1.20,-0.73+k*0.48),0.033,"gilt")
 	for k in 3:
-		var tint:String=["jade","rose","gilt"][k]
+		# The finish line is always visible; the timed pennant lives on the gantry
+		# and is raised only for the lane in the persisted result.
 		for j in 5:
 			_box(p+Vector3(1.10,1.187,-0.68+k*0.48+j*0.09),Vector3(0.09,0.013,0.09),"paper" if j%2 else "ink")
-		var end:=p+Vector3(1.22,1.19,-0.48+k*0.48)
-		_box(end+Vector3.UP*0.10,Vector3(0.038,0.22,0.035),"gold")
-		_box(end+Vector3(-0.075,0.20,0),Vector3(0.15,0.081,0.03),tint)
 
 
 func _arrival_arcade(n: int) -> void:
