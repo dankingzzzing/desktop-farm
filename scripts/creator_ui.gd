@@ -2,8 +2,8 @@ extends Node
 
 const Mode=preload("res://scripts/creator_mode.gd")
 const Layout=preload("res://scripts/ranch_layout.gd")
-const DATA_NAMES:={"coins":"金币","feed":"牧草","seeds":"种子","day":"游戏日","minute":"当天分钟","weather":"当前天气","weather_mode":"天气模式","animals":"动物与亲密度","plots":"田畦与作物","inventory":"库存数量","inventory_lots":"库存批次与品质","tasks":"每日任务","progress_data":"全部经营与剧情进度","dish_mail":"料理委托","delivery":"运输单","kitchen_data":"当前烹饪","recipe_book":"菜谱图鉴","recipe_mastery":"菜谱熟练度","market_data":"行情与报纸","apiary_data":"蜂箱","food":"食槽总储量","water":"水槽总储量","pen_supplies":"栏舍补给","decorations":"庭院装饰","coat_samples":"毛色样本","gates":"栏门","discovered_crops":"作物图鉴","discovered_animals":"动物图鉴"}
-const PROGRESS_SECTIONS:={"moon_story":"月亮主线","valley_story":"溪谷复兴","orders":"邻里订单","fields":"田区升级","outposts":"外围牧场","smithy":"铸剑与装备","valley_lab":"实验室","fishing_gear":"钓鱼装备","fish_records":"鱼类图鉴","decor":"庭院摆放","yard":"道路与精修"}
+const DATA_NAMES:={"coins":"金币","feed":"牧草","seeds":"种子","day":"游戏日","minute":"当天分钟","weather":"当前天气","weather_mode":"天气模式","animals":"动物与亲密度","plots":"田畦与作物","inventory":"库存数量","inventory_lots":"库存批次与品质","tasks":"每日任务","progress_data":"全部经营进度","dish_mail":"料理委托","delivery":"运输单","kitchen_data":"当前烹饪","recipe_book":"菜谱图鉴","recipe_mastery":"菜谱熟练度","market_data":"行情与报纸","apiary_data":"蜂箱","food":"食槽总储量","water":"水槽总储量","pen_supplies":"栏舍补给","decorations":"庭院装饰","coat_samples":"毛色样本","gates":"栏门","discovered_crops":"作物图鉴","discovered_animals":"动物图鉴"}
+const PROGRESS_SECTIONS:={"valley_story":"溪谷复兴","orders":"邻里订单","fields":"田区升级","outposts":"外围牧场","smithy":"工坊与作品","valley_lab":"实验室","fishing_gear":"钓鱼装备","fish_records":"鱼类图鉴","decor":"庭院摆放","yard":"道路与精修"}
 const WEATHER:=["sun","rain","auto"]
 const TAB_DATA:=2
 
@@ -16,7 +16,6 @@ var _restore: Button
 var _numbers: Dictionary={}
 var _weather: OptionButton
 var _valley: OptionButton
-var _moon: OptionButton
 var _fields: OptionButton
 var _tasks: Dictionary={}
 var _items: OptionButton
@@ -147,13 +146,6 @@ func _build_tasks(page: Control) -> void:
   var data: Dictionary=_draft.progress_data.get("valley_story",{})
   data["chapter"]=index
   _draft.progress_data["valley_story"]=data)
- _moon=_option(grid,"月亮主线","CreatorMoonPhase")
- for phase in Mode.MOON_PHASES:_moon.add_item(phase)
- _moon.item_selected.connect(func(index):
-  var error:=Mode.set_moon_phase(_draft,index)
-  if error.is_empty():return
-  _moon.select(int(_draft.progress_data.get(Mode.Moon.SAVE_KEY,{}).get("stage",0)))
-  _status(error,true))
  _fields=_option(grid,"已开垦田畦","CreatorPlotCount")
  for count in range(Layout.STARTING_PLOTS,Layout.MAX_PLOTS+1,Layout.PLOTS_PER_FIELD):
   _fields.add_item("%d 畦"%count,count)
@@ -299,7 +291,6 @@ func _refresh_forms() -> void:
   _numbers[key].set_value_no_signal(float(value) if Mode._number(value) else 0.)
  _weather.select(maxi(0,WEATHER.find(_draft.weather_mode)))
  _valley.select(clampi(int(_draft.progress_data.get("valley_story",{}).get("chapter",0)),0,_valley.item_count-1))
- _moon.select(clampi(int(_draft.progress_data.get(Mode.Moon.SAVE_KEY,{}).get("stage",0)),0,_moon.item_count-1))
  _fields.select(clampi((int(_draft.plots.size())-Layout.STARTING_PLOTS)/Layout.PLOTS_PER_FIELD,0,_fields.item_count-1))
  for key in _tasks:_tasks[key].set_pressed_no_signal(bool(_draft.tasks.get(key,false)))
  _refresh_amount()

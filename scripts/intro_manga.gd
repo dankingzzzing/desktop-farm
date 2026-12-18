@@ -47,7 +47,7 @@ func _draw() -> void:
  _center("桌面农场",Vector2(960,465),82,title_font,Color("405a49"))
  _center("慢慢来，就很好",Vector2(960,519),29,body_font,Color("75866b"))
  draw_line(Vector2(821,546),Vector2(1099,546),Color("c3caa8"),1.5,true)
- _center("重整外婆的农场  ·  赢下溪谷丰收祭",Vector2(960,587),25,body_font,Color("6d8063"))
+ _center("种菜、养动物、做买卖  ·  按自己的步调经营",Vector2(960,587),25,body_font,Color("6d8063"))
  # Held cel crosses the page border; subtle breathing replaces running in place.
  var row: Array=regions[2];var height=265.+sin(elapsed*1.8)*1.6;var extent=Vector2(row[2],row[3])*(height/row[3])
  draw_texture_rect_region(runner,Rect2(Vector2(545,936)-Vector2(extent.x*.5,extent.y),extent),Rect2(row[0],row[1],row[2],row[3]))

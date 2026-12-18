@@ -76,7 +76,7 @@ func _blocked() -> bool:
  if not _game.get("_world_ready") or not _hud.dashboard.is_visible_in_tree() or Farm.paused or _game.desktop_mode:return true
  if DisplayServer.get_name()!="headless" and not get_window().has_focus():return true
  if _hud.modal_open() or _hud.field_walk_active or _hud.management_scroll.visible or _hud.view_strip.visible or _hud.detail.visible or _hud.toast.visible:return true
- if (_game.intro and _game.intro.active) or _game.moon_expedition.active or _game.forge_station.active:return true
+ if (_game.intro and _game.intro.active) or _game.forge_station.active:return true
  if _game.building_editor.active or _game.decorating.active or _game.fishing.stage!=_game.fishing.Stage.IDLE:return true
  if (_hud.kitchen_ui.steps and _hud.kitchen_ui.steps.visible) or _game.recipe_discovery.is_visible_in_tree():return true
  var field: Node=_game.field_control

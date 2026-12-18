@@ -29,7 +29,6 @@ var sun: DirectionalLight3D
 var moon_fill: DirectionalLight3D
 var environment: Environment
 var _sky_material: ShaderMaterial
-var _story_moon_large:=false
 var rotor: Node3D
 var rain: GPUParticles3D
 var plot_nodes: Array[Node3D] = []
@@ -2094,12 +2093,7 @@ func _update_lighting(hour: float,daylight: float,raining: bool,delta: float) ->
  if _cloud_cover<0.0:_cloud_cover=target
  elif not Farm.paused:_cloud_cover=move_toward(_cloud_cover,target,delta*(.25 if raining else .125))
  var stamp:=Vector3(Farm.minute,roundf(_cloud_cover*64.),Farm.quality)
- # A letter can change the size of the moon while the clock is paused.
- var story=Farm.moon_story
- var chapter: int=story.stage(Farm)
- var large: bool=chapter>=story.Stage.BRIDGE and chapter<story.Stage.EPILOGUE
- if stamp==_lighting_stamp and _story_moon_large==large:return
- _story_moon_large=large
+ if stamp==_lighting_stamp:return
  if stamp.z!=_lighting_stamp.z:
   sun.shadow_enabled=Farm.quality==1
   environment.ssao_enabled=Farm.quality==1
@@ -2144,7 +2138,7 @@ func _apply_sky(hour: float,daylight: float,cloud: float) -> void:
  _sky_material.set_shader_parameter("valley",environment.background_color)
  _sky_material.set_shader_parameter("sun_dir",Vector3(sin(azimuth)*cos(solar_height),sin(solar_height),cos(azimuth)*cos(solar_height)))
  _sky_material.set_shader_parameter("moon_dir",Vector3(sin(bearing)*cos(moon_height),sin(moon_height),-cos(bearing)*cos(moon_height)))
- _sky_material.set_shader_parameter("moon_radius",.098 if _story_moon_large else .044)
+ _sky_material.set_shader_parameter("moon_radius",.044)
  # Warm windows precede the road lanterns on the way into blue hour.
  var windows_on:=clampf(1.-daylight+.18*honey+.10*cloud*daylight,0.,1.)
  for light in windows:light.light_energy=windows_on*1.6

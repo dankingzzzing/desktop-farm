@@ -1,6 +1,6 @@
 extends RefCounted
 
-# The player in both field and expedition is a pear-shaped seedling. Keep the
+# The player is a pear-shaped seedling. Keep the
 # coat, the face and its satchel on the same analytic surface, independent of
 # the moving head pivot that carries the leaves. Y is in avatar-local metres.
 const CENTER:=Vector3(0.,.51,0.)

@@ -1,6 +1,5 @@
 extends Node
 const Layout=preload("res://scripts/ranch_layout.gd")
-const ElementPrep=preload("res://scripts/element_prep_ui.gd")
 var hud: CanvasLayer
 var plot_panel: PanelContainer
 var book_panel: PanelContainer
@@ -17,7 +16,6 @@ var field_upgrade_hint: Label
 var field_notice: Label
 var field_actions: Dictionary={}
 var _upgrades: Dictionary={}
-var _element_prep: VBoxContainer
 var plot_index := -1
 var plot_title: Label
 var plot_state: Label
@@ -342,9 +340,6 @@ func _build_field_panel() -> void:
   button.tooltip_text=spec.effect
   _upgrades[choice]=button
  _divider(details)
- _element_prep=ElementPrep.new()
- details.add_child(_element_prep)
- _element_prep.build(hud)
  field_notice=hud.text(body,"",16,BOOK_MUTED)
  field_notice.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
  field_notice.hide()
@@ -402,7 +397,6 @@ func _refresh_field_panel() -> void:
  field_actions["story"].visible=not unlocked and field_index in [Farm.fields.EXTENSION,Farm.fields.DEW]
  field_actions["story"].text="查看溪谷复兴第 %d 章"%[2 if field_index==Farm.fields.DEW else 1]
  field_open_content.visible=unlocked
- _element_prep.refresh()
  var element: String=Farm.fields.affinity(field_index)
  var affinity: String=""
  if element!="":affinity="\n田地适性 · 种植%s多收 1 份。"%Farm.PRODUCTS[Farm.elements.TYPES[element].crop].name
@@ -533,7 +527,7 @@ func refresh() -> void:
  if empty:
   if not lock.is_empty():_plant_note.text=lock
   elif Farm.seeds<cost:_plant_note.text="还差 %d 颗种子，可以到小商店补给。"%(cost-Farm.seeds)
-  elif info.has("element"):_plant_note.text=Farm.elements.TYPES[info.element].skill+" · "+Farm.elements.TYPES[info.element].effect
+  elif info.has("element"):_plant_note.text="可正常出售。种在适性的田区可获得额外收成。"
   else:_plant_note.text=Farm.cultivation.MODES[Farm.planting_mode].tip
  if not empty and p.get("giant",false):plot_title.text+=" · 巨果"
  if not empty and p.get("variant","plain")!="plain":plot_title.text+=" · 异色"

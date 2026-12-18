@@ -26,9 +26,6 @@ const PROFILES := {
  "mill_twin":[[Vector2(-.43,-.094),Vector2(.04,-.162),Vector2(.85,-.163),Vector2(1.02,-.10),Vector2(.66,0),Vector2(1.02,.10),Vector2(.85,.163),Vector2(.04,.162),Vector2(-.43,.094)],
   [Vector2(-.43,-.094),Vector2(-.06,-.218),Vector2(.70,-.228),Vector2(1.13,-.15),Vector2(.86,-.042),Vector2(.35,0),Vector2(.86,.042),Vector2(1.13,.15),Vector2(.70,.228),Vector2(-.06,.218),Vector2(-.43,.094)],
   [Vector2(-.43,-.095),Vector2(-.07,-.23),Vector2(.30,-.25),Vector2(.72,-.325),Vector2(1.21,-.23),Vector2(.94,-.086),Vector2(.21,0),Vector2(.94,.086),Vector2(1.21,.23),Vector2(.72,.325),Vector2(.30,.25),Vector2(-.07,.23),Vector2(-.43,.095)]],
- "moon":[[Vector2(-.43,-.11),Vector2(.29,-.18),Vector2(.88,-.17),Vector2(.70,.01),Vector2(.33,.13),Vector2(-.43,.11)],
-  [Vector2(-.43,-.11),Vector2(.14,-.27),Vector2(.52,-.34),Vector2(.92,-.26),Vector2(.64,-.14),Vector2(.39,.07),Vector2(.30,.24),Vector2(-.43,.11)],
-  [Vector2(-.43,-.11),Vector2(-.02,-.25),Vector2(.38,-.40),Vector2(.82,-.41),Vector2(.98,-.25),Vector2(.63,-.23),Vector2(.42,-.10),Vector2(.35,.16),Vector2(.54,.34),Vector2(.20,.34),Vector2(-.43,.11)]]
 }
 const BLANK := [Vector2(-.43,-.09),Vector2(.43,-.10),Vector2(.59,0),Vector2(.43,.10),Vector2(-.43,.09)]
 const FARM_SWORDS := ["carrot_rapier","cabbage_blade","starberry_saber","mill_twin"]
@@ -40,7 +37,7 @@ const HARVEST_PROFILES := {
 }
 const GRIPS := {
  "iron":[.39,.057,"633f35","bf9460"], "wheat":[.48,.048,"627440","d3ac50"], "honey":[.45,.058,"874c37","ca813d"],
- "fish":[.48,.054,"244c55","66a3a7"], "moon":[.44,.050,"43486b","8eb8c4"],
+ "fish":[.48,.054,"244c55","66a3a7"],
  "carrot_rapier":[.47,.043,"516048","d99b68"], "cabbage_blade":[.42,.070,"3c5a44","b6ca7e"],
  "starberry_saber":[.53,.056,"493852","c0a5e0"], "mill_twin":[.48,.058,"6b6353","d9cd9f"],
  "reed_spear":[.96,.054,"62583b","c7b273"], "field_shield":[.35,.075,"6d5339","b3ae7d"], "mill_hammer":[.69,.075,"614b34","b6a382"],
@@ -85,7 +82,7 @@ var _finish_amount:=0.
 var _finish_tint:=Color.WHITE
 
 func display(family: String,shape: int,heat: int,tint: Color,cracked: bool=false,level: int=0,infusion: String="",mutation: int=0) -> void:
- var style: String=family if infusion=="" or family=="moon" else infusion
+ var style: String=family if infusion=="" else infusion
  @warning_ignore("integer_division")
  var revision:=maxi(0,level-10)/5
  if _key!=family or _form!=shape or _cracked!=cracked or _infusion!=infusion or _mutation!=mutation or _revisions!=revision:
@@ -295,13 +292,12 @@ func _build_grip() -> void:
  if _family in FARM_SWORDS:
   _farm_guard(left,radius,metal)
   return
- if _family in ["honey","iron","fish","moon"]:
+ if _family in ["honey","iron","fish"]:
   var guard:=BoxMesh.new()
   guard.size=Vector3(.094,.073,.31+_grade*.071)
   var bend:=_mesh(_grip,guard,Vector3(-.36,.005,0),_paint(metal,.44,.53))
   bend.rotation.y=.17 if _family=="iron" else -.24
   if _family=="fish":_leaf(_grip,Vector3(-.36,.044,.04),-1.3,1.11,metal)
-  if _family=="moon":_leaf(_grip,Vector3(-.43,.033,-.033),1.2,.90,metal.lightened(.22))
  else:
   for side in [-1,1]:
    _leaf(_grip,Vector3(-.395,.037,.028*side),side*(.88+_grade*.14),.81+_grade*.12,Color("5d9054").lerp(_tint,.17))
@@ -541,7 +537,7 @@ func _foil_color() -> Color:
 func _enamel_mark() -> ArrayMesh:
  var outline: Array=[Vector2(-1,0),Vector2(0,-1),Vector2(1,0),Vector2(0,1)]
  match _family:
-  "starberry_saber","moon","moonpumpkin":
+  "starberry_saber","moonpumpkin":
    outline=[Vector2(-1,0),Vector2(-.26,-.32),Vector2(0,-1),Vector2(.26,-.32),
     Vector2(1,0),Vector2(.26,.32),Vector2(0,1),Vector2(-.26,.32)]
   "honey","mill_hammer","mill_twin":
@@ -552,7 +548,7 @@ func _enamel_mark() -> ArrayMesh:
    outline=[Vector2(-1,-.88),Vector2(.26,-.66),Vector2(1,0),Vector2(.26,.66),Vector2(-1,.88),Vector2(-.56,0)]
  var gem:=_tint.darkened(.24)
  if _family=="iron":gem=Color("d65735")
- if _family in ["moon","mill_twin"]:gem=Color("5687ac")
+ if _family=="mill_twin":gem=Color("5687ac")
  var foil:=_foil_color()
  var surface:=SurfaceTool.new()
  surface.begin(Mesh.PRIMITIVE_TRIANGLES)

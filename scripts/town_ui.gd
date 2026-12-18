@@ -4,7 +4,6 @@ const NewsComic=preload("res://scripts/news_comic.gd")
 
 const Catalog=preload("res://scripts/market_catalog.gd")
 const Art=preload("res://scripts/cartoon_art.gd")
-const MoonLetter=preload("res://scripts/moon_letter.gd")
 const INK := Color("302b24")
 const GREY := Color("655e52")
 const SEAL := Color("9b4935")
@@ -85,9 +84,7 @@ var issue_id=""
 var dish_id: String=""
 var dish_tab: Button
 var dish_clock: Label
-var moon_tab: Button
 var newspaper_tools: HBoxContainer
-var moon_letter := MoonLetter.new()
 var _stamp=""
 var _rendering=false
 var serif: Font
@@ -100,16 +97,13 @@ func build(owner_hud: CanvasLayer):
  headline_font=newspaper_face
  panel=_window("NewspaperReader","溪谷信箱",Vector2(1040,720))
  var body=panel.get_child(0)
- moon_letter.setup(hud)
  var tabs: HBoxContainer=body.get_node("Mast/Tabs")
- for spec in [["moon","月亮来信"],["dish","料理委托"],["daily","每日晨报"],["weekly","经营周刊"],["archive","往期报纸"]]:
+ for spec in [["dish","料理委托"],["daily","每日晨报"],["weekly","经营周刊"],["archive","往期报纸"]]:
   var key: String=spec[0]
   var b:=_button(tabs,spec[1],func():_read_tab(key),104.,false,true)
   b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
   b.name="Read_"+key
   _tabs[key]=b
- moon_tab=_tabs.moon
- moon_tab.name="MoonLetterTab"
  dish_tab=_tabs.dish
  newspaper_tools=HBoxContainer.new()
  body.add_child(newspaper_tools)
@@ -228,7 +222,7 @@ func _scroll(parent: Node) -> VBoxContainer:
  var box=VBoxContainer.new();box.size_flags_horizontal=Control.SIZE_EXPAND_FILL;box.add_theme_constant_override("separation",12);scroll.add_child(box);return box
 
 func open_mailbox() -> void:
- open("moon" if not Farm.moon_story.shortcut_text(Farm).is_empty() else "daily")
+ open("dish")
 
 func open_bulk_order() -> void:
  if not Farm.dish_mail.open_bulk(Farm):return
@@ -249,7 +243,6 @@ func open(which: String="daily",id: String="",date: int=-1,headline: String=""):
 func refresh(force: bool=false):
  if not panel or not (panel.visible or market_panel.visible) or _rendering:return
  dish_tab.text="料理委托 · 未读" if Farm.dish_mail.unread()>0 else "料理委托"
- moon_tab.text=moon_letter.tab_text()
  newspaper_tools.visible=TITLES.has(tab)
  var stamp: String
  if market_panel.visible:
@@ -257,8 +250,6 @@ func refresh(force: bool=false):
   stamp=JSON.stringify([tab,commodity,category,chart_span,Farm.day,Farm.coins,
    Farm.inventory.get(commodity,0),Farm.inventory_lots.get(commodity,[]),
    Farm.delivery.is_empty(),Farm.pickup.selected(),Farm.pickup.capacity()])
- elif tab=="moon":
-  stamp=JSON.stringify([tab,moon_letter.snapshot()])
  else:
   stamp=JSON.stringify([dish_id,Farm.dish_mail.data if tab=="dish" else {},Farm.inventory_lots if tab=="dish" else {},Farm.delivery.is_empty(),Farm.day,tab,issue_id,Farm.market.unread() if tab=="archive" else -1,print_zoom])
  if not force and stamp==_stamp:return
@@ -280,8 +271,7 @@ func refresh(force: bool=false):
  else:
   content.size_flags_vertical=Control.SIZE_SHRINK_BEGIN
   for c in content.get_children():content.remove_child(c);c.queue_free()
-  if tab=="moon":moon_letter.build(content)
-  elif tab=="dish":_dish_mail()
+  if tab=="dish":_dish_mail()
   elif tab=="archive":_archive()
   else:_paper()
  _rendering=false
@@ -549,7 +539,7 @@ func _drawing(parent: Node,index: int,width: float,height: float):
  var ink=ShaderMaterial.new();ink.shader=load("res://shaders/newspaper_ink.gdshader");art.material=ink;parent.add_child(art)
 
 func fit_paper():
- var height:=650. if tab=="moon" else (880. if get_window().size.y>=900 else 720.)
+ var height:=880. if get_window().size.y>=900 else 720.
  panel.custom_minimum_size.y=height;panel.offset_top=-height*.5;panel.offset_bottom=height*.5
 
 func _jump_to(section: String) -> void:
@@ -843,9 +833,6 @@ func _dish_mail() -> void:
  hud.button(content,"稍后处理" if row.state=="pending" else "返回邮件列表",func():dish_id="";refresh(true),"",Vector2(240,42))
 
 func _process(_delta: float) -> void:
- if tab=="moon":
-  if panel.visible:moon_letter.update_clock()
-  return
  if not is_instance_valid(dish_clock) or not dish_clock.is_visible_in_tree():return
  var row: Dictionary=Farm.dish_mail.order(dish_id)
  if row.is_empty():return

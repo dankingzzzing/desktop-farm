@@ -45,7 +45,6 @@ func run() -> void:
  lab=game.hud.lab_ui
  await gather()
  await assay()
- await moon_sample()
  print("MEADOW_SKILLS ",checks," checks, ",failures," failures")
  quit(1 if failures else 0)
 
@@ -147,23 +146,4 @@ func assay() -> void:
  check(lab._guide_step(sample).contains("无法压制"),"high purity cannot mask active loss")
  await run_machine("press")
  check(not lab._spectrum.visible and lab._previous_purity<0. and farm.progress_data.valley_lab.made.get("lunar",0)==1,"press once and clear readings")
- game.hud.close_modals()
-
-func moon_sample() -> void:
- var moon=farm.moon_story
- farm.progress_data.moon_story.stage=moon.Stage.STUDY
- farm.lots.add("wheat",2)
- farm.lots.add("carrot",2)
- lab.open_moon_sample()
- check(lab.page==4 and not tap("MoonFilter") and not tap("MoonRouteSample"),"moon puzzle ordering")
- check(tap("MoonGrind") and lab._moon_trace.stage==1 and not lab.moon_readout.text.contains("饕影"),"grinding reveals only the fork")
- game.hud.close_modals()
- check(not lab._moon_trace.is_processing(),"hidden scope is idle")
- lab.open_moon_sample()
- check(tap("MoonFilter") and lab._moon_trace.stage==2 and lab.moon_readout.text.contains("饕影"),"reopen and reveal endpoints")
- await snap("moon")
- var before: Dictionary=farm.inventory.duplicate()
- check(tap("MoonDarkBranch") and farm.inventory==before and moon.sample_step(farm)==2,"blocked channel costs nothing")
- check(tap("MoonRouteSample") and moon.stage(farm)==moon.Stage.PIE and lab._moon_trace.stage==3,"route to the Moon")
- check(not tap("MoonRouteSample") and lab.moon_objective.text.contains("归档"),"settle the sample only once")
  game.hud.close_modals()

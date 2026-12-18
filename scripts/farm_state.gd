@@ -30,7 +30,6 @@ var rabbit_breed_day: int=-1
 var campaign=preload("res://scripts/valley_campaign.gd").new()
 var construction=preload("res://scripts/homestead_buildings.gd").new()
 var pickup=preload("res://scripts/pickup_service.gd").new()
-var moon_story=preload("res://scripts/moon_story.gd").new()
 var smithy=preload("res://scripts/forge_progress.gd").new()
 var journey=preload("res://scripts/ranch_journey.gd").new()
 var yard=preload("res://scripts/farm_yard.gd").new()
@@ -400,12 +399,10 @@ func new_farm(announce: bool=true) -> void:
  pickup.setup(self,true)
  _upgrade_garden()
  fields.setup(self)
- elements.setup(self)
  outposts.setup(self)
  journey.setup(self)
  yard.setup(self)
  campaign.setup(self)
- moon_story.setup(self)
  smithy.setup(self)
  lots.setup(self);cultivation.setup(self)
  market.setup(self)
@@ -1068,7 +1065,6 @@ func _restore_save(data: Dictionary,simulate_offline: bool) -> void:
  pickup.setup(self)
  for animal in animals:next_id=maxi(next_id,int(animal["id"])+1)
  campaign.setup(self)
- moon_story.setup(self)
  var old_smithy: Variant=progress_data.get("smithy")
  var legacy_rate: Variant=old_smithy.get("fps",60) if old_smithy is Dictionary else 60
  var rate: Variant=data.get("frame_limit",legacy_rate)
@@ -1076,6 +1072,7 @@ func _restore_save(data: Dictionary,simulate_offline: bool) -> void:
  smithy.setup(self)
  for a in animals:a["pet_at"] = -999.0
  lots.setup(self);cultivation.setup(self)
+ _retire_story_save()
  var elapsed := clampf(Time.get_unix_time_from_system() - float(data.get("saved_at",Time.get_unix_time_from_system())),0.0,28800.0)
  if simulate_offline and elapsed>120. and not test_mode:
   for a in animals:
@@ -1093,7 +1090,6 @@ func _restore_save(data: Dictionary,simulate_offline: bool) -> void:
  _upgrade_families(int(data.get("schema",0))<4)
  _upgrade_garden()
  fields.setup(self)
- elements.setup(self)
  _upgrade_ranch(int(data.get("schema",0)))
  outposts.setup(self)
  _sync_supplies()
@@ -1102,6 +1098,25 @@ func _restore_save(data: Dictionary,simulate_offline: bool) -> void:
  if simulate_offline and not test_mode:yard.nursery.resume_after(elapsed)
  lots.setup(self);cultivation.setup(self)
  market.setup(self)
+
+# Old story shipments already deducted their cargo: finish the existing
+# manifest normally. Unused combat meal reservations return as original lots.
+func _retire_story_save() -> void:
+ delivery.erase("moon_order_id")
+ progress_data.erase("moon_story")
+ progress_data.erase("expedition_element")
+ var reservation: Variant=progress_data.get("expedition_meals")
+ if reservation is Dictionary and reservation.get("lots") is Dictionary:
+  for product in ["pumpkin_soup","pan_fish","strawberry_milk"]:
+   var rows: Variant=reservation["lots"].get(product,[])
+   if not rows is Array:continue
+   for row in rows:
+    if not row is Dictionary:continue
+    var amount: Variant=row.get("qty")
+    if not (amount is int or amount is float) or not is_finite(float(amount)):continue
+    if amount!=int(amount) or int(amount)<1 or int(amount)>2:continue
+    lots.add(product,int(amount),row)
+ progress_data.erase("expedition_meals")
 
 func _demo_plot(i: int) -> Dictionary:
  var progress: float = 1.0 if i<2 else (.12+i*.10 if i<6 else [.22,.57,.80,1.0,.42,.72][i-6])
@@ -1429,9 +1444,6 @@ func _advance_delivery(delta: float) -> void:
  delivery["seconds"]=maxf(0.,float(delivery["seconds"])-delta)
  if float(delivery["seconds"])>0:return
  var payload:=delivery.duplicate(true)
- if moon_story.is_shipment(payload):
-  moon_story.settle(self,payload)
-  return
  var value:=int(payload["value"])
  if payload.has("dish_order_id"):
   _settle_dish_delivery(payload)
@@ -1453,7 +1465,7 @@ func _advance_delivery(delta: float) -> void:
   return
  changed.emit()
  delivery_completed.emit(value)
- message.emit("皮卡回来啦 · 运货收入 +%d 金币"%value+(" · "+level_notice if not level_notice.is_empty() else ""))
+ message.emit("货物送达 · 运货收入 +%d 金币"%value+(" · "+level_notice if not level_notice.is_empty() else ""))
 
 func _settle_dish_delivery(payload: Dictionary) -> void:
  var row: Dictionary=dish_mail.order(payload["dish_order_id"])

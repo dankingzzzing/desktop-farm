@@ -14,7 +14,6 @@ var time_label: Label
 var fuel_label: Label
 var fleet_buttons: Array[Button]=[]
 var buy_button: Button
-var route_button: Button
 var paint_button: Button
 var paint_info: Label
 var paint_buttons: Dictionary={}
@@ -91,8 +90,6 @@ func build(owner: CanvasLayer) -> void:
  price_label.custom_minimum_size.y=26.
  buy_button=hud.button(left,"",Farm.pickup.purchase,"coin",Vector2(0,45))
  buy_button.name="PurchasePickup"
- route_button=hud.button(left,"打开月亮信件",func():hud.town_ui.open("moon"),"moon",Vector2(0,42))
- route_button.name="GarageMoonRoute"
 
  var right:=VBoxContainer.new()
  right.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -218,7 +215,6 @@ func refresh() -> void:
  buy_button.visible=not next_vehicle.is_empty()
  buy_button.disabled=not lock.is_empty()
  if buy_button.visible:buy_button.text="升级至%s · %d 金币"%[next_vehicle["name"],next_vehicle["cost"]]
- route_button.visible=Farm.moon_story.destination(Farm) not in ["","forge"]
  for key in parts:
   var row: Dictionary=parts[key]
   var tier: int=current[key]

@@ -1,17 +1,12 @@
 extends VBoxContainer
 
-const Moon=preload("res://scripts/moon_story.gd")
-enum Line { MOON, VALLEY }
 enum Status { DONE, ACTIVE, LOCKED, TODAY_DONE }
-const LINE_TITLES:=["月亮饿了","溪谷复兴"]
 const STATUS_TEXT:=["已完成","进行中","未解锁","今日已完成"]
 const STATUS_COLOR:=[Color("466947"),Color("825c36"),Color("666d5b"),Color("466947")]
 const NOTE:=Color("606c5c")
 
 var hud: CanvasLayer
-var _line: int=Line.MOON
 var _selection:=-1
-var _line_tabs: Array[Button]=[]
 var _summary: Label
 var _chapters: VBoxContainer
 var _detail_scroll: ScrollContainer
@@ -29,12 +24,6 @@ func build(host: CanvasLayer) -> void:
  var heading:=HBoxContainer.new()
  heading.add_theme_constant_override("separation",9)
  add_child(heading)
- for index in LINE_TITLES.size():
-  var button: Button=hud.button(heading,LINE_TITLES[index],show_line.bind(index),"",Vector2(150,41))
-  button.name="StoryLine_%d"%index
-  button.toggle_mode=true
-  button.focus_mode=Control.FOCUS_ALL
-  _line_tabs.append(button)
  _summary=hud.text(heading,"",15,NOTE)
  _summary.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
  _summary.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -82,8 +71,7 @@ func notice(value: String) -> void:
  _notice.show()
  _notice_timer.start()
 
-func show_line(line: int,chapter: int=-1) -> void:
- _line=line
+func show_campaign(chapter: int=-1) -> void:
  _selection=chapter
  _visible_page=Vector2i(-1,-1)
  refresh(true)
@@ -91,17 +79,16 @@ func show_line(line: int,chapter: int=-1) -> void:
 func refresh(force: bool=false) -> void:
  if not is_visible_in_tree():return
  var titles:=_titles()
- var current: int=Farm.moon_story.chapter(Farm)-1 if _line==Line.MOON else Farm.campaign.chapter()
+ var current: int=Farm.campaign.chapter()
  var index:=current if _selection<0 else clampi(_selection,0,titles.size()-1)
- var story_state: Dictionary=Farm.progress_data[Moon.SAVE_KEY] if _line==Line.MOON else Farm.campaign.state()
- var lots: Dictionary=Farm.inventory_lots if _line==Line.VALLEY else {}
- var revision:=JSON.stringify([_line,index,story_state,Farm.day,Farm.paused,Farm.delivery.get("moon_order_id",""),Farm.inventory,lots])
+ var story_state: Dictionary=Farm.campaign.state()
+ var lots: Dictionary=Farm.inventory_lots
+ var revision:=JSON.stringify([index,story_state,Farm.day,Farm.paused,Farm.inventory,lots])
  if not force and revision==_revision:return
  _revision=revision
- for i in _line_tabs.size():_line_tabs[i].set_pressed_no_signal(i==_line)
- _summary.text="已完成 %d / %d 章"%[current,titles.size()-1]
+ _summary.text="可选建设 · 已完成 %d / %d 项"%[current,titles.size()-1]
  _render_chapters(titles,current,index)
- var page:=Vector2i(_line,index)
+ var page:=Vector2i(0,index)
  var scroll:=_detail_scroll.scroll_vertical if page==_visible_page else 0
  _visible_page=page
  _clear(_detail)
@@ -110,27 +97,25 @@ func refresh(force: bool=false) -> void:
  headline.name="StoryRecordTitle"
  var state:=_text(_detail,STATUS_TEXT[status],15,STATUS_COLOR[status])
  state.name="StoryRecordStatus"
- if index>0 and (_line!=Line.VALLEY or index!=titles.size()-1 or status==Status.LOCKED):_text(_detail,"完成「%s」后解锁。"%titles[index-1],14,NOTE)
- if _line==Line.MOON:_moon(index,status)
- elif index<titles.size()-1:_valley(index,status)
+ if index>0 and (index!=titles.size()-1 or status==Status.LOCKED):_text(_detail,"完成「%s」后解锁。"%titles[index-1],14,NOTE)
+ if index<titles.size()-1:_valley(index,status)
  else:_festival(status)
  _detail_scroll.set_deferred("scroll_vertical",scroll)
 
 func _titles() -> Array:
- if _line==Line.MOON:return Moon.CHAPTER_TITLES
  var titles: Array=Farm.campaign.CHAPTERS.map(func(chapter):return chapter.title)
  titles.append("溪谷丰收祭")
  return titles
 
 func _chapter_label(index: int,last: int) -> String:
- if index==last:return "尾声" if _line==Line.MOON else "每日活动"
- return "第 %d 章"%[index+1]
+ if index==last:return "每日活动"
+ return "建设单 %d"%[index+1]
 
 func _status(index: int,current: int,last: int) -> int:
  if index<current:return Status.DONE
  if index>current:return Status.LOCKED
  if index==last:
-  var paid: bool=Farm.moon_story.paid_today(Farm) if _line==Line.MOON else int(Farm.campaign.state().festival_day)==Farm.day
+  var paid: bool=int(Farm.campaign.state().festival_day)==Farm.day
   if paid:return Status.TODAY_DONE
  return Status.ACTIVE
 
@@ -161,21 +146,6 @@ func _render_chapters(titles: Array,current: int,selected: int) -> void:
 func _select_chapter(index: int) -> void:
  _selection=index
  refresh(true)
-
-func _moon(index: int,status: int) -> void:
- var record: Dictionary=Farm.moon_story.journal_entry(Farm,index)
- var conditions:=_card("任务条件")
- for step in record.steps:
-  _text(conditions,("●  " if step[1] else "○  ")+str(step[0]),16,STATUS_COLOR[Status.DONE] if step[1] else hud.INK)
- var note: String=record.get("note","")
- if not note.is_empty():_text(conditions,note,14,NOTE)
- if status==Status.ACTIVE and Farm.delivery.get("moon_order_id","") in [Moon.DELIVERY_ID,Moon.DAILY_ID]:
-  _text(conditions,"晚饭正在运送，抵达后结算。",15,STATUS_COLOR[Status.DONE])
- _reward(record.reward)
- if status in [Status.ACTIVE,Status.TODAY_DONE]:
-  var mailbox: Button=hud.button(_detail,"前往月亮信箱",func():hud.town_ui.open("moon"),"",Vector2(180,42))
-  mailbox.name="StoryOpenMoonMailbox"
-  mailbox.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
 
 func _valley(index: int,status: int) -> void:
  var campaign=Farm.campaign

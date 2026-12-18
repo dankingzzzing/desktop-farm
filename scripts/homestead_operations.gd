@@ -58,9 +58,6 @@ func _deadline(value: Variant,seconds: float) -> float:
 func state() -> Dictionary:
  return farm.construction.data()["operations"]
 
-func first_dinner_delivered() -> bool:
- return farm.moon_story.stage(farm)>=farm.moon_story.Stage.REPLY
-
 func starter_open() -> bool:
  return not bool(state()["starter_claimed"])
 

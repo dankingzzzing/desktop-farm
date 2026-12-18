@@ -313,8 +313,7 @@ func advice() -> String:
  if not job.is_empty():return "%s正在施工。"%site_name(job["id"])
  if not built("house"):return "收第一篮胡萝卜，搭起杉木小屋。"
  if not built("coop"):return "建一座鸡舍，领来第一只母鸡。"
- if not built("kitchen"):return "备好两枚鸡蛋和两份番茄，建好厨房就能掌勺。"
- if not operations.first_dinner_delivered():return "去信箱接下月亮的第一份晚饭。"
+ if not built("kitchen"):return "想卖熟食，可以建厨房；也可以先卖农产、接邻里单。"
  if not built("fields"):return "菜田能拓到六畦，第一篮复兴订单能换来水渠图纸。"
  if not built("warehouse"):return "建好仓库，每次采料都能多收一份。"
  if not farm.pickup.owned():return "仓库已开放购车。常送货时能在车库提高载货量。"

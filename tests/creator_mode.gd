@@ -69,7 +69,10 @@ func run() -> void:
  draft.tasks.feed=true
  Creator.set_plot_count(draft,24)
  draft.progress_data.fields.upgrades["2"]={"level":3,"specialty":"giant"}
- check(Creator.set_moon_phase(draft,Creator.Moon.Stage.SHIPPING).is_empty(),"a shipping stage creates its matching delivery")
+ draft.delivery=farm.pickup.manifest(80,{"tomato_eggs":1})
+ draft.delivery.quote_day=draft.day
+ var payout:=int(draft.delivery.value)
+ check(payout>0,"a standard cargo manifest can be included in the draft")
  var error:=Creator.apply(farm,draft)
  check(error.is_empty(),"apply a complete draft "+error)
  check(farm.coins==4000 and farm.day==100000 and farm.minute==750.,"currency and time survive the save reload")
@@ -79,7 +82,7 @@ func run() -> void:
  check(farm.animals[0].name=="创建者测试" and is_equal_approx(farm.plots[0].progress,.45),"animal and crop data are reloaded")
  check(farm.plots.size()==24 and farm.fields.specialty(2)=="giant" and farm.gates.field_breeding,"terrain and specialization reload")
  check(farm.campaign.chapter()==1 and farm.journey.level()==4 and farm.tasks.feed,"valley and daily tasks can be changed")
- check(farm.moon_story.stage(farm)==Creator.Moon.Stage.SHIPPING and farm.delivery.moon_order_id==Creator.Moon.DELIVERY_ID,"main story loads in the selected state")
+ check(int(farm.delivery.get("cargo",{}).get("tomato_eggs",0))==1 and int(farm.delivery.get("value",0))==payout,"ordinary cargo stays in transit after a creator edit")
  var initial:=Creator.read_backup(farm)
  check(int(initial.get("coins",0))==260 and initial.get("plots",[]).size()==12,"the backup contains the pre-edit farm")
 
@@ -97,8 +100,8 @@ func run() -> void:
  for row in stored.inventory_lots.carrot:total+=int(row.qty)
  check(total==9,"batch totals also match in the stored JSON")
 
- farm.advance(farm.pickup.seconds())
- check(farm.moon_story.stage(farm)==Creator.Moon.Stage.REPLY and farm.coins==4000+Creator.Moon.REWARD,"the created delivery completes through normal gameplay")
+ farm.advance(float(farm.delivery.get("seconds",0.))+.05)
+ check(farm.delivery.is_empty() and farm.coins==4000+payout,"the created cargo delivery completes and pays through normal gameplay")
  var rewind: Dictionary=farm.save_snapshot()
  rewind.day=2
  check(Creator.apply(farm,rewind).is_empty() and int(farm.market_data.days.back().day)==2,"moving the date backward restores a current market quote")

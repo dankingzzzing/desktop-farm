@@ -14,8 +14,8 @@ func can_offer() -> bool:
   and field.world.lake_harbor.field!=field and game.fishing.stage==game.fishing.Stage.IDLE
   and not game.desktop_mode and not game.hud.watching() and not game.hud.navigation_open()
   and not game.hud.modal_open() and game.hud.root.visible and not game.decorating.active
-  and not game.building_editor.active and not game.forge_station.active and not game.moon_expedition.active
-  and not (game.intro and game.intro.active) and not game.has_node("StoryExpeditionLayer"))
+  and not game.building_editor.active and not game.forge_station.active
+  and not (game.intro and game.intro.active))
 
 func available(actor: Node3D,distance: float=REACH) -> bool:
  if not is_instance_valid(actor) or actor.field_handled or not actor.is_visible_in_tree():return false

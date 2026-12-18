@@ -37,11 +37,10 @@ func _ready() -> void:
  play()
  sync_audio()
 
-# The forge and expedition freeze simulation time but own separate active
-# scenes. Leave them the original score without a sound from the last bank.
+# While the workshop freezes farm time, leave ambient shoreline sounds behind.
 func sync_audio() -> bool:
  var prologue: bool=game.intro and game.intro.active
- var away: bool=game.forge_station.active or game.moon_expedition.active or game.hud.moonrise.visible
+ var away: bool=game.forge_station.active
  var quiet: bool=Farm.muted or prologue
  var hold: bool=quiet or (Farm.paused and not away)
  if stream_paused!=hold:stream_paused=hold

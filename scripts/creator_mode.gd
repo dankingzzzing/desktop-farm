@@ -1,11 +1,9 @@
 extends RefCounted
 
-const Moon=preload("res://scripts/moon_story.gd")
 const Layout=preload("res://scripts/ranch_layout.gd")
 const Lots=preload("res://scripts/inventory_lots.gd")
 const BACKUP:="farm.creator.backup.json"
 const MAX_EXACT_INTEGER:=9007199254740991
-const MOON_PHASES:=["未读来信","首单备餐","首单送餐中","未读回信","旧桥","遗迹","检测样本","安全送餐","铸造封印剑","月心","尾声"]
 const ANIMAL_FIELDS:={"id":1,"type":"","name":"","hunger":0.0,"thirst":0.0,"bond":0,"progress":0.0,"ready":0}
 const PLOT_FIELDS:={"crop":"","progress":0.0,"watered":false}
 const LOT_FIELDS:={"qty":1,"stars":1,"variant":"","giant":false}
@@ -39,29 +37,6 @@ static func set_plot_count(draft: Dictionary,count: int) -> void:
   var gate: String=Layout.FIELD_SECTIONS[section].gate
   if count<required:gates.erase(gate)
   elif before<required:gates[gate]=true
-
-static func set_moon_phase(draft: Dictionary,phase: int) -> String:
- var story: Dictionary=draft.progress_data.get(Moon.SAVE_KEY,{})
- var previous:=int(story.get("stage",Moon.Stage.LETTER))
- if previous==phase:return ""
- var cargo: Dictionary=draft.delivery
- if phase==Moon.Stage.SHIPPING and not cargo.is_empty() and cargo.get("moon_order_id")!=Moon.DELIVERY_ID:
-  return "皮卡已有在途订单。可先在「运输单」中调整，再设为首单送餐中。"
- if cargo.get("moon_order_id") in [Moon.DELIVERY_ID,Moon.DAILY_ID] and phase!=Moon.Stage.SHIPPING:
-  for key in cargo.get("cargo",{}):
-   draft.inventory[key]=int(draft.inventory.get(key,0))+int(cargo.cargo[key])
-  draft.delivery={}
- if phase==Moon.Stage.SHIPPING:
-  var duration:=preload("res://scripts/pickup_service.gd").travel_seconds(draft.progress_data.get("pickup",{}))
-  draft.delivery={"moon_order_id":Moon.DELIVERY_ID,"value":Moon.REWARD,"seconds":duration,"duration":duration,"cargo":{Moon.RECIPE:1},"quote_day":draft.day}
- if phase==Moon.Stage.LETTER:story["supplies_claimed"]=false
- if phase<Moon.Stage.STUDY or (phase==Moon.Stage.STUDY and previous>phase):story["sample_step"]=0
- elif phase>Moon.Stage.STUDY:story["sample_step"]=Moon.SAMPLE_ACTIONS.size()
- if previous==Moon.Stage.EPILOGUE or phase==Moon.Stage.EPILOGUE:
-  story["daily_dispatched"]=-1;story["daily_paid"]=-1
- story["stage"]=phase
- draft.progress_data[Moon.SAVE_KEY]=story
- return ""
 
 static func apply(farm: Node,draft: Dictionary) -> String:
  if not enabled():return "创建者模式需要开发版引擎及启动参数。"
@@ -186,12 +161,9 @@ static func _validate_tasks(farm: Node,data: Dictionary) -> String:
  var task_error:=_required(data.tasks,DAILY_TASKS,"/tasks")
  if not task_error.is_empty():return task_error
  var progress: Dictionary=data.progress_data
- var story: Variant=progress.get(Moon.SAVE_KEY,{})
  var valley: Variant=progress.get("valley_story",{})
- if not story is Dictionary or not valley is Dictionary:return "主线和溪谷复兴的状态需要对象。"
- var phase: Variant=story.get("stage",Moon.Stage.LETTER)
+ if not valley is Dictionary:return "溪谷复兴的状态需要对象。"
  var chapter: Variant=valley.get("chapter",0)
- if not _whole(phase) or int(phase)<0 or int(phase)>=MOON_PHASES.size():return "/progress_data/moon_story/stage 超出主线阶段范围"
  if not _whole(chapter) or int(chapter)<0 or int(chapter)>farm.campaign.CHAPTERS.size():return "/progress_data/valley_story/chapter 超出溪谷复兴范围"
  var orders: Variant=progress.get("orders",[])
  if not orders is Array:return "/progress_data/orders 需要数组"
@@ -215,7 +187,6 @@ static func _validate_tasks(farm: Node,data: Dictionary) -> String:
   if row.id!=id or not farm.kitchen.RECIPES.has(row.recipe) or int(row.tier) not in [0,1,2] or int(row.stars)<1 or int(row.stars)>5 or int(row.quantity)<1:return path+" 的 ID、菜谱、档位、星级或数量有误"
   if row.state not in ["unread","pending","accepted","shipping","done","expired"]:return path+"/state 不是料理委托的有效状态"
  var shipment: Dictionary=data.delivery
- if int(phase)==Moon.Stage.SHIPPING and shipment.get("moon_order_id")!=Moon.DELIVERY_ID:return "首单送餐中需要对应的运输单，可使用「任务进度」切换阶段。"
  if not shipment.is_empty():
   var error:=_required(shipment,{"value":0,"seconds":0.0,"cargo":{}},"/delivery")
   if not error.is_empty():return error
