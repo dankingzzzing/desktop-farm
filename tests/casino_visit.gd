@@ -136,6 +136,10 @@ func run() -> void:
  casino._interact(casino._target())
  await process_frame
  check(button("CasinoPlayOneRound")!=null and casino._target()=="table","physical game table opens itself")
+ var fallback:=InputEventKey.new()
+ fallback.physical_keycode=KEY_TAB
+ fallback.pressed=true
+ check(casino.handle_input(fallback),"Tab exposes the keyboard fallback for legacy settlement checks")
  await _action("bet",{"wager":35,"choice":"low"})
  check(farm.casino_chips==40,"stake cap applies before any deduction")
  await _action("bet",{"wager":5,"choice":"low"})

@@ -69,6 +69,9 @@ var _slow_follow: CheckButton
 var _tableau: Control
 var _world_table_active := false
 var _world_dock_toggle: Button
+var _dice_table_present := false
+var _dice_spatial := false
+var _dice_hint := ""
 var _direct_results := false
 var _side_id := ""
 var _cup_ready := false
@@ -124,6 +127,8 @@ func set_hud(floor: int, coins: int, chips: int, hint: String) -> void:
 	_last_floor = floor
 	_last_coins = coins
 	_last_chips = chips
+	if _dice_spatial:
+		return
 	if _hint.text != hint:
 		_hint.text = hint
 		_hint_card.visible = not hint.is_empty() and not _modal_open and not _arrival.visible
@@ -283,7 +288,7 @@ func _show_exit_exchange(coins: int, chips: int, limit: int, reserve: int) -> vo
 	amount.value_changed.connect(update)
 
 
-func show_table(floor: int, rules: Dictionary, chips: int, allowed: bool, world_table := false) -> void:
+func show_table(floor: int, rules: Dictionary, chips: int, allowed: bool, world_table := false, spatial_dice := false) -> void:
 	_open("第 %d 层  /  TABLE" % floor, str(rules.get("title", "游戏桌")))
 	_world_table_active = world_table
 	if _world_table_active:
@@ -305,6 +310,7 @@ func show_table(floor: int, rules: Dictionary, chips: int, allowed: bool, world_
 	_layout()
 	_tableau.show_table(_side_id if not _side_id.is_empty() else _main_id(floor))
 	_tableau.finished.connect(_playback_finished)
+	_dice_table_present = spatial_dice and world_table and floor == 1 and _side_id.is_empty()
 	var direct := CheckButton.new()
 	direct.name = "CasinoDirectResults"
 	direct.text = "直接显示结果"
@@ -351,7 +357,11 @@ func show_table(floor: int, rules: Dictionary, chips: int, allowed: bool, world_
 	if not _wheel_sections.is_empty():
 		_select_market(0)
 	else: _populate_choices(choices,labels)
-	_table_choices.item_selected.connect(func(_index:int):_update_bet_preview())
+	if _dice_table_present:
+		_table_choices.accessibility_name = "骰桌选择小或大，未选择时不能确认掷骰"
+		_table_choices.item_selected.connect(func(_index:int):_update_table(_active_table_chips))
+	else:
+		_table_choices.item_selected.connect(func(_index:int):_update_bet_preview())
 	_add_text(_body, "本局投入（筹码）", IVORY, 16)
 	_table_wager = _amount_field(_body, _table_min, _table_max, _table_min)
 	_table_wager.name = "CasinoBetWager"
@@ -373,6 +383,57 @@ func show_table(floor: int, rules: Dictionary, chips: int, allowed: bool, world_
 	_table_button.name = "CasinoPlayOneRound"
 	_table_button.pressed.connect(_bet)
 	_update_table(chips)
+	if _dice_table_present:
+		_dice_hint = "对准台面按钮按 E · Tab 键盘面板 · Esc 离桌"
+		set_dice_spatial(true)
+
+
+## The existing modal/receipt state remains the single clock for floor 1.
+## Showing the fallback changes visibility and focus, not the current round.
+func set_dice_spatial(spatial: bool) -> void:
+	if not _dice_table_present or not _modal_open or _dice_spatial == spatial:
+		return
+	_dice_spatial = spatial
+	_card.visible = not spatial
+	_world_dock_toggle.visible = not spatial
+	_world_dock_toggle.text = "回到桌面"
+	_world_dock_toggle.tooltip_text = "关闭键盘面板，使用桌面实体按钮（F1）。"
+	_hint.text = _dice_hint if spatial else ""
+	_refresh_chrome()
+	if not spatial:
+		var first: Control = _dialog_close if _table_choices.disabled else _table_choices
+		first.grab_focus()
+
+
+func set_dice_hud(copy: String) -> void:
+	if not _dice_table_present or _dice_hint == copy:
+		return
+	_dice_hint = copy
+	if _dice_spatial:
+		_hint.text = _dice_hint
+		_refresh_chrome()
+
+
+func set_dice_values(choice: String, stake: int) -> void:
+	if not _dice_table_present or not is_instance_valid(_table_choices) or not is_instance_valid(_table_wager):
+		return
+	# Opening the keyboard form must not arm the physical roll. No selection
+	# is a real draft state, not a request to restore the form's first option.
+	var selected := -1
+	for i in _table_choices.item_count:
+		if str(_table_choices.get_item_metadata(i)) == choice:
+			selected = i
+			break
+	_table_choices.select(selected)
+	if stake >= _table_min and stake <= int(_table_wager.max_value) and _table_wager.editable:
+		_table_wager.value = stake
+	_update_table(_active_table_chips)
+
+
+func dice_values() -> Dictionary:
+	if not _dice_table_present or not is_instance_valid(_table_choices) or not is_instance_valid(_table_wager):
+		return {}
+	return {"choice": "" if _table_choices.selected < 0 else str(_table_choices.get_selected_metadata()), "wager": int(_table_wager.value)}
 
 
 func _populate_choices(choices: Array, labels: Array) -> void:
@@ -380,7 +441,7 @@ func _populate_choices(choices: Array, labels: Array) -> void:
 	for idx in choices.size():
 		_table_choices.add_item(str(labels[idx]) if idx<labels.size() else str(choices[idx]))
 		_table_choices.set_item_metadata(idx,str(choices[idx]))
-	if not choices.is_empty(): _table_choices.select(0)
+	if not choices.is_empty(): _table_choices.select(-1 if _dice_table_present else 0)
 
 func _select_market(index: int) -> void:
 	if index<0 or index>=_wheel_sections.size(): return
@@ -409,16 +470,20 @@ func _set_quick_stake(amount: int) -> void:
 		_table_wager.value=amount
 
 func _update_bet_preview() -> void:
-	if not is_instance_valid(_bet_preview) or not is_instance_valid(_table_wager) or _table_choices.selected<0: return
-	var wager:=int(_table_wager.value)
-	var choice:=str(_table_choices.get_selected_metadata())
-	if _table_floor==3 and _side_id.is_empty(): _tableau.set_selection(choice)
+	if not is_instance_valid(_bet_preview) or not is_instance_valid(_table_wager) or not is_instance_valid(_table_choices): return
 	if not _table_allowed:
 		_bet_preview.text="当前资产不足，本桌不能确认。"
 		return
 	if _active_table_chips<_table_min:
 		_bet_preview.text="筹码不足。换额不会自动下注。"
 		return
+	if _table_choices.selected<0:
+		if _dice_table_present:
+			_bet_preview.text = "先选择小或大。只有确认掷骰时才会扣筹码。"
+		return
+	var wager:=int(_table_wager.value)
+	var choice:=str(_table_choices.get_selected_metadata())
+	if _table_floor==3 and _side_id.is_empty(): _tableau.set_selection(choice)
 	var preview:=Economy.preview(_table_floor,wager,choice) if _side_id.is_empty() else Side.preview(_table_floor,wager,choice)
 	if preview.is_empty():
 		_bet_preview.text="请选择有效的项目和投入。"
@@ -457,6 +522,10 @@ func show_result(result: Dictionary) -> void:
 		"gross":int(result.get("payout",0)), "net":int(result.get("delta",0)), "end":int(result.get("chips",0))
 	})
 	if _history.size()>HISTORY_LIMIT: _history.pop_back()
+	# Both ways of using the first-floor console require a fresh side after
+	# a committed round. A rejected or unsaved action retains the draft.
+	if _dice_table_present:
+		_table_choices.select(-1)
 	if is_instance_valid(_tableau):
 		_record = result.duplicate(true)
 		_cup_ready = false
@@ -637,12 +706,14 @@ func _update_table(chips: int) -> void:
 		_table_wager.max_value = maxi(_table_min, mini(chips, _table_max))
 	_table_wager.editable = _table_allowed and chips >= _table_min and not _tableau.busy
 	_table_choices.disabled = not _table_wager.editable
-	_table_button.disabled = not _table_wager.editable or _table_choices.item_count == 0 or not can_confirm_round()
+	var choose_side := _dice_table_present and _table_choices.selected < 0
+	_table_button.disabled = not _table_wager.editable or _table_choices.item_count == 0 or choose_side or not can_confirm_round()
 	_table_button.text = ("未满足本楼会员或余额要求" if not _table_allowed else
 		("筹码不足 · 请先兑换" if chips < _table_min else "确认投注 · 仅此一局"))
 	if is_instance_valid(_tableau):
 		if _tableau.busy: _table_button.text = "正在观察…" if _tableau.kind=="observe" else "正在回放本局…"
 		elif _side_id=="cup" and not _cup_ready and _table_wager.editable: _table_button.text = "请先免费观察换位"
+		elif choose_side and _table_wager.editable: _table_button.text = "先选择小或大"
 	if is_instance_valid(_wheel_market): _wheel_market.disabled = not _table_wager.editable
 	for quick in _stake_shortcuts:
 		quick.disabled = not _table_wager.editable or int(quick.get_meta("stake"))>int(_table_wager.max_value) or _tableau.busy
@@ -796,6 +867,9 @@ func _build_modal() -> void:
 
 func _toggle_world_dock() -> void:
 	if not _world_table_active or not _modal_open:return
+	if _dice_table_present:
+		action.emit("dice_spatial", null)
+		return
 	_card.visible = not _card.visible
 	_world_dock_toggle.text = "隐藏控制" if _card.visible else "显示控制"
 
@@ -863,10 +937,10 @@ func _layout() -> void:
 func _refresh_chrome() -> void:
 	var roaming := not _arrival.visible and not _modal_open
 	_brand.visible = roaming
-	_reticle.visible = roaming
+	_reticle.visible = roaming or _dice_spatial
 	_leave_button.visible = roaming
 	_ledger_button.visible = roaming
-	_hint_card.visible = roaming and not _hint.text.is_empty()
+	_hint_card.visible = (roaming or _dice_spatial) and not _hint.text.is_empty()
 
 
 func _open(eyebrow: String, title: String) -> void:
@@ -890,6 +964,12 @@ func _clear_content() -> void:
 	_heading.add_theme_font_size_override("font_size", 29)
 	_dialog_return.show()
 	_world_table_active = false
+	if _dice_table_present:
+		_hint.text = ""
+		_world_dock_toggle.tooltip_text = "隐藏控制面板，可完整查看第一人称桌面。Esc 离桌。"
+	_dice_table_present = false
+	_dice_spatial = false
+	_dice_hint = ""
 	_world_dock_toggle.hide()
 	_card.show()
 	_veil.color.a = 0.73

@@ -49,6 +49,10 @@ func test_tour() -> bool:
 	await invoke_world()
 	if not verify(visit.screen.is_open() and visit._table_target=="table" and not live.get_meta("recorded_play",false)
 		and task._attention==0. and visit.screen._history.is_empty(),"E opens table and acknowledges without starting a roll or charging"):return false
+	# This historical presentation review exercises the explicit keyboard
+	# fallback. The new primary spatial input has a separate real-world test.
+	if not verify(visit.handle_input(key_down(KEY_TAB)),"explicit keyboard fallback opened"):return false
+	await settle()
 	if not clear_of_dock(eye.to_global(Vector3(.0,.16,.30)),"dealer eyes") or not clear_of_dock(prop.to_global(prop.get_aabb().get_center()),"cup"):return false
 	if not await visible_pixels([prop],"working cup with dock",eye_cam,visit.room):return false
 	if not await wardrobe_pixels(dealer,eye_cam,visit.room):return false

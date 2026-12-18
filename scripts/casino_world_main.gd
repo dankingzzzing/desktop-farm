@@ -117,15 +117,18 @@ func _label(parent: Node3D,id: String,at: Vector3,metres_per_pixel: float) -> La
 	parent.add_child(text)
 	return text
 
-func _build_indicator(at: Vector3) -> void:
+func _build_indicator(at: Vector3, lift := 0.) -> void:
 	_indicator = Node3D.new()
 	_indicator.name = "RecordedValueTag"
 	_indicator.position = at
 	add_child(_indicator)
 	_block(_indicator,"PegFoot",Vector3(0,.012,-.014),Vector3(.366,.024,.102),"walnut")
-	_block(_indicator,"BrassLip",Vector3(0,.070,0),Vector3(.34,.096,.022),"brass")
-	_block(_indicator,"EbonyLeaf",Vector3(0,.070,.012),Vector3(.322,.074,.010),"ebony")
-	_indicator_label = _label(_indicator,"ActualValue",Vector3(0,.071,.018),.00081)
+	if lift > 0.:
+		for x: float in [-.114,.114]:
+			_block(_indicator,"RaisedBrassStand",Vector3(x,.022+lift*.5,-.002),Vector3(.024,lift+.006,.031),"brass")
+	_block(_indicator,"BrassLip",Vector3(0,.070+lift,0),Vector3(.34,.096,.022),"brass")
+	_block(_indicator,"EbonyLeaf",Vector3(0,.070+lift,.012),Vector3(.322,.074,.010),"ebony")
+	_indicator_label = _label(_indicator,"ActualValue",Vector3(0,.071+lift,.018),.00081)
 	_indicator_label.modulate = Color("f3e6c0")
 
 func _set_indicator(enabled: bool,copy := "",color := Color("f3e6c0")) -> void:
@@ -154,7 +157,9 @@ func _build_dice() -> void:
 		_mesh(die,"PolishedBody",cube,Vector3.ZERO,"bone" if i==0 else "porcelain")
 		_pieces.append(die)
 		_pips.append(_pip_field(die,.182))
-	_build_indicator(Vector3(0,0,.466))
+	# A raised sliver on the right leaves both actual dice and all four controls readable.
+	_build_indicator(Vector3(.820,0,.430),.057)
+	add_child(preload("res://scripts/casino_dice_controls.gd").new().build())
 
 func _axis_side(normal: Vector3) -> Vector3:
 	return Vector3.BACK if absf(normal.dot(Vector3.RIGHT))>.8 else Vector3.RIGHT
