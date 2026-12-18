@@ -42,18 +42,19 @@ func sync_audio() -> bool:
  var prologue: bool=game.intro and game.intro.active
  var away: bool=game.forge_station.active
  var quiet: bool=Farm.muted or prologue
- var hold: bool=quiet or (Farm.paused and not away)
+ var casino: bool=is_instance_valid(game.casino_visit)
+ var hold: bool=quiet or casino or (Farm.paused and not away)
  if stream_paused!=hold:stream_paused=hold
  if hold or away:footfalls.stop()
- if quiet or away:
-  if quiet:volume_db=-80.
+ if quiet or away or casino:
+  if quiet or casino:volume_db=-80.
   brook.volume_db=-80.
   if brook.has_stream_playback():brook.stop()
   if call_voice.has_stream_playback():call_voice.stop()
   _next_call=maxf(_next_call,2.)
   # Main skips weather.tick during cutscenes; resume is owned by weather.
   var rain: AudioStreamPlayer=game.weather_fx.rain_audio
-  if (prologue or away) and rain.has_stream_playback():rain.stream_paused=true
+  if (prologue or away or casino) and rain.has_stream_playback():rain.stream_paused=true
  else:
   if brook.stream_paused!=hold:brook.stream_paused=hold
   if call_voice.stream_paused!=hold:call_voice.stream_paused=hold

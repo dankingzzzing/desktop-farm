@@ -65,7 +65,7 @@ func _mesh(kind: String) -> PrimitiveMesh:
 			c.rings = 0
 			c.height = 1
 			c.bottom_radius = 0.5
-			c.top_radius = 0.0 if kind == "cone" else 0.5
+			c.top_radius = 0.0 if kind == "cone" else (0.30 if kind == "teacup" else 0.5)
 			m = c
 		_primitives[kind] = m
 	return _primitives[kind]
@@ -392,10 +392,11 @@ func _table(n: int, felt: String) -> void:
 	else:
 		_round(Vector3(-0.26,1.23,0.0),Vector3(1.74,0.16,1.74),"gold")
 		_round(Vector3(-0.26,1.32,0.0),Vector3(1.59,0.045,1.59),"wood")
-		for j in 18:
-			var a := j*TAU/18.0
+		for j in 37:
+			# One green zero and eighteen alternating red/dark pockets, matching the game rules.
+			var a := j*TAU/37.0
 			var pos := Vector3(sin(a)*0.62-0.26,1.355,cos(a)*0.62)
-			_box(pos,Vector3(0.19,0.035,0.25),"jade" if j==0 else ("red" if j%2 else "ink"),a)
+			_box(pos,Vector3(0.091,0.035,0.22),"jade" if j==0 else ("red" if j%2 else "ink"),a)
 		_round(Vector3(-0.26,1.40,0.0),Vector3(0.24,0.17,0.24),"gilt","oct")
 
 
@@ -405,8 +406,8 @@ func _atmosphere(outdoors: bool, n := 1) -> void:
 	backdrop.name = "AtriumLight"
 	var e := Environment.new()
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	e.ambient_light_color = Color("c1cbd4") if outdoors else Color("d5d2de")
-	e.ambient_light_energy = 0.62 if outdoors else (0.53 if n<3 else 0.58)
+	e.ambient_light_color = Color("c1cbd4") if outdoors else Color(["b6d3ba","e8b8ab","a4b7d7"][n-1])
+	e.ambient_light_energy = 0.62 if outdoors else [0.49,0.39,0.37][n-1]
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	if outdoors:
 		var sky_mat := ProceduralSkyMaterial.new()
@@ -471,7 +472,8 @@ func _room_identity(n: int, accent: String, pale: String) -> void:
 			for j in 5:
 				var xx:float=s*(6.60+j*0.65)
 				_round(Vector3(xx,5.60,-16.68),Vector3(0.57,0.49,0.23),"rose","orb")
-		else:
+		elif s > 0:
+			# East bay: west bay is the larger panorama in _night_gallery.
 			# Backlit observatory windows give the upper floor a late-night skyline.
 			_box(Vector3(x,3.60,-17.54),Vector3(5.15,3.70,0.21),"gold")
 			_box(Vector3(x,3.60,-17.38),Vector3(4.92,3.49,0.15),"night")
@@ -501,6 +503,202 @@ func _room_identity(n: int, accent: String, pale: String) -> void:
 			_beam(center+aa,center+bb,0.043,"gilt")
 		_round(center,Vector3(0.49,0.49,0.49),"blue","orb")
 
+
+func _venue_set(n: int, accent: String) -> void:
+	# The principal table keeps its axial sightline. The west half silhouettes
+	# a garden, a chamber-music stage or a star gallery before the text is legible.
+	match n:
+		1: _winter_garden()
+		2: _salon_stage()
+		3: _night_gallery()
+	var rug_color: String = ["deepjade","deepwine","night"][n-1]
+	var at := Vector3(6.5,0,-3.0)
+	_box(at+Vector3.UP*0.052,Vector3(4.4,0.018,3.36),"gold")
+	_box(at+Vector3.UP*0.067,Vector3(4.34,0.018,3.30),rug_color)
+	# Only a solid cabinet body; its whole +Z side remains approachable.
+	var width: float = [1.94,2.30,2.78][n-1]
+	_collision(at+Vector3.UP*0.58,Vector3(width,1.16,1.33),"SideTableCabinet")
+	for s: float in [-1.0,1.0]:
+		for z: float in [-0.49,0.49]:
+			_round(at+Vector3(s*(width*0.43),0.39,z),Vector3(0.13,0.73,0.13),"wood","oct")
+			_round(at+Vector3(s*(width*0.43),0.10,z),Vector3(0.20,0.08,0.20),"gold","oct")
+	_box(at+Vector3.UP*0.81,Vector3(width,0.42,1.41),"wood")
+	_box(at+Vector3(0,0.83,0.71),Vector3(width-0.17,0.24,0.05),accent)
+	for s: float in [-1.0,1.0]:
+		_box(at+Vector3(s*(width*0.5-0.07),0.81,0.73),Vector3(0.06,0.38,0.06),"gold")
+	match n:
+		1: _peg_cabinet(at)
+		2: _tea_counter(at)
+		3: _derby_case(at)
+
+func _winter_garden() -> void:
+	# A strip of arched greenhouse ribs, not a wall across the route.
+	for z: float in [-10.0,-6.0,-2.0]:
+		var c := Vector3(-7.75,2.8,z)
+		for s: float in [-1.0,1.0]:
+			var foot:=Vector3(c.x+s*2.85,0,z)
+			_collision(foot+Vector3.UP*1.65,Vector3(0.20,3.30,0.20),"GardenPost")
+			_beam(foot+Vector3.UP*0.13,foot+Vector3.UP*2.80,0.13,"jade")
+			_round(foot+Vector3.UP*0.17,Vector3(0.32,0.24,0.32),"stone","oct")
+		for j in 12:
+			var a:=PI*j/12.0
+			var b:=PI*(j+1)/12.0
+			_beam(c+Vector3(2.85*cos(a),1.62*sin(a),0),c+Vector3(2.85*cos(b),1.62*sin(b),0),0.092,"gilt")
+	for j in 5:
+		var a:=PI*(j+1)/6.0
+		var top:=Vector3(-7.75+2.85*cos(a),2.8+1.62*sin(a),-10.0)
+		_beam(top,top+Vector3.BACK*8.0,0.055,"jade")
+	for j in 2:
+		var pot:=Vector3(-9.95,0,-7.9+j*3.9)
+		_round(pot+Vector3.UP*0.38,Vector3(0.95,0.68,0.95),"stone","oct")
+		_round(pot+Vector3.UP*0.71,Vector3(1.00,0.13,1.00),"gilt","oct")
+		_collision(pot+Vector3.UP*0.60,Vector3(0.88,1.2,0.88),"GardenUrn")
+		for k in 9:
+			var a:=TAU*k/9.0
+			var v:=Vector3(cos(a),0,sin(a))
+			var p:=pot+Vector3.UP*0.72
+			var tip:=p+v*(0.30+0.10*(k%3))+Vector3.UP*(1.06+0.29*sin(k*2.8))
+			_beam(p,tip,0.034,"hedge")
+			for h in 4:
+				var mid:=p.lerp(tip,0.38+0.13*h)
+				var d:=v.rotated(Vector3.UP,0.74 if h%2 else -0.74)
+				_beam(mid,mid+d*(0.27-0.036*h)+Vector3.UP*0.17,0.08,"leaf" if k%3 else "mint")
+
+func _salon_stage() -> void:
+	var c := Vector3(-6.85,0,-6.2)
+	_round(c+Vector3.UP*0.13,Vector3(5.70,0.26,3.36),"wood")
+	_round(c+Vector3.UP*0.25,Vector3(5.66,0.09,3.32),"gold")
+	_round(c+Vector3.UP*0.32,Vector3(5.59,0.10,3.28),"deepwine")
+	# Two stepped collision volumes roughly follow the elliptical stage.
+	_collision(c+Vector3.UP*0.18,Vector3(5.10,0.36,1.95),"RecitalDais")
+	_collision(c+Vector3.UP*0.18,Vector3(3.62,0.36,2.90),"RecitalDais")
+	# Left and right velour wings frame but never cover the piano and keys.
+	var rail:=c+Vector3(0,3.92,-1.5)
+	_beam(rail-Vector3.RIGHT*2.69,rail+Vector3.RIGHT*2.69,0.13,"gold")
+	for s: float in [-1.0,1.0]:
+		for j in 5:
+			var x:=s*(2.52-0.14*j)
+			var h:=3.43-0.23*j
+			_round(c+Vector3(x,3.84-h*0.5,-1.50+(j%2)*0.10),Vector3(0.31,h,0.26),"wine" if j%2 else "deepwine","oct")
+		_beam(c+Vector3(s*2.53,0.34,-1.50),c+Vector3(s*2.53,3.96,-1.50),0.12,"gold")
+		_collision(c+Vector3(s*2.42,1.98,-1.47),Vector3(0.63,3.36,0.32),"VelvetWing")
+	for j in 9:
+		var a:=PI*(j+1)/10.0
+		_round(c+Vector3(cos(a)*2.58,0.37,sin(a)*1.53),Vector3(0.12,0.12,0.12),"lamp","orb")
+	var p:=c+Vector3(0,0.35,-0.05)
+	for foot in [Vector3(-0.63,0,0.42),Vector3(0.71,0,0.40),Vector3(0.37,0,-0.71)]:
+		_round(p+foot+Vector3.UP*0.46,Vector3(0.15,0.91,0.15),"black","oct")
+		_round(p+foot+Vector3.UP*0.08,Vector3(0.22,0.14,0.22),"gold","orb")
+	_round(p+Vector3(0.16,0.98,-0.24),Vector3(1.56,0.45,1.80),"black")
+	_box(p+Vector3(0,0.94,0.33),Vector3(1.85,0.46,0.68),"black")
+	_box(p+Vector3(0,0.85,0.69),Vector3(1.87,0.16,0.37),"wood")
+	_box(p+Vector3(0,0.95,0.72),Vector3(1.65,0.07,0.25),"paper")
+	for j in 21:
+		var x:=-0.78+j*0.078
+		_box(p+Vector3(x,0.99,0.73),Vector3(0.008,0.009,0.25),"wood")
+		if j%7 in [0,1,3,4,5]:
+			_box(p+Vector3(x,1.018,0.67),Vector3(0.034,0.055,0.15),"black")
+	_draw("disc","black",p+Vector3(0.12,1.56,-0.24),Vector3(1.64,0.08,1.80),Basis(Vector3.BACK,-0.40))
+	_beam(p+Vector3(-0.48,1.14,0.17),p+Vector3(-0.56,1.82,0.11),0.048,"gold")
+	_collision(p+Vector3(0,0.76,-0.04),Vector3(1.80,1.48,1.62),"SalonPiano")
+
+func _night_gallery() -> void:
+	# Three arched, backlit viewing windows form a panoramic skyline. The rails
+	# and silhouettes are painted at the wall, leaving the west gallery walkable.
+	for j in 3:
+		var c:=Vector3(-12.82+j*2.60,3.1,-17.48)
+		_box(c,Vector3(2.55,4.45,0.19),"night")
+		for s: float in [-1.0,1.0]:
+			_beam(c+Vector3(s*1.25,-2.20,0.15),c+Vector3(s*1.25,2.20,0.15),0.07,"gold")
+		for y: float in [-2.18,2.17]:
+			_box(c+Vector3(0,y,0.13),Vector3(2.55,0.07,0.09),"gold")
+		for k in 7:
+			var h:=0.38+float((j*7+k*5)%13)*0.11
+			_box(c+Vector3(-1.07+k*0.36,-2.10+h*0.50,0.17),Vector3(0.30,h,0.10),"glass")
+			if k%2==0:_box(c+Vector3(-1.07+k*0.36,-1.94+h*0.35,0.24),Vector3(0.075,0.09,0.02),"lamp")
+			var star:=c+Vector3(-1.07+k*0.36,0.15+sin(k*2.3+j)*1.20,0.18)
+			_round(star,Vector3.ONE*(0.075 if k%3 else 0.13),"lamp","orb")
+	# Brass meridian sphere on a solid, near-field observatory plinth.
+	var p:=Vector3(-6.2,1.58,-4.4)
+	_round(Vector3(p.x,0.16,p.z),Vector3(2.82,0.28,2.82),"night","oct")
+	_round(Vector3(p.x,0.34,p.z),Vector3(2.32,0.13,2.32),"gold","oct")
+	_round(Vector3(p.x,0.75,p.z),Vector3(0.65,0.81,0.65),"navy","oct")
+	_round(Vector3(p.x,1.10,p.z),Vector3(1.47,0.16,1.47),"gilt","oct")
+	_collision(Vector3(p.x,0.93,p.z),Vector3(2.20,1.86,2.20),"MeridianGlobe")
+	var center:=p+Vector3.UP*0.80
+	var tilted:=Basis(Vector3.BACK,-0.41)
+	for band in 3:
+		var b:=tilted*Basis(Vector3.UP,band*PI/3.0)
+		var span:=0.97+0.12*band
+		for k in 28:
+			var a:=TAU*k/28.0
+			var next:=TAU*(k+1)/28.0
+			_beam(center+b*Vector3(cos(a),sin(a),0)*span,center+b*Vector3(cos(next),sin(next),0)*span,0.05,"gilt" if band==1 else "copper")
+	_beam(center-tilted*Vector3.UP*1.38,center+tilted*Vector3.UP*1.38,0.08,"gold")
+	_round(center,Vector3.ONE*0.51,"blue","orb")
+
+func _peg_cabinet(p: Vector3) -> void:
+	var tilt:=Basis(Vector3.RIGHT,0.46)
+	var c:=p+Vector3(0,1.24,-0.05)
+	_draw("box","gold",c,Vector3(1.98,0.17,1.60),tilt)
+	_draw("box","deepjade",c+tilt*Vector3.UP*0.11,Vector3(1.82,0.09,1.46),tilt)
+	for s: float in [-1.0,1.0]:
+		_draw("box","wood",c+tilt*Vector3(s*0.96,0.20,0),Vector3(0.095,0.22,1.6),tilt)
+	for j in 6:
+		for k in (6 if j%2==0 else 7):
+			var x:=-0.72+k*0.24+(0.12 if j%2==0 else 0.0)
+			_draw("oct","gilt",c+tilt*Vector3(x,0.20,-0.45+j*0.15),Vector3(0.043,0.105,0.043),tilt)
+	for j in 8:
+		_draw("box","gold",c+tilt*Vector3(-0.85+j*0.243,0.20,0.51),Vector3(0.028,0.09,0.28),tilt)
+	for j in 3:
+		_draw("box","mint",c+tilt*Vector3(-0.50+0.5*j,0.17,-0.66),Vector3(0.14,0.025,0.08),tilt)
+	_round(c+tilt*Vector3(-0.5,0.265,-0.58),Vector3.ONE*0.13,"paper","orb")
+
+func _tea_counter(p: Vector3) -> void:
+	_round(p+Vector3.UP*1.05,Vector3(2.65,0.15,1.75),"gold","oct")
+	_round(p+Vector3.UP*1.14,Vector3(2.57,0.07,1.69),"deepwine","oct")
+	_round(p+Vector3.UP*1.18,Vector3(2.33,0.05,1.42),"rose","oct")
+	_round(p+Vector3.UP*1.212,Vector3(2.25,0.035,1.34),"deepwine","oct")
+	for j in 3:
+		var cup:=p+Vector3(-0.67+j*0.67,1.24,0.03)
+		_round(cup,Vector3(0.57,0.06,0.57),"gold")
+		_round(cup+Vector3.UP*0.17,Vector3(0.48,0.28,0.48),"paper","teacup")
+		_round(cup+Vector3.UP*0.049,Vector3(0.482,0.023,0.482),"navy")
+		_round(cup+Vector3.UP*0.319,Vector3(0.25,0.028,0.25),"ivory")
+		_round(cup+Vector3.UP*0.336,Vector3(0.19,0.012,0.19),"blue")
+		for side:float in [-1.0,1.0]:
+			_draw("orb","navy",cup+Vector3(side*0.057,0.17,0.185),Vector3(0.082,0.031,0.021),Basis(Vector3.BACK,side*0.57))
+	var flower:=p+Vector3(0.72,1.25,0.43)
+	for k in 5:
+		var a:=k*TAU/5.
+		_round(flower+Vector3(cos(a)*0.06,0,sin(a)*0.06),Vector3(0.085,0.04,0.085),"gilt","orb")
+	_round(flower+Vector3.UP*0.025,Vector3.ONE*0.05,"rose","orb")
+
+func _derby_case(p: Vector3) -> void:
+	_box(p+Vector3.UP*1.04,Vector3(2.96,0.16,1.73),"gold")
+	_box(p+Vector3.UP*1.14,Vector3(2.84,0.07,1.61),"navy")
+	for k in 4:
+		_beam(p+Vector3(-1.33,1.20,-0.73+k*0.48),p+Vector3(1.33,1.20,-0.73+k*0.48),0.033,"gilt")
+	for k in 3:
+		var tint:String=["jade","rose","gilt"][k]
+		var c:=p+Vector3(-0.97+k*0.76,1.19,-0.48+k*0.48)
+		_beam(c+Vector3(-0.29,0,0),c+Vector3(0.29,0,0),0.065,tint)
+		_draw("orb",tint,c+Vector3(0,0.25,0),Vector3(0.42,0.19,0.15))
+		_beam(c+Vector3(0.10,0.24,0),c+Vector3(0.18,0.41,0),0.12,tint)
+		_round(c+Vector3(0.23,0.41,0),Vector3(0.20,0.10,0.10),tint,"orb")
+		for side: float in [-1.0,1.0]:
+			_round(c+Vector3(0.17,0.477,side*0.041),Vector3(0.052,0.092,0.045),tint,"cone")
+			_round(c+Vector3(0.229,0.43,side*0.050),Vector3.ONE*0.024,"black","orb")
+		_beam(c+Vector3(0.112,0.32,0),c+Vector3(0.161,0.424,0),0.084,"wood")
+		for j in 5:
+			_box(p+Vector3(1.10,1.187,-0.68+k*0.48+j*0.09),Vector3(0.09,0.013,0.09),"paper" if j%2 else "ink")
+		for s: float in [-1.0,1.0]:
+			_beam(c+Vector3(s*0.14,0.20,-0.04),c+Vector3(s*0.18,0.05,-0.04),0.044,tint)
+			_beam(c+Vector3(s*0.11,0.21,0.05),c+Vector3(s*0.061,0.04,0.06),0.042,tint)
+		_beam(c+Vector3(-0.15,0.31,0),c+Vector3(-0.27,0.21,0.03),0.062,"wood")
+		var end:=p+Vector3(1.22,1.19,-0.48+k*0.48)
+		_box(end+Vector3.UP*0.10,Vector3(0.038,0.22,0.035),"gold")
+		_box(end+Vector3(-0.075,0.20,0),Vector3(0.15,0.081,0.03),tint)
 
 func build_floor(floor_number: int) -> Node3D:
 	var n := clampi(floor_number,1,3)
@@ -533,6 +731,7 @@ func build_floor(floor_number: int) -> Node3D:
 	_chandelier(4.55,3.9+n*0.18,pale)
 	_table(n,accent)
 	_room_identity(n,accent,pale)
+	_venue_set(n,accent)
 	_atmosphere(false,n)
 	if n==1:
 		_exchange_desk()
@@ -543,11 +742,12 @@ func build_floor(floor_number: int) -> Node3D:
 			_round(Vector3(x,6.59,z),Vector3(0.045 if j%3 else 0.081,0.025,0.065),"lamp","orb")
 	_wash(Vector3(0,4.2,1.3),Color("ffe7c3"),2.35,17.0)
 	_wash(Vector3(0,3.9,10.6),Color("fff0da"),1.20,12.2)
-	_wash(Vector3(0,3.4,-12.2),Color("ffdeac"),1.0,11.2)
+	_wash(Vector3(-6.5,3.4,-5.4),Color(["e0f3cb","ffc19b","a9ceff"][n-1]),2.05,9.2)
+	_wash(Vector3(6.4,3.0,-2.3),Color(["ffe6b8","ffd8b9","ffe2a4"][n-1]),1.45,6.8)
 	# Unshaded ambient fallback is not needed: standalone world has a soft directional fill.
 	var fill := DirectionalLight3D.new()
 	fill.rotation_degrees = Vector3(-50,28,0)
 	fill.light_color = Color("f9f0df")
-	fill.light_energy = 0.82
+	fill.light_energy = [0.70,0.55,0.50][n-1]
 	_stage.add_child(fill)
 	return _end()

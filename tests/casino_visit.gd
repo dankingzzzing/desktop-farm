@@ -3,6 +3,7 @@ extends SceneTree
 var farm:Node
 var game:Node3D
 var casino:CanvasLayer
+const Side := preload("res://scripts/casino_side.gd")
 var checks:=0
 var failures:=0
 
@@ -38,7 +39,7 @@ func click_in_room(control:Control) -> void:
   await process_frame
   scroll.ensure_control_visible(control)
   await process_frame
- var pos:=control.get_global_rect().get_center()
+ var pos:=control.get_global_transform_with_canvas()*(control.size*0.5)
  var motion:=InputEventMouseMotion.new()
  motion.position=pos
  motion.global_position=pos
@@ -65,6 +66,11 @@ func run() -> void:
  await scene_changed
  game=current_scene
  while not game._world_ready:await process_frame
+ if DisplayServer.get_name()!="headless" and "--compact" in OS.get_cmdline_user_args():
+  root.mode=Window.MODE_WINDOWED
+  root.size=Vector2i(900,600)
+  await create_timer(.25).timeout
+ print("CASINO_WINDOW ",root.size," / ",DisplayServer.get_name()," / DPI ",DisplayServer.screen_get_dpi())
  game.hud.garage.open()
  var entrance:=game.hud.find_child("DriveToCasino",true,false) as Button
  check(entrance!=null and entrance.is_visible_in_tree(),"original farm garage visible exit connect")
@@ -143,6 +149,41 @@ func run() -> void:
  check(farm.casino_chips==remaining and farm.coins==60,"write failure rolls back both halves of wallet")
  farm.save_dir=normal_dir
  await _action("close")
+ await move_to(casino.SECONDARY+Vector3(0,0,1.6))
+ casino._interact(casino._target())
+ await process_frame
+ check(casino._target()=="secondary" and casino.screen._side_id=="peg","physical side table opens the peg cabinet, not main dice")
+ var board:Control=casino.screen._tableau
+ var panel:Control=casino.screen._card
+ check(not casino.screen._notice_card.visible and not casino._signs.any(func(sign): return sign.visible),"changed desk clears previous transaction error and suppresses place-name over modal")
+ check(board.get_parent().name=="CasinoPinnedTableau" and panel.get_global_rect().encloses(board.get_global_rect()),"actual play surface is pinned outside the scrolling inputs")
+ if "--compact" in OS.get_cmdline_user_args():
+  var physical_width:float=panel.size.x*casino.screen.transform.get_scale().x*root.size.x/root.get_visible_rect().size.x
+  check(physical_width>540 and physical_width<root.size.x,"compact mode retains actually readable pixels, not a miniature desktop UI")
+ var area_before:=board.get_global_rect()
+ var opening:int=farm.casino_chips
+ if DisplayServer.get_name()=="headless":await _action("bet",{"wager":5,"choice":"left"})
+ else:await click_in_room(button("CasinoPlayOneRound"))
+ if DisplayServer.get_name()!="headless" and root.has_focus() and not farm.muted:
+  var sound:Node=casino.soundscape
+  check(sound._active_bed>=0 and sound._beds[sound._active_bed].get_meta("room_index")==1,"native focused room publishes first floor ambience")
+  check(sound._cue.stream!=null,"actual committed shot plays table foley")
+  farm.muted=true
+  await process_frame
+  await process_frame
+  check(sound._active_bed==-1 and not sound._cue.playing,"game mute silences bed and table without moving wallet")
+  farm.muted=false
+  await process_frame
+  await process_frame
+ check(board.get_global_rect()==area_before,"button click and scrolling never move the game surface")
+ var peg_receipt:Dictionary=casino.screen._record.duplicate(true)
+ check(peg_receipt.get("id","")=="peg" and farm.casino_chips==opening+int(peg_receipt.get("delta",-9999)),"one peg shot commits the displayed payout")
+ await _action("bet",{"wager":5,"choice":"left"})
+ check(farm.casino_chips==peg_receipt.get("chips",-1),"cannot spend a second time during a recorded drop")
+ await show_case("casino_peg")
+ await _action("close")
+ check(casino._signs.all(func(sign):return sign.visible),"wayfinding returns only after closing desk")
+ check(not casino.screen.is_open() and farm.load_game(false) and farm.casino_chips==peg_receipt.get("chips",-1),"leaving mid-replay cannot void or repeat payout")
  check(farm.set_casino_wallet(1990,10),"synthetic wealth fixture stored in isolated slot")
  await move_to(casino.LIFT)
  casino._interact("lift")
@@ -152,11 +193,49 @@ func run() -> void:
  else:await click_in_room(button("CasinoLiftFloor2"))
  check(casino.floor_index==2 and casino.set_piece.name=="Salon2","second distinct playable floor")
  await show_case("casino_floor2")
+ check(farm.set_casino_wallet(2000,300),"isolated side-game visit budget")
+ await move_to(casino.SECONDARY+Vector3(0,0,1.6))
+ casino._interact(casino._target())
+ await process_frame
+ check(button("CasinoPlayOneRound").disabled,"cups cannot settle before free observation")
+ if DisplayServer.get_name()=="headless":await _action("observe")
+ else:await click_in_room(button("CasinoObserveCups"))
+ var trial:Dictionary=casino._cup.duplicate(true)
+ check(not trial.is_empty() and farm.casino_chips==300,"cup observation has no wallet effect")
+ await _action("observe")
+ check(casino._cup==trial,"no observation reroll while challenge active")
+ await _action("bet",{"wager":25,"choice":"left"})
+ check(farm.casino_chips==300,"can't bet during cup reveal")
+ await _action("close")
+ check(casino._cup.is_empty() and farm.casino_chips==300,"leaving observation clears challenge, no charge")
+ casino._interact("secondary")
+ await _action("observe")
+ trial=casino._cup.duplicate(true)
+ await create_timer(3.9).timeout
+ check(not button("CasinoPlayOneRound").disabled,"observed challenge unlocks one confirmation")
+ var choice:String=["left","middle","right"][Side.cup_end(trial)]
+ farm.save_dir=bad_path
+ await _action("bet",{"wager":25,"choice":choice})
+ check(farm.casino_chips==300 and casino._cup==trial,"disk failure keeps challenge open without spend or revealing a reusable result")
+ farm.save_dir=normal_dir
+ await _action("bet",{"wager":25,"choice":choice})
+ check(farm.casino_chips==305 and casino._cup.is_empty() and button("CasinoPlayOneRound").disabled,"correct cup pays one fifth profit and consumes challenge once")
+ await _action("bet",{"wager":25,"choice":choice})
+ check(farm.casino_chips==305,"completed cup cannot be replayed for new credits")
+ await show_case("casino_cups")
+ await _action("close")
  await move_to(casino.LIFT)
  casino._interact("lift")
  await _action("floor",3)
  check(casino.floor_index==3 and casino.set_piece.name=="Salon3","third distinct playable floor")
  await show_case("casino_floor3")
+ await move_to(casino.SECONDARY+Vector3(0,0,1.6))
+ casino._interact(casino._target())
+ await _action("bet",{"wager":60,"choice":"gold"})
+ var race:Dictionary=casino.screen._record.duplicate(true)
+ check(race.get("id","")=="race" and race.get("values",[]).size()<=10 and farm.casino_chips==int(race.get("chips",-1)),"third floor keeps an actual wood-horse race timeline")
+ await show_case("casino_race")
+ await _action("close")
  check(farm.set_casino_wallet(1990,5),"synthetic lower balance while already upstairs")
  await move_to(Vector3(0,0,2.42))
  casino._interact("table")

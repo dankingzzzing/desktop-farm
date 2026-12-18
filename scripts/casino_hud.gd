@@ -3,6 +3,7 @@ extends CanvasLayer
 
 signal action(kind: String, payload: Variant)
 
+const Tableau := preload("res://scripts/casino_tableau.gd")
 const INK := Color("#141f20")
 const JADE := Color("#223535")
 const IVORY := Color("#f7efe0")
@@ -31,6 +32,7 @@ var _veil: ColorRect
 var _card: PanelContainer
 var _eyebrow: Label
 var _heading: Label
+var _board_slot: VBoxContainer
 var _body: VBoxContainer
 var _modal_open := false
 var _table_balance: Label
@@ -43,6 +45,13 @@ var _table_max := 0
 var _table_allowed := false
 var _active_table_chips := 0
 var _table_choices: OptionButton
+var _tableau: Control
+var _side_id := ""
+var _cup_ready := false
+var _observe: Button
+var _observation: Label
+var _text_follow: CheckButton
+var _record: Dictionary = {}
 var _last_floor := -1
 var _last_coins := -1
 var _last_chips := -1
@@ -54,13 +63,28 @@ func _ready() -> void:
 	_screen.name = "CasinoInterface"
 	_screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_screen)
-	_screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_screen.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
 	_screen.theme = _theme()
 	_build_status()
 	_build_arrival()
 	_build_modal()
 	_screen.resized.connect(_layout)
+	get_viewport().size_changed.connect(_fit_window)
+	_fit_window()
 	_layout()
+
+
+func _fit_window() -> void:
+	# The farm camera uses a 1920-wide design surface. Without local compensation
+	# 18 pt help text becomes 8 px in a 900 px window. Keep the 3D world untouched.
+	var viewport := get_viewport()
+	var logical := viewport.get_visible_rect().size
+	if logical.x < 1.0: return
+	var physical := Vector2(get_window().size)
+	var effective := minf(physical.x/logical.x, physical.y/logical.y)
+	var correction := clampf(1.0/maxf(0.1,effective), 1.0, 4.0)
+	transform = Transform2D(0.0, Vector2.ONE*correction, 0.0, Vector2.ZERO)
+	_screen.size = logical/correction
 
 
 func set_hud(floor: int, coins: int, chips: int, hint: String) -> void:
@@ -101,6 +125,11 @@ func notice(message: String) -> void:
 	if _notice_card.visible:
 		_notice_timer.start()
 
+
+func _dismiss_notice() -> void:
+	_notice_timer.stop()
+	_notice_card.hide()
+	_notice_label.text = ""
 
 func is_open() -> bool:
 	return _modal_open
@@ -145,15 +174,33 @@ func show_exchange(coins: int, chips: int, limit: int, reserve: int) -> void:
 func show_table(floor: int, rules: Dictionary, chips: int, allowed: bool) -> void:
 	_open("第 %d 层  /  TABLE" % floor, str(rules.get("title", "游戏桌")))
 	_table_floor = floor
+	_side_id = str(rules.get("id",""))
 	_table_min = maxi(int(rules.get("min_bet", 1)), 1)
 	_table_max = maxi(int(rules.get("max_bet", _table_min)), _table_min)
 	_table_allowed = allowed
+	_tableau = Tableau.new()
+	_tableau.name = "CasinoTableau"
+	_board_slot.add_child(_tableau)
+	_board_slot.show()
+	_layout()
+	_tableau.show_table(_side_id if not _side_id.is_empty() else _main_id(floor))
+	_tableau.finished.connect(_playback_finished)
 	_add_text(_body, str(rules.get("rules", "")), MUTED)
+	if _side_id == "cup":
+		_observe = _button(_body, "观察藏花与换位 · 免费")
+		_observe.name = "CasinoObserveCups"
+		_observe.pressed.connect(func(): action.emit("observe", null))
+		_text_follow = CheckButton.new()
+		_text_follow.text = "同时阅读换位记录"
+		_body.add_child(_text_follow)
+		_observation = _add_text(_body, "", IVORY, 16)
+		_observation.hide()
+		_text_follow.toggled.connect(func(pressed: bool): _observation.visible = pressed and not _observation.text.is_empty())
 	_table_balance = _add_text(_body, "", GOLD, 17)
 	_divider()
 	var choices: Array = rules.get("choices", [])
 	var labels: Array = rules.get("labels", [])
-	_add_text(_body, "选择押注", IVORY, 16)
+	_add_text(_body, {"peg":"选择投口","cup":"麦花在哪一盏？","race":"选择木驹"}.get(_side_id,"选择押注"), IVORY, 16)
 	_table_choices = OptionButton.new()
 	_table_choices.name = "CasinoBetChoice"
 	_table_choices.custom_minimum_size.y = 42
@@ -177,6 +224,9 @@ func show_table(floor: int, rules: Dictionary, chips: int, allowed: bool) -> voi
 	_update_table(chips)
 
 
+func _main_id(floor: int) -> String:
+	return ["dice","cards","wheel"][clampi(floor-1,0,2)]
+
 func set_table_allowed(allowed: bool) -> void:
 	if _table_allowed == allowed:
 		return
@@ -193,15 +243,50 @@ func show_result(result: Dictionary) -> void:
 		_table_result.text = str(result.get("error", "本局未结算"))
 		_table_result.add_theme_color_override("font_color", BAD)
 		return
+	_dismiss_notice()
+	if is_instance_valid(_tableau):
+		_record = result.duplicate(true)
+		_cup_ready = false
+		_tableau.play(_side_id if not _side_id.is_empty() else _main_id(_table_floor),result)
+		if _tableau.busy:
+			_table_result.text = "本局已结算 · 正在回放实际经过"
+			_update_table(int(result.chips))
+			return
+	_print_receipt(result)
+
+func _print_receipt(result: Dictionary) -> void:
 	var delta := int(result.get("delta", 0))
 	var signed := "+" + _amount(delta) if delta > 0 else ("−" + _amount(-delta) if delta < 0 else "±0")
-	_table_result.text = "%s\n%s  ·  余额 %s" % [
+	_table_result.text = "%s\n%s  ·  总返还 %s  ·  余额 %s" % [
 		str(result.get("outcome", "本局已结算")),
 		"退回本金" if bool(result.get("push", false)) else ("%s 筹码" % signed),
-		_amount(int(result.get("chips", 0)))]
+		_amount(int(result.get("payout", 0))), _amount(int(result.get("chips", 0)))]
 	_table_result.add_theme_color_override("font_color", GOOD if delta > 0 else (BAD if delta < 0 else IVORY))
 	_update_table(int(result.get("chips", 0)))
 
+func observe_cups(challenge: Dictionary) -> void:
+	if _side_id!="cup" or not is_instance_valid(_tableau): return
+	_record.clear()
+	_cup_ready = false
+	_tableau.play("observe", challenge)
+	var names := ["左","中","右"]
+	var parts := PackedStringArray()
+	for pair in challenge.swaps: parts.append("%s↔%s" % [names[pair[0]],names[pair[1]]])
+	_observation.text = "开始在%s盏；依次互换：%s。" % [names[challenge.start], "、".join(parts)]
+	_observation.visible = _text_follow.button_pressed
+	_table_result.text = "免费观察中，尚未投入筹码。"
+	_update_table(_active_table_chips)
+
+func can_confirm_side() -> bool:
+	return _side_id.is_empty() or (is_instance_valid(_tableau) and not _tableau.busy and (_side_id!="cup" or _cup_ready))
+
+func _playback_finished() -> void:
+	if _side_id=="cup" and _tableau.kind=="observe":
+		_cup_ready=true
+		_table_result.text = "换位结束。选一盏，再确认投入。"
+	elif not _record.is_empty():
+		_print_receipt(_record)
+	_update_table(_active_table_chips)
 
 func show_lift(floor: int, coins: int, chips: int, floors: Array) -> void:
 	_open("内厅  /  LIFT", "楼层导览")
@@ -247,9 +332,13 @@ func _update_table(chips: int) -> void:
 	_table_wager.max_value = maxi(_table_min, mini(chips, _table_max))
 	_table_wager.editable = _table_allowed and chips >= _table_min
 	_table_choices.disabled = not _table_wager.editable
-	_table_button.disabled = not _table_wager.editable or _table_choices.item_count == 0
+	_table_button.disabled = not _table_wager.editable or _table_choices.item_count == 0 or not can_confirm_side()
 	_table_button.text = ("本楼资产不足" if not _table_allowed else
 		("筹码不足 · 请先兑换" if chips < _table_min else "确认投注 · 仅此一局"))
+	if is_instance_valid(_tableau):
+		if _tableau.busy: _table_button.text = "请看本桌演示…"
+		elif _side_id=="cup" and not _cup_ready and _table_wager.editable: _table_button.text = "请先免费观察换位"
+	if is_instance_valid(_observe): _observe.disabled = _tableau.busy or _cup_ready
 
 
 func _build_status() -> void:
@@ -355,6 +444,10 @@ func _build_modal() -> void:
 	close.pressed.connect(func() -> void: action.emit("close", null))
 	var divider := HSeparator.new()
 	stack.add_child(divider)
+	_board_slot = VBoxContainer.new()
+	_board_slot.name = "CasinoPinnedTableau"
+	stack.add_child(_board_slot)
+	_board_slot.hide()
 	var scroll := ScrollContainer.new()
 	scroll.name = "CasinoDialogScroll"
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -373,6 +466,8 @@ func _build_modal() -> void:
 func _layout() -> void:
 	if not is_instance_valid(_card):
 		return
+	if is_instance_valid(_tableau):
+		_tableau.custom_minimum_size.y = 70 if _screen.size.y < 560.0 else 102
 	var width := minf(maxf(280.0, _screen.size.x - 32.0), 628.0)
 	var height := minf(maxf(320.0, _screen.size.y - 52.0), 640.0)
 	_edges(_card, 0.5, 0.5, 0.5, 0.5, -width * 0.5, -height * 0.5, width * 0.5, height * 0.5)
@@ -401,6 +496,11 @@ func _open(eyebrow: String, title: String) -> void:
 
 
 func _clear_content() -> void:
+	_dismiss_notice()
+	_board_slot.hide()
+	for board in _board_slot.get_children():
+		_board_slot.remove_child(board)
+		board.queue_free()
 	for child in _body.get_children():
 		_body.remove_child(child)
 		child.queue_free()
@@ -410,6 +510,13 @@ func _clear_content() -> void:
 	_table_choices = null
 	_table_button = null
 	_table_floor = 0
+	_tableau = null
+	_observe = null
+	_observation = null
+	_text_follow = null
+	_cup_ready = false
+	_side_id = ""
+	_record = {}
 
 
 func _metric_line(first: String, second: String) -> void:

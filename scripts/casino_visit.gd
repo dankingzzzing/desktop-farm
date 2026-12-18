@@ -4,6 +4,8 @@ signal returned
 
 const Art := preload("res://scripts/casino_art.gd")
 const Economy := preload("res://scripts/casino_economy.gd")
+const Side := preload("res://scripts/casino_side.gd")
+const SECONDARY := Vector3(6.5,0,-3.0)
 const Screen := preload("res://scripts/casino_hud.gd")
 const Pickup := preload("res://scripts/pickup_visual.gd")
 const ENTRY := Vector3(0,0,6)
@@ -19,6 +21,10 @@ var floor_index := 0
 var stage := ""
 var art: Node3D
 var set_piece: Node3D
+var soundscape: Node
+var _table_target := ""
+var _cup: Dictionary = {}
+var _signs: Array[Label3D] = []
 var room: SubViewport
 var screen: CanvasLayer
 var body: CharacterBody3D
@@ -70,6 +76,8 @@ func _ready() -> void:
  body.add_child(view)
  room.add_child(body)
  view.make_current()
+ soundscape=preload("res://scripts/casino_sound.gd").new()
+ add_child(soundscape)
  _switch_room(0)
  active=true
  stage="drive"
@@ -94,6 +102,10 @@ func _notification(what:int) -> void:
   _capture(false)
 
 func _switch_room(index:int) -> void:
+ _table_target=""
+ _cup={}
+ soundscape.set_room(index)
+ _signs.clear()
  if is_instance_valid(set_piece):
   art.remove_child(set_piece)
   set_piece.queue_free()
@@ -109,6 +121,7 @@ func _switch_room(index:int) -> void:
   _placard("电梯",LIFT+Vector3(0,2.08,0),Color("f7e1a7"))
   _placard("筹码柜台" if index==1 else "返回一楼",EXIT+Vector3(0,2.08,0),Color("f7e1a7"))
   _placard(str(Economy.floor_rules(index).title),TABLE+Vector3(0,1.95,0),Color("f3d79e"))
+  _placard(str(Side.rules(index).title),SECONDARY+Vector3(0,2.12,0),Color("eac782"))
   if index==1:_placard("筹码互换",CASHIER+Vector3(0,1.82,0),Color("ead5a6"))
  else:
   _placard("金穗会馆 · 入口",ENTRY+Vector3(0,2.25,0),Color("f5ddb1"))
@@ -120,12 +133,21 @@ func _placard(copy:String,at:Vector3,tint:Color) -> void:
  sign.text=copy
  sign.font_size=60
  sign.outline_size=10
- sign.pixel_size=.004
+ sign.pixel_size=.0029
+ sign.visibility_range_begin=2.1
+ sign.visibility_range_begin_margin=.55
+ sign.visibility_range_end=27.
+ sign.visibility_range_end_margin=2.
+ sign.visibility_range_fade_mode=GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
  sign.modulate=tint
  sign.outline_modulate=Color("182326")
  sign.billboard=BaseMaterial3D.BILLBOARD_ENABLED
  sign.position=at
  set_piece.add_child(sign)
+ _signs.append(sign)
+
+func _markers(visible_:bool) -> void:
+ for sign in _signs: sign.visible=visible_
 
 func _arrival_lanterns() -> void:
  const ModelPath := "res://assets/environment/casino_lantern_cc0.glb"
@@ -244,7 +266,7 @@ func _capture(want:bool) -> void:
 
 func _target() -> String:
  var p:=Vector2(body.position.x,body.position.z)
- var entries:Dictionary={"entrance":ENTRY,"farm":Vector3(5,0,14)} if floor_index==0 else {"lift":LIFT,"exit":EXIT,"table":TABLE}
+ var entries:Dictionary={"entrance":ENTRY,"farm":Vector3(5,0,14)} if floor_index==0 else {"lift":LIFT,"exit":EXIT,"table":TABLE,"secondary":SECONDARY}
  if floor_index==1:entries["cashier"]=CASHIER
  var best:=REACH
  var target:=""
@@ -263,7 +285,7 @@ func _update_hud() -> void:
    copy="E 继续探索 · Esc 返回农场"
   else:
    var texts:={"entrance":"E 进入会馆","farm":"E 上车返回农场","exit":"E 筹码柜台" if floor_index==1 else "E 返回一楼",
-    "cashier":"E 兑换筹码","lift":"E 打开电梯","table":"E 查看本桌规则"}
+    "cashier":"E 兑换筹码","lift":"E 打开电梯","table":"E 查看本桌规则","secondary":"E 入座 · "+str(Side.TABLES.get(floor_index,{}).get("title","小游戏"))}
    copy=texts.get(_target(),copy)
  screen.set_hud(floor_index,Farm.coins,Farm.casino_chips,copy)
 
@@ -286,19 +308,27 @@ func _interact(target:String) -> void:
     rules["unlocked"]=Economy.can_enter(i,Farm.coins,Farm.casino_chips)
     floors.append(rules)
    _capture(false)
+   _markers(false)
    screen.show_lift(floor_index,Farm.coins,Farm.casino_chips,floors)
-  "table":_table()
+  "table","secondary":_table(target)
 
 func _exchange() -> void:
+ _markers(false)
  _capture(false)
  screen.show_exchange(Farm.coins,Farm.casino_chips,Economy.exchange_limit(Farm.coins,Farm.casino_chips),Economy.FARM_RESERVE)
 
-func _table() -> void:
+func _table(target: String) -> void:
+ _markers(false)
+ _cup={}
+ _table_target=target
  _capture(false)
- screen.show_table(floor_index,Economy.floor_rules(floor_index),Farm.casino_chips,
+ screen.show_table(floor_index,Side.rules(floor_index) if target=="secondary" else Economy.floor_rules(floor_index),Farm.casino_chips,
   Economy.can_enter(floor_index,Farm.coins,Farm.casino_chips))
 
 func _close_panel() -> void:
+ _markers(true)
+ _table_target=""
+ _cup={}
  screen.close_panel()
  _capture(true)
  _update_hud()
@@ -332,16 +362,28 @@ func _action(kind:String,payload:Variant) -> void:
    _exchange()
    screen.notice(("已换入 %d 筹码" if kind=="buy" else "已兑回 %d 金币")%amount)
    _update_hud()
+  "observe":
+   if floor_index!=2 or _target()!="secondary" or _table_target!="secondary" or not screen.is_open() or not _cup.is_empty():return
+   _cup=Side.cup_challenge(_rng)
+   screen.observe_cups(_cup)
   "bet":
-   if floor_index==0 or not screen.is_open() or _target()!="table" or not payload is Dictionary:return
-   var result:=Economy.settle(floor_index,Farm.coins,Farm.casino_chips,int(payload.get("wager",0)),
-    str(payload.get("choice","")),_rng)
+   if floor_index==0 or not screen.is_open() or _table_target not in ["table","secondary"] or _target()!=_table_target or not payload is Dictionary:return
+   var stake:=int(payload.get("wager",0))
+   var choice:=str(payload.get("choice",""))
+   var result:Dictionary
+   if _table_target=="secondary":
+    if not screen.can_confirm_side():return
+    result=Side.settle(floor_index,Farm.coins,Farm.casino_chips,stake,choice,_rng,_cup)
+   else:result=Economy.settle(floor_index,Farm.coins,Farm.casino_chips,stake,choice,_rng)
    if not result.ok:
     screen.notice(str(result.error))
     return
    if not Farm.set_casino_wallet(Farm.coins,int(result.chips)):
     screen.notice("存档未写入，本局作废，筹码未扣除。")
     return
+   _cup={}
+   var game_id:String=Side.TABLES[floor_index].id if _table_target=="secondary" else ["dice","cards","wheel"][floor_index-1]
+   soundscape.play_table(game_id)
    screen.set_table_allowed(Economy.can_enter(floor_index,Farm.coins,Farm.casino_chips))
    screen.show_result(result)
    _update_hud()
