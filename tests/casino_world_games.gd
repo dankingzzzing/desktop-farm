@@ -226,12 +226,12 @@ func try_game(floor_no: int, side: bool) -> bool:
 			and visit.view == camera_ref and visit.body.position.distance_to(body_start) < .04,
 			kind+" E opens at the real desk without relocating the player"):
 		return false
-	if kind=="dice":
-		verify(not visit.screen._card.is_visible_in_tree(),"dice starts with physical controls, not the side dock")
+	if kind in ["dice","peg"]:
+		verify(not visit.screen._card.is_visible_in_tree(),kind+" starts with physical controls, not the side dock")
 		var fallback := InputEventKey.new()
 		fallback.pressed = true
 		fallback.physical_keycode = KEY_TAB
-		verify(visit.handle_input(fallback),"dice exposes the explicit keyboard fallback")
+		verify(visit.handle_input(fallback),kind+" exposes the explicit keyboard fallback")
 		await frames()
 	if not overlay_is_compact(world_actor,kind):
 		return false

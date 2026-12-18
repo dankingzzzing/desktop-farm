@@ -41,9 +41,16 @@ const WorldCamera := preload("res://scripts/casino_world_camera.gd")
 const TABLE := Vector3(0,0,0)
 const CASHIER := Vector3(-9,0,3)
 const REACH := 2.7
-const DICE_PICK_LAYER := 1 << 6
-const DICE_CONTROL_REACH := 2.35
-const DICE_STAKE_STEP := 5
+const STATION_PICK_LAYER := 1 << 6
+const STATION_CONTROL_REACH := 2.35
+const STATION_STAKE_STEP := 5
+# Only physical stations added to this map take over first-person input.
+const SPATIAL_STATIONS := {
+ "table":{"path":"CasinoLiveTable/DiceControls","tag":&"casino_dice_action","commit":"roll","name":"骰桌","press":"掷骰",
+  "intro":"对准小、大或筹码按钮","pending":"正在回放两颗骰子","select_hint":"先按小或大；掷骰前不会扣筹码"},
+ "secondary":{"path":"CasinoLiveSecondary/PegControls","tag":&"casino_peg_action","commit":"launch","name":"弹珠台","press":"投珠","frame_uv":Vector2(.50,.40),
+  "intro":"对准投口、筹码档位或发射杆","pending":"正在回放弹珠轨迹","select_hint":"先选左、中或右投口；发射前不会扣筹码"},
+}
 
 var active := false
 var floor_index := 0
@@ -56,12 +63,13 @@ var _world_actor: Node3D
 var _pre_table_view := Transform3D.IDENTITY
 var _table_view_active := false
 var _last_world_frame: Array = []
-var _dice_spatial := false
-var _dice_input_suspended := false
-var _dice_choice := ""
-var _dice_stake := 0
-var _dice_receipt := ""
-var _dice_receipt_left := 0.0
+var _spatial_mode := false
+var _spatial_input_suspended := false
+var _spatial_choice := ""
+var _spatial_rules: Dictionary = {}
+var _spatial_stake := 0
+var _spatial_receipt := ""
+var _spatial_receipt_left := 0.0
 var _lift_menu := false
 var _exchange_menu := false
 var _counter_view_active := false
@@ -175,9 +183,9 @@ func _notification(what:int) -> void:
   _pending_floor=0
   _pending_nudge=Vector3.ZERO
   _dismiss_dialogue()
-  if _dice_spatial:
-   _dice_input_suspended=true
-   _refresh_dice_controls(0.)
+  if _spatial_mode:
+   _spatial_input_suspended=true
+   _refresh_spatial_controls(0.)
 
 func _switch_room(index:int, from_lift:=false) -> void:
  _finish_world_table()
@@ -249,7 +257,7 @@ func _process(delta:float) -> void:
  if not active:return
  if _table_view_active:
   _sync_world_frame()
-  _refresh_dice_controls(delta)
+  _refresh_spatial_controls(delta)
  if stage=="drive":
   _ride+=delta*(1.65 if get_window().has_focus() and Input.is_physical_key_pressed(KEY_W) else 1.)
   var t:=clampf(_ride/3.8,0.,1.)
@@ -320,12 +328,12 @@ func handle_input(event:InputEvent) -> bool:
    return true
   if _pending_floor>0:return true
   var command_chord:bool=event.alt_pressed or event.ctrl_pressed or event.meta_pressed
-  if _dice_table_open():
-   if not command_chord and (key==KEY_F1 or (key==KEY_TAB and _dice_spatial)):
-    _set_dice_spatial(not _dice_spatial)
+  if _spatial_table_open():
+   if not command_chord and (key==KEY_F1 or (key==KEY_TAB and _spatial_mode)):
+    _set_spatial_mode(not _spatial_mode)
     return true
-   if _dice_spatial and key==KEY_E:
-    if not command_chord:_activate_dice_control()
+   if _spatial_mode and key==KEY_E:
+    if not command_chord:_activate_spatial_control()
     return true
   if not screen.is_open() and key==KEY_R:
    _receipts()
@@ -336,25 +344,25 @@ func handle_input(event:InputEvent) -> bool:
    else:
     var aim:=_looked_lift_floor()
     if aim>0:_press_lift_button(aim)
-    elif not _enter_aimed_dice() and not _talk_to_looked_actor():_interact(_target())
+    elif not _enter_aimed_station() and not _talk_to_looked_actor():_interact(_target())
    return true
   if _walking_input() and key==KEY_SPACE:
    if body.is_on_floor():body.velocity.y=5.1
    return true
- if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT and stage=="walk" and _dice_spatial and _dice_table_open():
-  if not event.alt_pressed and not event.ctrl_pressed and not event.meta_pressed:_activate_dice_control()
+ if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT and stage=="walk" and _spatial_mode and _spatial_table_open():
+  if not event.alt_pressed and not event.ctrl_pressed and not event.meta_pressed:_activate_spatial_control()
   return true
  if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT and stage=="walk" and _walking_input():
   var aim:=_looked_lift_floor()
   if aim>0:
    _press_lift_button(aim)
    return true
-  if not event.alt_pressed and not event.ctrl_pressed and not event.meta_pressed and _enter_aimed_dice():return true
- if event is InputEventMouseMotion and _dice_spatial and _dice_table_open() and _dice_can_point():
+  if not event.alt_pressed and not event.ctrl_pressed and not event.meta_pressed and _enter_aimed_station():return true
+ if event is InputEventMouseMotion and _spatial_mode and _spatial_table_open() and _can_point_at_control():
   _turn_table_view(event.screen_relative)
   return true
  if event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) and (
-  (not _dice_spatial and _table_view_active and screen.world_pointer_available(event.position))
+  (not _spatial_mode and _table_view_active and screen.world_pointer_available(event.position))
   or (_exchange_menu and screen.counter_pointer_available(event.position))):
   _turn_table_view(event.screen_relative)
   return true
@@ -555,7 +563,7 @@ func _update_hud() -> void:
     "cashier":"E 前台 · 会员与筹码","lift":"E 打开电梯","table":"E 查看本桌规则","secondary":"E 入座 · "+str(Side.TABLES.get(floor_index,{}).get("title","小游戏"))}
    var station:=_target()
    copy=texts.get(station,copy)
-   if station=="table" and _dice_controls()!=null:copy="E 使用骰桌 · 对准按钮也可点击"
+   if _spatial_controls_for(station)!=null:copy="E 使用%s · 对准按钮也可点击"%SPATIAL_STATIONS[station].name
    if not screen.is_open() and (station!="lift" or _looked_lift_floor()==0):
     var hovered:=_looked_actor()
     if hovered!=null:
@@ -601,7 +609,7 @@ func _interact(target:String) -> void:
    screen.show_lift(floor_index,Farm.coins,Farm.casino_chips,floors)
   "table","secondary":
    _table(target)
-   if not _dice_spatial:_staff_talk(target,"慢慢看。台面准备好了。")
+   if not _spatial_mode:_staff_talk(target,"慢慢看。台面准备好了。")
 
 func _receipts() -> void:
  _capture(false)
@@ -648,15 +656,15 @@ func _cashier_completed(kind:String) -> void:
  var staff:=set_piece.get_node_or_null("CasinoStaff")
  if staff:staff.service_completed(kind)
 
-func _dice_controls() -> Node3D:
- if floor_index!=1 or not is_instance_valid(set_piece):return null
- return set_piece.get_node_or_null("CasinoLiveTable/DiceControls") as Node3D
+func _spatial_controls_for(station:String) -> Node3D:
+ if floor_index!=1 or not is_instance_valid(set_piece) or not SPATIAL_STATIONS.has(station):return null
+ return set_piece.get_node_or_null(NodePath(str(SPATIAL_STATIONS[station].path))) as Node3D
 
-func _dice_table_open() -> bool:
- return _table_view_active and _table_target=="table" and screen.is_open() and _dice_controls()!=null
+func _spatial_table_open() -> bool:
+ return _table_view_active and screen.is_open() and _spatial_controls_for(_table_target)!=null
 
-func _dice_can_point() -> bool:
- return not _dice_input_suspended and get_window().has_focus() and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED
+func _can_point_at_control() -> bool:
+ return not _spatial_input_suspended and get_window().has_focus() and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED
 
 func _looked_station_control(controls:Node3D,tag:StringName,pick_layer:int,reach:float) -> String:
  # One ray, first collision wins. A wall/solid furniture can hide buttons.
@@ -668,91 +676,97 @@ func _looked_station_control(controls:Node3D,tag:StringName,pick_layer:int,reach
  if collider==null or not controls.is_ancestor_of(collider):return ""
  return str(collider.get_meta(tag,""))
 
-func _looked_dice_action() -> String:
- if stage!="walk" or _target()!="table" or _pending_floor>0:return ""
- var controls:=_dice_controls()
+func _looked_spatial_action(station:String) -> String:
+ if stage!="walk" or _target()!=station or _pending_floor>0:return ""
+ var controls:=_spatial_controls_for(station)
  if controls==null:return ""
- var aimed:=_looked_station_control(controls,&"casino_dice_action",DICE_PICK_LAYER,DICE_CONTROL_REACH)
- return aimed if aimed in ["low","high","stake","roll"] else ""
+ var config:Dictionary=SPATIAL_STATIONS[station]
+ var aimed:=_looked_station_control(controls,config.tag,STATION_PICK_LAYER,STATION_CONTROL_REACH)
+ var rules:Dictionary=Side.TABLES[1] if station=="secondary" else Economy.FLOORS[1]
+ return aimed if aimed in rules.choices or aimed in ["stake",config.commit] else ""
 
-func _enter_aimed_dice() -> bool:
- if screen.is_open() or not _dice_can_point():return false
- var aimed:=_looked_dice_action()
+func _enter_aimed_station() -> bool:
+ if screen.is_open() or not _can_point_at_control():return false
+ var station:=_target()
+ var aimed:=_looked_spatial_action(station)
  if aimed.is_empty():return false
  _dismiss_dialogue()
- _table("table",true)
- # The click that enters the station is never a roll.
- if aimed!="roll":_activate_dice_control()
+ _table(station,true)
+ # The click that enters the station never settles a round.
+ if aimed!=SPATIAL_STATIONS[station].commit:_activate_spatial_control()
  return true
 
-func _set_dice_spatial(spatial:bool) -> void:
- if not _dice_table_open() or _dice_spatial==spatial:return
+func _set_spatial_mode(spatial:bool) -> void:
+ if not _spatial_table_open() or _spatial_mode==spatial:return
  if spatial:
   var draft:Dictionary=screen.dice_values()
-  _dice_choice=str(draft.get("choice",""))
-  _dice_stake=int(draft.get("wager",_dice_stake))
- else:screen.set_dice_values(_dice_choice,_dice_stake)
- _dice_spatial=spatial
- _dice_input_suspended=false
+  _spatial_choice=str(draft.get("choice",""))
+  _spatial_stake=int(draft.get("wager",_spatial_stake))
+ else:screen.set_dice_values(_spatial_choice,_spatial_stake)
+ _spatial_mode=spatial
+ _spatial_input_suspended=false
  screen.set_dice_spatial(spatial)
  _capture(spatial)
- _refresh_dice_controls(0.)
+ _refresh_spatial_controls(0.)
 
-func _refresh_dice_controls(delta:float) -> void:
- if not _dice_table_open():return
- var controls:=_dice_controls()
+func _choice_label(choice:String) -> String:
+ var choices:Array=_spatial_rules.choices
+ var names:Array=_spatial_rules.labels
+ var index:=choices.find(choice)
+ return str(names[index]) if index>=0 and index<names.size() else ""
+
+func _refresh_spatial_controls(delta:float) -> void:
+ if not _spatial_table_open():return
+ var controls:=_spatial_controls_for(_table_target)
+ var config:Dictionary=SPATIAL_STATIONS[_table_target]
  var ready:bool=screen.can_confirm_round()
- var enough:=Farm.casino_chips>=int(Economy.FLOORS[1].min_bet)
- var aimed:=_looked_dice_action() if _dice_spatial and _dice_can_point() else ""
+ var enough:=Farm.casino_chips>=int(_spatial_rules.min_bet)
+ var aimed:=_looked_spatial_action(_table_target) if _spatial_mode and _can_point_at_control() else ""
  controls.set_focus(aimed)
- controls.set_state(_dice_choice,_dice_stake,ready and enough and _dice_can_roll(),not ready,enough)
- if not _dice_spatial:return
- _dice_receipt_left=maxf(0.,_dice_receipt_left-delta)
- var copy:="对准小、大或筹码按钮 · E / 左键 · Tab 键盘面板"
- if not _dice_can_point():copy="E / 左键 恢复瞄准 · Tab 键盘面板"
- elif not ready:copy="本局已结算 · 正在回放两颗骰子"
- elif _dice_receipt_left>2.25:copy=_dice_receipt
+ controls.set_state(_spatial_choice,_spatial_stake,_spatial_mode and ready and _spatial_can_commit(),not ready,enough)
+ if not _spatial_mode:return
+ _spatial_receipt_left=maxf(0.,_spatial_receipt_left-delta)
+ var copy:="%s · E / 左键 · Tab 键盘面板"%config.intro
+ if not _can_point_at_control():copy="E / 左键 恢复瞄准 · Tab 键盘面板"
+ elif not ready:copy="本局已结算 · %s"%config.pending
+ elif _spatial_receipt_left>2.25:copy=_spatial_receipt
  elif not enough:copy="筹码不足 · Esc 离桌，到一楼前台兑换"
- elif aimed=="roll":
-  if _dice_can_roll():copy="E / 左键 · 掷骰 %d 筹码 · %s"%( [ _dice_stake,"押大" if _dice_choice=="high" else "押小" ] )
-  elif _dice_stake>Farm.casino_chips:copy="当前筹码不足此档 · 按筹码按钮降到可用档位"
-  else:copy="先按小或大；掷骰前不会扣筹码"
- elif aimed=="stake":copy="E / 左键 · 切换筹码（目前 %d）"%_dice_stake
- elif aimed in ["low","high"]:copy="E / 左键 · 选%s · 不扣筹码"%("大" if aimed=="high" else "小")
- elif _dice_receipt_left>0.:copy=_dice_receipt
+ elif aimed==config.commit:
+  if _spatial_can_commit():copy="E / 左键 · %s %d 筹码 · %s"%[config.press,_spatial_stake,_choice_label(_spatial_choice)]
+  elif _spatial_stake>Farm.casino_chips:copy="当前筹码不足此档 · 按筹码按钮降到可用档位"
+  else:copy=config.select_hint
+ elif aimed=="stake":copy="E / 左键 · 切换筹码（目前 %d）"%_spatial_stake
+ elif aimed in _spatial_rules.choices:copy="E / 左键 · 选%s · 不扣筹码"%_choice_label(aimed)
+ elif _spatial_receipt_left>0.:copy=_spatial_receipt
  screen.set_dice_hud(copy)
 
-func _dice_can_roll() -> bool:
- var rule:Dictionary=Economy.FLOORS[1]
- return _qualified(1) and _dice_choice in rule.choices and _dice_stake>=int(rule.min_bet) and _dice_stake<=mini(int(rule.max_bet),Farm.casino_chips)
+func _spatial_can_commit() -> bool:
+ return not _spatial_rules.is_empty() and _qualified(floor_index) and _spatial_choice in _spatial_rules.choices and _spatial_stake>=int(_spatial_rules.min_bet) and _spatial_stake<=mini(int(_spatial_rules.max_bet),Farm.casino_chips)
 
-func _activate_dice_control() -> void:
- if not _dice_spatial or not _dice_table_open() or not get_window().has_focus():return
- if not _dice_can_point():
-  _dice_input_suspended=false
+func _activate_spatial_control() -> void:
+ if not _spatial_mode or not _spatial_table_open() or not get_window().has_focus():return
+ if not _can_point_at_control():
+  _spatial_input_suspended=false
   _capture(true)
   return
- if not screen.can_confirm_round() or Farm.casino_chips<int(Economy.FLOORS[1].min_bet):return
- var aimed:=_looked_dice_action()
+ if not screen.can_confirm_round() or Farm.casino_chips<int(_spatial_rules.min_bet):return
+ var aimed:=_looked_spatial_action(_table_target)
  if aimed.is_empty():return
- var controls:=_dice_controls()
- match aimed:
-  "roll":
-   if not _dice_can_roll():
-    _refresh_dice_controls(0.)
-    return
-   if not _settle_bet({"wager":_dice_stake,"choice":_dice_choice}):return
-   # Disarm until an explicit new side selection, including instant results.
-   _dice_choice=""
-  "stake":
-   var rule:Dictionary=Economy.FLOORS[1]
-   var minimum:=int(rule.min_bet)
-   var maximum:=mini(int(rule.max_bet),Farm.casino_chips)
-   if maximum<minimum:return
-   _dice_stake=_dice_stake+DICE_STAKE_STEP if _dice_stake+DICE_STAKE_STEP<=maximum else minimum
-  _:_dice_choice=aimed # _looked_dice_action only returns a validated side here.
+ var controls:=_spatial_controls_for(_table_target)
+ if aimed==SPATIAL_STATIONS[_table_target].commit:
+  if not _spatial_can_commit():
+   _refresh_spatial_controls(0.)
+   return
+  if not _settle_bet({"wager":_spatial_stake,"choice":_spatial_choice}):return
+  # Disarm until an explicit new selection, including instant results.
+  _spatial_choice=""
+ elif aimed=="stake":
+  var minimum:=int(_spatial_rules.min_bet)
+  var maximum:=mini(int(_spatial_rules.max_bet),Farm.casino_chips)
+  _spatial_stake=_spatial_stake+STATION_STAKE_STEP if _spatial_stake+STATION_STAKE_STEP<=maximum else minimum
+ else:_spatial_choice=aimed # _looked_spatial_action admits only valid IDs.
  controls.press(aimed)
- _refresh_dice_controls(0.)
+ _refresh_spatial_controls(0.)
 
 func _table(target: String, keep_aim:=false) -> void:
  if screen.is_open():return
@@ -767,22 +781,28 @@ func _table(target: String, keep_aim:=false) -> void:
  _last_world_frame=[]
  body.velocity.x=0.
  body.velocity.z=0.
- _dice_spatial=target=="table" and _dice_controls()!=null
- _dice_input_suspended=false
- _dice_choice=""
- _dice_stake=int(Economy.FLOORS[1].min_bet) if _dice_spatial else 0
- _dice_receipt=""
- _dice_receipt_left=0.
- _capture(_dice_spatial)
+ var rules:=Side.rules(floor_index) if target=="secondary" else Economy.floor_rules(floor_index)
+ _spatial_mode=_spatial_controls_for(target)!=null
+ _spatial_input_suspended=false
+ _spatial_choice=""
+ _spatial_rules=rules if _spatial_mode else {}
+ _spatial_stake=int(_spatial_rules.min_bet) if _spatial_mode else 0
+ _spatial_receipt=""
+ _spatial_receipt_left=0.
+ _capture(_spatial_mode)
  # E takes the first-person standing pose without walking the body.
  # An already-aimed physical click deliberately keeps the same sightline.
  if not keep_aim:
-  var framing:=WorldCamera.plan(view,floor_index,target,Vector2(.50,.46) if _dice_spatial else Vector2(.42,.48),true)
+  # The lower peg controls must clear the bottom prompt on compact
+  # windows. Keep both the board and all keys in the safe opening frame.
+  var uv:=Vector2(.42,.48)
+  if _spatial_mode:uv=SPATIAL_STATIONS[target].get("frame_uv",Vector2(.50,.46))
+  var framing:=WorldCamera.plan(view,floor_index,target,uv,true)
   if not framing.is_empty():view.transform=framing.transform
- screen.show_table(floor_index,Side.rules(floor_index) if target=="secondary" else Economy.floor_rules(floor_index),Farm.casino_chips,
-  _qualified(floor_index),true,_dice_spatial)
+ screen.show_table(floor_index,rules,Farm.casino_chips,
+  _qualified(floor_index),true,_spatial_mode)
  _sync_world_frame()
- _refresh_dice_controls(0.)
+ _refresh_spatial_controls(0.)
 
 
 func _sync_world_frame() -> void:
@@ -804,12 +824,14 @@ func _finish_world_table() -> void:
   elif not frame[1].is_empty():_world_actor.call("present",frame[1],1.)
   _world_actor.set_meta("replay_progress",1.0)
   _world_actor.set_meta("recorded_play",not frame[1].is_empty() and frame[0]!="observe")
- var controls:=_dice_controls() if _table_target=="table" else null
- if controls!=null:
+ var controls:=_spatial_controls_for(_table_target)
+ if controls!=null and not _spatial_rules.is_empty():
   controls.set_focus("")
-  controls.set_state("",int(Economy.FLOORS[1].min_bet),false,false,Farm.casino_chips>=int(Economy.FLOORS[1].min_bet))
- _dice_spatial=false
- _dice_input_suspended=false
+  var minimum:=int(_spatial_rules.min_bet)
+  controls.set_state("",minimum,false,false,Farm.casino_chips>=minimum)
+ _spatial_rules={}
+ _spatial_mode=false
+ _spatial_input_suspended=false
  _world_actor=null
  _last_world_frame=[]
  view.transform=_pre_table_view
@@ -845,7 +867,7 @@ func _action(kind:String,payload:Variant) -> void:
   "receipts":
    if not screen.is_open():_receipts()
   "close":_close_panel()
-  "dice_spatial":_set_dice_spatial(true)
+  "dice_spatial":_set_spatial_mode(true)
   "floor":
    if not _lift_menu or not screen.is_open() or _target()!="lift" or not payload is int:return
    var target:int=payload
@@ -890,7 +912,7 @@ func _action(kind:String,payload:Variant) -> void:
    _sync_world_frame()
   "bet":
    # The hidden keyboard panel cannot confirm an active spatial session.
-   if not _dice_spatial and payload is Dictionary:_settle_bet(payload)
+   if not _spatial_mode and payload is Dictionary:_settle_bet(payload)
 
 func _settle_bet(payload:Dictionary) -> bool:
  if not active or _ended or stage!="walk" or floor_index==0 or not screen.is_open() or _table_target not in ["table","secondary"] or _target()!=_table_target:return false
@@ -916,11 +938,11 @@ func _settle_bet(payload:Dictionary) -> bool:
  _cup={}
  screen.set_table_allowed(_qualified(floor_index))
  screen.show_result(result)
- if _dice_table_open():
+ if _spatial_table_open():
   var payout:int=int(result.delta)
   var net:="%+d 筹码"%payout if payout!=0 else "退回本局筹码"
-  _dice_receipt="%s · %s"%[str(result.outcome),net]
-  _dice_receipt_left=4.
+  _spatial_receipt="%s · %s"%[str(result.outcome),net]
+  _spatial_receipt_left=4.
  _sync_world_frame()
  _update_hud()
  return true

@@ -1,0 +1,260 @@
+extends Node3D
+## Original front-mounted stepping gate and sprung plunger for 1F bagatelle.
+## The Visit supplies draft/round state. This never selects a result, drives
+## PegMarble, touches money or starts a round.
+const PICK_LAYER := 1 << 6
+const PICK_META := &"casino_peg_action"
+const MOUNT_AT := Vector3(0,-.208,.910) # In the existing CasinoLiveSecondary frame.
+const LANES := ["left","middle","right"]
+const CAPTIONS := ["左","中","右"]
+const DETENTS := [-.535,-.287,-.039]
+const BRASS := Color("c1a574")
+const ENAMEL := Color("f1e4c5")
+const MUTED := Color("b8b498")
+const INK := Color("3a382c")
+
+var _panel: Node3D
+var _gate: Node3D
+var _plunger: Node3D
+var _stake_key: Node3D
+var _stake_label: Label3D
+var _launch_label: Label3D
+var _launch_face: StandardMaterial3D
+var _stake_face: StandardMaterial3D
+var _pocket_text: Label3D
+var _landing_tick: MeshInstance3D
+var _landing_slot := -1
+var _landing_multiplier := -1
+var _detents: Dictionary[String, StandardMaterial3D] = {}
+var _inlets: Dictionary[String, MeshInstance3D] = {}
+var _targets: Dictionary[String, StaticBody3D] = {}
+var _motion: Dictionary[String, Tween] = {}
+var _choice := ""
+var _stake := 0
+var _can_launch := false
+var _moving := false
+var _available := true
+var _focus := ""
+
+func build() -> Node3D:
+	if is_instance_valid(_panel):return self
+	name = "PegControls"
+	position = MOUNT_AT
+	_panel = Node3D.new()
+	_panel.name = "CabinetApron"
+	_panel.rotation.x = -.24 # Face normal leans up toward a standing player.
+	add_child(_panel)
+	# Two short metal brackets disappear into the existing wood front. The
+	# panel remains below the seven payout pockets with a free air gap.
+	var bracket := _mat("746047",.20)
+	for x: float in [-.635,.632]:
+		_box(self,"CaseBracket",Vector3(x,-.045,-.112),Vector3(.085,.116,.237),bracket)
+	_box(_panel,"AshCase",Vector3.ZERO,Vector3(1.49,.259,.087),_mat("765436"))
+	_box(_panel,"FoldedEdge",Vector3(0,0,.045),Vector3(1.444,.232,.017),_mat("a38a61",.33))
+	_box(_panel,"GreenEnamel",Vector3(0,0,.056),Vector3(1.409,.204,.009),_mat("293d39"))
+	_box(_panel,"SelectorTrack",Vector3(-.287,.055,.064),Vector3(.687,.039,.010),_mat("222d2a"))
+	var screw := _mat("a28d67",.47)
+	for x: float in [-.662,.661]:
+		for y: float in [-.082,.082]:
+			_round(_panel,"CaptiveRivet",Vector3(x,y,.063),.012,.007,screw)
+	for i in LANES.size():_mount_detent(i)
+	_gate = Node3D.new()
+	_gate.name = "SteppingGate"
+	_gate.position = Vector3(DETENTS[0],.053,.074)
+	_panel.add_child(_gate)
+	_box(_gate,"StrikerStem",Vector3(0,0,.006),Vector3(.068,.034,.016),_mat("b29864",.34))
+	_round(_gate,"IndicatorKnob",Vector3(0,0,.022),.025,.025,_mat("ead2a0",.25))
+	# Visually distinguish the small rectangular stake ratchet from the
+	# round, spring-loaded release that commits the shown stake.
+	var stake_body := _pick("stake",Vector3(.218,-.003,.075),Vector3(.195,.151,.088))
+	_box(stake_body,"StakeCollar",Vector3.ZERO,Vector3(.205,.126,.031),_mat("866f50",.22))
+	_stake_key = Node3D.new()
+	_stake_key.name = "StakeRatchet"
+	stake_body.add_child(_stake_key)
+	_stake_face = _mat("685840")
+	_box(_stake_key,"OchreCap",Vector3(0,0,.025),Vector3(.178,.100,.030),_stake_face)
+	_stake_label = _caption(_stake_key,"ShownStake","筹码 —",Vector3(0,0,.043),.035)
+	var release := _pick("launch",Vector3(.491,-.001,.091),Vector3(.222,.192,.118))
+	_round(release,"FixedBrassCollar",Vector3(0,0,-.014),.091,.038,_mat("a4875f",.38),16)
+	_plunger = Node3D.new()
+	_plunger.name = "ReleasePlunger"
+	release.add_child(_plunger)
+	_round(_plunger,"PlungerStem",Vector3(0,0,.021),.061,.056,_mat("876e4f",.28),12)
+	_launch_face = _mat("956448",.13)
+	_round(_plunger,"RoundedCap",Vector3(0,0,.049),.073,.027,_launch_face,16)
+	_launch_label = _caption(_plunger,"ReleaseStamp","投珠",Vector3(0,0,.065),.040)
+	_build_landing_readout()
+	_sync(true)
+	_sync_landing()
+	return self
+
+func _mount_detent(i: int) -> void:
+	var lane: String = LANES[i]
+	var target := _pick(lane,Vector3(DETENTS[i],.012,.078),Vector3(.206,.174,.085))
+	_detents[lane] = _mat("51665a",.13)
+	_round(target,"BrassDetent",Vector3(0,.044,-.006),.033,.014,_mat("927c55",.34))
+	_box(target,"DetentKey",Vector3(0,-.037,.009),Vector3(.170,.075,.032),_detents[lane])
+	_caption(target,"LaneStamp",CAPTIONS[i],Vector3(0,-.037,.027),.050)
+	# A fixed, low-profile signal at the corresponding actual feed port.
+	# Not a projectile or a future payout preview. First frame remains idle.
+	var port := Node3D.new()
+	port.name = "Inlet_%s" % lane
+	port.rotation.x = .46 # Existing bagatelle pitch, not the front control.
+	var board_mount := Vector3(0,0,-.05) + Basis(Vector3.RIGHT,.46)*Vector3((i-1)*.243,.198,-.727)
+	port.position = board_mount - MOUNT_AT
+	add_child(port)
+	_inlets[lane] = _box(port,"InletTick",Vector3.ZERO,Vector3(.102,.009,.030),_mat("e7cf92",.18))
+
+func _build_landing_readout() -> void:
+	# The left bay in the existing wooden backbox holds the result strip.
+	# It is physically attached and visible even with the text panel closed.
+	var at := Vector3(-.485,.725,-.468)-MOUNT_AT
+	_box(self,"PocketReadoutCase",at,Vector3(.635,.134,.040),_mat("af905e",.34))
+	_box(self,"PocketReadoutEnamel",at+Vector3.BACK*.022,Vector3(.607,.110,.013),_mat("243733"))
+	_pocket_text = _caption(self,"RecordedPocket","落点  —",at+Vector3.BACK*.031,.060)
+	_landing_tick = _box(self,"PocketWitness",Vector3.ZERO,Vector3(.108,.011,.028),_mat("e9cf9a"))
+	_landing_tick.rotation.x = .46
+
+## Optional world receipt uses only the machine's accepted replay data.
+## This records no state itself; it can be cleared as soon as a new roll starts.
+func set_landing(slot: int, multiplier: int) -> void:
+	if slot == _landing_slot and multiplier == _landing_multiplier:return
+	_landing_slot = slot
+	_landing_multiplier = multiplier
+	if is_instance_valid(_pocket_text):_sync_landing()
+
+func _sync_landing() -> void:
+	var valid := _landing_slot in range(7) and _landing_multiplier in [0,1,3]
+	_landing_tick.visible = valid
+	if valid:
+		_landing_tick.position = Vector3(0,0,-.05)+Basis(Vector3.RIGHT,.46)*Vector3((_landing_slot-3)*.243,.189,.685)-MOUNT_AT
+		_pocket_text.text = "第 %d 格  ·  ×%d" % [_landing_slot+1,_landing_multiplier]
+	else:
+		_pocket_text.text = "落点  —"
+
+func _pick(action: String, at: Vector3, size: Vector3) -> StaticBody3D:
+	var target := StaticBody3D.new()
+	target.name = "PegPick_%s" % action
+	target.position = at
+	target.collision_layer = PICK_LAYER
+	target.collision_mask = 0
+	target.set_meta(PICK_META,action)
+	var hit := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = size
+	hit.shape = shape
+	target.add_child(hit)
+	_panel.add_child(target)
+	_targets[action] = target
+	return target
+
+## Mirrors the dice panel convention, but with a three-detent physical selector.
+func set_state(choice: String, stake: int, can_launch: bool, moving := false, available := true) -> void:
+	if choice == _choice and stake == _stake and can_launch == _can_launch and moving == _moving and available == _available:return
+	var selection_moved := choice != _choice
+	_choice = choice if choice in LANES else ""
+	_stake = maxi(0,stake)
+	_can_launch = can_launch
+	_moving = moving
+	_available = available
+	if is_instance_valid(_panel):_sync(selection_moved)
+
+func set_focus(action: String) -> void:
+	if action == _focus:return
+	_focus = action if _targets.has(action) else ""
+	if is_instance_valid(_panel):_sync(false)
+
+func _sync(selection_moved: bool) -> void:
+	var i := LANES.find(_choice)
+	_gate.visible = i >= 0
+	if i >= 0 and selection_moved:
+		_tween_axis("gate",_gate,"position:x",float(DETENTS[i]),0.,.13)
+	for lane: String in LANES:
+		var picked := lane == _choice
+		var mat: StandardMaterial3D = _detents[lane]
+		mat.albedo_color = Color("657863") if picked else Color("52625a") if _available and not _moving else Color("494b42")
+		_highlight(mat,_focus==lane and _available and not _moving)
+		_inlets[lane].visible = picked
+	_stake_label.text = "筹码 %d" % _stake if _stake > 0 else "筹码 —"
+	_stake_label.modulate = ENAMEL if _available and not _moving else MUTED
+	_highlight(_stake_face,_focus=="stake" and _available and not _moving)
+	_launch_label.text = "滚动" if _moving else "投珠"
+	_launch_label.modulate = INK if _can_launch and not _moving else MUTED
+	_launch_face.albedo_color = Color("dabb7d") if _can_launch and not _moving else Color("665746")
+	_highlight(_launch_face,_can_launch and not _moving and _focus=="launch")
+
+func control_target(action: String) -> Vector3:
+	var target := _targets.get(action) as StaticBody3D
+	return target.global_position if is_instance_valid(target) else Vector3.ZERO
+
+## Optional tactile travel, driven only after Visit accepts the button.
+func press(action: String) -> void:
+	if action == "launch":
+		_plunger.position.z = -.039
+		_tween_axis("launch",_plunger,"position:z",0.,.045,.13)
+	elif action == "stake":
+		_stake_key.position.z = -.015
+		_tween_axis("stake",_stake_key,"position:z",0.,.032,.09)
+
+func _tween_axis(id: String, node: Node3D, property: String, goal: float, hold: float, seconds: float) -> void:
+	var old := _motion.get(id) as Tween
+	if old and old.is_valid():old.kill()
+	if not is_inside_tree():
+		node.set_indexed(property,goal)
+		return
+	var tween := create_tween().bind_node(node)
+	if hold > 0.:tween.tween_interval(hold)
+	tween.tween_property(node,property,goal,seconds).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_motion[id] = tween
+
+func _highlight(mat: StandardMaterial3D, on: bool) -> void:
+	mat.emission_enabled = on
+	mat.emission = BRASS
+	mat.emission_energy_multiplier = .25
+
+func _mat(hex: String, metal := .0) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(hex)
+	mat.roughness = .64
+	mat.metallic = metal
+	return mat
+
+func _box(parent: Node3D, id: String, at: Vector3, span: Vector3, mat: StandardMaterial3D) -> MeshInstance3D:
+	var mesh := BoxMesh.new()
+	mesh.size = span
+	return _mesh(parent,id,at,mesh,mat)
+
+func _round(parent: Node3D, id: String, at: Vector3, radius: float, depth: float, mat: StandardMaterial3D, sides := 8) -> MeshInstance3D:
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = radius*.92
+	mesh.bottom_radius = radius
+	mesh.height = depth
+	mesh.rings = 0
+	mesh.radial_segments = sides
+	var output := _mesh(parent,id,at,mesh,mat)
+	output.rotation.x = PI*.5
+	return output
+
+func _mesh(parent: Node3D, id: String, at: Vector3, mesh: Mesh, mat: StandardMaterial3D) -> MeshInstance3D:
+	var render := MeshInstance3D.new()
+	render.name = id
+	render.mesh = mesh
+	render.material_override = mat
+	render.position = at
+	render.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(render)
+	return render
+
+func _caption(parent: Node3D, id: String, text: String, at: Vector3, height: float) -> Label3D:
+	var label := Label3D.new()
+	label.name = id
+	label.text = text
+	label.position = at
+	label.font_size = 52
+	label.pixel_size = height/float(label.font_size)
+	label.outline_size = 0
+	label.modulate = ENAMEL
+	label.alpha_cut = Label3D.ALPHA_CUT_DISCARD
+	label.no_depth_test = false
+	parent.add_child(label)
+	return label

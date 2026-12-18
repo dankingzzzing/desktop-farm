@@ -163,6 +163,12 @@ func run() -> void:
  casino._interact(casino._target())
  await process_frame
  check(casino._target()=="secondary" and casino.screen._side_id=="peg","physical side table opens the peg cabinet, not main dice")
+ check(not casino.screen._card.is_visible_in_tree() and casino.handle_input(fallback),"peg opens with world controls, Tab opts into the fallback")
+ var peg_choices:=casino.screen._table_choices as OptionButton
+ check(peg_choices.selected<0 and str(peg_choices.get_item_metadata(0))=="left","peg never guesses the inlet in the fallback")
+ peg_choices.select(0)
+ peg_choices.item_selected.emit(0)
+ await process_frame
  var board:Control=casino.screen._tableau
  var panel:Control=casino.screen._card
  check(not casino.screen._notice_card.visible and not casino.screen._hint_card.visible,"desk clears previous error and suppresses the action hint over its panel")

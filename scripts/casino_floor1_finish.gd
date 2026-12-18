@@ -54,17 +54,13 @@ static func _grain_machine(a: Node3D, foot: Vector3) -> void:
 			for mark in count:
 				var dx := (mark-(count-1)*0.5)*0.052
 				a._draw("oct","ivory",deck+tilt*Vector3(x+dx,0.173,0.62),Vector3(0.035,0.018,0.035),tilt)
-	# Recessed return tray with one partly issued ticket; crank on the right.
+	# Recessed return tray with one partly issued ticket.
 	var front := foot + Vector3(0, 0.82, 0.748)
 	a._box(front + Vector3(-0.25,0,0), Vector3(0.82,0.19,0.045), "copper")
 	a._box(front + Vector3(-0.25,0.012,0.03), Vector3(0.70,0.105,0.027), "ink")
 	a._box(front + Vector3(-0.25,-0.055,0.068), Vector3(0.78,0.038,0.11), "gold")
 	a._box(front + Vector3(-0.16,-0.030,0.072), Vector3(0.145,0.006,0.117), "paper")
 	a._box(front + Vector3(-0.16,-0.0255,0.106), Vector3(0.092,0.002,0.011), "berry")
-	var axle := front + Vector3(0.59,0.023,0.036)
-	a._draw("oct","gold",axle,Vector3(0.154,0.066,0.154),Basis(Vector3.RIGHT,PI/2.0))
-	a._beam(axle+Vector3(0,0,0.043),axle+Vector3(0.088,-0.058,0.062),0.032,"copper")
-	a._round(axle+Vector3(0.093,-0.059,0.074),Vector3(0.067,0.067,0.07),"wood","orb")
 
 static func _ticket_shelf(a: Node3D, foot: Vector3) -> void:
 	# Rear wall and a scalloped service hood turn three shallow token trays

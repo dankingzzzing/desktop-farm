@@ -2,17 +2,22 @@ extends Node3D
 ## Physical renderers for the three installed side tables. A caller supplies
 ## recorded inputs and normalized playback position. No RNG, physics or money.
 const SIDE := preload("res://scripts/casino_side.gd")
+const PEG_CONTROLS := preload("res://scripts/casino_peg_controls.gd")
 const BRASS := Color("c5a26f")
 const IVORY := Color("f5e5c1")
 const COBALT := Color("385b78")
 const WOOD := Color("52343b")
 const LANE_TINT := [Color("78a594"),Color("bd8591"),Color("c5a56d")]
 const PEG_Z := [-.58,-.32,-.09,.14,.51]
+const PEG_PIN_START := -.42
+const PEG_PIN_STEP := .22
+const PEG_GATE_LEAD := .055
 const DERBY_START := -1.09
 const DERBY_STEP := .4725
 
 var _kind: String
 var _ball: Node3D
+var _peg_controls: Node3D
 var _flower: Node3D
 var _pieces: Array[Node3D] = []
 
@@ -33,6 +38,8 @@ func _setup(kind: String) -> void:
 			var b := _surface()
 			_ellipse(b,Vector3.ZERO,Vector3.ONE*.052,IVORY)
 			_ball = _piece("PegMarble",b.commit())
+			_peg_controls = PEG_CONTROLS.new().build()
+			add_child(_peg_controls)
 		"cup":
 			var mesh := _cup_model()
 			for i in 3:
@@ -54,28 +61,45 @@ func _piece(label: String, mesh: ArrayMesh) -> MeshInstance3D:
 func present(data: Dictionary, progress: float) -> void:
 	var p := clampf(progress,0.0,1.0)
 	match _kind:
-		"peg": _peg(data.get("values",[]),p)
+		"peg": _peg(data.get("values",[]) if data.get("ok",true) else [],p)
 		"cup": _cups(data,p)
 		"race": _derby(data.get("values",[]),p)
 
 func _peg(path: Variant, p: float) -> void:
-	_ball.visible=true
 	if not path is Array or path.size()!=5 or not path[0] is int or path[0]<0 or path[0]>2:
-		_ball.position = _peg_seat(0,0)
+		_hide_peg_result()
 		return
 	for i in range(1,5):
 		if not path[i] is int or (path[i]!=path[i-1] and path[i]!=path[i-1]+1):
-			_ball.position = _peg_seat(0,0)
+			_hide_peg_result()
 			return
+	_ball.visible=true
 	var t := clampf(p*1.5/.33,0.0,4.0)
 	var i := mini(int(t),3)
 	var f := t-float(i)
 	var point := _peg_seat(path[i],i)
 	var next := _peg_seat(path[i+1],i+1)
-	# Follow between actual guides with a small vertical clearance at each
-	# deflection. It never wanders toward adjacent payout pockets.
-	_ball.position=point.lerp(next,f)+Vector3.UP*sin(PI*f)*.022
+	# Bend into the recorded left/right lane before reaching the actual pin.
+	# A straight line cuts through the second half of the real peg layout.
+	# This is only a geometric interpolation: the four timings, both
+	# endpoints and final payout pocket are identical to the stored sample.
+	var local_z:=lerpf(float(PEG_Z[i]),float(PEG_Z[i+1]),f)
+	var pin_z:=PEG_PIN_START+PEG_PIN_STEP*i
+	var side:=smoothstep(float(PEG_Z[i]),pin_z-PEG_GATE_LEAD,local_z)
+	var pose:=point.lerp(next,f)
+	pose.x=lerpf(point.x,next.x,side)
+	_ball.position=pose+(Basis(Vector3.RIGHT,.46)*Vector3.UP)*sin(PI*f)*.018
 	_ball.rotation.x=t*TAU*.26
+	if p>=1.0:
+		var slot:int=path[4]
+		_peg_controls.call("set_landing",slot,SIDE.MULTIPLIERS[slot])
+	else:_peg_controls.call("set_landing",-1,-1)
+
+func _hide_peg_result() -> void:
+	# Do not plant a token in the left release slot before a player chooses
+	# a release lane or commits the round. The ready machine has no ball.
+	_ball.visible=false
+	_peg_controls.call("set_landing",-1,-1)
 
 func _peg_seat(c: int, r: int) -> Vector3:
 	var x := (float(c)-float(r+2)*.5)*.243

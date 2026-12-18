@@ -16,7 +16,7 @@ func aim(action: String) -> bool:
 	var eye:=visit.view as Camera3D
 	var start:=eye.rotation
 	eye.look_at(point,Vector3.UP)
-	if visit._dice_spatial and visit._dice_can_point():
+	if visit._spatial_mode and visit._can_point_at_control():
 		var desired:=eye.rotation
 		eye.rotation=start
 		var motion:=InputEventMouseMotion.new()
@@ -24,7 +24,7 @@ func aim(action: String) -> bool:
 		if not visit.handle_input(motion):return false
 	await physics_frame
 	# Rotation/pointing is deterministic; request dispatch remains the normal input path.
-	return visit._looked_dice_action()==action
+	return visit._looked_spatial_action("table")==action
 
 func trigger(use_mouse:=false) -> bool:
 	if not use_mouse:
@@ -75,14 +75,14 @@ func test_tour() -> bool:
 	# must not pick a side or spend. Close it to test the ordinary E flow too.
 	if DisplayServer.get_name()!="headless":
 		visit._capture(true)
-		if not verify(await aim("roll") and trigger(true) and visit._dice_spatial and visit._dice_choice.is_empty()
+		if not verify(await aim("roll") and trigger(true) and visit._spatial_mode and visit._spatial_choice.is_empty()
 			and visit.screen._history.is_empty() and farm.casino_chips==60 and visit._rng.state==rng_before,
 			"first physical click opens spatial mode without rolling or picking a side"):return false
 		visit.handle_input(key_down(KEY_ESCAPE))
 	# Aim at the edge of the felt, not an individual button. E should prepare
 	# the standing viewpoint but never paper over the table or place a stake.
 	visit.view.look_at(Vector3(-.02,1.52,.20),Vector3.UP)
-	if not verify(visit._looked_dice_action().is_empty(),"ordinary first-use aim is not accidentally on a key"):return false
+	if not verify(visit._looked_spatial_action("table").is_empty(),"ordinary first-use aim is not accidentally on a key"):return false
 	var before_pose:Transform3D=visit.view.transform
 	var body_pose:Transform3D=visit.body.transform
 	await invoke_world()
@@ -109,7 +109,7 @@ func test_tour() -> bool:
 	block.global_position=visit.view.global_position.lerp(controls.control_target("roll"),.50)
 	await physics_frame
 	await physics_frame
-	var stopped:bool=visit._looked_dice_action().is_empty()
+	var stopped:bool=visit._looked_spatial_action("table").is_empty()
 	trigger(true)
 	block.queue_free()
 	await physics_frame
@@ -117,20 +117,20 @@ func test_tour() -> bool:
 	if not verify(stopped and visit.screen._history.is_empty() and farm.casino_chips==60 and visit._rng.state==rng_before,
 		"first solid blocks the reticle and physical input does not settle"):return false
 	if DisplayServer.get_name()=="headless":
-		return verify(visit._dice_spatial and farm.casino_chips==60,"headless geometry only; native suite verifies captured physical controls")
+		return verify(visit._spatial_mode and farm.casino_chips==60,"headless geometry only; native suite verifies captured physical controls")
 	if not verify(await aim("roll") and trigger(true) and visit.screen._history.is_empty() and farm.casino_chips==60 and visit._rng.state==rng_before,
 		"physical roll without chosen side cannot spend chips"):return false
 	visit.handle_input(key_down(KEY_TAB))
 	await settle()
-	if not verify(not visit._dice_spatial and visit.screen._card.is_visible_in_tree()
+	if not verify(not visit._spatial_mode and visit.screen._card.is_visible_in_tree()
 		and Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED,"Tab provides an accessible keyboard alternative"):return false
 	visit.handle_input(key_down(KEY_F1))
-	if not verify(visit._dice_spatial and not visit.screen._card.is_visible_in_tree() and visit._dice_choice.is_empty()
+	if not verify(visit._spatial_mode and not visit.screen._card.is_visible_in_tree() and visit._spatial_choice.is_empty()
 		and await aim("roll") and trigger(true) and farm.casino_chips==60 and visit.screen._history.is_empty(),
 		"Tab then F1 without choosing still cannot spend any chips"):return false
-	if not verify(await aim("low") and trigger() and visit._dice_choice=="low","E selects low on the physical key"):return false
-	if not verify(await aim("high") and trigger(true) and visit._dice_choice=="high","primary click selects the other physical key"):return false
-	if not verify(await aim("stake") and trigger(true) and visit._dice_stake==10 and farm.casino_chips==60 and visit.screen._history.is_empty() and visit._rng.state==rng_before,
+	if not verify(await aim("low") and trigger() and visit._spatial_choice=="low","E selects low on the physical key"):return false
+	if not verify(await aim("high") and trigger(true) and visit._spatial_choice=="high","primary click selects the other physical key"):return false
+	if not verify(await aim("stake") and trigger(true) and visit._spatial_stake==10 and farm.casino_chips==60 and visit.screen._history.is_empty() and visit._rng.state==rng_before,
 		"stake key grows the draft from 5 to 10 without settlement"):return false
 	await record_frame("04_stake_cursor",true)
 	if not verify(await aim("roll"),"physical commit position"):return false
@@ -175,7 +175,7 @@ func test_tour() -> bool:
 	visit.view.look_at(Vector3(.0,1.22,.52),Vector3.UP)
 	if not await visible_pixels([result_tag.get_node("EbonyLeaf") as MeshInstance3D],"world result plate",visit.view,visit.room):return false
 	await record_frame("04_spatial_result",true)
-	if not verify(await aim("high") and trigger() and await aim("roll") and visit._dice_choice=="high",
+	if not verify(await aim("high") and trigger() and await aim("roll") and visit._spatial_choice=="high",
 		"explicitly arm a new draft before simulating focus-out"):return false
 	visit.notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
 	if not verify(Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED and visit.screen._history.size()==1 and farm.casino_chips==int(result.chips),

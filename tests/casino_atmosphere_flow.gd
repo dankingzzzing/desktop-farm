@@ -70,11 +70,11 @@ func open_table(floor_no: int, side := false) -> bool:
 	if not verify(visit._target() == who, "F%d reaches production interaction %s" % [floor_no, who]):
 		return false
 	visit._interact(who)
-	if floor_no==1 and not side:
+	if floor_no==1:
 		var fallback:=InputEventKey.new()
 		fallback.physical_keycode=KEY_TAB
 		fallback.pressed=true
-		if not verify(visit.handle_input(fallback),"dice keyboard fallback"):return false
+		if not verify(visit.handle_input(fallback),"explicit physical station keyboard fallback"):return false
 	await step_frames()
 	return verify(screen.is_open() and is_instance_valid(screen._tableau), "F%d opens production table panel" % floor_no)
 
