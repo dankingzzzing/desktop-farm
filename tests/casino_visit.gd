@@ -155,7 +155,7 @@ func run() -> void:
  check(casino._target()=="secondary" and casino.screen._side_id=="peg","physical side table opens the peg cabinet, not main dice")
  var board:Control=casino.screen._tableau
  var panel:Control=casino.screen._card
- check(not casino.screen._notice_card.visible and not casino._signs.any(func(sign): return sign.visible),"changed desk clears previous transaction error and suppresses place-name over modal")
+ check(not casino.screen._notice_card.visible and not casino.screen._hint_card.visible,"desk clears previous error and suppresses the action hint over its panel")
  check(board.get_parent().name=="CasinoPinnedTableau" and panel.get_global_rect().encloses(board.get_global_rect()),"actual play surface is pinned outside the scrolling inputs")
  if "--compact" in OS.get_cmdline_user_args():
   var physical_width:float=panel.size.x*casino.screen.transform.get_scale().x*root.size.x/root.get_visible_rect().size.x
@@ -191,7 +191,8 @@ func run() -> void:
  check(farm.casino_chips==peg_receipt.get("chips",-1),"cannot spend a second time during a recorded drop")
  await show_case("casino_peg")
  await _action("close")
- check(casino._signs.all(func(sign):return sign.visible),"wayfinding returns only after closing desk")
+ casino._update_hud()
+ check(casino.screen._hint_card.visible and casino.screen._hint.text.begins_with("E "),"one contextual action returns after closing desk")
  check(not casino.screen.is_open() and farm.load_game(false) and farm.casino_chips==peg_receipt.get("chips",-1),"leaving mid-replay cannot void or repeat payout")
  check(farm.set_casino_wallet(1990,10),"synthetic wealth fixture stored in isolated slot")
  await move_to(casino.LIFT)

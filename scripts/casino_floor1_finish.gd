@@ -277,10 +277,27 @@ static func _loading_bay(a: Node3D) -> void:
 	a._box(Vector3(0.54,3.45,z+1.22),Vector3(8.35,0.108,0.11),"slate")
 	_repair_bench(a,Vector3(-1.61,0,z+0.72))
 	_handtruck(a,Vector3(6.41,0,z+0.74))
-	# Enamel maker's plate; not a wayfinding arrow or an unavailable shop.
-	a._box(Vector3(7.44,2.00,z+0.20),Vector3(1.50,0.59,0.036),"paper")
-	a._box(Vector3(7.44,2.16,z+0.229),Vector3(1.30,0.043,0.018),"berry")
-	a._text("Nº 04",Vector3(7.44,1.97,z+0.232),0.23,"ink")
+	_loading_vent(a,Vector3(7.44,2.22,z+0.159))
+
+static func _loading_vent(a: Node3D, vent: Vector3) -> void:
+	# A recessed-looking, stamped louver breaks up the old freight boarding.
+	# Low-contrast hardware belongs to the building, not the playable machines.
+	const APERTURE := 0.315
+	var face := Basis(Vector3.RIGHT,PI*0.5)
+	a._draw("disc","wood",vent,Vector3(0.84,0.092,0.84),face)
+	a._draw("disc","utility_trim",vent+Vector3.BACK*0.052,Vector3(0.77,0.036,0.77),face)
+	a._draw("disc","ink",vent+Vector3.BACK*0.077,Vector3(2.0*APERTURE,0.021,2.0*APERTURE),face)
+	var pitch := Basis(Vector3.RIGHT,-0.31)
+	for row in range(-2,3):
+		var y := row*0.109
+		var half_span := sqrt(APERTURE*APERTURE-pow(absf(y)+0.04,2.0))
+		var slat := vent+Vector3(0,y,0.101)
+		a._draw("box","slate",slat,Vector3(half_span*2.0,0.032,0.095),pitch)
+		a._draw("box","cement_seam",slat+pitch*Vector3(0,0.009,0.055),Vector3(half_span*1.94,0.011,0.015),pitch)
+	for j in 4:
+		var theta := (j+0.5)*PI*0.5
+		var bolt := vent+Vector3(cos(theta)*0.352,sin(theta)*0.352,0.074)
+		a._draw("oct","stone_joint",bolt,Vector3(0.036,0.017,0.036),face)
 
 static func _repair_bench(a: Node3D, p: Vector3) -> void:
 	# Metric, CC0 Kenney bench: hammer and folded plan already belong to the

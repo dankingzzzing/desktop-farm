@@ -140,16 +140,16 @@ func _triangle(mesh: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, facing: Ve
 	mesh.set_normal(facing)
 	mesh.add_vertex(c)
 
-func _title(copy: String, at: Vector3, height: float, angle := 0.0, tint := "linen") -> void:
+func _floor_identity() -> void:
 	var text := Label3D.new()
-	text.text = copy
+	text.name = "ArcadeFloorIdentity"
+	text.text = "青 玉   ·   游戏厅"
 	text.font_size = 72
-	text.pixel_size = height / 72.
+	text.pixel_size = .132 / 72.
 	text.outline_size = 0
-	text.modulate = PALETTE[tint]
+	text.modulate = PALETTE["amber"]
 	text.double_sided = false
-	text.position = at
-	text.rotation.y = angle
+	text.position = Vector3(-.35,3.608,3.978)
 	_root.add_child(text)
 
 func _key(id: String, from: Vector3, onto: Vector3, tint: Color, power: float, radius: float, angle: float) -> void:
@@ -188,7 +188,8 @@ func _canopy() -> void:
 	_box(Vector3(-.35,3.56,3.79),Vector3(9.16,.30,.31),"walnut")
 	_box(Vector3(-.35,3.455,3.958),Vector3(9.01,.032,.024),"edge")
 	_box(Vector3(-.35,3.60,3.960),Vector3(2.96,.185,.022),"tar")
-	_title("青 玉   ·   游戏厅",Vector3(-.35,3.608,3.978),.132,0.0,"amber")
+	# Keep one shared floor identity at its threshold, not one title per prop.
+	_floor_identity()
 	_dice_task_light()
 	# Soft relight from the actual diffuser; the production TableKey remains
 	# the sole shadow-casting light. The rest of the room keeps its ambient fill.
@@ -251,7 +252,9 @@ func _play_pockets() -> void:
 	_box(Vector3(6.48,2.89,-6.114),Vector3(4.06,.45,.14),"tar")
 	_box(Vector3(6.48,3.112,-6.030),Vector3(4.14,.082,.077),"ceramic")
 	_box(Vector3(6.48,2.682,-6.029),Vector3(4.14,.049,.071),"edge")
-	_title("弹 珠 间",Vector3(6.48,2.901,-6.034),.232,0.0,"amber")
+	# Side elevation of the actual peg cabinet, stamped into the joinery.
+	# No new interactable marker, even when the machine is idle.
+	_peg_crest(Vector3(6.48,2.894,-6.030),1.54,"linen")
 	# Tools and spare components mount to the back wall. These have no
 	# emissive play indicators or false interaction targets.
 	_spare_reel(Vector3(5.10,1.52,-6.106))
@@ -279,7 +282,10 @@ func _dice_bench_joinery() -> void:
 	# trestle. It sits below the player-facing lip and behind all input hints.
 	_plate("DiceApronMakersMark",Vector3(0,.956,1.182),.79,.147,.035,.025,"walnut")
 	_box(Vector3(0,.912,1.198),Vector3(.627,.012,.009),"brass")
-	_title("金 穗   ·   01",Vector3(0,.976,1.198),.076,0.,"linen")
+	_die_stamp(Vector3(-.066,.977,1.201),.075,-.18,"brass",false)
+	_die_stamp(Vector3(.061,.973,1.201),.075,.14,"linen",true)
+	for side: float in [-1.,1.]:
+		_medallion_dot(Vector3(side*.322,.974,1.198),.019,"steel")
 	for i in 4:
 		var x := -.9+i*.6
 		_box(Vector3(x,.34,.098),Vector3(.36,.011,.013),"brass")
@@ -346,10 +352,45 @@ func _peg_service() -> void:
 	for y: float in [-.084,.084]:
 		for z: float in [-.282,.282]:
 			_round(c+Vector3(.023,y,z),Vector3(.027,.014,.027),"brass",facing)
-	# Distinct scuffed maker's plaque on the unused corner of the back-box.
-	var label := Vector3(7.02,2.097,-3.471)
-	_plate("PegCabinetSerialPlate",label,.391,.097,.023,.012,"rubber")
-	_title("机 械 · 02",label+Vector3.BACK*.007,.062,0.,"parchment")
+	# Cabinet enamel emboss repeats the silhouette in the pocket header.
+	var stamp := Vector3(7.02,2.100,-3.471)
+	_plate("PegCabinetEnamelBadge",stamp,.35,.142,.022,.013,"rubber")
+	_peg_crest(stamp+Vector3.BACK*.010,.48,"parchment")
+
+# Raised marks share the same unlit hardware finish. They do not pulse or
+# show fabricated scores, and never compete with live interaction prompts.
+func _medallion_dot(at: Vector3, diameter: float, tint: String) -> void:
+	_round(at,Vector3(diameter,.009,diameter),tint,Basis(Vector3.RIGHT,PI*.5))
+
+func _die_stamp(at: Vector3, size: float, angle: float, tint: String, add_corners: bool) -> void:
+	var tilt := Basis(Vector3.BACK,angle)
+	_box(at,Vector3(size,size,.009),tint,tilt)
+	var dots := [Vector2(-1.,-1.),Vector2.ZERO,Vector2(1.,1.)]
+	if add_corners:
+		dots.append(Vector2(-1.,1.))
+		dots.append(Vector2(1.,-1.))
+	for corner: Vector2 in dots:
+		_medallion_dot(at+tilt*Vector3(corner.x*size*.269,corner.y*size*.269,.008),size*.151,"rubber")
+
+func _stamp_stroke(at: Vector3, p: Vector2, q: Vector2, width: float, scale_factor: float, tint: String) -> void:
+	var a := at+Vector3(p.x,p.y,0)*scale_factor
+	var b := at+Vector3(q.x,q.y,0)*scale_factor
+	_rod(a,b,width*scale_factor,tint)
+
+func _peg_crest(at: Vector3, scale_factor: float, tint: String) -> void:
+	var toe := Vector2(-.219,-.022)
+	var heel := Vector2(.221,.090)
+	var base_left := Vector2(-.219,-.073)
+	var base_right := Vector2(.221,-.073)
+	_stamp_stroke(at,toe,heel,.025,scale_factor,tint)
+	_stamp_stroke(at,heel,base_right,.025,scale_factor,tint)
+	_stamp_stroke(at,base_right,base_left,.023,scale_factor,tint)
+	_stamp_stroke(at,base_left,toe,.025,scale_factor,tint)
+	_stamp_stroke(at,Vector2(-.163,-.071),Vector2(-.163,-.137),.021,scale_factor,tint)
+	_stamp_stroke(at,Vector2(.163,-.071),Vector2(.163,-.137),.021,scale_factor,tint)
+	for peg: Vector2 in [Vector2(-.163,.013),Vector2(-.075,.039),Vector2(.025,.068)]:
+		_stamp_stroke(at,peg,peg+Vector2(0,.028),.016,scale_factor,tint)
+	_medallion_dot(at+Vector3(.111,.111,.007)*scale_factor,.055*scale_factor,tint)
 
 func _spare_reel(at: Vector3) -> void:
 	var facing := Basis(Vector3.RIGHT,PI/2.0)
@@ -378,7 +419,13 @@ func _spare_reel(at: Vector3) -> void:
 	_round(hub+Vector3.BACK*.029,Vector3(.079,.028,.079),"brass",facing)
 	_box(at+Vector3(0,-.395,.093),Vector3(.76,.074,.145),"walnut")
 	_box(at+Vector3(0,-.364,.165),Vector3(.70,.027,.017),"edge")
-	_title("备 用 轮",at+Vector3(0,.520,.068),.10,0.,"parchment")
+	# The overhead keeper really overlaps the stored wheel's rim; the parts
+	# tell the story, not a 'spare wheel' text label.
+	_box(at+Vector3(.031,.470,.08),Vector3(.298,.096,.041),"rubber")
+	_box(at+Vector3(.031,.429,.110),Vector3(.068,.165,.033),"steel")
+	_rod(at+Vector3(-.018,.358,.145),at+Vector3(.080,.358,.145),.027,"brass")
+	for x: float in [-.072,.134]:
+		_medallion_dot(at+Vector3(x,.469,.104),.033,"steel")
 
 func _parts_organizer(at: Vector3) -> void:
 	_plate("PartsBoard",at,.94,1.26,.128,.094,"walnut")
@@ -390,8 +437,25 @@ func _parts_organizer(at: Vector3) -> void:
 		for x: float in [-.075,.075]:
 			_rod(at+Vector3(shift+x,y,.102),at+Vector3(shift+x,y,.141),.023,"brass")
 		_rod(at+Vector3(shift-.075,y,.141),at+Vector3(shift+.075,y,.141),.025,"brass")
-		_box(at+Vector3(shift+.208,y,.102),Vector3(.121,.042,.007),"parchment")
-	_title("配 件 匣",at+Vector3(.02,.458,.067),.10,0.,"parchment")
+		# A captured spare of each type identifies its own drawer without text.
+		var sample := at+Vector3(shift+.214,y,.11)
+		_box(sample-Vector3.BACK*.006,Vector3(.097,.073,.010),"tar")
+		match j:
+			0:
+				_medallion_dot(sample,.052,"steel")
+				_medallion_dot(sample+Vector3.BACK*.008,.024,"tar")
+			1:
+				_rod(sample+Vector3.LEFT*.029,sample+Vector3.RIGHT*.029,.022,"brass")
+				_rod(sample+Vector3(-.028,-.018,0),sample+Vector3(-.028,.018,0),.018,"brass")
+			2:
+				for pin: float in [-.020,.020]:
+					_rod(sample+Vector3(pin,-.018,0),sample+Vector3(pin,.018,0),.013,"steel")
+	# A spare drive pin sits in its holder above the drawers.
+	_box(at+Vector3(.02,.452,.083),Vector3(.44,.107,.038),"walnut")
+	for dx: float in [-.13,.17]:
+		_box(at+Vector3(dx,.451,.115),Vector3(.052,.089,.044),"rubber")
+	_rod(at+Vector3(-.214,.453,.146),at+Vector3(.201,.453,.146),.037,"steel")
+	_round(at+Vector3(-.184,.453,.146),Vector3(.078,.048,.078),"brass",Basis(Vector3.BACK,PI*.5))
 
 func _asset(id: String, scene: PackedScene, at: Vector3, scale_factor := 1.0) -> void:
 	# Source license and original author are tracked with the packaged scenes.
@@ -422,7 +486,21 @@ func _service_bank() -> void:
 	_box(Vector3(x,2.50,z+.30),Vector3(2.64,.041,.04),"sea")
 	_box(Vector3(x+.35,1.79,z+.204),Vector3(1.42,.30,.092),"ceramic")
 	_box(Vector3(x+.35,1.953,z+.266),Vector3(1.44,.038,.038),"edge")
-	_title("零 件 与 维 修",Vector3(x+.35,1.796,z+.258),.139)
+	# Shadowed steel tool rail joins the open repair counter. Actual tools
+	# hanging on pins explain what happens here without labeling the decor.
+	var rail := Vector3(x+.35,1.805,z+.257)
+	_box(rail,Vector3(1.26,.084,.036),"painted")
+	for dx: float in [-.505,-.163,.162,.501]:
+		_medallion_dot(rail+Vector3(dx,.018,.027),.033,"brass")
+	var jaw := rail+Vector3(-.41,.047,.042)
+	var handle := rail+Vector3(-.096,-.136,.047)
+	_rod(jaw+Vector3(.059,-.041,0),handle,.036,"steel")
+	_rod(jaw+Vector3(-.053,.028,0),jaw+Vector3(-.016,-.042,0),.026,"steel")
+	_rod(jaw+Vector3(-.016,-.042,0),jaw+Vector3(.059,-.041,0),.026,"steel")
+	_rod(jaw+Vector3(.059,-.041,0),jaw+Vector3(.086,.035,0),.026,"steel")
+	var driver := rail+Vector3(.270,-.011,.063)
+	_rod(driver+Vector3(-.049,.134,0),driver+Vector3(.009,-.051,0),.026,"steel")
+	_rod(driver+Vector3(.009,-.051,0),driver+Vector3(.046,-.153,0),.052,"oxide")
 	for i in 2:
 		var px := x-.63 + i*1.34
 		var y := .94+i*.15

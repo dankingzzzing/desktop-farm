@@ -30,7 +30,6 @@ var _lift_menu := false
 var _lift_wallet: Array = []
 var _lift_reticle: Label
 var _cup: Dictionary = {}
-var _signs: Array[Label3D] = []
 var room: SubViewport
 var screen: CanvasLayer
 var body: CharacterBody3D
@@ -130,7 +129,6 @@ func _switch_room(index:int, from_lift:=false) -> void:
  _table_target=""
  _cup={}
  soundscape.set_room(index)
- _signs.clear()
  if is_instance_valid(set_piece):
   art.remove_child(set_piece)
   set_piece.queue_free()
@@ -143,37 +141,9 @@ func _switch_room(index:int, from_lift:=false) -> void:
  body.rotation=Vector3(0.,PI*.5,0.) if lift_arrival else Vector3.ZERO
  view.rotation=Vector3.ZERO
  _pitch=0.0
- if index>0:
-  _placard("电梯",LIFT+Vector3(0,2.08,0),Color("f7e1a7"))
-  _placard("筹码柜台" if index==1 else "返回一楼",EXIT+Vector3(0,2.08,0),Color("f7e1a7"))
-  _placard(str(Economy.floor_rules(index).title),TABLE+Vector3(0,1.95,0),Color("f3d79e"))
-  _placard(str(Side.rules(index).title),SECONDARY+Vector3(0,2.12,0),Color("eac782"))
-  if index==1:_placard("筹码互换",CASHIER+Vector3(0,1.82,0),Color("ead5a6"))
- else:
-  _placard("金穗会馆 · 入口",ENTRY+Vector3(0,2.25,0),Color("f5ddb1"))
+ if index==0:
   _arrival_lanterns()
  _update_hud()
-
-func _placard(copy:String,at:Vector3,tint:Color) -> void:
- var sign:=Label3D.new()
- sign.text=copy
- sign.font_size=60
- sign.outline_size=10
- sign.pixel_size=.0029
- sign.visibility_range_begin=2.1
- sign.visibility_range_begin_margin=.55
- sign.visibility_range_end=27.
- sign.visibility_range_end_margin=2.
- sign.visibility_range_fade_mode=GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
- sign.modulate=tint
- sign.outline_modulate=Color("182326")
- sign.billboard=BaseMaterial3D.BILLBOARD_ENABLED
- sign.position=at
- set_piece.add_child(sign)
- _signs.append(sign)
-
-func _markers(visible_:bool) -> void:
- for sign in _signs: sign.visible=visible_
 
 func _arrival_lanterns() -> void:
  const ModelPath := "res://assets/environment/casino_lantern_cc0.glb"
@@ -362,7 +332,7 @@ func _update_hud() -> void:
   if not screen.is_open() and DisplayServer.get_name()!="headless" and Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED:
    copy="E 继续探索 · Esc 返回农场"
   else:
-   var texts:={"entrance":"E 进入会馆","farm":"E 上车返回农场","exit":"E 筹码柜台" if floor_index==1 else "E 返回一楼",
+   var texts:={"entrance":"E 进入会馆","farm":"E 上车返回农场","exit":"E 兑换筹码" if floor_index==1 else "E 返回一楼",
     "cashier":"E 兑换筹码","lift":"E 打开电梯","table":"E 查看本桌规则","secondary":"E 入座 · "+str(Side.TABLES.get(floor_index,{}).get("title","小游戏"))}
    var station:=_target()
    copy=texts.get(station,copy)
@@ -395,23 +365,19 @@ func _interact(target:String) -> void:
     rules["unlocked"]=Economy.can_enter(i,Farm.coins,Farm.casino_chips)
     floors.append(rules)
    _capture(false)
-   _markers(false)
    _lift_menu=true
    screen.show_lift(floor_index,Farm.coins,Farm.casino_chips,floors)
   "table","secondary":_table(target)
 
 func _receipts() -> void:
- _markers(false)
  _capture(false)
  screen.show_receipts()
 
 func _exchange() -> void:
- _markers(false)
  _capture(false)
  screen.show_exchange(Farm.coins,Farm.casino_chips,Economy.exchange_limit(Farm.coins,Farm.casino_chips),Economy.FARM_RESERVE)
 
 func _table(target: String) -> void:
- _markers(false)
  _cup={}
  _table_target=target
  _capture(false)
@@ -420,7 +386,6 @@ func _table(target: String) -> void:
 
 func _close_panel() -> void:
  _lift_menu=false
- _markers(true)
  _table_target=""
  _cup={}
  screen.close_panel()

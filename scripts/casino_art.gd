@@ -416,7 +416,8 @@ func _door(x: float, accent: String, tag: String) -> void:
 		_box(Vector3(x+s*0.56,1.50,z+0.24),Vector3(1.04,2.55,0.09),"glass")
 		_box(Vector3(x+s*1.48,1.70,z+0.23),Vector3(0.14,3.40,0.22),"gold")
 	_box(Vector3(x,3.44,z+0.21),Vector3(3.12,0.20,0.24),"gilt")
-	_text(tag,Vector3(x,3.02,z+0.35),0.22,"paper")
+	if tag=="LOBBY":
+		_text("↓  1F",Vector3(x,3.02,z+0.35),0.22,"paper")
 	_box(Vector3(x,0.036,9.19),Vector3(2.6,0.03,1.45),accent)
 
 func _lift_door(n: int, accent: String) -> void:
@@ -446,7 +447,11 @@ func _lift_door(n: int, accent: String) -> void:
 		_box(at+Vector3(side*1.10,1.64,.348),Vector3(.075,2.91,.048),"copper")
 	_box(at+Vector3(0,3.23,.235),Vector3(3.17,.28,.27),"stone_border")
 	_box(at+Vector3(0,3.252,.377),Vector3(1.48,.165,.037),"ink")
-	_text("LIFT",at+Vector3(0,3.248,.402),.13,"paper")
+	# The landing already has a directional sign; keep an inlaid door glyph.
+	for side: float in [-1.,1.]:
+		var dot_center := at+Vector3(side*.104,3.25,.403)
+		_box(dot_center,Vector3(.022,.078,.014),"paper")
+		_box(dot_center+Vector3(side*.022,side*.029,0),Vector3(.034,.022,.014),"paper")
 	_box(at+Vector3(0,.037,1.25),Vector3(2.62,.03,1.24),accent)
 	# Mount the control on a real side pier, not a floating plaque.
 	_wall(Vector3(10.92,1.66,7.82),Vector3(.67,3.32,.43),"stone_border","LiftControlPier")
@@ -614,7 +619,9 @@ func _exchange_desk() -> void:
 	_box(Vector3(x,1.03,z),Vector3(2.85,0.14,1.20),"ink")
 	_box(Vector3(x,0.70,z+0.55),Vector3(2.30,0.42,0.05),"jade")
 	_box(Vector3(x,0.92,z+0.60),Vector3(2.47,0.07,0.07),"gold")
-	_text("C A I S S E",Vector3(x,0.66,z+0.60),0.19,"gilt")
+	# A fixed coin-stack badge and the actual tray identify the counter.
+	for tier in 3:
+		_box(Vector3(x,.575+tier*.067,z+.596),Vector3(.23-tier*.023,.029,.027),"gilt")
 	for j in 4:
 		for k in 3+j:
 			_round(Vector3(x-0.48+0.19*j,1.12+0.026*k,z),Vector3(0.16,0.032,0.16),"ivory" if k%3==0 else "jade","oct")
