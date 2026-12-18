@@ -32,6 +32,11 @@ var _work_yaw := 0.0
 var _attention := 0.0
 var _service_age := -1.0
 var _service_kind := ""
+# For the first-floor dealer only: a turned cup carried by the working wrist.
+# The grip owns the position; we own the angle, never the table pieces.
+var _dice_cup: Node3D
+var _cup_rest_basis := Basis.IDENTITY
+var _dice_phase := 1.0
 
 func setup(actor: Node3D, role: String, seed_value: int=0) -> void:
 	_actor=actor
@@ -45,6 +50,15 @@ func setup(actor: Node3D, role: String, seed_value: int=0) -> void:
 			if pivot!=null:
 				_markers[marker]=pivot
 				_rest[marker]=pivot.transform
+	_dice_cup=null
+	_dice_phase=1.0
+	if _role=="dice_dealer" and is_instance_valid(_actor):
+		var cast:=_actor.get_parent()
+		# Smaller priorities run first: animate the grip after the visit
+		# syncs its replay, but before the cast binds the cup position.
+		if cast!=null:process_priority=cast.process_priority-1
+		_dice_cup=_actor.get_node_or_null("WorkProp_dice_dealer") as Node3D
+		if _dice_cup!=null:_cup_rest_basis=_dice_cup.basis
 	_period=float(PERIOD.get(role,6.7))+.043*posmod(seed_value,5)
 	_clock=_period*fposmod(float(posmod(seed_value,137))*.618033989,1.)
 	_cue_age=-1.
@@ -82,6 +96,7 @@ func set_motion_enabled(on: bool) -> void:
 	_enabled=on
 	if not on:
 		_attention=0.
+		_dice_phase=1.0
 		_cue_age=-1.
 		_service_age=-1.
 		_service_kind=""
@@ -116,6 +131,8 @@ func advance_pose(delta: float) -> void:
 	if _surface_is_near and is_instance_valid(_game) and _game.get_meta(&"recorded_play",false):
 		var progress:=float(_game.get_meta(&"replay_progress",1.0))
 		attending=is_finite(progress) and progress>=0.0 and progress<1.0
+		if _role=="dice_dealer" and attending:_dice_phase=progress
+	if _role=="dice_dealer" and not attending:_dice_phase=1.0
 	_attention=move_toward(_attention,1. if attending else 0.,step*(8.5 if attending else 3.6))
 	if _cue_age>=0.:
 		_cue_age+=step
@@ -162,6 +179,7 @@ func _rotate(marker: StringName, angles: Vector3) -> void:
 
 func _apply(still: bool=false) -> void:
 	if still:
+		if is_instance_valid(_dice_cup):_dice_cup.basis=_cup_rest_basis
 		for marker: StringName in _markers:
 			var pivot:=_markers[marker] as Node3D
 			if is_instance_valid(pivot):pivot.transform=_rest[marker]
@@ -178,14 +196,19 @@ func _apply(still: bool=false) -> void:
 	var right:=Vector3(-.65*breathe,0.,-.40*breathe)
 	var crown:=Vector3(.34*breathe,.42*breathe,0.)
 	var body:=Vector3(.22*breathe,0.,.32*breathe)
+	var cup_angles:=Vector3.ZERO
 	# Local +Z extends towards the workstation: pitch lowers the tip, yaw
 	# sweeps sideways. Use deliberate holds between distinct short gestures.
 	match _role:
 		"dice_dealer":
-			left+=Vector3(3.*reach,-6.*reach,1.*reach)
-			right+=Vector3(6.*reach-5.*recover,11.*pass_work,-4.*recover)
-			crown.x+=1.9*reach
-			body.y+=.85*pass_work
+			# At rest the dealer slowly turns the empty cup to check its lip,
+			# then holds it still. No incessant shaking or imaginary throw.
+			var inspect:=_beat(t,.12,.29,.42,.67)
+			cup_angles=Vector3(10.+14.*inspect,4.*inspect,-9.-8.*inspect)
+			left+=Vector3(1.5*inspect,-4.*inspect,2.*inspect)
+			right+=Vector3(-6.*inspect,7.*inspect,4.*inspect)
+			crown+=Vector3(2.7,2.,-1.)*inspect
+			body.y+=.65*inspect
 		"cashier":
 			# Distinct idle reading and marking beats; hands stay above the
 			# counter. A greeting looks up, but does not mime giving change.
@@ -249,7 +272,12 @@ func _apply(still: bool=false) -> void:
 	# An individual greeting reads even without a face. On-duty hands hold
 	# their tools; the other tendril can invite, fan or shade the ledge.
 	match _role:
-		"dice_dealer", "card_dealer", "croupier":
+		"dice_dealer":
+			# Offer the free palm to the visitor. Do not tip the cup as if a
+			# roll occurred on entering the station or talking to the dealer.
+			left+=Vector3(-17.,17.,-6.)*ack
+			crown+=Vector3(-2.7,1.4,-1.8)*ack
+		"card_dealer", "croupier":
 			left+=Vector3(-7.,-9.,4.)*ack
 			crown+=Vector3(-2.5,1.,.9)*ack
 		"cashier":
@@ -272,6 +300,15 @@ func _apply(still: bool=false) -> void:
 		var watch_left:=Vector3(-3.,-4.,2.)
 		var watch_right:=Vector3(-4.,4.,-2.)
 		match _role:
+			"dice_dealer":
+				# A brief, single roll of the wrist followed by a deliberate
+				# withdrawal to the side. The very same phrase for every result.
+				var release:=1.-smoothstep(.28,.72,_dice_phase)
+				var clear:=smoothstep(.16,.68,_dice_phase)
+				watch_right=Vector3(-15.-5.*release,-11.-14.*clear,5.+5.*clear)
+				watch_left=Vector3(-8.,14.+6.*clear,-6.)
+				var show:=Vector3(18.+36.*release,-5.-11.*clear,-16.-12.*release)
+				cup_angles=cup_angles.lerp(show,ease)
 			"card_dealer":watch_right=Vector3(-5.,9.,-1.) # hand returns to deck
 			"croupier":watch_right=Vector3(-3.,-7.,1.) # park rake to one side
 			"tea_server":
@@ -283,6 +320,8 @@ func _apply(still: bool=false) -> void:
 		right=right.lerp(watch_right,ease)
 		crown=crown.lerp(Vector3(6.0+.34*breathe,_work_yaw,1.0*breathe),ease)
 		body=body.lerp(Vector3(.85,_work_yaw*.18,.35*breathe),ease)
+	if is_instance_valid(_dice_cup):
+		_dice_cup.basis=Basis.from_euler(cup_angles*(PI/180.))*_cup_rest_basis
 	_rotate(&"MotionBody",body)
 	_rotate(&"MotionCrown",crown)
 	_rotate(&"MotionLeft",left)

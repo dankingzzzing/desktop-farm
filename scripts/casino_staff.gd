@@ -451,9 +451,8 @@ func _workwear(body: Node3D, crown: Node3D, floor_number: int, morph: int, role:
 				var outward:=Vector3((sx-.10)*2.7,1.,sz*3.0).normalized()
 				top.bead(at,Vector3(float(s[3])*.95,.019,float(s[3])*.72),"f1ddb1",Basis(Quaternion(Vector3.UP,outward)))
 			if morph==0:
-				cloth.apron(.90,.43,.26,.31,1.0,"386855","8eb294",true)
-				cloth.bow(Vector3(.003,.905,.26),.93,"805048","e6cc96")
-				cloth.sprig(Vector3(.21,.81,.22),-.60,"e7bc76")
+				cloth.dice_waistcoat()
+				top.dice_kerchief()
 			elif morph==1:
 				# Single stem of pressed leaf on the apron; patched cuff and
 				# brass shop spectacles read at the service window's height.
@@ -547,10 +546,10 @@ func _equip(actor: Node3D, role: String, socket: Node3D) -> void:
 	var offset := Vector3(0,.027,.027)
 	match role:
 		"dice_dealer":
-			# Shallow turned cup, open rim; visible over a table at visitor height.
-			tool.frustum(Vector3(0,.035,.015),.052,.064,.095,"76533e")
-			tool.disc(Vector3(0,.084,.015),.064,.010,"ac8860")
-			tool.disc(Vector3(0,.090,.015),.048,.006,"44342c")
+			# Rim, inner wall and recessed floor share the same moving mesh.
+			# Origin lies in the grip so wrist rotation cannot throw it loose.
+			offset=Vector3(0,.020,.014)
+			tool.dice_cup()
 		"cashier":
 			# An open ledger (two gathering sections, leather spine and a
 			# paper tab) stays attached to the hand. No UI graphic on the desk.
@@ -742,6 +741,101 @@ class PropKit:
 			var z:float=depth+.041
 			block(Vector3(0,lerpf(lower,upper,.38),z),Vector3(.139,.071,.018),trim)
 			block(Vector3(0,lerpf(lower,upper,.38)+.008,z+.008),Vector3(.126,.047,.013),base)
+
+	# 1F dice dealer: a short, open waistcoat on the mushroom stock.
+	# Split contours and the turned-back lapels show even above the table;
+	# the shirt is an inset, not another apron or a text badge.
+	func dice_waistcoat() -> void:
+		bead(Vector3(.01,.816,.233),Vector3(.144,.161,.048),"ead3a0")
+		for side:float in [-1.,1.]:
+			for j in 4:
+				var inner:float=[.08,.31,.15,.04,.19][j]
+				var inner_next:float=[.08,.31,.15,.04,.19][j+1]
+				var y:float=[.413,.514,.672,.789,.943][j]
+				var y_next:float=[.413,.514,.672,.789,.943][j+1]
+				var edge:float=[1.36,1.47,1.48,1.55,1.04][j]
+				var edge_next:float=[1.36,1.47,1.48,1.55,1.04][j+1]
+				for i in 6:
+					var corners:=PackedVector3Array()
+					for pos:Vector2i in [Vector2i(i,0),Vector2i(i+1,0),Vector2i(i+1,1),Vector2i(i,1)]:
+						var a:float=side*lerpf(inner if pos.y==0 else inner_next,edge if pos.y==0 else edge_next,float(pos.x)/6.)
+						var h:float=y if pos.y==0 else y_next
+						var radius:float=lerpf(.267,.329,smoothstep(.42,.83,h))
+						var v:=Vector3(.013+radius*sin(a),h+.017*sin(absf(a)),(.284+.014*sin(h*PI))*cos(a))
+						corners.append(v)
+					var winding:Array=[0,2,1,0,3,2] if side>0. else [0,1,2,0,2,3]
+					for k:int in winding:
+						var point:=corners[k]
+						st.set_color(Color("3a6257").lightened(.032 if i%3==0 else .0))
+						st.set_normal(Vector3(point.x,.035,point.z).normalized())
+						st.add_vertex(point)
+					if i==0:
+						if j>1:bar(corners[0],corners[3],.017,"c7b586")
+			var lapel:=Vector3(side*.147,.900,.253)
+			bead(lapel,Vector3(.044,.119,.020),"82967c",Basis(Vector3.FORWARD,-side*.53))
+		for b in 2:
+			bead(Vector3(.025,.724+b*.060,.300),Vector3(.012,.012,.007),"be9964")
+
+	# A single folded work kerchief, tied at the left of the cap. The
+	# hanging tails break the silhouette without adding another hat/face.
+	func dice_kerchief() -> void:
+		var prev:=Vector3.ZERO
+		for i in 21:
+			var a:=TAU*float(i)/20.
+			var point:=Vector3(.054+.316*cos(a),.259-.046*cos(a),.275*sin(a))
+			if i>0:bar(prev,point,.036,"796151")
+			prev=point
+		var knot:=Vector3(-.258,.291,.099)
+		bead(knot,Vector3(.070,.061,.048),"d6aa76",Basis(Vector3.FORWARD,.30))
+		bead(knot+Vector3(-.060,-.037,.005),Vector3(.034,.096,.019),"ad7957",Basis(Vector3.FORWARD,.68))
+		bead(knot+Vector3(-.056,.045,-.005),Vector3(.031,.084,.018),"e1ba82",Basis(Vector3.FORWARD,-.91))
+
+	# Continuous turned profile: outer foot, belly, lip, inner wall and
+	# inset floor. Open at the rim from every viewing angle. The broad
+	# continuous band avoids shimmering scores or fake die pips.
+	func dice_cup() -> void:
+		var radial:=20
+		# Match a wooden shaker rather than a bowl. The stage prop is scaled
+		# to the creature's hand, not the size of a human table accessory.
+		var width:=.90
+		var height:=1.25
+		# (radius, height); both bottom faces meet their own ring exactly.
+		var section:Array[Vector2]=[Vector2(.065,-.041),Vector2(.078,-.034),
+			Vector2(.083,-.018),Vector2(.082,-.011),Vector2(.091,.068),
+			Vector2(.103,.109),Vector2(.104,.122),Vector2(.098,.129),
+			Vector2(.087,.129),Vector2(.082,.121),Vector2(.080,.107),
+			Vector2(.064,-.012)]
+		var swatches:Array[String]=["714b39","bc9665","8f6244","95684a","b38759",
+			"76563f","d3ad73","e2bd82","b18c61","795b43","58443a"]
+		for band in section.size()-1:
+			var lo:=section[band]
+			var hi:=section[band+1]
+			for i in radial:
+				var shade:=Color(swatches[band])
+				if band in [3,4]:shade=shade.lightened(.032+.025*cos(float(i)*2.13))
+				for ij:Vector2i in [Vector2i(i,0),Vector2i(i+1,0),Vector2i(i+1,1),
+					Vector2i(i,0),Vector2i(i+1,1),Vector2i(i,1)]:
+					var theta:=TAU*float(ij.x%radial)/float(radial)
+					var ring:=lo if ij.y==0 else hi
+					var dir:=Vector2(cos(theta),sin(theta))
+					var face:=Vector3((hi.y-lo.y)*height*dir.x,(lo.x-hi.x)*width,(hi.y-lo.y)*height*dir.y).normalized()
+					st.set_color(shade)
+					st.set_normal(face)
+					st.add_vertex(Vector3(dir.x*ring.x*width,ring.y*height,dir.y*ring.x*width))
+		for cap in 2:
+			var ring:=section[0] if cap==0 else section[section.size()-1]
+			var center:=Vector3.UP*ring.y*height
+			var normal:=Vector3.DOWN if cap==0 else Vector3.UP
+			var tint:=Color("714b39" if cap==0 else "514338")
+			for i in radial:
+				st.set_color(tint)
+				st.set_normal(normal)
+				st.add_vertex(center)
+				for n:int in ([i+1,i] if cap==0 else [i,i+1]):
+					var a:=TAU*float(n%radial)/float(radial)
+					st.set_color(tint)
+					st.set_normal(normal)
+					st.add_vertex(center+Vector3(cos(a),0,sin(a))*ring.x*width)
 
 	func cashier_peak() -> void:
 		# Fitted 1920s clerk cap; its round crown is a sewn section,
