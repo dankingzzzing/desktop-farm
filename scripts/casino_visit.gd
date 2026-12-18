@@ -56,6 +56,8 @@ const SPATIAL_STATIONS := {
   "table":{"path":"CasinoLiveTable/CardControls","tag":&"casino_card_action","commit":"deal","name":"绯红牌桌","press":"发牌",
    "intro":"对准玩家大、庄家大或筹码，再按发牌","pending":"正在翻开玩家与庄家两张牌","select_hint":"先选玩家大或庄家大；按发牌才扣筹码",
    "labels":{"high":"玩家大","low":"庄家大"}},
+  "secondary":{"path":"CasinoLiveSecondary/CupControls","tag":&"casino_cup_action","commit":"reveal","name":"寻花茶席","press":"揭盏","free_observe":true,
+   "intro":"先碰观盏铃看换位，再选碟沿和揭盏","pending":"正在揭开茶盏","select_hint":"对准要选的碟沿，再按揭盏"},
  },
 }
 
@@ -695,6 +697,7 @@ func _looked_spatial_action(station:String) -> String:
  var config:Dictionary=_station_config(station)
  var aimed:=_looked_station_control(controls,config.tag,STATION_PICK_LAYER,STATION_CONTROL_REACH)
  var rules:Dictionary=Side.TABLES[floor_index] if station=="secondary" else Economy.FLOORS[floor_index]
+ if aimed=="observe" and config.get("free_observe",false):return aimed
  return aimed if aimed in rules.choices or aimed in ["stake",config.commit] else ""
 
 func _enter_aimed_station() -> bool:
@@ -736,14 +739,20 @@ func _refresh_spatial_controls(delta:float) -> void:
  var ready:bool=screen.can_confirm_round()
  var enough:=Farm.casino_chips>=int(_spatial_rules.min_bet)
  var aimed:=_looked_spatial_action(_table_target) if _spatial_mode and _can_point_at_control() else ""
+ var phase:String=screen.cup_phase() if config.get("free_observe",false) else ""
+ var busy:=phase in ["observing","revealing"] if not phase.is_empty() else not ready
  controls.set_focus(aimed)
- controls.set_state(_spatial_choice,_spatial_stake,_spatial_mode and ready and _spatial_can_commit(),not ready,enough)
+ controls.set_state(_spatial_choice,_spatial_stake,_spatial_mode and ready and _spatial_can_commit(),busy,enough)
+ if not phase.is_empty():controls.set_phase(phase)
  if not _spatial_mode:return
  _spatial_receipt_left=maxf(0.,_spatial_receipt_left-delta)
  var copy:="%s · E / 左键 · Tab 键盘面板"%config.intro
  if not _can_point_at_control():copy="E / 左键 恢复瞄准 · Tab 键盘面板"
- elif not ready:copy="本局已结算 · %s"%config.pending
+ elif phase=="observing":copy="正在免费观察 · 跟随花的位置 · 还没下注"
+ elif busy:copy="本局已结算 · %s"%config.pending
  elif _spatial_receipt_left>2.25:copy=_spatial_receipt
+ elif phase in ["idle","settled"]:copy="E / 左键 · 免费观察藏花与换位" if aimed=="observe" else "先对准观盏铃 · 免费观察，不扣筹码"
+ elif aimed=="observe" and phase=="ready":copy="已看完换位 · 现在请选择一盏"
  elif not enough:copy="筹码不足 · Esc 离桌，到一楼前台兑换"
  elif aimed==config.commit:
   if _spatial_can_commit():copy="E / 左键 · %s %d 筹码 · %s"%[config.press,_spatial_stake,_choice_label(_spatial_choice)]
@@ -763,10 +772,15 @@ func _activate_spatial_control() -> void:
   _spatial_input_suspended=false
   _capture(true)
   return
- if not screen.can_confirm_round() or Farm.casino_chips<int(_spatial_rules.min_bet):return
  var aimed:=_looked_spatial_action(_table_target)
  if aimed.is_empty():return
  var controls:=_spatial_controls_for(_table_target)
+ if aimed=="observe":
+  if _start_cup_observation():
+   controls.press("observe")
+   _refresh_spatial_controls(0.)
+  return
+ if not screen.can_confirm_round() or Farm.casino_chips<int(_spatial_rules.min_bet):return
  if aimed==_station_config(_table_target).commit:
   if not _spatial_can_commit():
    _refresh_spatial_controls(0.)
@@ -843,6 +857,8 @@ func _finish_world_table() -> void:
   controls.set_focus("")
   var minimum:=int(_spatial_rules.min_bet)
   controls.set_state("",minimum,false,false,Farm.casino_chips>=minimum)
+  if _station_config(_table_target).get("free_observe",false):
+   controls.set_phase("settled" if frame.size()==3 and frame[0]=="cup" and not frame[1].is_empty() else "idle")
  _spatial_rules={}
  _spatial_mode=false
  _spatial_input_suspended=false
@@ -920,13 +936,20 @@ func _action(kind:String,payload:Variant) -> void:
    screen.notice(("已换入 %d 筹码" if kind=="buy" else "已兑回 %d 金币")%amount)
    _update_hud()
   "observe":
-   if floor_index!=2 or _target()!="secondary" or _table_target!="secondary" or not screen.is_open() or not _cup.is_empty():return
-   _cup=Side.cup_challenge(_rng)
-   screen.observe_cups(_cup)
-   _sync_world_frame()
+   if not _spatial_mode:_start_cup_observation()
   "bet":
    # The hidden keyboard panel cannot confirm an active spatial session.
    if not _spatial_mode and payload is Dictionary:_settle_bet(payload)
+
+func _start_cup_observation() -> bool:
+ if not active or _ended or stage!="walk" or floor_index!=2 or _target()!="secondary" or _table_target!="secondary" or not screen.is_open():return false
+ if not _cup.is_empty() or screen.cup_phase() not in ["idle","settled"]:return false
+ _spatial_choice=""
+ _spatial_receipt_left=0.
+ _cup=Side.cup_challenge(_rng)
+ screen.observe_cups(_cup)
+ _sync_world_frame()
+ return true
 
 func _settle_bet(payload:Dictionary) -> bool:
  if not active or _ended or stage!="walk" or floor_index==0 or not screen.is_open() or _table_target not in ["table","secondary"] or _target()!=_table_target:return false

@@ -3,6 +3,7 @@ extends "res://tests/casino_staff_lift.gd"
 const MAIN_RULES := preload("res://scripts/casino_economy.gd")
 const SIDE_RULES := preload("res://scripts/casino_side.gd")
 const CONFIG := {
+	"cup":{"floor":2,"side":true,"node":"CupControls","choices":["left","middle","right"],"confirm":"reveal","extras":["observe"]},
 	"cards":{"floor":2,"side":false,"node":"CardControls","tag":"casino_card_action","choices":["high","low"],"confirm":"deal"},
 }
 var spec: Dictionary
@@ -10,6 +11,7 @@ var kind := "cards"
 var station := "table"
 var control: Node3D
 var actor: Node3D
+var observed: Dictionary = {}
 const COINS := 100500
 const CHIPS := 400
 
@@ -18,8 +20,8 @@ func _initialize() -> void:
 	create_timer(105.).timeout.connect(func():quit(90))
 	call_deferred("_run")
 
-func aim(action:String) -> bool:
-	var point:Vector3=control.control_target(action)
+func aim(action:String, at:Variant=null) -> bool:
+	var point:Vector3=control.control_target(action) if at==null else at
 	var eye:=visit.view as Camera3D
 	var old:=eye.rotation
 	eye.look_at(point,Vector3.UP)
@@ -30,7 +32,13 @@ func aim(action:String) -> bool:
 		motion.screen_relative=Vector2(-wrapf(desired.y-old.y,-PI,PI),old.x-desired.x)/.0021
 		if not visit.handle_input(motion):return false
 	await physics_frame
-	return visit._looked_spatial_action(station)==action
+	var actual:String=visit._looked_spatial_action(station)
+	if actual!=action and visit._target()==station:
+		var q:=PhysicsRayQueryParameters3D.create(eye.global_position,eye.global_position-eye.global_basis.z*5.,65,[visit.body.get_rid()])
+		var hit:=eye.get_world_3d().direct_space_state.intersect_ray(q)
+		var owner:=hit.get("collider") as Node
+		print("PICK_MISS wanted=",action," actual=",actual," hit=",owner.get_path() if owner else "-"," target=",point," eye=",eye.global_position," distance=",point.distance_to(eye.global_position))
+	return actual==action
 
 func push_action(mouse:=false) -> bool:
 	if not mouse or DisplayServer.get_name()=="headless":return visit.handle_input(key_down(KEY_E))
@@ -71,11 +79,46 @@ func card_faces_regression() -> bool:
 	return verify(passed,"high ranks A/K/Q/J and paired ranks displayed by card ID; duplicate same card rejected")
 
 func no_prereveal() -> bool:
+	if kind=="cup":return not actor.get_node("ObservationFlower").visible
 	if kind=="cards":
 		return not actor.get_node("DealtCard1/Face").visible and not actor.get_node("DealtCard2/Face").visible and not actor.get_node("RecordedValueTag").visible
 	return true
 
+func observation(expected_rng:RandomNumberGenerator) -> bool:
+	var flower:=actor.get_node("ObservationFlower") as MeshInstance3D
+	var cups:Array[MeshInstance3D]=[]
+	for i in 3:cups.append(actor.get_node("CeramicCup%d"%i) as MeshInstance3D)
+	if not verify(cups[0].mesh==cups[1].mesh and cups[0].mesh==cups[2].mesh,"three physically indistinguishable porcelain cups share visible geometry"):return false
+	var disk:String=FileAccess.get_file_as_string(farm.save_dir.path_join("farm.json"))
+	var before_wallet:int=farm.casino_chips
+	var before_history:int=visit.screen._history.size()
+	var start_pose:Array=[]
+	for cup in cups:start_pose.append(cup.position)
+	observed=SIDE_RULES.cup_challenge(expected_rng)
+	if not verify(await aim("observe") and push_action(true) and visit._cup==observed and visit._rng.state==expected_rng.state and flower.visible and not visit.screen.can_confirm_round(),
+		"free bell starts one recorded swap sequence with initial flower revealed"):return false
+	var watch:=create_timer(8.)
+	var changed:=false
+	var covered:=false
+	push_action(true)
+	while watch.time_left>0. and visit.screen._tableau.busy:
+		await process_frame
+		for i in 3:
+			if absf(cups[i].position.x-float(start_pose[i].x))>.04:
+				changed=true
+				if not flower.visible:covered=true
+	if not verify(changed and covered and not flower.visible and visit.screen.can_confirm_round() and visit._cup==observed and visit._rng.state==expected_rng.state and visit.screen._history.size()==before_history and farm.casino_chips==before_wallet and FileAccess.get_file_as_string(farm.save_dir.path_join("farm.json"))==disk,
+		"three-swap challenge moves unmarked cups while covered; no payment or saved write"):return false
+	return true
+
 func assert_record(values:Array) -> bool:
+	if kind=="cup":
+		var flower:=actor.get_node("ObservationFlower") as MeshInstance3D
+		var seat:=actor.get_node("CeramicCup%d"%int(values[1])) as MeshInstance3D
+		if not verify(values[0]==observed.start and values[1]==SIDE_RULES.cup_end(observed) and flower.visible and absf(seat.position.x-flower.position.x)<.001 and seat.position.y>flower.position.y+.1,
+			"lifted ceramic and flower exactly match final recorded physical slot"):return false
+		if not await visible_pixels([flower],"revealed flower physically visible",visit.view,visit.room):return false
+
 	if kind=="cards":
 		for i in range(2):
 			var f:=actor.get_node("DealtCard%d/Face"%(i+1)) as Node3D
@@ -143,6 +186,11 @@ func test_tour() -> bool:
 	await picture("01_standing")
 	for id:String in all:
 		if not verify(await aim(id),"nearest pick matches "+id):return false
+	if kind=="cup":
+		for k in 3:
+			var ceramic:=actor.get_node("CeramicCup%d"%k) as MeshInstance3D
+			if not verify(await aim(opts[k],ceramic.to_global(ceramic.get_aabb().get_center())),"actual porcelain body is also independently aimable in seat "+str(k+1)):return false
+		if not await aim(confirm):return false
 	var blocker:=StaticBody3D.new()
 	var collision:=CollisionShape3D.new()
 	var shape:=BoxShape3D.new()
@@ -167,6 +215,12 @@ func test_tour() -> bool:
 	if not verify(not visit._spatial_mode and visit.screen._card.is_visible_in_tree(),"Tab opens explicit fallback"):return false
 	visit.handle_input(key_down(KEY_F1))
 	if not verify(visit._spatial_mode and not visit.screen._card.is_visible_in_tree() and visit._spatial_choice.is_empty(),"return from accessibility fallback leaves no implicit selection"):return false
+	if kind=="cup":
+		var prediction:=RandomNumberGenerator.new()
+		prediction.state=before
+		if not verify(await aim("left") and push_action() and await aim(confirm) and push_action() and visit._cup.is_empty() and visit._rng.state==before and visit.screen._history.is_empty() and farm.casino_chips==CHIPS,"choosing a place then lifting before free observation cannot spend"):return false
+		if not await observation(prediction):return false
+		before=prediction.state
 	for id:String in opts:
 		if not verify(await aim(id) and push_action(id!=opts[0]) and visit._spatial_choice==id and visit._rng.state==before and farm.casino_chips==CHIPS and no_prereveal(),"choosing "+id+" on the physical object spends nothing"):return false
 	var initial:int=visit._spatial_stake
@@ -182,7 +236,7 @@ func test_tour() -> bool:
 	if not verify(DirAccess.remove_absolute(pending)==OK and failed and intact,"failed write restores RNG, wallet, disk, and reveals nothing"):return false
 	var oracle:=RandomNumberGenerator.new()
 	oracle.state=before
-	var expected:Dictionary=MAIN_RULES.settle(spec.floor,COINS,CHIPS,wager,choice,oracle) if not spec.side else SIDE_RULES.settle(spec.floor,COINS,CHIPS,wager,choice,oracle)
+	var expected:Dictionary=MAIN_RULES.settle(spec.floor,COINS,CHIPS,wager,choice,oracle) if not spec.side else SIDE_RULES.settle(spec.floor,COINS,CHIPS,wager,choice,oracle,observed)
 	if not verify(await aim(confirm) and push_action() and visit.screen._history.size()==1 and visit.screen._record.values==expected.values and visit.screen._record.wager==wager and farm.casino_chips==expected.chips and visit._rng.state==oracle.state and FileAccess.get_file_as_string(file)!=disk,"E on the physical commit saves one authoritative result before replay"):return false
 	push_action(true)
 	push_action()
@@ -202,7 +256,10 @@ func test_tour() -> bool:
 	if not verify(float(actor.get_meta("replay_progress",0.))>=1. and visit.screen._history.size()==1,"same recorded round completes in world"):return false
 	if not await assert_record(expected.values):return false
 	await picture("04_result")
-	if not verify(await aim(opts[0]) and push_action() and await aim(confirm),"next round armed before focus-out"):return false
+	if kind=="cup":
+		if not verify(await aim(confirm) and push_action() and visit.screen._history.size()==1 and not visit.screen.can_confirm_round(),"spent challenge cannot lift or settle again"):return false
+	else:
+		if not verify(await aim(opts[0]) and push_action() and await aim(confirm),"next round armed before focus-out"):return false
 	visit.notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
 	if not verify(Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED,"focus loss releases capture"):return false
 	push_action(true)

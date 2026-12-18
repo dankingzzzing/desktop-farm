@@ -224,6 +224,7 @@ func run() -> void:
  await move_to(casino.SECONDARY+Vector3(0,0,1.6))
  casino._interact(casino._target())
  await process_frame
+ check(not casino.screen._card.is_visible_in_tree() and casino.handle_input(fallback),"cups opens in-world; Tab opts into the old form")
  check(button("CasinoPlayOneRound").disabled,"cups cannot settle before free observation")
  if DisplayServer.get_name()=="headless":await _action("observe")
  else:await click_in_room(button("CasinoObserveCups"))
@@ -236,14 +237,19 @@ func run() -> void:
  await _action("close")
  check(casino._cup.is_empty() and farm.casino_chips==300,"leaving observation clears challenge, no charge")
  casino._interact("secondary")
+ check(casino.handle_input(fallback),"keyboard slow observation remains accessible")
  var slow:=casino.screen.find_child("CasinoSlowObservation",true,false) as CheckButton
  slow.button_pressed=true
  await _action("observe")
  trial=casino._cup.duplicate(true)
  check(casino.screen._tableau.length>5.0 and farm.casino_chips==300,"slower observation is free and changes speed only")
  await create_timer(5.9).timeout
- check(not button("CasinoPlayOneRound").disabled,"observed challenge unlocks one confirmation")
+ check(button("CasinoPlayOneRound").disabled,"observing does not guess a cup")
  var choice:String=["left","middle","right"][Side.cup_end(trial)]
+ var cup_choices:=casino.screen._table_choices as OptionButton
+ cup_choices.select(["left","middle","right"].find(choice))
+ cup_choices.item_selected.emit(cup_choices.selected)
+ check(not button("CasinoPlayOneRound").disabled,"explicit cup selection after observation unlocks one confirmation")
  farm.save_dir=bad_path
  await _action("bet",{"wager":25,"choice":choice})
  check(farm.casino_chips==300 and casino._cup==trial,"disk failure keeps challenge open without spend or revealing a reusable result")

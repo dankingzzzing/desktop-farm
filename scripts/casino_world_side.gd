@@ -46,6 +46,7 @@ func _setup(kind: String) -> void:
 				_pieces.append(_piece("CeramicCup%d"%i,mesh))
 			_flower=_piece("ObservationFlower",_flower_model())
 			_flower.rotation.y=.14
+			add_child(preload("res://scripts/casino_cup_controls.gd").new().build())
 		"race":
 			for i in 3:
 				_pieces.append(_piece("WoodHorse%d"%i,_horse_model(LANE_TINT[i])))

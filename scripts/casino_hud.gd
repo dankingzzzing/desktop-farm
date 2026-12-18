@@ -13,6 +13,7 @@ const STATION_COPY := {
 	"dice": ["先选择小或大", "确认掷骰", "骰桌选择小或大"],
 	"peg": ["先选投口", "确认投放", "选择左、中或右投口"],
 	"cards": ["先选玩家牌比庄家大或小", "确认发牌", "判断玩家牌比庄家大或小；同点退还本金"],
+	"cup": ["先选左、中或右盏", "确认揭盏", "免费观察换位结束后，选左盏、中盏或右盏"],
 }
 const LiftPicker := preload("res://scripts/casino_lift_picker.gd")
 const Tableau := preload("res://scripts/casino_tableau.gd")
@@ -418,6 +419,8 @@ func set_dice_spatial(spatial: bool) -> void:
 	_refresh_chrome()
 	if not spatial:
 		var first: Control = _dialog_close if _table_choices.disabled else _table_choices
+		if _side_id == "cup" and is_instance_valid(_observe) and not _observe.disabled:
+			first = _observe
 		first.grab_focus()
 
 
@@ -437,7 +440,7 @@ func set_dice_values(choice: String, stake: int) -> void:
 	# is a real draft state, not a request to restore the form's first option.
 	var selected := -1
 	for i in _table_choices.item_count:
-		if str(_table_choices.get_item_metadata(i)) == choice:
+		if str(_table_choices.get_item_metadata(i)) == choice and (_side_id != "cup" or _cup_ready):
 			selected = i
 			break
 	_table_choices.select(selected)
@@ -503,6 +506,9 @@ func _update_bet_preview() -> void:
 		return
 	if _active_table_chips<_table_min:
 		_bet_preview.text="筹码不足。换额不会自动下注。"
+		return
+	if _station_spatial_table and _side_id == "cup" and not _cup_ready:
+		_bet_preview.text = "先免费观察藏花与换位；观察不消耗筹码。"
 		return
 	if _table_choices.selected<0:
 		if _station_spatial_table:
@@ -596,8 +602,17 @@ func _print_receipt(result: Dictionary) -> void:
 	_table_result.add_theme_color_override("font_color", GOOD if delta > 0 else (BAD if delta < 0 else IVORY))
 	_update_table(int(result.get("chips", 0)))
 
+## Read-only phase: observation never costs chips. Busy is authoritative, so a
+## settled result cannot be used to skip its reveal and start a new observation.
+func cup_phase() -> String:
+	if not _modal_open or _side_id != "cup" or not is_instance_valid(_tableau): return "idle"
+	if _tableau.busy: return "observing" if _tableau.kind == "observe" else "revealing"
+	if _cup_ready: return "ready"
+	return "settled" if not _record.is_empty() and _tableau.kind == "cup" else "idle"
+
 func observe_cups(challenge: Dictionary) -> void:
-	if _side_id!="cup" or not is_instance_valid(_tableau): return
+	if _side_id != "cup" or not is_instance_valid(_tableau) or cup_phase() not in ["idle","settled"]: return
+	if _station_spatial_table: _table_choices.select(-1)
 	_record.clear()
 	_cup_ready = false
 	_tableau.play("observe", challenge, 1.55 if _slow_follow.button_pressed else 1.0)
@@ -732,7 +747,7 @@ func _update_table(chips: int) -> void:
 			_amount(chips), _amount(_table_min), _amount(_table_max)]
 		_table_wager.max_value = maxi(_table_min, mini(chips, _table_max))
 	_table_wager.editable = _table_allowed and chips >= _table_min and not _tableau.busy
-	_table_choices.disabled = not _table_wager.editable
+	_table_choices.disabled = not _table_wager.editable or (_station_spatial_table and _side_id == "cup" and not _cup_ready)
 	var needs_choice := _station_spatial_table and _table_choices.selected < 0
 	_table_button.disabled = not _table_wager.editable or _table_choices.item_count == 0 or needs_choice or not can_confirm_round()
 	var confirm_text := ("%s · 仅此一局" % _station_copy(1)) if _station_spatial_table else "确认投注 · 仅此一局"
