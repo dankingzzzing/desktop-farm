@@ -49,7 +49,7 @@ static func build(root: Node3D) -> void:
 		_beam(metal, Vector3(6.48 + side * 2.52, 2.67, -5.65), Vector3(6.48 + side * 2.52, 2.67, -1.03), 0.021, BRASS)
 		_beam(wood, Vector3(6.48 + side * 2.52, 2.74, -5.70), Vector3(6.48 + side * 2.52, 3.41, -5.70), 0.07, WALNUT)
 		# Twin furniture-scale milk-glass lamps illuminate the cups, not the whole hall.
-		_fixture(suite, Vector3(6.48 + side * 1.22, 2.80, -2.10))
+		_fixture(suite, Vector3(6.50 + side * 1.12, 2.80, -2.10), Vector3(6.50 + side * 0.38, 1.24, -2.96))
 
 	# A small west-wing proscenium frames the existing piano without a new path
 	# obstruction. Unlike the continuous card canopy this one has an open facade.
@@ -134,7 +134,7 @@ static func _mount(wood: SurfaceTool, metal: SurfaceTool, at: Vector3, width: fl
 	_beam(wood, at - Vector3.UP * 0.049, at + Vector3.UP * 0.049, width, WALNUT)
 	_beam(metal, at - Vector3.UP * 0.066, at - Vector3.UP * 0.049, width * 0.78, BRASS_LIGHT)
 
-static func _fixture(parent: Node3D, at: Vector3) -> void:
+static func _fixture(parent: Node3D, at: Vector3, target: Vector3) -> void:
 	var shade := MeshInstance3D.new()
 	shade.name = "MilkGlassDrop"
 	var shape := CylinderMesh.new()
@@ -153,13 +153,16 @@ static func _fixture(parent: Node3D, at: Vector3) -> void:
 	shade.position = at
 	shade.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(shade)
-	var light := OmniLight3D.new()
+	var light := SpotLight3D.new()
 	light.name = "TeaTaskLight"
 	light.position = at - Vector3.UP * 0.14
-	light.light_color = Color("ffceac")
-	light.light_energy = 0.53
-	light.omni_range = 2.82
-	light.omni_attenuation = 1.68
+	light.basis = Basis.looking_at(target-light.position,Vector3.UP)
+	light.light_color = Color("ffddb5")
+	light.light_energy = 0.82
+	light.spot_range = 2.66
+	light.spot_attenuation = 1.29
+	light.spot_angle = 38.0
+	light.shadow_enabled = false
 	parent.add_child(light)
 
 # Three eye-level reads: dressed sitting nook, compact dealer workstation,
@@ -178,6 +181,7 @@ static func _fitout(root: Node3D) -> void:
 	_players_rail(cloth, metal)
 	_dealers_lamp(suite, metal, porcelain)
 	_cart(wood, metal, porcelain)
+	_tea_serving_tray(wood, metal, cloth)
 	_commit(suite, cloth, "WingbackVelvetAndWelting", true)
 	_commit(suite, wood, "WalnutFurnitureAndDealingShoe", true)
 	_commit(suite, metal, "CarvedMountsAndWorkingHardware", true)
@@ -421,3 +425,48 @@ static func _dealers_lamp(parent: Node3D, brass: SurfaceTool, enamel: SurfaceToo
 	light.spot_angle = 49.0
 	light.shadow_enabled = false
 	parent.add_child(light)
+
+
+# Fitted into the existing tea cabinet: the three porcelain cups sit together
+# on a shallow serving mat, with the flower outside it and all cups unchanged.
+static func _tea_serving_tray(wood: SurfaceTool, brass: SurfaceTool, cloth: SurfaceTool) -> void:
+	var center := Vector3(6.50, 1.229, -3.035)
+	var levels := [0.002, 0.012, 0.024, 0.018]
+	var dimensions: Array[Vector2] = [Vector2(1.004,.337),Vector2(1.042,.357),Vector2(1.038,.351),Vector2(.999,.332)]
+	var rounds: Array[PackedVector3Array] = []
+	for i in levels.size():
+		var p := center + Vector3.UP * float(levels[i])
+		var x := dimensions[i].x
+		var z := dimensions[i].y
+		const CUT := .106
+		rounds.append(PackedVector3Array([
+			p+Vector3(-x+CUT,0,-z), p+Vector3(x-CUT,0,-z),
+			p+Vector3(x,0,-z+CUT), p+Vector3(x,0,z-CUT),
+			p+Vector3(x-CUT,0,z), p+Vector3(-x+CUT,0,z),
+			p+Vector3(-x,0,z-CUT), p+Vector3(-x,0,-z+CUT)]))
+	for step in rounds.size()-1:
+		for i in 8:
+			var j := (i+1)%8
+			var a := rounds[step][i]
+			var b := rounds[step][j]
+			var c := rounds[step+1][j]
+			var d := rounds[step+1][i]
+			var n := (d-a).cross(b-a).normalized()
+			if step == 1:
+				_quad(brass,a,b,c,d,n,Color("a57858"))
+			else:
+				_quad(wood,a,b,c,d,n,POLISHED)
+	# Flat centre follows the bevel. No lines above a cup or simulated status lights.
+	var textile := center + Vector3.UP*.018
+	for i in 8:
+		for p: Vector3 in [textile, rounds[3][i], rounds[3][(i+1)%8]]:
+			cloth.set_color(Color("526761"))
+			cloth.set_normal(Vector3.UP)
+			cloth.add_vertex(p)
+	# A low foot rail and angled brackets stay between the original legs.
+	var foot_left := Vector3(5.58,.27,-2.50)
+	var foot_right := Vector3(7.42,.27,-2.50)
+	_beam(wood,foot_left,foot_right,.059,WALNUT)
+	_beam(brass,foot_left+Vector3(0,.010,.033),foot_right+Vector3(0,.010,.033),.018,BRASS)
+	for p: Vector3 in [foot_left,foot_right]:
+		_beam(brass,p+Vector3(0,0,.006),p-Vector3(0,.16,.044),.033,BRASS)
