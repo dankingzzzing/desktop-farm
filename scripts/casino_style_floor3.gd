@@ -20,6 +20,7 @@ static func build(root: Node3D) -> void:
 	_build_rear_cove(pieces)
 	for side: float in [-1.0, 1.0]:
 		_build_side_aisle(pieces, side)
+	_roulette_apron(wing)
 	_derby_lantern(wing, pieces)
 	_build_west_banquette(wing, pieces)
 	_private_race_box(pieces)
@@ -112,6 +113,61 @@ static func _build_west_banquette(wing: Node3D, parts: Dictionary) -> void:
 		_solid(wing,"BanquetteSideTable",p+Vector3.UP*.34,Vector3(.64,.68,.62))
 		_cylinder(parts,"shade",p+Vector3(.13,.74,.10),Vector3(.14,.12,.14))
 		_box(parts,"paper",p+Vector3(-.09,.708,-.02),Vector3(.21,.022,.16),.45)
+
+static func _roulette_apron(wing: Node3D) -> void:
+	# The relief is inset in the 24 cm front apron, below the gold lip.
+	# Its perimeter follows the two planes of the octagonal table edge.
+	# No script, lettering, number, odds or simulated wheel result.
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var metal := Color("bda47b")
+	var highlight := Color("dac79e")
+	var recess := Color("303e51")
+	for i in 48:
+		var a := TAU * float(i) / 48.
+		var b := TAU * float(i+1) / 48.
+		var sector := i / 4
+		var enamel := Color("435e59") if sector == 0 else (Color("954c4d") if sector % 2 else Color("242e41"))
+		_apron_band(st,a,b,1.,.92,-.003,.025,metal.darkened(.14))
+		_apron_band(st,a,b,.92,.84,.025,.026,highlight)
+		_apron_band(st,a,b,.84,.67,.026,.014,enamel.darkened(.35) if i % 4 == 0 else enamel)
+		_apron_band(st,a,b,.67,.61,.014,.023,metal)
+		_apron_band(st,a,b,.61,.21,.023,.016,recess)
+		_apron_band(st,a,b,.21,.14,.016,.037,highlight)
+		_vista_tri(st,_apron_point(a,.14,.037),_apron_point(b,.14,.037),
+			_apron_point(0.,0.,.037),metal,Vector3.BACK)
+	# The tapered four-hand spindle supplies a clean graphic even in greyscale.
+	for i in 4:
+		var a := TAU * float(i) / 4. + PI / 4.
+		_vista_quad(st,_apron_point(a-.28,.17,.036),_apron_point(a-.11,.53,.033),
+			_apron_point(a+.11,.53,.033),_apron_point(a+.28,.17,.036),highlight,Vector3.BACK)
+	# Ivory ball swept onto the gold rim, not a number slot or indicator.
+	var ball := _apron_point(-.52,.87,.033)
+	for i in 12:
+		var a := TAU * float(i) / 12.
+		var b := TAU * float(i+1) / 12.
+		_vista_tri(st,ball+Vector3.BACK*.013,ball+Vector3(cos(a),sin(a),0)*.019,
+			ball+Vector3(cos(b),sin(b),0)*.019,Color("f4e5d0"),Vector3.BACK)
+	var finish := StandardMaterial3D.new()
+	finish.vertex_color_use_as_albedo = true
+	finish.metallic = .14
+	finish.roughness = .46
+	st.set_material(finish)
+	st.index()
+	var draw := MeshInstance3D.new()
+	draw.name = "RouletteApronRelief"
+	draw.mesh = st.commit()
+	draw.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	wing.add_child(draw)
+
+static func _apron_point(angle: float, radius: float, reveal: float) -> Vector3:
+	var x := sin(angle) * radius * .326
+	return Vector3(x,.879+cos(angle)*radius*.104,1.416-.254*absf(x)+reveal)
+
+static func _apron_band(st: SurfaceTool,a: float,b: float,outer: float,inner: float,
+	outer_depth: float,inner_depth: float,tint: Color) -> void:
+	_vista_quad(st,_apron_point(a,outer,outer_depth),_apron_point(b,outer,outer_depth),
+		_apron_point(b,inner,inner_depth),_apron_point(a,inner,inner_depth),tint,Vector3.BACK)
 
 static func _derby_lantern(wing: Node3D, parts: Dictionary) -> void:
 	# A real suspended fixture for the mechanical race, not a direction sign.

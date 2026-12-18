@@ -229,7 +229,7 @@ func test_tour() -> bool:
 	for n in [1,2,3]:
 		if not verify(visit.floor_index==n,"arrived in actual floor %d"%n):return false
 		var billboards: Array =visit.set_piece.find_children("*","Label3D",true,false).filter(
-			func(label: Label3D): return label.billboard!=BaseMaterial3D.BILLBOARD_DISABLED)
+			func(label: Label3D): return label.billboard!=BaseMaterial3D.BILLBOARD_DISABLED or label.fixed_size)
 		if not verify(billboards.is_empty(),"F%d no floating place names in the actual room"%n):return false
 		if n>1 and not await lift_landing(n):return false
 		var shaft:=visit.set_piece.get_node_or_null("ArchitectureCollision/LiftServiceCore") as CollisionShape3D
