@@ -127,5 +127,63 @@ func run() -> void:
  check(farm.save_game() and farm.load_game(),"the expanded farm reloads")
  check(farm.plots.size()==24 and int(farm.plots[12].reserve)==farm.cultivation.RESERVE_READY and farm.fields.specialty(breeding)=="giant",
   "field unlocks, reserve and specialization persist")
+ var rows: Array=[{"index":19,"crop":"pumpkin","mode":2},{"index":20,"crop":"wheat","mode":1}]
+ var quote: Dictionary=farm.fields.seed_quote(rows)
+ check(quote.cost==5 and farm.fields.seed_quote([rows[0],rows[0]]).has("error"),"duplicate plot cannot pay twice")
+ check(farm.plant_batch([rows[0],{"index":12,"crop":"tomato","mode":1}])==0 and farm.plots[19].crop=="","occupied plot cancels whole order")
+ check(farm.plant_batch([{"index":20,"crop":"wheat","mode":2}])==0,"unsupported giant mode")
+ farm.seeds=4
+ check(farm.plant_batch(rows)==0 and farm.seeds==4,"not enough seeds for all")
+ farm.seeds=5
+ farm.progress_data.xp=44
+ var before_batch: Dictionary=farm.save_snapshot()
+ var saved_dir: String=farm.save_dir
+ farm.save_dir=saved_dir.path_join("missing")
+ check(farm.plant_batch(rows)==0,"disk error")
+ farm.save_dir=saved_dir
+ var after_batch: Dictionary=farm.save_snapshot()
+ for key in ["plots","seeds","plant_serial","discovered_crops","progress_data"]:
+  check(after_batch[key]==before_batch[key],"restore "+key+" after failed write")
+ var calls:= [0,0]
+ farm.changed.connect(func():calls[0]+=1)
+ farm.farm_action.connect(func(action,index):
+  if action=="seed" and index in [19,20]:calls[1]+=1)
+ check(farm.plant_batch(rows)==2 and farm.seeds==2 and farm.progress_data.xp==48,"single level-up bonus in batch")
+ check(calls==[1,2],"one refresh plus two individual seed effects")
+ check(farm.load_game(false) and farm.plots[19].crop=="pumpkin" and farm.plots[20].style==1,"mixed crop order saved")
+ farm.seeds=3
+ farm.selected_crop="tomato"
+ farm.planting_mode=1
+ farm.plant_empty(breeding)
+ check(farm.seeds==1 and farm.plots[21].crop=="tomato" and farm.plots[22].crop=="","fill only affordable plots")
+ var sample: Dictionary=farm.plots[20].duplicate(true)
+ sample.weeds=true
+ sample.pests=true
+ sample.moisture=52.
+ sample.soil_growth=1.2
+ farm.construction.data().levels.mill=3
+ for weather in ["rain","sun","cloud"]:
+  for reserve in [farm.cultivation.RESERVE_EMPTY,farm.cultivation.RESERVE_READY]:
+   sample.reserve=reserve
+   var plot: Dictionary=sample.duplicate(true)
+   var eta: float=farm.cultivation.remaining_seconds(plot,weather)
+   check(plot==sample and eta>0.,"estimate is read only")
+   farm.cultivation.tick(plot,eta-.1,weather)
+   check(plot.progress<1. and absf(farm.cultivation.remaining_seconds(plot,weather)-.1)<.001,"prediction before maturity "+weather)
+   farm.cultivation.tick(plot,.11,weather)
+   check(plot.progress==1. and farm.cultivation.remaining_seconds(plot,weather)==0.,"prediction after maturity "+weather)
+ var special: Dictionary=farm.progress_data.orders[2]
+ special.cargo={"pumpkin":3}
+ special.feature="special"
+ special.status="open"
+ farm.lots.add("pumpkin",10)
+ farm.lots.add("pumpkin",1,{"giant":true})
+ var request: Dictionary=farm.journey.crop_request(2)
+ check(request.get("amount")==2 and request.mode==2,"only qualified lots count for planning")
+ farm.lots.add("pumpkin",2,{"variant":"ivory"})
+ check(farm.journey.crop_request(2).is_empty(),"filled order no longer needs sowing")
+ special.status="shipping"
+ special.cargo={"pumpkin":10}
+ check(farm.journey.crop_request(2).is_empty(),"ignore reserved orders")
  print("FIELD EXPANSION checks=",checks," failures=",failures)
  quit(0 if failures==0 else 1)

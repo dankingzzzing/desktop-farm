@@ -60,7 +60,10 @@ func harvest(item: Dictionary,well_cared: bool=true,notify: bool=true) -> String
   # persists, so reloading cannot reroll or duplicate the reward.
   if well_cared:farm.progress_data["cared_harvests"]=int(farm.progress_data["cared_harvests"])+1
   if well_cared and int(farm.progress_data["cared_harvests"])%5==0:
-   farm.seeds+=2;farm.message.emit("细心照料的小惊喜 · 找到 2 颗饱满种子")
+   farm.seeds+=2
+   var bonus:="细心照料的小惊喜 · 找到 2 颗饱满种子"
+   if notify:farm.message.emit(bonus)
+   else:level_note+=(" · " if level_note!="" else "")+bonus
  return level_note
 
 func pet_reward(a: Dictionary) -> void:
@@ -101,6 +104,27 @@ func order_value(order: Dictionary) -> int:
   var n=int(order["cargo"][key]);var rows=farm.lots.preview(key,n,int(order.get("minimum_stars",1)),order.get("feature",""))
   total+=farm.lots.value(key,rows) if not rows.is_empty() else n*farm.unit_price(key)*int(order.get("minimum_stars",1))*0.5+n*farm.unit_price(key)*.5
  return ceili(total*(1.+float(order["premium"])/100.))
+
+# The planner counts only stock that could actually go on this truck.
+func crop_request(index: int) -> Dictionary:
+ var orders: Array=farm.progress_data.orders
+ if index<0 or index>=orders.size():return {}
+ var order: Dictionary=orders[index]
+ if order.status!="open":return {}
+ var feature: String=order.get("feature","")
+ var stars:=int(order.get("minimum_stars",1))
+ for key in order.cargo:
+  if not farm.CROP_DATA.has(key) or farm.crop_lock_reason(key)!="":continue
+  var available:=int(farm.inventory.get(key,0))
+  if stars>1 or feature!="":available=farm.lots.eligible(key,stars,feature)
+  var missing:=int(order.cargo[key])-available
+  if missing<=0:continue
+  var mode:=2 if feature in ["special","giant"] else (1 if feature=="rare" or stars>1 else 0)
+  if mode==2 and farm.cultivation.seed_mode(key,mode)!=2:mode=1
+  var quality: String={"special":"异色或巨果","giant":"巨果","rare":"异色"}.get(feature,"")
+  if stars>1:quality+=" %d 星以上"%stars
+  return {"key":key,"amount":missing,"mode":mode,"quality":quality,"name":order.name}
+ return {}
 
 func can_deliver(index: int) -> bool:
  var rows: Array=farm.progress_data["orders"]

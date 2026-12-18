@@ -231,6 +231,11 @@ func _orders() -> void:
    var action:=Paper.button(hud.button(row,"装车送货",_deliver.bind(i),"",Vector2(142,48)),true)
    action.name="DeliverOrder_%d"%i
    action.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+  elif not closed and available<need and Farm.CROP_DATA.has(key) and Farm.crop_lock_reason(key)=="" and volume<=Farm.pickup.capacity():
+   var sow:=Paper.button(hud.button(row,"缺 %d 份 · 选种"%(need-available),_plan_order.bind(i),"",Vector2(142,48)))
+   sow.name="PlantForOrder_%d"%i
+   sow.tooltip_text="打开播种计划，种植前可以调整作物和畦数。"
+   sow.size_flags_vertical=Control.SIZE_SHRINK_CENTER
   else:
    var caption: String="还差 %d 份"%maxi(0,need-available)
    if order.status=="done":caption="已送达"
@@ -241,6 +246,13 @@ func _orders() -> void:
    state.name="OrderState_%d"%i
    state.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
    state.custom_minimum_size.x=142
+
+func _plan_order(index: int) -> void:
+ if Farm.journey.crop_request(index).is_empty():
+  refresh(true)
+  return
+ hud.field_ui.open_fields()
+ hud.field_ui.planner.plan_order(index)
 
 func _deliver(index: int) -> void:
  if not Farm.journey.deliver(index):refresh(true)

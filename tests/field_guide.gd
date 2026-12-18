@@ -243,5 +243,59 @@ func run() -> void:
  press(KEY_ESCAPE)
  check(not game.hud.modal_open() and root.gui_get_focus_owner()==null,"Esc releases guide focus")
  await field_route()
+ await sowing_route()
  print("F4 GUIDE ",checks-failed,"/",checks)
  quit(0 if failed==0 else 1)
+
+func sowing_route() -> void:
+ farm.paused=false
+ farm.construction.data().levels.fields=2
+ farm.seeds=30
+ for index in 12:farm.plots[index].crop=""
+ var key: String=farm.selected_crop
+ var mode: int=farm.planting_mode
+ if DisplayServer.get_name()!="headless":root.size=Vector2i(900,600)
+ ui.open_fields(0)
+ await create_timer(.35).timeout
+ var plan: RefCounted=ui.planner
+ click(plan.toggle)
+ await settle()
+ check(plan.page.is_visible_in_tree() and ui.field_tabs[2].disabled,"open planner and protect locked zones")
+ click(plan.crops.pumpkin)
+ click(plan.modes[2])
+ click(plan.cards[0])
+ click(plan.crops.wheat)
+ click(plan.modes[1])
+ click(plan.cards[1])
+ await settle()
+ check(plan.draft.size()==2 and farm.seeds==30 and farm.plots[0].crop=="","two crop draft without immediate sowing")
+ click(plan.fill)
+ await settle()
+ check(plan.draft.size()==6 and plan.draft.get(0,{}).get("crop")=="pumpkin","fill preserves a hand-picked plot")
+ click(ui.field_tabs[1])
+ await settle()
+ click(plan.crops.carrot)
+ click(plan.modes[0])
+ click(plan.cards[4])
+ await settle()
+ check(plan.draft.size()==7 and plan.draft.has(10),"draft crosses section boundary")
+ farm.seeds=12
+ farm.changed.emit()
+ check(plan.apply.disabled and "还差 2 颗" in plan.balance.text,"live shortage and no partial order")
+ farm.seeds=30
+ farm.changed.emit()
+ click(ui.field_tabs[0])
+ await field_screen(ui.field_panel,"sowing-plan")
+ check(bounds(ui.field_scroll).grow(1).encloses(bounds(plan.apply)),"commit visible without scrolling")
+ click(plan.apply)
+ await settle()
+ check(not plan.page.visible and farm.seeds==16 and farm.plots[0].style==2 and farm.plots[1].style==1 and farm.plots[10].crop=="carrot","commit visible plan exactly once")
+ check(farm.selected_crop==key and farm.planting_mode==mode and "补水" in ui.field_tabs[0].text,"preserve single plot preferences and flag water")
+ click(plan.toggle)
+ await settle()
+ click(ui.field_tabs[1])
+ await settle()
+ click(plan.fill)
+ check(not plan.draft.is_empty(),"start another batch")
+ press(KEY_ESCAPE)
+ check(plan.draft.is_empty() and farm.seeds==16 and farm.plots[6].crop=="","closing discards only unsown plans")
