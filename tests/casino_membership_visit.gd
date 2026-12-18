@@ -1,6 +1,27 @@
 extends "res://tests/casino_staff_lift.gd"
 ## Through the real cashier buttons, physical lift buttons and guard, never a real player slot.
 ## Parent _run requires an explicitly empty, non-production --test --save-dir=.
+var tracked_bubble: Node
+var heights: Array[float]=[]
+var visual_errors: Array[String]=[]
+
+# Sample the true on-screen control from the first drawn frame of a new denial,
+# not just the state after a size settle. An initially narrow wrapping Label
+# can otherwise leave a mostly empty tall panel obscuring the doorman.
+func sample_rendered_denial() -> void:
+	if not is_instance_valid(tracked_bubble):return
+	var paper:=tracked_bubble.get_node_or_null("Paper") as Control
+	var text:=tracked_bubble.find_child("DialogueText",true,false) as Label
+	var voice:=tracked_bubble.find_child("Speaker",true,false) as Label
+	if not paper or not text or not voice or not paper.is_visible_in_tree() or text.text.is_empty():return
+	var lines:=text.get_line_count()
+	var line_h:=text.get_line_height()
+	var wanted:=float(lines*line_h)+voice.get_line_height()+36.+maxi(0,lines-1)*2.
+	var height:=paper.get_global_rect().size.y
+	heights.append(height)
+	if lines<1 or lines>3 or height>wanted+4. or height>root.get_visible_rect().size.y*.27:
+		visual_errors.append("height=%.0f lines=%d max=%.0f"%( [height,lines,wanted] ))
+
 func member_button(level:int) -> Button:
 	return visit.screen.find_child("CasinoMembership%d"%level,true,false) as Button
 
@@ -88,6 +109,8 @@ func test_tour() -> bool:
 	if not await leg(Vector2(-10.70,9.)) or not await leg(Vector2(-10.70,3.85)) or not await leg(Vector2(-8.74,2.86)):return false
 	if not await counter_to_lift():return false
 	var was:Vector3=visit.body.global_position
+	tracked_bubble=visit.find_child("CasinoDialogueBubble",true,false)
+	if DisplayServer.get_name()!="headless":RenderingServer.frame_post_draw.connect(sample_rendered_denial)
 	if not verify(await hit_key(2) and visit.floor_index==1 and not visit.screen.is_open(),"real physical 2F button cannot bypass enrollment"):return false
 	await settle()
 	if not verify(pocket(9_900,100,1) and visit._pending_floor==0,"wealth without a card does not enable the button or change wallet"):return false
@@ -97,6 +120,10 @@ func test_tour() -> bool:
 	var line:=bubble.find_child("DialogueText",true,false) as Label if bubble else null
 	if not verify(line!=null and not line.text.strip_edges().is_empty(),"rejection is explained by the speaking guard"):return false
 	if not await guard_peak(true,"physical_guard_declines"):return false
+	if DisplayServer.get_name()!="headless":
+		RenderingServer.frame_post_draw.disconnect(sample_rendered_denial)
+		print("CASINO_GUARD_DRAWN_BUBBLE ",heights.size()," measured frames, screen=",root.size," minH=",heights.min()," maxH=",heights.max()," anomalies=",visual_errors.slice(0,3))
+		if not verify(heights.size()>=2 and visual_errors.is_empty(),"wrapped guard caption hugs text in every drawn frame without covering the actor"):return false
 	if not verify(line.is_visible_in_tree() and (DisplayServer.get_name()=="headless" or line.get_global_rect().intersects(root.get_visible_rect())),"speaking guard text is visible in the actual visitor viewport"):return false
 	if not verify(await leg(EYE_STOP) and await open_bank() and button(2).disabled,"disabled accessible picker explains missing card; it cannot bypass guard"):return false
 	await close_sheet()

@@ -42,7 +42,7 @@ func _run() -> void:
 	var bubble := Bubble.new()
 	root.add_child(bubble)
 	await _frames()
-	var card := bubble.get_node("Paper") as PanelContainer
+	var card := bubble.get_node("Paper") as Panel
 	var speaker := card.find_child("Speaker", true, false) as Label
 	var text_label := card.find_child("DialogueText", true, false) as Label
 	var tail := card.get_node("Pointer") as Polygon2D
@@ -76,6 +76,15 @@ func _run() -> void:
 	await _frames(6)
 	var stern_style := card.get_theme_stylebox("panel") as StyleBoxFlat
 	_expect(stern_style.bg_color == Bubble.STERN_PAPER and text_label.get_line_count() >= 2 and root.get_visible_rect().encloses(spatial_bounds(card)), "stern is gently distinct, and longer CJK stays wrapped and visible")
+	_expect(card.size.y < 190.0 and text_label.size.y <= card.size.y, "wrapped panel remains compact after settling")
+	bubble.clear()
+	bubble.show_line(camera, actor, "电梯门卫", "站住。没带银穗卡？先去一楼前台办。", true)
+	var first_height := card.size.y
+	_expect(card.visible and first_height <= 112.0 and text_label.get_line_count() <= 3, "real denied line is compact before its first drawing frame")
+	await _frames()
+	_expect(is_equal_approx(card.size.y, first_height), "no one-frame oversized panel or height snap")
+	bubble.show_line(camera, actor, "电梯门卫", "卡验过了。里面请！")
+	_expect(card.size.y <= first_height, "short replacement shrinks without waiting for auto-layout")
 	_expect(card.modulate.a == 1.0, "no fade, flashing or movement animation required")
 	var obsolete := actor
 	actor = Marker3D.new()

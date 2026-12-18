@@ -6,6 +6,10 @@ const EDGE := 18.0
 const POINTER := 11.0
 const GAP := 18.0
 const MAX_WIDTH := 386.0
+const PAD_X := 16.0
+const PAD_TOP := 9.0
+const PAD_BOTTOM := 12.0
+const LINE_GAP := 2.0
 const INK := Color("#292923")
 const PAPER := Color("#fff3da")
 const RIM := Color("#c4a977")
@@ -14,7 +18,7 @@ const STERN_RIM := Color("#ae8374")
 
 var _camera: Camera3D
 var _anchor: Node3D
-var _card: PanelContainer
+var _card: Panel
 var _speaker: Label
 var _line: Label
 var _tail: Polygon2D
@@ -29,7 +33,7 @@ var _stern := StyleBoxFlat.new()
 func _ready() -> void:
 	name = "CasinoDialogueBubble"
 	layer = 142
-	_card = PanelContainer.new()
+	_card = Panel.new()
 	_card.name = "Paper"
 	_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for style in [_normal, _stern]:
@@ -46,10 +50,6 @@ func _ready() -> void:
 		style.shadow_offset = Vector2(0, 3)
 		style.corner_detail = 8
 	add_child(_card)
-	var column := VBoxContainer.new()
-	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	column.add_theme_constant_override("separation", 2)
-	_card.add_child(column)
 	# Bundled, readable CJK font instead of relying on a specific Windows font.
 	var face := preload("res://assets/ui/fonts/LXGWWenKaiScreen.ttf")
 	_speaker = Label.new()
@@ -58,17 +58,17 @@ func _ready() -> void:
 	_speaker.add_theme_font_override("font", face)
 	_speaker.add_theme_font_size_override("font_size", 18)
 	_speaker.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	column.add_child(_speaker)
+	_card.add_child(_speaker)
 	_line = Label.new()
 	_line.name = "DialogueText"
 	_line.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_line.add_theme_font_override("font", face)
 	_line.add_theme_font_size_override("font_size", 21)
 	_line.add_theme_color_override("font_color", INK)
-	_line.add_theme_constant_override("line_spacing", 2)
+	_line.add_theme_constant_override("line_spacing", int(LINE_GAP))
 	_line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_line.accessibility_live = AccessibilityServer.LIVE_POLITE
-	column.add_child(_line)
+	_card.add_child(_line)
 	_tail_edge = Polygon2D.new()
 	_tail_edge.name = "PointerEdge"
 	_card.add_child(_tail_edge)
@@ -101,7 +101,6 @@ func show_line(camera: Camera3D, anchor: Node3D, speaker: String, line: String, 
 	# A longer authored line gets enough time to finish reading.
 	_remaining = clampf(_line.text.length() * .105 + 1.35, LINE_SECONDS, 8.5)
 	_layout_width = 0.0
-	_card.show()
 	_place()
 	set_process(true)
 
@@ -136,7 +135,7 @@ func _place() -> void:
 	var width := minf(_desirable_width, screen.x - EDGE * 2.0)
 	if not is_equal_approx(width, _layout_width):
 		_layout_width = width
-		_card.size = Vector2(width, 0.0)
+		_measure_card(width)
 	var card_size := _card.size
 	var head := _projected_speaker(screen)
 	var box := Rect2(Vector2.ONE * EDGE, screen - Vector2.ONE * EDGE * 2.0)
@@ -159,6 +158,25 @@ func _place() -> void:
 	_tail.visible = pinned
 	_tail_edge.visible = pinned
 	_card.show()
+
+
+func _measure_card(width: float) -> void:
+	# A label initially laid out at its one-glyph minimum can report one
+	# wrapped line per glyph. Let the final width drive wrapping synchronously;
+	# a plain Panel then uses that actual height instead of a stale VBox minimum.
+	var content_width := maxf(1.0, width - PAD_X * 2.0)
+	var top := PAD_TOP
+	if _speaker.visible:
+		var heading_height := float(_speaker.get_line_height())
+		_speaker.position = Vector2(PAD_X, top)
+		_speaker.size = Vector2(content_width, heading_height)
+		top += heading_height + LINE_GAP
+	_line.position = Vector2(PAD_X, top)
+	_line.size.x = content_width
+	var rows := maxi(1, _line.get_line_count())
+	var body_height := float(_line.get_line_height()) * rows + LINE_GAP * (rows - 1)
+	_line.size.y = body_height
+	_card.size = Vector2(width, ceilf(top + body_height + PAD_BOTTOM))
 
 
 func _projected_speaker(screen: Vector2) -> Vector2:
