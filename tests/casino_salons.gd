@@ -215,6 +215,22 @@ func _run() -> void:
 		var tabletop := stage.get_node_or_null(str(["box_","disc_","oct_"][n-1]) + swatch_name) as MultiMeshInstance3D
 		var cloth := tabletop.material_override as StandardMaterial3D if tabletop else null
 		check(cloth != null and cloth.albedo_texture != null and cloth.roughness > .9, "distinct textured tabletop F%d"%n)
+		if n==1 and tabletop!=null and tabletop.multimesh!=null:
+			# Dummy rendering does not return instance transforms. On a real
+			# renderer measure the built mesh instead of trusting the art constant.
+			var felt_top: float = ART.ARCADE_FELT_TOP
+			if DisplayServer.get_name()!="headless":
+				felt_top=-INF
+				var mesh_bounds:=tabletop.multimesh.mesh.get_aabb()
+				for i in tabletop.multimesh.instance_count:
+					var piece:=tabletop.multimesh.get_instance_transform(i)*mesh_bounds
+					if piece.get_center().length()<1.25 and piece.size.x>3.7:
+						felt_top=maxf(felt_top,piece.end.y)
+			var marks_visible:=not is_inf(felt_top)
+			for label in ["DiceLow","DiceHigh","DicePush"]:
+				var mark:=stage.get_node_or_null(label) as Label3D
+				marks_visible=marks_visible and mark!=null and mark.position.y>felt_top+.001 and mark.position.y<felt_top+.02
+			check(marks_visible,"F1 all dice choice marks are above the actual felt surface")
 		var batches:=stage.find_children("*","MultiMeshInstance3D",true,false)
 		var instances:=0
 		for b:MultiMeshInstance3D in batches:instances+=b.multimesh.instance_count

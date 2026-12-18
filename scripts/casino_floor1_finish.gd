@@ -143,17 +143,17 @@ static func _loading_shelter(a: Node3D) -> void:
 # The two choices and neutral seven are printed in the felt, not game triggers.
 static func _dice_felt(a: Node3D) -> void:
 	for s: float in [-1.0,1.0]:
-		var panel := Vector3(s*1.03,1.144,0.40)
+		var panel := Vector3(s*1.03,a.ARCADE_FELT_TOP+.0025,0.40)
 		for d: float in [-1.0,1.0]:
 			a._box(panel+Vector3(d*0.40,0,0.008),Vector3(0.014,0.002,0.23),"mint")
 			a._box(panel+Vector3(d*0.35,0,0.121),Vector3(0.11,0.002,0.013),"mint")
 			a._box(panel+Vector3(d*0.35,0,-0.106),Vector3(0.11,0.002,0.013),"mint")
-		_felt_type(a,"2–6" if s<0.0 else "8–12",panel+Vector3.UP*0.004,0.14,"DiceLow" if s<0.0 else "DiceHigh")
-	_felt_type(a,"7  ·  和",Vector3(0,1.148,0.79),0.078,"DicePush")
+		_felt_type(a,"2–6" if s<0.0 else "8–12",panel+Vector3.UP*0.003,0.14,"DiceLow" if s<0.0 else "DiceHigh")
+	_felt_type(a,"7  ·  和",Vector3(0,a.ARCADE_FELT_TOP+.0055,0.79),0.078,"DicePush")
 	# The original tops are five/four and their front faces one. Complete their
 	# other upright faces: opposite faces sum to seven; pips sit on the lacquer.
-	_die_faces(a,Vector3(-0.18,1.309,0.18),3)
-	_die_faces(a,Vector3(0.24,1.309,-0.14),2)
+	_die_faces(a,a.ARCADE_DICE[0],3)
+	_die_faces(a,a.ARCADE_DICE[1],2)
 
 static func _felt_type(a: Node3D, value: String, p: Vector3, height: float, id: String) -> void:
 	var label := Label3D.new()
@@ -169,6 +169,9 @@ static func _felt_type(a: Node3D, value: String, p: Vector3, height: float, id: 
 	a._stage.add_child(label)
 
 static func _die_faces(a: Node3D, p: Vector3, right: int) -> void:
+	var half_face: float = a.ARCADE_DIE_SIZE*.5 + .0007
+	var row: float = a.ARCADE_DIE_SIZE*.245
+	const PIP := Vector3(.032,.002,.032)
 	for side: float in [-1.0,1.0]:
 		var n := right if side > 0.0 else 7-right
 		for y: int in [-1,0,1]:
@@ -179,10 +182,10 @@ static func _die_faces(a: Node3D, p: Vector3, right: int) -> void:
 				else:
 					exists = (y != 0 and z != 0) or (n == 5 and y == 0 and z == 0)
 				if exists:
-					a._draw("oct","ink",p+Vector3(side*0.1556,y*0.077,z*0.077),Vector3(0.052,0.0035,0.052),Basis(Vector3.BACK,PI/2.0))
-	for x: float in [-0.077,0.077]:
-		for y: float in [-0.077,0.0,0.077]:
-			a._draw("oct","ink",p+Vector3(x,y,-0.1556),Vector3(0.052,0.0035,0.052),Basis(Vector3.RIGHT,PI/2.0))
+					a._draw("oct","ink",p+Vector3(side*half_face,y*row,z*row),PIP,Basis(Vector3.BACK,PI/2.0))
+	for x: float in [-row,row]:
+		for y: float in [-row,0.0,row]:
+			a._draw("oct","ink",p+Vector3(x,y,-half_face),PIP,Basis(Vector3.RIGHT,PI/2.0))
 
 
 # Inexpensive market-hall joinery: trusses bear on corbels, with the

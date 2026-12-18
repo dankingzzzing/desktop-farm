@@ -175,6 +175,8 @@ static func _fitout(root: Node3D) -> void:
 	var porcelain := _surface(0.37, 0.0)
 	_wingback(cloth, wood, metal)
 	_shoe(wood, metal, porcelain)
+	_players_rail(cloth, metal)
+	_dealers_lamp(suite, metal, porcelain)
 	_cart(wood, metal, porcelain)
 	_commit(suite, cloth, "WingbackVelvetAndWelting", true)
 	_commit(suite, wood, "WalnutFurnitureAndDealingShoe", true)
@@ -344,3 +346,78 @@ static func _lathe(out: SurfaceTool, p: Vector3, profile: Array[Vector2], color:
 			var d := Vector3(cos(t)*hi.x,hi.y,sin(t)*hi.x)
 			var normal := basis*((c-b).cross(b-a).normalized())
 			_quad(out,p+basis*a,p+basis*b,p+basis*c,p+basis*d,normal,color)
+
+# The edge nearest the entering visitor has a padded cross-section, not just a
+# recoloured stripe: three piped pads follow the ellipse, with tiny panel gaps.
+static func _players_rail(cloth: SurfaceTool, metal: SurfaceTool) -> void:
+	var profile: Array[Vector2] = [Vector2(-.072,0),Vector2(-.067,.031),Vector2(-.041,.051),Vector2(.018,.056),Vector2(.059,.039),Vector2(.073,.012),Vector2(.069,-.016)]
+	for panel in 3:
+		var a := .07 + (PI-.14)*panel/3.0 + .003
+		var b := .07 + (PI-.14)*(panel+1)/3.0 - .003
+		for seg in 14:
+			var t := lerpf(a,b,seg/14.0)
+			var u := lerpf(a,b,(seg+1)/14.0)
+			for edge in range(profile.size()-1):
+				var lo := profile[edge]
+				var hi := profile[edge+1]
+				var p := _rail_point(t,lo)
+				var q := _rail_point(u,lo)
+				var r := _rail_point(u,hi)
+				var s := _rail_point(t,hi)
+				var normal := (q-p).cross(s-p).normalized()
+				_quad(cloth,p,q,r,s,normal,Color("653d40") if edge < 4 else VELVET_EDGE)
+			var cord := Vector2(.063,.032)
+			_beam(cloth,_rail_point(t,cord),_rail_point(u,cord),.010,Color("ae7968"))
+		for t: float in [a,b]:
+			var cap_dir := Vector3(-2.10*sin(t),0,1.256*cos(t)).normalized() * (-1.0 if t==a else 1.0)
+			var mid := _rail_point(t,Vector2(0,.010))
+			for i in profile.size():
+				# Triangle fan with a paper-thin end facing the stitch gap.
+				for point: Vector3 in [mid,_rail_point(t,profile[i]),_rail_point(t,profile[(i+1)%profile.size()])]:
+					cloth.set_color(VELVET_EDGE)
+					cloth.set_normal(cap_dir)
+					cloth.add_vertex(point)
+	# Single discreet maker's cartouche on the apron, never a player control.
+	_cuboid(metal,Vector3(0,.988,1.373),Vector3(.20,.038,.014),BRASS)
+
+static func _rail_point(t: float, v: Vector2) -> Vector3:
+	var n := Vector3(cos(t)/2.10,0,sin(t)/1.256).normalized()
+	return Vector3(2.10*cos(t),1.139+v.y,1.256*sin(t))+n*v.x
+
+# A dealer's shaded task lamp is low enough to see the host behind it. The
+# pool falls on cards, not the player; no new shadows, timers or input targets.
+static func _dealers_lamp(parent: Node3D, brass: SurfaceTool, enamel: SurfaceTool) -> void:
+	var base := Vector3(-.48,1.156,-.68)
+	var axis := Basis(Vector3.UP,-.24)
+	_lathe(brass,base,[Vector2(.125,0),Vector2(.126,.018),Vector2(.104,.033),Vector2(.062,.040),Vector2(.038,.071)],BRASS)
+	var stem := base+Vector3.UP*.071
+	var elbow := base+Vector3.UP*.311
+	_beam(brass,stem,elbow,.033,BRASS)
+	for s: float in [-1.,1.]:
+		var arm := base+axis*Vector3(s*.138,.325,.034)
+		var pin := base+axis*Vector3(s*.156,.390,.079)
+		_beam(brass,elbow,arm,.023,BRASS)
+		_beam(brass,arm,pin,.023,BRASS_LIGHT)
+	var hinge := base+axis*Vector3(0,.390,.079)
+	for face in 10:
+		var t := PI*face/10.0
+		var u := PI*(face+1)/10.0
+		var lo := Vector3(0,.078*sin(t),.093*cos(t))
+		var hi := Vector3(0,.078*sin(u),.093*cos(u))
+		var half := Vector3.RIGHT*.181
+		var n := axis*Vector3(0,sin((t+u)*.5),cos((t+u)*.5)).normalized()
+		_quad(enamel,hinge+axis*(lo-half),hinge+axis*(lo+half),hinge+axis*(hi+half),hinge+axis*(hi-half),n,Color("365b56"))
+		for s: float in [-1.,1.]:
+			_beam(brass,hinge+axis*(lo+half*s),hinge+axis*(hi+half*s),.009,BRASS)
+	_cuboid(enamel,hinge+Vector3.UP*.007,Vector3(.345,.012,.164),IVORY,axis)
+	var light := SpotLight3D.new()
+	light.name = "ShadedDealingLamp"
+	light.position = hinge - Vector3.UP*.012
+	var target := base+Vector3(.12,-.04,.48)
+	light.basis = Basis.looking_at(target-light.position,Vector3.UP)
+	light.light_color = Color("ffdfaa")
+	light.light_energy = .59
+	light.spot_range = 1.15
+	light.spot_angle = 49.0
+	light.shadow_enabled = false
+	parent.add_child(light)

@@ -28,6 +28,9 @@ const EXTERIOR_FRONT := 4.19
 const EXTERIOR_BACK := EXTERIOR_FRONT - DEPTH
 const BACK_WINDOW_COLUMNS := [-14.47,-6.22,6.22,14.47]
 const CLOTHS := ["baize_jade", "baize_wine", "baize_navy"]
+const ARCADE_FELT_TOP := 1.150
+const ARCADE_DIE_SIZE := 0.176
+const ARCADE_DICE := [Vector3(-.19, ARCADE_FELT_TOP+ARCADE_DIE_SIZE*.5, .16), Vector3(.22, ARCADE_FELT_TOP+ARCADE_DIE_SIZE*.5, -.10)]
 var _cloth_texture: ImageTexture
 var _finish_textures: Dictionary = {}
 var _batches: Dictionary = {}
@@ -396,9 +399,9 @@ func build_exterior() -> Node3D:
 	_atmosphere(true)
 	_wash(Vector3(0,3.2,8),Color("ffe2b2"),2.0,14.0)
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-44,-33,0)
-	sun.light_color = Color("ffe7c7")
-	sun.light_energy = 0.90
+	sun.rotation_degrees = Vector3(-34,-33,0)
+	sun.light_color = Color("becceb")
+	sun.light_energy = 0.55
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 44.0
 	_stage.add_child(sun)
@@ -485,13 +488,15 @@ func _lounge(x: float, z: float, skin: String) -> void:
 		_box(Vector3(x+s*1.83,0.73,z+0.01),Vector3(0.22,0.54,1.32),"gold")
 
 func _die(at: Vector3, pips: int, tint: String) -> void:
-	_box(at,Vector3(0.31,0.31,0.31),tint)
+	_box(at,Vector3.ONE*ARCADE_DIE_SIZE,tint)
+	var face := ARCADE_DIE_SIZE*.5 + .0007
+	var pip_spacing := ARCADE_DIE_SIZE*.245
 	for j in pips:
 		var offset := Vector2.ZERO
 		if j<4 and pips!=1:
-			offset = Vector2(-0.079 if j%2==0 else 0.079,-0.079 if j<2 else 0.079)
-		_round(at+Vector3(offset.x,0.1556,offset.y),Vector3(0.062,0.0035,0.062),"ink","oct")
-	_round(at+Vector3(0.0,0,0.1556),Vector3(0.064,0.064,0.0035),"ink","orb")
+			offset = Vector2(-pip_spacing if j%2==0 else pip_spacing,-pip_spacing if j<2 else pip_spacing)
+		_round(at+Vector3(offset.x,face,offset.y),Vector3(.037,.002,.037),"ink","oct")
+	_round(at+Vector3(0,0,face),Vector3(.041,.041,.002),"ink","orb")
 
 func _table_profile(n: int) -> void:
 	match n:
@@ -537,13 +542,15 @@ func _table_profile(n: int) -> void:
 			_round(Vector3(0,0.88,0),Vector3(4.61,0.24,2.83),"navy","oct")
 			_round(Vector3(0,1.005,0),Vector3(4.64,0.043,2.85),"gilt","oct")
 			_round(Vector3(0,1.073,0),Vector3(4.71,0.09,2.90),"ink","oct")
+			_round(Vector3(0,1.116,0),Vector3(4.73,.018,2.92),"gold","oct")
+			_round(Vector3(0,1.124,0),Vector3(4.52,.008,2.71),"navy","oct")
 			for corner in 8:
 				var a := TAU*corner/8.0
 				var p := Vector3(sin(a)*2.305,.978,cos(a)*1.415)
 				_round(p,Vector3(.069,.069,.069),"gold","orb")
 
 	if n==1:
-		_box(Vector3(0,1.144,0),Vector3(3.93,0.012,2.05),CLOTHS[0])
+		_box(Vector3(0,ARCADE_FELT_TOP-.006,0),Vector3(3.93,0.012,2.05),CLOTHS[0])
 	elif n==2:
 		_round(Vector3(0,1.146,0),Vector3(4.02,0.02,2.35),CLOTHS[1])
 	else:
@@ -566,8 +573,8 @@ func _table(n: int, felt: String) -> void:
 		_round(pos+Vector3.UP*0.09,Vector3(0.50,0.09,0.50),"wood")
 		_collision(pos+Vector3.UP*0.34,Vector3(0.54,0.69,0.54),"Stool")
 	if n==1:
-		_die(Vector3(-0.18,1.309,0.18),5,"paper")
-		_die(Vector3(0.24,1.309,-0.14),4,"ivory")
+		_die(ARCADE_DICE[0],5,"paper")
+		_die(ARCADE_DICE[1],4,"ivory")
 	elif n==3:
 		_round(Vector3(-0.26,1.388,0.0),Vector3(0.58,0.052,0.58),"navy","oct")
 		_round(Vector3(-0.26,1.424,0.0),Vector3(0.24,0.112,0.24),"gilt","oct")
@@ -580,15 +587,15 @@ func _atmosphere(outdoors: bool, n := 1) -> void:
 	backdrop.name = "AtriumLight"
 	var e := Environment.new()
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	e.ambient_light_color = Color("c1cbd4") if outdoors else Color(["d8d9cc","ead3c2","bbc8dd"][n-1])
-	e.ambient_light_energy = 0.62 if outdoors else [0.40,0.34,0.31][n-1]
+	e.ambient_light_color = Color("9aaecf") if outdoors else Color(["c9d3ca","e4c8bf","a8bedb"][n-1])
+	e.ambient_light_energy = 0.49 if outdoors else [0.36,0.31,0.29][n-1]
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	if outdoors:
 		var sky_mat := ProceduralSkyMaterial.new()
-		sky_mat.sky_top_color = Color("7289a7")
-		sky_mat.sky_horizon_color = Color("d9c7ae")
-		sky_mat.ground_horizon_color = Color("c0bea7")
-		sky_mat.ground_bottom_color = Color("726c65")
+		sky_mat.sky_top_color = Color("293a5a")
+		sky_mat.sky_horizon_color = Color("ac8d91")
+		sky_mat.ground_horizon_color = Color("867988")
+		sky_mat.ground_bottom_color = Color("394258")
 		sky_mat.sun_angle_max = 0.0
 		var evening := Sky.new()
 		evening.sky_material = sky_mat
@@ -1096,9 +1103,9 @@ func _focus_table(n: int) -> void:
 	var target := Vector3(0., .83, .10)
 	key.transform = Transform3D(Basis.looking_at(target - origin, Vector3.UP), origin)
 	key.light_color = Color(["fff4dc", "ffd7b8", "ffe3af"][n - 1])
-	key.light_energy = [2.25, 2.55, 2.75][n - 1]
+	key.light_energy = [2.65, 3.18, 3.22][n - 1]
 	key.spot_range = 9.0
-	key.spot_angle = [40.0, 36.0, 34.0][n - 1]
+	key.spot_angle = [37.0, 33.0, 33.0][n - 1]
 	key.spot_attenuation = 1.25
 	key.shadow_enabled = true
 	_stage.add_child(key)
@@ -1129,15 +1136,16 @@ func build_floor(floor_number: int) -> Node3D:
 			var x:float = cos(j*2.40)*sqrt(float(j))*1.80
 			var z:float = sin(j*2.40)*sqrt(float(j))*2.12
 			_round(Vector3(x,6.59,z),Vector3(0.045 if j%3 else 0.081,0.025,0.065),"lamp","orb")
-	_wash(Vector3(0,2.95,2.9),Color("ffe7c3"),0.87,8.8)
-	_wash(Vector3(0,3.45,10.6),Color("fff0da"),1.28,8.6)
+	_wash(Vector3(0,2.95,2.9),Color("ffe7c3"),0.56,7.3)
+	_wash(Vector3(0,3.45,10.6),Color("fff0da"),1.29,8.0)
+	_wash(Vector3(9.0,2.64,9.1),Color("f7dab5"),.70,4.5)
 	_wash(Vector3(-6.5,2.94,-5.4),Color(["e0f3cb","ffc19b","a9ceff"][n-1]),1.68,6.2)
 	_wash(Vector3(6.4,2.87,-2.3),Color(["ffe6b8","ffd8b9","ffe2a4"][n-1]),1.72,5.8)
 	# Unshaded ambient fallback is not needed: standalone world has a soft directional fill.
 	var fill := DirectionalLight3D.new()
 	fill.rotation_degrees = Vector3(-50,28,0)
-	fill.light_color = Color("f9f0df")
-	fill.light_energy = [0.47,0.39,0.35][n-1]
+	fill.light_color = Color("d2ddf5")
+	fill.light_energy = [0.39,0.32,0.30][n-1]
 	_focus_table(n)
 	_stage.add_child(fill)
 	match n:

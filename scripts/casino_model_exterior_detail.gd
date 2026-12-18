@@ -7,6 +7,10 @@ static func apply(a: Node3D) -> void:
 	_facade_relief(a, a.EXTERIOR_FRONT)
 	_marquee(a)
 	_vestibule(a, a.EXTERIOR_FRONT)
+	_night_marquee(a)
+	_casino_blade(a, a.EXTERIOR_FRONT)
+	_lit_transoms(a, a.EXTERIOR_FRONT)
+	_door_fanlight(a)
 
 static func _facade_relief(a: Node3D, front: float) -> void:
 	for side: float in [-1., 1.]:
@@ -98,3 +102,84 @@ static func _vestibule(a: Node3D, front: float) -> void:
 	a._box(Vector3(0,3.186,-.025),Vector3(3.32,.103,.038),"lamp")
 	for z: float in [.22,1.44,2.69,3.74]:
 		a._box(Vector3(0,3.71,z),Vector3(4.12,.127,.146),"oak_dark")
+
+# A farm-made theatre marquee, not a generic row of LEDs. The existing sign,
+# lamps and screen stay in place. The crest has a recognisable stepped
+# silhouette at car distance; its grain motif returns at arm's length.
+static func _night_marquee(a: Node3D) -> void:
+	var face := Vector3(0, 5.13, 10.35)
+	for side: float in [-1.0, 1.0]:
+		for j in 3:
+			var wing_height := 0.60 - 0.13 * j
+			var end := 2.94 + 0.46 * j
+			var span := 0.48
+			var boss := face + Vector3(side * (end + span * 0.5), -0.11, 0)
+			a._box(boss, Vector3(span, wing_height, 0.19), "navy")
+			a._box(boss + Vector3(0, wing_height * 0.5, 0), Vector3(span, 0.047, 0.22), "copper")
+			a._box(boss + Vector3(0, 0, 0.112), Vector3(span - 0.045, 0.055, 0.04), "lamp")
+		# Wide shoulders tie a stepped, porcelain-enamel crown to the sign.
+		for j in 2:
+			var run := 0.90 - j * 0.42
+			a._box(face + Vector3(side*(0.49+run*0.5), 0.65+j*0.12, -0.016),
+					Vector3(run, 0.16, 0.18), "deepjade")
+			a._box(face + Vector3(side*(0.49+run*0.5), 0.735+j*0.12, -0.008),
+					Vector3(run, 0.043, 0.21), "gilt")
+	# Use the existing text board's top edge as the foot of the sheaf.
+	a._box(face + Vector3(0, 0.89, -0.035), Vector3(1.015, 0.75, 0.26), "navy")
+	a._box(face + Vector3(0, 1.24, -0.034), Vector3(0.74, 0.19, 0.23), "deepjade")
+	var tip := face + Vector3(0, 0.60, 0.13)
+	a._beam(tip, tip + Vector3(0, 0.73, 0), 0.060, "lamp", "box")
+	for side: float in [-1.0, 1.0]:
+		for j in 2:
+			var foot := tip + Vector3(0, 0.13 + j*0.27, 0)
+			a._beam(foot, foot + Vector3(side*(0.36-j*0.09), 0.27, 0), 0.067, "lamp", "box")
+
+# Three storefronts show the light from within, rather than outlining every
+# wall. Fit pane inserts behind the original transoms and central mullion;
+# deliberately leave the neighbours cold so the doorway remains brightest.
+static func _lit_transoms(a: Node3D, front: float) -> void:
+	for bay: Vector2 in [Vector2(-8.78, 0), Vector2(4.70, 0), Vector2(12.75, 0),
+			Vector2(-4.70, 1), Vector2(8.78, 1), Vector2(-12.75, 2)]:
+		var y := 3.40 + bay.y * float(a.STOREY)
+		for side: float in [-1.0, 1.0]:
+			var cx := bay.x + side * 0.585
+			var color := "lamp" if bay.y < 1.5 else "paper"
+			a._box(Vector3(cx, y + 0.951, front + 0.403), Vector3(1.026, 0.350, 0.024), color)
+			# Inset leading splits only the panes, never the structural bay.
+			a._box(Vector3(cx, y + 0.951, front + 0.427), Vector3(0.048, 0.361, 0.026), "copper")
+
+static func _door_fanlight(a: Node3D) -> void:
+	# Narrow channels sit on glass and do not project into the actual opening.
+	# Both halves meet as a single fan seen when the player approaches 'enter'.
+	for side: float in [-1.0, 1.0]:
+		var hub := Vector3(side*0.17, 1.54, -0.004)
+		for i in 3:
+			var end := Vector3(side*(0.42 + 0.43*i), 2.73-0.14*i, -0.004)
+			a._beam(hub, end, 0.036, "gilt", "box")
+		var strip := Vector3(side * 1.44, 1.90, -0.005)
+		a._box(strip, Vector3(0.052, 0.85, 0.036), "gold")
+
+# A double-bracket, channel-letter blade occupies the blank pier between
+# two window bays. The loose approach shot should say "casino", not "hotel".
+# One multiline label, not six draw calls or a blinking animated billboard.
+static func _casino_blade(a: Node3D, front: float) -> void:
+	var at := Vector3(-6.70, 11.13, front + 2.13)
+	for y: float in [-1.64, 1.56]:
+		var root := Vector3(at.x, at.y + y, front + 0.36)
+		a._box(root, Vector3(0.35, 0.48, 0.21), "ink")
+		a._beam(root, Vector3(at.x, root.y, at.z), 0.14, "copper", "box")
+		a._beam(root + Vector3.DOWN * 0.47, Vector3(at.x, root.y, at.z-0.22), 0.094, "ink", "box")
+	a._box(at, Vector3(1.12, 4.86, 0.36), "copper")
+	a._box(at + Vector3(0, 0, 0.161), Vector3(1.02, 4.74, 0.080), "deepwine")
+	for side: float in [-1.0, 1.0]:
+		a._box(at + Vector3(side*0.455, 0.09, 0.211), Vector3(0.043, 4.25, 0.027), "lamp")
+	a._text("C\nA\nS\nI\nN\nO", at + Vector3(0, -0.03, 0.23), 0.49, "gilt")
+	# Enamel dice finial: real thickness, five illuminated inlays and an
+	# exposed frame instead of a generic icon texture facing the camera.
+	var die := at + Vector3(0, 2.71, 0.0)
+	var tilt := Basis(Vector3.BACK, PI * 0.25)
+	a._draw("box", "copper", die, Vector3(0.96, 0.96, 0.33), tilt)
+	a._draw("box", "deepjade", die + Vector3.BACK*0.176, Vector3(0.835, 0.835, 0.09), tilt)
+	for local: Vector2 in [Vector2.ZERO, Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
+		var center := die + tilt * Vector3(local.x*0.216, local.y*0.216, 0) + Vector3.BACK*0.232
+		a._round(center, Vector3(0.151, 0.151, 0.038), "lamp", "orb")

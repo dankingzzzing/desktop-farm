@@ -20,13 +20,15 @@ static func build(root: Node3D) -> void:
 	_build_rear_cove(pieces)
 	for side: float in [-1.0, 1.0]:
 		_build_side_aisle(pieces, side)
+	_derby_lantern(wing, pieces)
 	_build_west_banquette(wing, pieces)
+	_private_race_box(pieces)
 	_build_east_listening_nook(wing, pieces)
 	_viewing_furniture(wing, pieces)
 	_flush(wing, pieces)
 	_build_river_vista(wing)
 	# Warm objects above the table axis stand forward; cool stone and glass
-	# recede. Only two local, shadowless accent lights beyond the main hall.
+	# recede. Two shadowless lounge washes; the derby lamp has its own tightly bounded pool.
 	_light(wing, "SkyLoungeWestCove", Vector3(-10.20, 3.57, -12.60), Color("f1ba8f"), 0.83, 5.90)
 	_light(wing, "SkyLoungeEastCove", Vector3(11.25, 4.14, -13.10), Color("ddc1db"), 0.44, 5.35)
 
@@ -110,6 +112,113 @@ static func _build_west_banquette(wing: Node3D, parts: Dictionary) -> void:
 		_solid(wing,"BanquetteSideTable",p+Vector3.UP*.34,Vector3(.64,.68,.62))
 		_cylinder(parts,"shade",p+Vector3(.13,.74,.10),Vector3(.14,.12,.14))
 		_box(parts,"paper",p+Vector3(-.09,.708,-.02),Vector3(.21,.022,.16),.45)
+
+static func _derby_lantern(wing: Node3D, parts: Dictionary) -> void:
+	# A real suspended fixture for the mechanical race, not a direction sign.
+	# The lowest glass is 2.28 m high, above both the visitor and the table.
+	var hub := Vector3(6.50, 2.69, -2.76)
+	for side: float in [-1.0, 1.0]:
+		var end := hub + Vector3(side*1.06, .03, 0)
+		_box(parts,"wood",Vector3(end.x,3.232,end.z),Vector3(.28,.096,.24))
+		_bar(parts,"bronze",end+Vector3.UP*.14,Vector3(end.x,3.21,end.z),.029,.033)
+		# Swept, staggered wings catch light edge-on; there is no box backdrop.
+		for step in 3:
+			var x1 := .36+step*.045
+			var x2 := 1.42-step*.22
+			var y := .03-step*.12
+			var a := hub+Vector3(side*x1,y,0)
+			var b := hub+Vector3(side*x2,y+.12,0)
+			_bar(parts,"bronze",a,b,.12,.21)
+			_bar(parts,"shade",a+Vector3(0,-.048,.079),b+Vector3(0,-.048,.079),.035,.067)
+	# Central opal coin has an original double-sided relief of a horse in profile.
+	var orient := Basis(Vector3.RIGHT,PI*.5)
+	_piece(parts,"c","bronze",hub,orient.scaled_local(Vector3(.91,.19,.91)))
+	_piece(parts,"c","shade",hub,orient.scaled_local(Vector3(.82,.202,.82)))
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# Slightly hooked nose, pricked ears, swept mane and a cut-away throat. A
+	# closed silhouette has real thickness and remains legible moving around it.
+	var points := PackedVector2Array([Vector2(-.29,-.277),Vector2(.201,-.277),
+		Vector2(.136,-.21),Vector2(.085,-.18),Vector2(.069,-.111),Vector2(.094,-.025),
+		Vector2(.149,-.055),Vector2(.212,-.051),Vector2(.253,-.084),Vector2(.299,-.070),
+		Vector2(.313,-.002),Vector2(.243,.060),Vector2(.179,.160),Vector2(.113,.203),
+		Vector2(.109,.322),Vector2(.048,.276),Vector2(.018,.218),Vector2(-.056,.273),
+		Vector2(-.054,.207),Vector2(-.152,.206),Vector2(-.118,.161),Vector2(-.212,.127),
+		Vector2(-.176,.104),Vector2(-.246,.035),Vector2(-.209,.029),Vector2(-.246,-.058),
+		Vector2(-.213,-.074),Vector2(-.222,-.162)])
+	var tri := Geometry2D.triangulate_polygon(points)
+	for side: float in [-1.0,1.0]:
+		for j in range(0,tri.size(),3):
+			var a := points[tri[j]]
+			var b := points[tri[j+1]]
+			var c := points[tri[j+2]]
+			_face(surface,Vector3(side*a.x,a.y,side*.131),Vector3(side*b.x,b.y,side*.131),
+				Vector3(side*c.x,c.y,side*.131),Vector3.BACK*side)
+		for j in points.size():
+			var a := points[j]
+			var b := points[(j+1)%points.size()]
+			var a0 := Vector3(side*a.x,a.y,side*.100)
+			var a1 := Vector3(side*a.x,a.y,side*.131)
+			var b0 := Vector3(side*b.x,b.y,side*.100)
+			var b1 := Vector3(side*b.x,b.y,side*.131)
+			var outward := Vector3(side*(b.y-a.y),a.x-b.x,0).normalized()
+			_face(surface,a0,b0,b1,outward)
+			_face(surface,a0,b1,a1,outward)
+	var ceramic := StandardMaterial3D.new()
+	ceramic.albedo_color = Color("352f3c")
+	ceramic.metallic = .17
+	ceramic.roughness = .35
+	surface.index()
+	var relief := MeshInstance3D.new()
+	relief.name = "DerbyCameo"
+	relief.mesh = surface.commit()
+	relief.material_override = ceramic
+	relief.position = hub
+	wing.add_child(relief)
+	var lamp := SpotLight3D.new()
+	lamp.name = "DerbyTaskLight"
+	lamp.position = hub + Vector3(0,-.14,.07)
+	lamp.rotation_degrees.x = -78
+	lamp.spot_range = 2.69
+	lamp.spot_angle = 48
+	lamp.light_color = Color("ffdab0")
+	lamp.light_energy = 1.10
+	lamp.shadow_enabled = false
+	wing.add_child(lamp)
+
+static func _private_race_box(parts: Dictionary) -> void:
+	# Private bays within the existing built-in seat and roof footprint. No
+	# extra body or object in the cross-aisle; the seat-front stays open.
+	var wall_x := -14.32
+	for z: float in [-11.37,-9.47,-7.47]:
+		var foot := Vector3(wall_x, .80, z)
+		_box(parts,"wood",foot+Vector3(0,.69,0),Vector3(.16,1.49,.105))
+		_bar(parts,"bronze",foot+Vector3(.045,1.40,0),foot+Vector3(.35,1.69,0),.047,.082)
+		_bar(parts,"bronze",foot+Vector3(.35,1.69,0),foot+Vector3(.42,1.99,0),.047,.082)
+		_box(parts,"wood",Vector3(wall_x,2.98,z),Vector3(.18,1.85,.105))
+		_box(parts,"wood",foot+Vector3(.215,2.007,0),Vector3(.48,.071,.121))
+	for z: float in [-10.42,-8.47]:
+		# Smoked, fluted panels rise above the upholstery. The scalloped crest
+		# never reaches the roof, leaving a deep dark reveal along the wall.
+		var panel := Vector3(wall_x+.018,1.75,z)
+		_box(parts,"velvet",panel,Vector3(.105,1.74,1.70))
+		for k in 7:
+			var along := float(k-3)/3.0
+			var rise := .27*(1.-along*along)
+			_piece(parts,"p","velvet",panel+Vector3(.051,.09+rise*.5,along*.23),
+				Basis.IDENTITY.scaled_local(Vector3(.13,1.37+rise,.221)))
+		_box(parts,"bronze",panel+Vector3(.085,-.66,0),Vector3(.046,.037,1.59))
+	# Opera glasses left by a racing form: two flared barrels, connecting
+	# bridge and eyepieces, grouped in the existing stone table's bounds.
+	var p := Vector3(-12.18,.775,-10.92)
+	var yaw := Basis(Vector3.UP,-.54)
+	var barrel := yaw*Basis(Vector3.RIGHT,PI*.5)
+	for side: float in [-1.,1.]:
+		var tube := p+yaw*Vector3(side*.049,0,0)
+		_piece(parts,"c","frame",tube,barrel.scaled_local(Vector3(.065,.146,.065)))
+		_piece(parts,"c","bronze",tube+yaw*Vector3(0,0,.074),barrel.scaled_local(Vector3(.080,.023,.080)))
+		_piece(parts,"c","shadow",tube+yaw*Vector3(0,0,-.077),barrel.scaled_local(Vector3(.047,.037,.047)))
+	_box(parts,"bronze",p,Vector3(.12,.027,.039),-.54)
 
 static func _build_east_listening_nook(wing: Node3D, parts: Dictionary) -> void:
 	# An asymmetric pocket furniture group: two unfussy armchairs face one

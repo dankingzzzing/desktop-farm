@@ -189,13 +189,37 @@ func _canopy() -> void:
 	_box(Vector3(-.35,3.455,3.958),Vector3(9.01,.032,.024),"edge")
 	_box(Vector3(-.35,3.60,3.960),Vector3(2.96,.185,.022),"tar")
 	_title("青 玉   ·   游戏厅",Vector3(-.35,3.608,3.978),.132,0.0,"amber")
-	# Separate compact pool under each zone. These lights work even though
-	# the taller room's shadow-casting TableKey is above the opaque canopy.
-	for x: float in [-1.30,1.30]:
-		_box(Vector3(x,3.43,.35),Vector3(.93,.095,.39),"tar")
-		_box(Vector3(x,3.372,.35),Vector3(.76,.025,.29),"amber")
-	_key("DiceCounterKey",Vector3(-.65,3.32,1.20),Vector3(0,1.0,.02),Color("ffda91"),1.65,8.2,49.)
+	_dice_task_light()
+	# Soft relight from the actual diffuser; the production TableKey remains
+	# the sole shadow-casting light. The rest of the room keeps its ambient fill.
+	_key("DiceCounterKey",Vector3(.0,2.834,.36),Vector3(.0,1.14,.04),Color("ffdda3"),1.38,3.95,54.)
 	_key("CabinetKey",Vector3(7.57,3.13,-2.88),Vector3(6.5,1.08,-3.64),Color("b6f3c6"),1.08,6.40,53.)
+
+# A salvaged twin-tube shade rather than two luminous tiles. Each side is
+# folded sheet with a distinct painted reflector and a rolled lower edge.
+# The timber battens, ceiling clamps and conduit tell how it hangs together.
+func _dice_task_light() -> void:
+	var z := .36
+	for x: float in [-.78,.78]:
+		_box(Vector3(x,3.459,z),Vector3(.27,.074,.19),"tar")
+		_rod(Vector3(x,3.446,z),Vector3(x,3.095,z),.045,"steel")
+		_round(Vector3(x,3.132,z),Vector3(.087,.072,.087),"brass")
+	_box(Vector3(0,3.082,z),Vector3(2.38,.086,.223),"painted")
+	_box(Vector3(0,3.026,z),Vector3(2.30,.033,.227),"linen")
+	for side: float in [-1.,1.]:
+		var pitch := Basis(Vector3.RIGHT,side*.61)
+		var center := Vector3(0,2.976,z+side*.244)
+		_box(center,Vector3(2.40,.037,.355),"painted",pitch)
+		_box(center+pitch*Vector3.DOWN*.023,Vector3(2.359,.014,.338),"linen",pitch)
+		var hem := Vector3(0,2.871,z+side*.389)
+		_rod(hem+Vector3.LEFT*1.195,hem+Vector3.RIGHT*1.195,.044,"brass")
+		for x: float in [-1.06,1.06]:
+			_box(Vector3(x,2.966,z+side*.087),Vector3(.082,.124,.075),"tar")
+		var centerline := Vector3(0,2.942,z+side*.088)
+		_rod(centerline+Vector3.LEFT*1.062,centerline+Vector3.RIGHT*1.062,.057,"amber")
+	# Bail straps across the two open ends keep the two folded halves square.
+	for x: float in [-1.152,1.152]:
+		_rod(Vector3(x,2.89,z-.37),Vector3(x,2.89,z+.37),.036,"steel")
 
 func _mat(at: Vector3, width: float, depth: float, base_y: float) -> void:
 	# Small groups of woven diamonds stay readable in peripheral vision.
@@ -235,6 +259,8 @@ func _play_pockets() -> void:
 
 func _equipment() -> void:
 	_dice_bench_joinery()
+	_dealers_tools()
+	_cash_slide()
 	_peg_service()
 
 func _dice_bench_joinery() -> void:
@@ -258,6 +284,50 @@ func _dice_bench_joinery() -> void:
 		var x := -.9+i*.6
 		_box(Vector3(x,.34,.098),Vector3(.36,.011,.013),"brass")
 		_box(Vector3(x+.1,.31,.099),Vector3(.22,.008,.012),"painted")
+
+# Low fixtures, on the dealer's half only: the two stacks that already exist
+# now sit inside fitted chip rails. Existing rules/pips and player edge stay free.
+func _dealers_tools() -> void:
+	for side: float in [-1.,1.]:
+		var at := Vector3(side*1.16,1.155,-.60)
+		for dz: float in [-.124,.124]:
+			_box(at+Vector3(0,.023,dz),Vector3(.696,.047,.036),"walnut")
+			_box(at+Vector3(0,.050,dz),Vector3(.698,.009,.027),"edge")
+		for dx: float in [-.333,.333]:
+			_box(at+Vector3(dx,.023,0),Vector3(.035,.048,.226),"walnut")
+		for dx: float in [-.105,.105]:
+			_box(at+Vector3(dx,.013,0),Vector3(.015,.026,.223),"brass")
+	# A shallow hooked collecting stick parked on two leather-free rubber
+	# rests. The curve faces away from the dice and both printed outcomes.
+	var grip := Vector3(-1.72,1.204,-.968)
+	var neck := Vector3(-.47,1.204,-.811)
+	var tip := Vector3(-.309,1.204,-.737)
+	for t: float in [.18,.80]:
+		var rest := grip.lerp(neck,t)
+		_box(Vector3(rest.x,1.172,rest.z),Vector3(.094,.046,.102),"rubber")
+	_rod(grip,neck,.031,"walnut")
+	_rod(grip,grip.lerp(neck,.217),.044,"rubber")
+	_rod(grip.lerp(neck,.22),grip.lerp(neck,.24),.045,"brass")
+	_rod(neck,tip,.035,"walnut")
+	_rod(tip,tip+Vector3(-.025,0,.133),.034,"walnut")
+
+# A real-looking handover tray under the existing clerk's grille. The opening
+# faces the approach (+Z), not the clerk; the bell and clerk silhouette stay free.
+func _cash_slide() -> void:
+	var tray := Vector3(-9.24,1.112,2.292)
+	_box(tray,Vector3(.914,.024,.350),"steel")
+	_box(tray+Vector3(.0,.017,.015),Vector3(.848,.012,.278),"rubber")
+	for side: float in [-1.,1.]:
+		var wall := tray+Vector3(side*.442,.046,-.006)
+		_box(wall,Vector3(.028,.081,.318),"painted")
+		_rod(wall+Vector3(0,.043,-.159),wall+Vector3(0,.043,.159),.019,"steel")
+	_box(tray+Vector3(0,.041,-.162),Vector3(.859,.071,.030),"painted")
+	# Worn lip and loose tokens cue the exchange without marking an extra
+	# button or promising a payout. No amount here encodes player money.
+	_box(tray+Vector3(0,.019,.166),Vector3(.857,.018,.027),"brass")
+	for c: Vector2 in [Vector2(-.219,.021),Vector2(-.105,-.044),Vector2(.173,.033)]:
+		_round(tray+Vector3(c.x,.033,c.y),Vector3(.099,.018,.099),"brass")
+		_round(tray+Vector3(c.x,.044,c.y),Vector3(.067,.005,.067),"painted")
 
 func _peg_service() -> void:
 	var sideplate := Basis(Vector3.UP,PI/2.)
