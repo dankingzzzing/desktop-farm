@@ -12,6 +12,8 @@ var _silk_pins: Array[MeshInstance3D]=[]
 var _pennants: Array[Node3D]=[]
 var _hammer: Node3D
 var _winner: int=-1
+var _finish_ticket := -1
+var _finish_readout: Array[Label3D] = []
 var _starting_tapes: Node3D
 var _silk_knots: Dictionary[int,Node3D] = {}
 var _ticket_lane := -1
@@ -73,8 +75,42 @@ func build() -> Node3D:
 		_pennants.append(flag)
 		flag.visible=false
 	_build_starting_tapes()
+	_build_finish_register()
 	_redraw()
 	return self
+
+# The fixed view of the last finished race. Stand it on the end of the track, at
+# eye-readable pitch, separately from the live draft paddles and winner flag.
+# Both windows have identical size, contrast and depth: no special win state.
+func _build_finish_register() -> void:
+	var stock := Node3D.new()
+	stock.name="RaceFinishRegister"
+	stock.position=Vector3(1.380,.261,-.066)-MOUNT_AT
+	stock.rotation_degrees=Vector3(-38.,-12.,0.)
+	add_child(stock)
+	var nickel:=Color("b7ac95")
+	plate(stock,"WalnutHousing",Vector3(0,0,-.018),Vector3(.440,.235,.073),WALNUT)
+	plate(stock,"InsetRim",Vector3(0,0,.021),Vector3(.419,.214,.017),BRASS)
+	plate(stock,"BlackCeramic",Vector3(0,0,.033),Vector3(.398,.194,.013),INK)
+	plate(stock,"CenterDivider",Vector3(0,-.015,.043),Vector3(.011,.145,.009),nickel)
+	for i in 2:
+		var x:=.100*(2.*float(i)-1.)
+		plate(stock,"WindowFrame%d"%i,Vector3(x,-.040,.045),Vector3(.145,.100,.011),nickel)
+		plate(stock,"WindowWell%d"%i,Vector3(x,-.040,.052),Vector3(.125,.086,.008),INK.darkened(.25))
+		_finish_caption(stock,"Role%d"%i,Vector3(x,.055,.046),["所选","头名"][i],.043)
+		_finish_readout.append(_finish_caption(stock,"RecordedLane%d"%i,Vector3(x,-.040,.060),"—",.080))
+	for x:float in [-.206,.206]:
+		for y:float in [-.100,.100]:
+			var screw:=turned(stock,"FlushRivet",Vector3(x,y,.036),.006,.007,.006,nickel,10)
+			screw.rotation.x=PI*.5
+	# Twin instrument legs bolt to the existing cabinet end, clear of the horses.
+	for x:float in [-.112,.112]:
+		plate(self,"RegisterSaddle",Vector3(1.359+x*.81,.093,-.078)-MOUNT_AT,Vector3(.041,.182,.052),WALNUT)
+
+func _finish_caption(host:Node3D,id:String,at:Vector3,copy:String,height:float) -> Label3D:
+	var face:=caption(host,id,at,copy,height)
+	face.rotation.x=0.
+	return face
 
 # Model a miniature lift gate in front of the horses' resting noses. Both
 # outer sliders and all three coloured silks are connected to one rigid spar.
@@ -167,9 +203,15 @@ func _redraw() -> void:
 
 ## Pass -1 while idle/running/invalid, or the terminal lane from the recorded
 ## winning path. Draft selection is not, and cannot become, a result.
-func set_finish(lane_index: int) -> void:
-	_winner=lane_index if lane_index>=0 and lane_index<3 else -1
+func set_finish(lane_index: int, ticket := "") -> void:
+	var winner:=lane_index if lane_index>=0 and lane_index<LANES.size() else -1
+	var selected:=LANES.find(ticket) if winner>=0 else -1
+	if winner==_winner and selected==_finish_ticket:return
+	_winner=winner
+	_finish_ticket=selected
 	for i in _pennants.size():_pennants[i].visible=(i==_winner)
+	_finish_readout[0].text=str(selected+1) if selected>=0 else "—"
+	_finish_readout[1].text=str(winner+1) if winner>=0 else "—"
 
 func press(action: String) -> void:
 	if action!="start":

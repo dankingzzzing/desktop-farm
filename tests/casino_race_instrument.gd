@@ -1,5 +1,6 @@
 extends SceneTree
 const ART:=preload("res://scripts/casino_race_controls.gd")
+const VIEW:=preload("res://scripts/casino_world_camera.gd")
 var failures:=0
 var checks:=0
 func _initialize()->void:
@@ -9,6 +10,40 @@ func expect(ok:bool,why:String)->void:
 	if not ok:
 		printerr("FAIL: ",why)
 		failures+=1
+func register_value(model:ART) -> Array[String]:
+	return [model._finish_readout[0].text,model._finish_readout[1].text]
+
+func register_geometry(model:ART, room:Node3D)->void:
+	var sign_node:=model.get_node("RaceFinishRegister") as Node3D
+	expect(sign_node.find_children("*","CollisionObject3D",true,false).is_empty(),"finish register is not a physical action or blocker")
+	var viewport:=SubViewport.new()
+	viewport.world_3d=room.get_world_3d()
+	root.add_child(viewport)
+	var observer:=Node3D.new()
+	viewport.add_child(observer)
+	var view:=Camera3D.new()
+	view.fov=68.
+	view.near=.055
+	view.position.y=1.66
+	observer.add_child(view)
+	for viewport_size:Vector2i in [Vector2i(900,600),Vector2i(1280,800)]:
+		viewport.size=viewport_size
+		for eye:Vector3 in [Vector3(6.50,0.,-1.25),Vector3(6.34,0.,-.94)]:
+			observer.position=eye
+			var pose:=VIEW.plan(view,3,"secondary",Vector2(.50,.40),true)
+			expect(not pose.is_empty(),"normal standing camera can frame the race")
+			if pose.is_empty():continue
+			view.transform=pose.transform
+			for number:Label3D in model._finish_readout:
+				var local:=Vector3(0,number.pixel_size*number.font_size*.50,0)
+				var mid:=view.unproject_position(number.global_position)
+				var height:float=view.unproject_position(number.to_global(local)).distance_to(view.unproject_position(number.to_global(-local)))
+				var uv:=mid/Vector2(viewport_size)
+				var front:=number.global_basis.z.dot((view.global_position-number.global_position).normalized())
+				expect(not view.is_position_behind(number.global_position) and uv.x>.05 and uv.x<.95 and uv.y>.06 and uv.y<.83 and front>.50 and height>=13.,
+					"both numbers face player and clear bottom prompt %s at %s (uv %s, %dpx)"%[viewport_size,eye,uv,int(height)])
+	viewport.queue_free()
+
 func _run()->void:
 	print("RACE_INSTRUMENT_PID ",OS.get_process_id())
 	var architect:=preload("res://scripts/casino_art.gd").new()
@@ -27,6 +62,7 @@ func _run()->void:
 		for eye:Vector3 in [Vector3(6.5,1.66,-.97),Vector3(6.38,1.65,-.84)]:
 			var hit:=mount.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(eye,target,1|64))
 			expect(not hit.is_empty() and hit.collider.get_meta(ART.META,"")==a,"touch %s from %s"%[a,eye])
+	register_geometry(model,room)
 	for lane in 3:
 		model.set_state(ART.LANES[lane],60,true)
 		for i in 3:
@@ -48,6 +84,22 @@ func _run()->void:
 		expect(model._winner==0 and not model._silk_knots[1].visible and tapes.position.y>.52,"direct finish has open gate, actual flag and no stale choice")
 		mount.call("present",{},0.)
 		expect(is_equal_approx(tapes.position.y,ART.GATE_REST) and model._winner==-1,"idle resets the carriage and finish together")
+	# Exact terminal proof: all nine combinations, including the two cases of
+	# a selected winner vs a different winner, use the identical two windows.
+	for winner in 3:
+		for chosen in 3:
+			var recorded:={"id":"race","ok":true,"choice":ART.LANES[chosen],"values":[winner,winner,winner,winner]}
+			mount.call("present",recorded,.999)
+			expect(register_value(model)==["—","—"],"no early finish readout")
+			mount.call("present",recorded,1.)
+			expect(register_value(model)==[str(chosen+1),str(winner+1)],"stored ticket and true champion remain separate")
+			model.set_state(ART.LANES[(chosen+1)%3],65,true)
+			expect(register_value(model)==[str(chosen+1),str(winner+1)],"another draft cannot alter the settled receipt")
+			recorded["ok"]=false
+			mount.call("present",recorded,1.)
+			expect(register_value(model)==["—","—"],"invalid frame clears both windows")
+	mount.call("present",{"id":"race","choice":"unsupported","values":[2,2,2,2]},1.)
+	expect(register_value(model)==["—","3"],"unknown ticket never fabricates choice or masks a valid finish")
 	for lane in [-1,0,1,2,9]:
 		model.set_finish(lane)
 		for i in 3:expect(model._pennants[i].visible==(i==lane),"finish signals %d/%d"%[i,lane])

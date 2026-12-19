@@ -170,7 +170,7 @@ func _derby(path: Variant, p: float, ticket:String) -> void:
 	var hop := 0.0
 	var pitch:=0.0
 	var valid:=_derby_valid(path)
-	_race_controls.call("set_finish",int(path[-1]) if valid and p>=1. else -1)
+	_race_controls.call("set_finish",int(path[-1]) if valid and p>=1. else -1,ticket)
 	var duration:float=.20+.19*path.size() if valid else .20
 	_race_controls.call("set_starting_gate",p*duration/.20 if valid else 0.,
 		ticket if valid and p<1. else "")
