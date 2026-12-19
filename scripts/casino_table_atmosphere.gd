@@ -3,6 +3,7 @@ extends Node3D
 ## Add one explicit path per reviewed round. Runtime never scans the filesystem for profiles.
 const ALLOWLIST := {
 	"dice":"res://scripts/casino_atmo_dice.gd",
+	"peg":"res://scripts/casino_atmo_peg.gd",
 }
 const ACTORS := [&"CasinoLiveTable",&"CasinoLiveSecondary"]
 const EAR_LIMIT := 4.50
