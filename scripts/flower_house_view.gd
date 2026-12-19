@@ -2,6 +2,7 @@ extends RefCounted
 
 const Craft=preload("res://scripts/mesh_craft.gd")
 const Trim=preload("res://scripts/homestead_trim.gd")
+const BotanyArt=preload("res://scripts/flower_house_botany_art.gd")
 const OAK:=Color("89543a")
 const BIRCH:=Color("e2b67b")
 const PAINT:=Color("357669")
@@ -14,12 +15,14 @@ const BLUE:=Color("64beb8")
 var c:=Craft.new()
 var glass:=Craft.new()
 var water:=Craft.new()
+var plants:=BotanyArt.PlantCraft.new()
 
 func build(root: Node3D,key: String) -> void:
  if key=="glasshouse":_house()
  elif key=="garland":_wagon()
  else:_fountain()
  Trim._mount(root,c,"FlowerCraft")
+ if not plants.groups.is_empty():Trim._mount(root,plants,"NurseryPlants")
  if not water.groups.is_empty():
   var ripples:=ShaderMaterial.new()
   ripples.shader=preload("res://shaders/yard_fountain.gdshader")
@@ -50,7 +53,6 @@ func _house() -> void:
  var tier: int=nursery.state().level
  var stage: int=nursery.phase()
  var flower: String=nursery.state().flower
- var petal: Color=Color.WHITE if flower=="" else nursery.FLOWERS[flower].color
  c.box(Vector3.ZERO,Vector3(2.04,.23,1.57),"Footing",STONE)
  for i in 11:
   c.box(Vector3((i-5)*.181,.126,0),Vector3(.174,.065,1.55),"Birch",BIRCH)
@@ -65,7 +67,7 @@ func _house() -> void:
    c.rod(p,p+Vector3.UP*.224,.101,"Clay",Color("b85e42"),.148,10)
    c.rod(p+Vector3.UP*.173,p+Vector3.UP*.224,.155,"Lip",Color("e4875b"),.155,10)
    c.rod(p+Vector3.UP*.213,p+Vector3.UP*.229,.135,"Soil",Color("4f3728"))
-   if stage>0:_bloom(p+Vector3.UP*.23,petal,stage,i)
+   if stage>0:BotanyArt.build(plants,p+Vector3.UP*.23,flower,stage,i+(4 if side>0. else 0))
  if tier==1:
   for x in [-.864,.864]:
    c.rod(Vector3(x,.15,-.66),Vector3(x,1.24,-.66),.038,"Oak",OAK)
