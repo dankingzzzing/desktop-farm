@@ -39,25 +39,29 @@ func _stroke(start:Vector2i,end:Vector2i) -> void:
 func _bounds_shapes() -> void:
  var maker:=Surface.new()
  var signatures:=PackedStringArray()
+ var pebble_counts:=PackedInt32Array()
  for kind:String in TYPES:
-  var mesh:ArrayMesh=maker._template(kind,0)
-  var shape:=mesh.get_aabb()
-  var raw:=mesh.surface_get_arrays(0)
-  var pts:PackedVector3Array=raw[Mesh.ARRAY_VERTEX]
-  var idx:PackedInt32Array=raw[Mesh.ARRAY_INDEX]
-  var valid:=true
-  var bevel_vertices:=0
-  for p in pts:
-   if not p.is_finite():valid=false
-   bevel_vertices+=int(p.y>.019)
-  for i in range(0,idx.size(),3):
-   if (pts[idx[i+1]]-pts[idx[i]]).cross(pts[idx[i+2]]-pts[idx[i]]).length_squared()<1e-14:valid=false
-  check(valid and bevel_vertices>20 and idx.size()>210 and idx.size()<2000 and shape.position.y<-.01 and shape.end.y>.040
-   and shape.position.x>=-.375 and shape.position.z>=-.375 and shape.end.x<=.375 and shape.end.z<=.375,
-   "real buried 3-D bevels inside tile, bounded tris: "+kind)
-  signatures.append(str(idx.size()))
-  print("PAVING_MESH ",kind," verts=",pts.size()," tris=",idx.size()/3.," bounds=",shape)
+  for pattern in 3:
+   var mesh:ArrayMesh=maker._template(kind,pattern)
+   var shape:=mesh.get_aabb()
+   var raw:=mesh.surface_get_arrays(0)
+   var pts:PackedVector3Array=raw[Mesh.ARRAY_VERTEX]
+   var idx:PackedInt32Array=raw[Mesh.ARRAY_INDEX]
+   var valid:=true
+   var bevel_vertices:=0
+   for p in pts:
+    if not p.is_finite():valid=false
+    bevel_vertices+=int(p.y>.019)
+   for i in range(0,idx.size(),3):
+    if (pts[idx[i+1]]-pts[idx[i]]).cross(pts[idx[i+2]]-pts[idx[i]]).length_squared()<1e-14:valid=false
+   check(valid and bevel_vertices>20 and idx.size()>210 and idx.size()<2100 and shape.position.y<-.01 and shape.end.y>.040
+    and shape.position.x>=-.375 and shape.position.z>=-.375 and shape.end.x<=.375 and shape.end.z<=.375,
+    "real buried 3-D bevels inside tile, bounded tris: "+kind+" "+str(pattern))
+   if kind=="cobble":pebble_counts.append(idx.size())
+   if pattern==0:signatures.append(str(idx.size()))
+   print("PAVING_MESH ",kind,"/",pattern," verts=",pts.size()," tris=",idx.size()/3.," bounds=",shape)
  check(signatures[0]!=signatures[1] and signatures[1]!=signatures[2] and signatures[0]!=signatures[2],"three physical topology families (no palette recolor)")
+ check(pebble_counts[0]==pebble_counts[2] and pebble_counts[1]>pebble_counts[0],"staggered cobble bands vary in genuine topology and stone count")
  var strip:Dictionary={Vector2i.ZERO:"bluestone",Vector2i.UP:"stone",Vector2i.DOWN:"bluestone",Vector2i.RIGHT:"cobble"}
  check(maker._turn(strip,Vector2i.ZERO)==1,"the thin slabs follow the length of a mixed route")
  check(maker._turn({Vector2i.ZERO:"bluestone",Vector2i.LEFT:"stone",Vector2i.RIGHT:"bluestone"},Vector2i.ZERO)==0,"same bluestone aligns horizontal at its other axis")
@@ -95,6 +99,27 @@ func _fill_limit() -> void:
  if not result.has("error"):farm.yard.pave(result.before)
  farm.yard.check_space=original_space
  check(farm.yard.cells==live,"return to measured in-world roads")
+
+func _r0_plan_roundtrip(anchor:Vector2i,expected:Dictionary) -> void:
+ if not farm.yard.has_method("save_plan"):return
+ var pivot:=anchor+Vector2i(2,2)
+ check(farm.yard.save_plan("garden1",anchor,anchor+Vector2i(4,4))=="","R0 layout library records a new mixed road")
+ var before_gold:int=farm.coins
+ var rotated:Dictionary={}
+ var erase:Dictionary={}
+ for at:Vector2i in expected:
+  var q:=at-pivot
+  rotated[pivot+Vector2i(q.y,-q.x)]=expected[at]
+  erase[at]=""
+ var check_id:Dictionary=Yard.Plans.layout(farm.yard,"garden1",pivot,1)
+ check(check_id.paths==rotated and check_id.paths.values().has("bluestone") and check_id.paths.values().has("cobble"),
+  "rotation preserves both new wire material keys and all original cells")
+ if farm.yard.pave(erase).has("error"):check(false,"release full reserved fixture");return
+ var build:Dictionary=farm.yard.build_plan("garden1",pivot,1)
+ if build.has("error"):check(false,"place rotated mixed layout: "+str(build.error));return
+ check(farm.coins==before_gold and farm.yard.cells==rotated,"actual R0 rotated replay consumes exactly the refunded value")
+ check(farm.load_game(false) and farm.yard.cells==rotated and farm.yard.state().plans.has("garden1"),
+  "both new material types reload in real world and saved layout")
 
 func run() -> void:
  farm=root.get_node("Farm")
@@ -155,6 +180,10 @@ func run() -> void:
  check(farm.yard.cells[target]=="cobble" and farm.coins==prior-1,"resurface only the 1 coin difference on legacy stone key")
  _key(KEY_Z,true)
  check(farm.yard.cells[target]=="stone" and farm.coins==prior,"Ctrl+Z restores exact material and balance")
+ if studio.has_method("replay"):
+  _key(KEY_Y,true)
+  check(farm.yard.cells[target]=="cobble" and farm.coins==prior-1,"R0 Ctrl+Y restores the new road and exact difference")
+  _key(KEY_Z,true)
  studio.choose("")
  _stroke(target,target)
  check(not farm.yard.cells.has(target) and farm.coins==prior+2,"remove refunds original stone price")
@@ -168,6 +197,7 @@ func run() -> void:
  farm.save_dir=old_slot
  check(rolled_back.has("error") and farm.yard.cells==expected and farm.coins==prior,"disk rejection rolls the entire proposed resurfacing back")
  check(farm.load_game(false) and farm.yard.cells==expected,"old and two new keys survive actual JSON reloading")
+ _r0_plan_roundtrip(anchor,expected)
  _fill_limit()
  var slope:=_slope_for_eye()
  if slope!=NO_TILE:

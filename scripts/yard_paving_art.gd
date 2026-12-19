@@ -15,7 +15,7 @@ var _courtyard:=Courtyard.new()
 
 func build(tool:SurfaceTool,kind:String,pattern:int,side:float) -> void:
  var bed:=BASE_STONE if kind=="stone" else (BASE_SLATE if kind=="bluestone" else BASE_COBBLE)
- var radius:=side*.492
+ var radius:=side*(.499 if kind=="cobble" else .492)
  _quad(tool,Vector3(-radius,.0045,-radius),Vector3(radius,.0045,-radius),
   Vector3(radius,.0045,radius),Vector3(-radius,.0045,radius),bed)
  match kind:
@@ -78,7 +78,10 @@ func _sheet_ring(at:Vector2,half:Vector2,y:float,chamfer:float,tuck:float) -> Pa
 func _slate(tool:SurfaceTool,pattern:int,size:float) -> void:
  # Long thin split-stone strips, stepped ledge and a lightly uneven face.
  # A 30 mm layer is visible even without its cool pigment.
- var weights:=PackedFloat32Array([.31,.38,.31] if pattern%2==0 else [.33,.29,.38])
+ var weights:=PackedFloat32Array([.31,.38,.31])
+ match pattern:
+  1:weights=PackedFloat32Array([.33,.29,.38])
+  2:weights=PackedFloat32Array([.38,.33,.29])
  var lo:=-size*.5
  for i in weights.size():
   var span:=weights[i]*size
@@ -124,15 +127,20 @@ func _pebble(tool:SurfaceTool,at:Vector2,span:Vector2,rise:float,index:int) -> v
   _tri(tool,Vector3(at.x+.008,rise+.003,at.y-.009),crown[i],crown[j],color.lightened(.08))
 
 func _cobble(tool:SurfaceTool,pattern:int,size:float) -> void:
- # Nine planted, chunky river ovals form a soft shoulder, not nine squares.
- # Breaking the outlines and lodge heights is a volume change, not noise.
+ # Different bands ripple through the same square tile; reading as a
+ # trail of river stones matters more than showing the .75 m grid.
  var scale:=size/.75
+ var counts:Vector3i=[Vector3i(3,2,3),Vector3i(3,4,3),Vector3i(2,3,3)][pattern]
  for row in 3:
-  for col in 3:
-   var index:=pattern*13+row*3+col
-   var wiggle_x:=sin(float(index)*4.07)*.019
-   var wiggle_z:=cos(float(index)*2.38)*.013
-   var x:=(float(col)-1.)*.224+wiggle_x+(.012 if row==1 else -.010)
-   var z:=(float(row)-1.)*.225+wiggle_z
-   var span:=Vector2(.088+.009*float(index%3),.078+.008*float(posmod(index+2,3)))
-   _pebble(tool,Vector2(x,z)*scale,span*scale,.043+.006*float(posmod(index,4)),index)
+  var count:=counts[row]
+  var stride:=.253 if count==2 else (.213 if count==3 else .155)
+  var wander:=sin(float(pattern*3+row)*2.21)*.036
+  for col in count:
+   var index:=pattern*13+row*4+col
+   var wiggle_x:=sin(float(index)*4.07)*.012
+   var wiggle_z:=cos(float(index)*2.38)*.020
+   var x:=(float(col)-.5*float(count-1))*stride+wiggle_x+wander
+   var z:=(float(row)-1.)*.217+wiggle_z
+   var span_x:=.060 if count==4 else (.104 if count==2 else .082)
+   var span:=Vector2(span_x+.010*float(index%3),.074+.010*float(posmod(index+2,3)))
+   _pebble(tool,Vector2(x,z)*scale,span*scale,.041+.0065*float(posmod(index,4)),index)

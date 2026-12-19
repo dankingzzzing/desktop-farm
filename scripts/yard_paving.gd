@@ -102,8 +102,7 @@ func build(world: Node3D,tiles: Dictionary,terrain_changed: bool=false) -> Node3
 
 static func _pattern(kind:String,at:Vector2i) -> int:
  if kind=="brick":return absi(at.y)%2
- if kind=="bluestone":return posmod(at.x+at.y,2)
- if kind in ["stone","cobble"]:return posmod(hash(at),3)
+ if kind in ["stone","bluestone","cobble"]:return posmod(hash(at),3)
  return 0
 
 static func _turn(tiles:Dictionary,at:Vector2i) -> int:
