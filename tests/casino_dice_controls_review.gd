@@ -192,11 +192,12 @@ func test_tour() -> bool:
 		await process_frame
 	if not verify(is_equal_approx(palm.rotation.x,rest) and pin.global_transform.is_equal_approx(shaft),"lever spring resets without moving the hinge or rolling again"):return false
 	var result_tag:=live_table.get_node("RecordedValueTag") as Node3D
-	var value_tag:=result_tag.get_node("ActualValue") as Label3D
+	var panel:=result_tag.get_node("InstrumentFace") as Node3D
+	var value_tag:=panel.get_node("ActualValue") as Label3D
 	if not verify(result_tag.visible and bool(live_table.get_meta("recorded_play",false)) and
-		value_tag.text.contains(str(int(result.values[0])+int(result.values[1]))),"physical two-dice tableau gives stored final total"):return false
+		value_tag.text==str(int(result.values[0])+int(result.values[1])),"fitted tally gives the stored final total"):return false
 	visit.view.look_at(Vector3(.0,1.22,.52),Vector3.UP)
-	if not await visible_pixels([result_tag.get_node("EbonyLeaf") as MeshInstance3D],"world result plate",visit.view,visit.room):return false
+	if not await visible_pixels([panel.get_node("EbonyLeaf") as MeshInstance3D],"world dice tally plate",visit.view,visit.room):return false
 	await record_frame("04_spatial_result",true)
 	if not verify(await aim("high") and trigger() and await aim("roll") and visit._spatial_choice=="high",
 		"explicitly arm a new draft before simulating focus-out"):return false

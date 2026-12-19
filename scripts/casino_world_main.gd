@@ -19,6 +19,7 @@ var _kind := ""
 var _materials: Dictionary = {}
 var _pieces: Array[Node3D] = []
 var _pips: Array[MultiMeshInstance3D] = []
+var _dice_tally: Node3D
 var _card_faces: Array[Node3D] = []
 var _card_backs: Array[Node3D] = []
 var _card_suits: Array[Label3D] = []
@@ -157,8 +158,9 @@ func _build_dice() -> void:
 		_mesh(die,"PolishedBody",cube,Vector3.ZERO,"bone" if i==0 else "porcelain")
 		_pieces.append(die)
 		_pips.append(_pip_field(die,.182))
-	# A raised sliver on the right leaves both actual dice and all four controls readable.
-	_build_indicator(Vector3(.820,0,.430),.057)
+	# A fitted ledger sits to the right of the tray, not in the path of the dice or the keys.
+	_dice_tally = preload("res://scripts/casino_dice_result.gd").new().build()
+	add_child(_dice_tally)
 	add_child(preload("res://scripts/casino_dice_controls.gd").new().build())
 
 func _axis_side(normal: Vector3) -> Vector3:
@@ -236,7 +238,7 @@ func _place_dice(values: PackedInt32Array,time: float) -> void:
 			var approach := smoothstep(0,.25,time)
 			die.basis = Basis.from_euler(Vector3(approach*1.15,(i*2.-1.)*approach*.68,-approach*.83))
 			die.position = settled+Vector3((i*2.-1.)*.123,.048+.072*sin(approach*PI),-.067)*(1.-approach*.4)
-	_set_indicator(face_up,"%d + %d = %d"%[values[0],values[1],values[0]+values[1]] if face_up else "")
+	_dice_tally.show_dice(values if face_up else PackedInt32Array())
 
 func _build_cards() -> void:
 	for i in 2:
