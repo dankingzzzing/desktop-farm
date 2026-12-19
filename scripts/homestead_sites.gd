@@ -5,9 +5,11 @@ const Layout := preload("res://scripts/ranch_layout.gd")
 const Craft := preload("res://scripts/mesh_craft.gd")
 const Trim := preload("res://scripts/homestead_trim.gd")
 const Rooflines := preload("res://scripts/homestead_rooflines.gd")
+const WorkshopQ := preload("res://scripts/workshop_annex_q.gd")
 const YardTrim := preload("res://scripts/yard_trim.gd")
 const Kitchen := preload("res://scripts/garden_kitchen.gd")
 const Supplies := preload("res://scripts/warehouse_supplies.gd")
+const WarehouseArt := preload("res://scripts/homestead_warehouse_art.gd")
 const Workstations := preload("res://scripts/homestead_workstations.gd")
 const CompostYard := preload("res://scripts/compost_yard_model.gd")
 const Contact := preload("res://scripts/model_contact.gd")
@@ -296,10 +298,13 @@ func _compose(parent: Node3D,blocks: Array,id: String,tier: int,phase: int) -> v
   var final_trim:=tier>=3 or (tier==2 and phase>=3)
   match id:
    "house":Trim.cottage(_at(Layout.HOUSE,"HouseJoinery",parent),final_trim,world.window_material)
-   "warehouse":Trim.warehouse(_at(Layout.WAREHOUSE,"DispatchBay",parent),final_trim)
-   "coop":Trim.coop_joinery(_at(Layout.SHELTERS.poultry.position,"CoopEntrance",parent))
+   "warehouse":Trim.warehouse(_at(Layout.WAREHOUSE,"DispatchBay",parent),false)
+   "coop":
+    Trim.coop_joinery(_at(Layout.SHELTERS.poultry.position,"CoopEntrance",parent))
+    preload("res://scripts/shelter_exterior_q.gd").fit(parent,"poultry",tier,world.ground_position(Layout.SHELTERS.poultry.position))
   if tier>=2 or phase>0:_expansion(id,parent,blocks,3 if tier>=2 else phase)
   if tier>=3 or tier==2 and phase>0:_specialize(id,parent,blocks,3 if tier>=3 else phase)
+  if id=="warehouse":WarehouseArt.fit(parent,mini(3,tier+int(phase==3)))
 
 func _barn(parent: Node3D,blocks: Array,zone: String,tier: int,phase: int) -> void:
  var data: Dictionary=Layout.SHELTERS[zone]
@@ -316,6 +321,7 @@ func _barn(parent: Node3D,blocks: Array,zone: String,tier: int,phase: int) -> vo
   if tier>=3 or tier==2 and phase>0:
    var corner:=Vector2(data["position"])+Vector2(size.x*.40,.40)
    _barn_water(parent,blocks,corner,3 if tier>=3 else phase)
+ if tier>0:preload("res://scripts/shelter_exterior_q.gd").fit(parent,zone,tier,world.ground_position(data.position))
 
 func _at(p: Vector2,label: String,parent: Node3D=null) -> Node3D:
  var anchor:=Node3D.new()
@@ -672,14 +678,15 @@ func _canopy(parent: Node3D,blocks: Array,at: Vector2,size: Vector2,height: floa
    var x: float=i*(size.x*.5-.12)
    c.rod(Vector3(x,height-.021,size.y*.40),Vector3(x,height+.162,-size.y*.5),.067,"Brace",PALE,-1.,4)
  if phase>=3:
-  var mesh:=BoxMesh.new()
-  mesh.size=Vector3(size.x+.21,.086,size.y+.26)
-  c.add(mesh,Transform3D(Basis(Vector3.RIGHT,.18),Vector3(0,height+.16,0)),"CoveredEntry",tint)
-  for i in 8:
-   var x: float=(i-3.5)*(size.x/8.)
-   var rib:=BoxMesh.new()
-   rib.size=Vector3(.031,.034,size.y+.23)
-   c.add(rib,Transform3D(Basis(Vector3.RIGHT,.18),Vector3(x,height+.211,0)),"RoofSeams",tint.lightened(.16))
+  if not freight:
+   var mesh:=BoxMesh.new()
+   mesh.size=Vector3(size.x+.21,.086,size.y+.26)
+   c.add(mesh,Transform3D(Basis(Vector3.RIGHT,.18),Vector3(0,height+.16,0)),"CoveredEntry",tint)
+   for i in 8:
+    var x: float=(i-3.5)*(size.x/8.)
+    var rib:=BoxMesh.new()
+    rib.size=Vector3(.031,.034,size.y+.23)
+    c.add(rib,Transform3D(Basis(Vector3.RIGHT,.18),Vector3(x,height+.211,0)),"RoofSeams",tint.lightened(.16))
   # A soft-edged home porch and a clear loading rail share only their frame.
   # Keep the rail and both lamps above the pedestrian entrance.
   var front: float=cos(.18)*(size.y+.26)*.5
@@ -709,6 +716,7 @@ func _canopy(parent: Node3D,blocks: Array,at: Vector2,size: Vector2,height: floa
   glow.emission=Color("ffad49")
   glow.emission_energy_multiplier=.57
   materials["HoneyGlass"]=glow
+  WorkshopQ.porch(porch,size,height)
  c.mount(porch,materials)
 
 func _fields(parent: Node3D,blocks: Array,tier: int,phase: int) -> void:
@@ -746,7 +754,7 @@ func _fields(parent: Node3D,blocks: Array,tier: int,phase: int) -> void:
 
 func _specialize(id: String,parent: Node3D,blocks: Array,phase: int) -> void:
  match id:
-  "house":_glazed_wing(parent,blocks,id,HOUSE_WING,Vector2(1.22,1.94),1.97,Color("788e75"),phase,"WorkshopAnnex")
+  "house":_workshop_annex(parent,blocks,phase)
   "warehouse":_glazed_wing(parent,blocks,id,WAREHOUSE_WING,Vector2(1.55,2.08),2.09,BLUE,phase,"SortingAnnex")
   "kitchen":_glazed_wing(parent,blocks,id,KITCHEN_WING,Vector2(2.39,1.08),1.99,CLAY,phase,"KitchenPrepWing")
   "coop":
@@ -774,6 +782,20 @@ func _specialize(id: String,parent: Node3D,blocks: Array,phase: int) -> void:
   "fields":_utility_tower(parent,blocks,FIELD_TANK,WATER_TANK,Vector2(.50,.53),2.35,phase,true)
   "mill":_utility_tower(parent,blocks,MILL_SILO,SILO,Vector2(.91,.55),2.86,phase,false)
 
+func _workshop_annex(parent:Node3D,blocks:Array,phase:int) -> void:
+ const EXTENT:=Vector2(1.22,1.94)
+ const HEIGHT:=1.97
+ var anchor:=_at(HOUSE_WING,"WorkshopAnnex",parent)
+ var c:=Craft.new()
+ _foundation(c,HOUSE_WING,EXTENT*.5,.122)
+ _coping(c,EXTENT,.122)
+ Trim._mount(anchor,c,"QWorkshopFoundation")
+ if phase>=2:WorkshopQ.wall(anchor,HEIGHT+.25-tan(.36)*EXTENT.x*.45,world.window_material)
+ if phase>=3:WorkshopQ.shelter(anchor)
+ # Same occupied ground as the existing finished room; no independent
+ # forge route, physics or progression is introduced here.
+ _surface_block(blocks,HOUSE_WING,EXTENT*.5,HEIGHT+.37 if phase>=2 else .12)
+
 func _glazed_wing(parent: Node3D,blocks: Array,site: String,at: Vector2,extent: Vector2,height: float,tint: Color,phase: int,node_name: String) -> void:
  var anchor:=_at(at,node_name,parent)
  var c:=Craft.new()
@@ -800,20 +822,11 @@ func _glazed_wing(parent: Node3D,blocks: Array,site: String,at: Vector2,extent: 
   Rooflines.annex(anchor,site,extent,eave)
   for x in [-extent.x*.38,extent.x*.38]:
    c.box(Vector3(x,.745,extent.y*.452),Vector3(.20,.13,.064),"CopperHinges",Color("9a805b"))
-  # Only the sunny workshop grows a window garden; cargo bays need clear sills.
   for side in [-1.,1.]:
    var x: float=side*extent.x*.457
    c.box(Vector3(x,.803,0),Vector3(.145,.121,extent.y*.90),"Sill",WOOD)
    for row in [-1.,0.,1.]:
     c.box(Vector3(x,1.16,row*extent.y*.30),Vector3(.056,.64,.041),"Casement",PALE)
-   if site!="house":continue
-   for i in 7:
-    var z: float=(i-3)*extent.y*.112
-    var start:=Vector3(x,.86,z)
-    var bloom:=start+Vector3(side*.061,.102+.047*sin(i*2.4),.021)
-    c.egg(start+Vector3(0,.036,0),Vector3(.186,.116,extent.y*.15),"WindowHerbs",Color("6c8c50"),Basis.IDENTITY,6)
-    c.rod(start,bloom,.009,"WindowHerbs",Color("6c8c50"))
-    c.egg(bloom,Vector3(.096,.073,.096),"Marigold" if i%2 else "Daisy",Color("ef9c49") if i%2 else Color("fff2bf"),Basis.IDENTITY,6)
  # Share the same day/night response as the cottage rather than baking noon into the windows.
  c.mount(anchor,{"WindowRibbon":world.window_material} if world.window_material else {})
  _surface_block(blocks,at,extent*.5,height+.37 if phase>=2 else .12)

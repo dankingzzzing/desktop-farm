@@ -2,7 +2,7 @@ extends SceneTree
 
 const Layout := preload("res://scripts/ranch_layout.gd")
 const SITES := ["house","warehouse","kitchen"]
-const ROOFS := ["OrchardGlasshouse","SortingSkylights","CopperBakehouse"]
+const ROOFS := ["QWorkshopBuiltRoof","SortingSkylights","CopperBakehouse"]
 const DETAILS := ["HoneyGlass","LoadingTackle","DryingBundles"]
 const ANNEX := ["WorkshopAnnex","SortingAnnex","KitchenPrepWing"]
 const EXTENTS := [Vector2(1.22,1.94),Vector2(1.55,2.08),Vector2(2.39,1.08)]
