@@ -1,6 +1,7 @@
 extends SceneTree
 const ART:=preload("res://scripts/casino_race_controls.gd")
 const VIEW:=preload("res://scripts/casino_world_camera.gd")
+const FIRST_HINT:=preload("res://scripts/casino_hint_race.gd")
 var failures:=0
 var checks:=0
 func _initialize()->void:
@@ -42,9 +43,38 @@ func register_geometry(model:ART, room:Node3D)->void:
 				var front:=number.global_basis.z.dot((view.global_position-number.global_position).normalized())
 				expect(not view.is_position_behind(number.global_position) and uv.x>.05 and uv.x<.95 and uv.y>.06 and uv.y<.83 and front>.50 and height>=13.,
 					"both numbers face player and clear bottom prompt %s at %s (uv %s, %dpx)"%[viewport_size,eye,uv,int(height)])
+			for engraving:Label3D in model.find_children("LaneNumber","Label3D",true,false)+[model._inscriptions["start"]]:
+				var uv:=view.unproject_position(engraving.global_position)/Vector2(viewport_size)
+				var facing:=engraving.global_basis.z.dot((view.global_position-engraving.global_position).normalized())
+				expect(not view.is_position_behind(engraving.global_position) and uv.x>.03 and uv.x<.97 and uv.y>.05 and uv.y<.84 and facing>.30,
+					"paddle number and separate bell label survive default standing frame %s at %s" % [engraving.text,uv])
 	viewport.queue_free()
 
+func first_use()->void:
+	var draft:= {"choice":"","stake":60,"qualified":true,"enough":true,"can_commit":false,"phase":"idle"}
+	expect(FIRST_HINT.next(draft).contains("鞍布编号"),"idle copy maps paddles to the actual numbered saddles")
+	draft["choice"]="unknown"
+	expect(FIRST_HINT.next(draft).contains("号码牌"),"invalid choice gives no start instruction")
+	for i in 3:
+		draft["choice"]=ART.LANES[i]
+		draft["can_commit"]=false
+		expect(FIRST_HINT.next(draft).contains("筹码筒"),"unarmed valid selection points to the counter, not the bell")
+		draft["can_commit"]=true
+		expect(FIRST_HINT.next(draft).contains("%d 号"%(i+1)) and FIRST_HINT.next(draft).contains("发车铃"),
+			"armed copy combines exact saddle number and independent bell")
+	draft["stake"]=0
+	expect(not FIRST_HINT.next(draft).contains("发车铃"),"zero stake cannot show commit")
+	draft["stake"]=60
+	for flag:String in ["qualified","enough"]:
+		draft[flag]=false
+		expect(FIRST_HINT.next(draft).is_empty(),"shared missing eligibility or funds copy has priority")
+		draft[flag]=true
+	for phase:String in ["running","observing","revealing","busy","unknown"]:
+		draft["phase"]=phase
+		expect(FIRST_HINT.next(draft).is_empty(),"no first-use prompts during %s"%phase)
+
 func _run()->void:
+	first_use()
 	print("RACE_INSTRUMENT_PID ",OS.get_process_id())
 	var architect:=preload("res://scripts/casino_art.gd").new()
 	var room:Node3D=architect.build_floor(3)
@@ -63,6 +93,15 @@ func _run()->void:
 			var hit:=mount.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(eye,target,1|64))
 			expect(not hit.is_empty() and hit.collider.get_meta(ART.META,"")==a,"touch %s from %s"%[a,eye])
 	register_geometry(model,room)
+	expect(model._inscriptions["start"].text=="发车铃" and model._inscriptions["start"].get_parent().name=="BellBayPlaque",
+		"start is engraved on a dedicated plaque, not another paddle")
+	for i in 3:
+		var control_caption:=model._moving_parts[ART.LANES[i]].get_node("LaneNumber") as Label3D
+		var cloth:=mount.get_node("WoodHorse%d/RaceSilks"%i)
+		var stitched:=cloth.find_children("*","Label3D",true,false)
+		# Sibling name collision may suffix the second matched label.
+		expect(stitched.size()==2 and stitched.all(func(n:Label3D)->bool:return n.text==control_caption.text)
+			and control_caption.text==str(i+1),"brass paddle corresponds to the exact number sewn on both flanks")
 	for lane in 3:
 		model.set_state(ART.LANES[lane],60,true)
 		for i in 3:

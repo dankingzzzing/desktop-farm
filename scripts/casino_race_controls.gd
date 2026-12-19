@@ -38,8 +38,11 @@ func build() -> Node3D:
 		rim(a,plate(seat,"Socket",Vector3(0,-.027,0),Vector3(.248,.018,.167),BRASS))
 		var paddle:=plate(seat,"NumberPaddle",Vector3(0,-.001,.001),Vector3(.223,.035,.144),SILKS[i])
 		paddle.rotation.x=.08
-		_inscriptions[a]=caption(seat,"LaneNumber",Vector3(0,.023,0),"%d %s"%[i+1,ALIASES[i]],.059)
-		_silk_pins.append(pip(seat,"RaisedPin",Vector3(0,.028,-.053),Vector3(.033,.015,.018),PEARL))
+		var medal:=turned(seat,"PaddleMedal",Vector3(.019,.025,-.024),.027,.029,.009,INK,16)
+		medal.rotation.x=.08
+		caption(seat,"LaneNumber",Vector3(.019,.032,-.024),str(i+1),.048)
+		_inscriptions[a]=caption(seat,"StableName",Vector3(.019,.027,.039),ALIASES[i],.047)
+		_silk_pins.append(pip(seat,"RaisedPin",Vector3(.076,.028,-.052),Vector3(.033,.015,.018),PEARL))
 	var stk:=key(_case,META,"stake",Vector3(.258,.089,0),Vector3(.205,.093,.207))
 	rim("stake",turned(stk,"StakeBarrel",Vector3(0,-.022,0),.088,.098,.053,BRASS,16))
 	turned(stk,"Counter",Vector3(0,.014,0),.077,.087,.025,PEARL,16)
@@ -55,7 +58,16 @@ func build() -> Node3D:
 	bell.add_child(_hammer)
 	plate(_hammer,"Leaf",Vector3(0,.06,0),Vector3(.012,.128,.014),INK)
 	pip(_hammer,"Mallet",Vector3(.018,.129,0),Vector3(.047,.04,.04),WALNUT)
-	_inscriptions["start"]=caption(_case,"StartLabel",Vector3(.66,.056,.085),"发车",.048)
+	# The register between the controls is a physical seam, not another key.
+	plate(_case,"BellBayDivider",Vector3(.451,.054,.036),Vector3(.015,.026,.158),BRASS)
+	var bell_plaque:=Node3D.new()
+	bell_plaque.name="BellBayPlaque"
+	bell_plaque.position=Vector3(.66,.048,.141)
+	bell_plaque.rotation_degrees.x=-52.
+	_case.add_child(bell_plaque)
+	plate(bell_plaque,"Enamel",Vector3.ZERO,Vector3(.204,.064,.013),INK)
+	_inscriptions["start"]=caption(bell_plaque,"StartLabel",Vector3(0,0,.008),"发车铃",.043)
+	_inscriptions["start"].rotation=Vector3.ZERO
 	# Attach the three independent winning pointers to the existing timber
 	# gantry frame rather than spawning a screen or a second finish arch.
 	for i in 3:
@@ -180,7 +192,9 @@ func dress_runner(horse: Node3D,lane: int) -> void:
 		mat.cull_mode=BaseMaterial3D.CULL_DISABLED
 		cloth.material_override=mat
 		plate(silks,"Hem",Vector3(-.025,.161,side*.098),Vector3(.13,.008,.005),PEARL)
-		var n:=caption(silks,"SewnNumber",Vector3(-.025,.213,side*.100),str(lane+1),.085)
+		var badge:=turned(silks,"SaddleclothMedal",Vector3(-.025,.213,side*.097),.044,.045,.008,INK,16)
+		badge.rotation.x=side*PI*.5
+		var n:=caption(silks,"SewnNumber",Vector3(-.025,.213,side*.103),str(lane+1),.078)
 		n.rotation=Vector3(0,0 if side>0 else PI,0)
 
 func _show_selection() -> void:
@@ -198,7 +212,7 @@ func _redraw() -> void:
 	indicate("stake",false,_available and not _running)
 	indicate("start",false,_ready_to_start and not _running)
 	_inscriptions["stake"].text="筹码\n%d"%_stake_value if _stake_value>0 else "筹码\n—"
-	_inscriptions["start"].text="赛程中" if _running else "发车"
+	_inscriptions["start"].text="赛程中" if _running else "发车铃"
 	_inscriptions["start"].modulate=PEARL if _ready_to_start or _running else PEARL.darkened(.29)
 
 ## Pass -1 while idle/running/invalid, or the terminal lane from the recorded
