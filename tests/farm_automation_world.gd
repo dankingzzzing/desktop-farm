@@ -22,14 +22,32 @@ func frames() -> void:
  await process_frame
  await process_frame
 
+func stopped(worker:Node3D) -> bool:
+ var latch:=worker.get_node_or_null("MachineryBody/StandbyLatch") as Node3D
+ if latch:return bool(latch.get_meta("blocked",false))
+ var flag:=worker.get_node_or_null("SeedWorkerDock/BlockedFlag") as Node3D
+ return is_instance_valid(flag) and flag.is_visible_in_tree()
+
+func all_stopped(workers:Array[Node3D],want:bool) -> bool:
+ for worker:Node3D in workers:
+  if stopped(worker)!=want:return false
+ return true
+
+func replace_fixture_main(path:String,content:PackedByteArray) -> bool:
+ var file:=FileAccess.open(path,FileAccess.WRITE)
+ if file==null:return false
+ var success:=file.store_buffer(content)
+ file.close()
+ return success
+
 func _run() -> void:
  var farm:=root.get_node("Farm")
  if not farm.test_mode or not Array(OS.get_cmdline_user_args()).any(func(a):return a.begins_with("--save-dir=")) or not DirAccess.get_files_at(farm.save_dir).is_empty():
   quit(2)
   return
- # Fresh farms have only the north three tiles. Use the ordinary level-one
- # parcel to exercise a full pre-existing six-tile field in this fixture.
- farm.construction.data()["levels"]["fields"]=1
+ # Expand in the fixture before the scene loads: both real home fields allow
+ # checking that a manual hold belongs to exactly one six-tile parcel.
+ farm.construction.data()["levels"]["fields"]=2
  var game:Node3D=load("res://scenes/main.tscn").instantiate()
  root.add_child(game)
  current_scene=game
@@ -69,11 +87,55 @@ func _run() -> void:
  field.first_person.toggle()
  verify(field.first_person.active and land.camera.get_world_3d()==water.get_world_3d() and land.camera.get_world_3d()==bee.get_world_3d(),"first-person camera shares actual machinery scene")
  field.first_person.leave()
+ verify(all_stopped(groups,false),"waiting assets stand ready; no invented work")
+ verify(farm.set_automation_option(1,"water",true),"installed one comparison worker on the other field")
+ await frames()
+ var south:Node3D=automation.worker(1,"water")
+ if not verify(is_instance_valid(south),"south comparison worker exists"):
+  quit(1)
+  return
+ verify(farm.automation.set_manual_hold(0,true),"manual handoff accepted for north field")
+ await frames()
+ verify(all_stopped(groups,true) and not stopped(south),"only north parked models fold in their real stop marks")
+ farm.automation.tick(INTERVAL)
+ await frames()
+ verify(not water.has_meta("last_work_indices") and not bee.has_meta("last_work_indices"),"north field hold launches no work")
+ verify(farm.automation.set_manual_hold(0,false),"north field can resume")
+ await frames()
+ verify(all_stopped(groups,false),"field resume lifts all three stop latches before the next job")
+ farm.paused=true
+ await frames()
+ verify(all_stopped(groups,true) and stopped(south),"direct HUD-style farm pause stops both fields without a settings write")
+ farm.paused=false
+ await frames()
+ verify(all_stopped(groups,false) and not stopped(south),"farm resume clears both fields")
+ verify(farm.set_automation_option(1,"water",false),"removed the south comparison tool")
+ await frames()
+ var saved_path:String=farm.save_dir.path_join("farm.json")
+ var persisted:=FileAccess.get_file_as_bytes(saved_path)
+ if not verify(not persisted.is_empty() and replace_fixture_main(saved_path,"external fixture generation".to_utf8_buffer()),"observe a real conflict confined to the isolated fixture"):
+  quit(1)
+  return
+ verify(not farm.save_game() and farm.save_blocked(),"real save-slot guard rejects changed generation")
+ await frames()
+ verify(all_stopped(groups,true),"save-status signal folds the three physical stop marks")
+ verify(replace_fixture_main(saved_path,persisted) and farm.load_game(false) and not farm.save_blocked(),"reopen validated isolated generation to regain writes")
+ await frames()
+ verify(all_stopped(groups,false),"cleared save protection returns all workers to ready")
+ var supplies:int=farm.seeds
+ farm.seeds=0
+ farm.weather="rain"
+ automation.sync()
+ verify(all_stopped(groups,false),"weather and supplies are ordinary waiting, not the stopped marker")
+ farm.seeds=supplies
+ farm.weather="sun"
  # Initiate a real tick; all dry beds on the north row should hit the
  # physical sprinkler as exact soil centers, not just the first index.
  farm.automation.tick(INTERVAL)
+ verify(farm.automation.set_manual_hold(0,true),"hold after commit, before deferred visual playback")
  await frames()
- verify(water.get_meta("last_work_indices",PackedInt32Array())==PackedInt32Array([0,1,2]),"all three durable north-row operations reach one model")
+ verify(water.get_meta("last_work_indices",PackedInt32Array())==PackedInt32Array([0,1,2]),"all three durable north-row operations reach one model despite later handoff")
+ verify(not stopped(water) and stopped(harvester) and stopped(bee),"idle models announce hold; committed sprinkler finishes its replay")
  var targets:Array[Vector3]=water.get("_targets")
  verify(targets.size()==3 and water.get_node("WorkFx").visible,"sprinkler staged three separate actual destinations")
  for i in targets.size():
@@ -81,6 +143,11 @@ func _run() -> void:
   var center:Vector2=Layout.plot_center(i)
   verify(Vector2(destination.x,destination.z).is_equal_approx(center) and absf(destination.y-land.height_at(center.x,center.y)-garden.surface_height(0.,0.))<.01,"spray %d lands on bed surface rather than the path"%i)
  verify(not harvester.has_meta("last_work_indices") and not bee.has_meta("last_work_indices"),"idle workers do not fake planting or harvest")
+ await create_timer(2.).timeout
+ verify(all_stopped(groups,true) and not water.is_processing(),"sprinkler folds latch only after completed work")
+ verify(farm.automation.set_manual_hold(0,false),"complete takeover ends without replay")
+ await frames()
+ verify(all_stopped(groups,false),"physical flags return before next real job")
  farm.automation.tick(INTERVAL)
  await frames()
  verify(harvester.get_meta("last_work_indices",PackedInt32Array())==PackedInt32Array([3]) and harvester.is_processing(),"harvester moves for recorded ripe bed")

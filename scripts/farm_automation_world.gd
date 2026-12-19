@@ -15,13 +15,45 @@ var _workers: Dictionary = {}
 var _parking: Dictionary = {}
 var _pending: Dictionary = {}
 var _queued := false
+var _standby: Dictionary = {}
+var _farm_paused := false
+var _save_blocked := false
+
+func _ready() -> void:
+ set_process(false)
 
 func setup(garden:Node3D,farm:Node) -> void:
  _garden=garden
  _farm=farm
  _world=garden.world
  _farm.connect("automation_action",_queue_action)
+ _farm.connect("save_status_changed",_on_save_status_changed)
  sync()
+
+func _process(_delta:float) -> void:
+ # HUD, forge and building editor directly assign Farm.paused. Check that
+ # single boolean only while at least one physical worker exists.
+ if _farm.paused==_farm_paused:return
+ _farm_paused=_farm.paused
+ _refresh_standby()
+
+func _on_save_status_changed() -> void:
+ var blocked:bool=_farm.save_blocked()
+ if blocked==_save_blocked:return
+ _save_blocked=blocked
+ _refresh_standby()
+
+func _show_standby(key:Vector2i,actor:Node3D,blocked:bool) -> void:
+ if _standby.get(key)==blocked:return
+ _standby[key]=blocked
+ # Cosmetic only. Workers defer the latch until any committed cue finishes.
+ actor.set_standby_blocked(blocked)
+
+func _refresh_standby() -> void:
+ for key:Vector2i in _workers:
+  var actor:=_workers[key] as Node3D
+  if is_instance_valid(actor):
+   _show_standby(key,actor,_farm_paused or _save_blocked or _farm.automation.manual_hold(key.x))
 
 # East fence-side aprons: outside the crop crowns and gate lanes. North
 # expansion bays use their southern row to give the old reservoir room.
@@ -52,9 +84,12 @@ func worker(section:int,kind:String) -> Node3D:
 func sync() -> void:
  if not is_instance_valid(_farm) or not is_instance_valid(_world):return
  # Inspect only deployed settings, not each bed's simulation / eligibility.
+ _farm_paused=_farm.paused
+ _save_blocked=_farm.save_blocked()
  var selected:Dictionary=_farm.automation_settings().get("rows",{})
  for section in Layout.FIELD_SECTIONS.size():
   var settings:Dictionary=selected.get(str(section),{}) if _farm.fields.is_open(section) else {}
+  var blocked:bool=not settings.is_empty() and (_farm_paused or _save_blocked or _farm.automation.manual_hold(section))
   for kind:String in KINDS:
    var key:=_key(section,kind)
    var actor:=_workers.get(key) as Node3D
@@ -64,6 +99,7 @@ func sync() -> void:
      actor.queue_free()
     _workers.erase(key)
     _parking.erase(key)
+    _standby.erase(key)
     _pending.erase(key)
     continue
    if not is_instance_valid(actor):
@@ -75,6 +111,8 @@ func sync() -> void:
     add_child(actor)
     _workers[key]=actor
     _parking.erase(key)
+    _standby.erase(key)
+   _show_standby(key,actor,blocked)
    var p:Vector2=berth(section,kind)
    var shift:Vector3=_world.buildings.displacement(Layout.field_building(section))
    var at:Vector3=_world.to_global(_world.ground_position(p)+shift)
@@ -84,6 +122,7 @@ func sync() -> void:
     else:
      actor.stop()
      actor.global_position=at
+ set_process(not _workers.is_empty())
 
 func _queue_action(kind:String,index:int) -> void:
  if index<0 or index>=_farm.plots.size() or index>=Layout.MAX_PLOTS or kind not in KINDS:return
