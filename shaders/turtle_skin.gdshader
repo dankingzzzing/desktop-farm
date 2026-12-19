@@ -3,6 +3,7 @@ render_mode diffuse_burley, cull_disabled;
 instance uniform vec3 hip=vec3(0.,.12,0.);
 instance uniform vec3 knee=vec3(.18,.10,0.);
 instance uniform vec3 paw=vec3(.34,.025,.03);
+instance uniform float paddle=0.;
 varying float along;
 void vertex() {
  float t=clamp(VERTEX.y/.38+.5,0.,1.);
@@ -15,8 +16,8 @@ void vertex() {
  float flare=smoothstep(.54,.81,t);
  float tip=1.-smoothstep(.87,1.,t)*.92;
  float profile=mix(.070,.047,smoothstep(.16,.66,t))*tip;
- float broad=profile*(1.+flare*.68);
- float thickness=profile*(1.-flare*.49);
+ float broad=profile*(1.+flare*(.68+.29*paddle));
+ float thickness=profile*(1.-flare*(.49+.30*paddle));
  VERTEX=point+side*(VERTEX.x/.12)*thickness+up*(VERTEX.z/.12)*broad;
  NORMAL=normalize(side*NORMAL.x+up*NORMAL.z+forward*NORMAL.y);
 }
