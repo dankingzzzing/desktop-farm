@@ -14,6 +14,7 @@ const HAND := Color("9d4833")
 const BASE := Color("ae977a")
 const REST_ANGLE := -2.18
 const FEED_ANGLE := -.55
+const WITNESS_LIFT := .106
 static var _model: PackedScene
 
 static func build(at:Vector3) -> Node3D:
@@ -88,7 +89,36 @@ static func _create() -> Node3D:
 	var hand:=Craft.new()
 	hand.rod(Vector3(0,-.012,.032),Vector3(0,.053,.032),.0042,"NeedleHand",HAND,.0016,8)
 	_mount_silent(hand,needle)
+	_add_flow_witness(root)
 	return root
+
+## A non-graduated run/rest telltale; not a meter forecasting flow or pressure.
+## Working principle reference, not manufacturer mesh or artwork:
+## https://www.dwyeromega.com/en-us/resources/flowmeters-and-sight-flow-indicators
+static func _add_flow_witness(root:Node3D) -> void:
+	var cage:=Node3D.new()
+	cage.name="FlowWitness"
+	cage.position=Vector3(.073,.124,0)
+	root.add_child(cage)
+	# An open-sided cutaway shows the seated/lifted float from the beds without
+	# translucent material sorting. The two stops link to the real service rail.
+	var frame:=Craft.new()
+	for y:float in [-.034,WITNESS_LIFT+.034]:
+		var foot:=Vector3.UP*y
+		frame.rod(foot-Vector3.UP*.007,foot+Vector3.UP*.007,.036,"EndStops",COPPER,.036,10)
+		frame.rod(foot,foot+Vector3.RIGHT*.065,.012,"EndStops",COPPER,.012,8)
+	for side:float in [-1.,1.]:
+		var foot:=Vector3(.007,-.033,side*.031)
+		frame.rod(foot,foot+Vector3.UP*(WITNESS_LIFT+.066),.004,"EndStops",COPPER,.004,6)
+	frame.box(Vector3(.027,WITNESS_LIFT*.5,0),Vector3(.007,WITNESS_LIFT+.054,.052),"IvoryBackplate",FACE)
+	_mount_silent(frame,cage)
+	var shuttle:=Node3D.new()
+	shuttle.name="Float"
+	cage.add_child(shuttle)
+	var float_mesh:=Craft.new()
+	float_mesh.rod(Vector3.DOWN*.023,Vector3.UP*.004,.012,"EnamelShuttle",HAND,.026,10)
+	float_mesh.rod(Vector3.UP*.004,Vector3.UP*.016,.026,"ShuttleLip",INK,.022,10)
+	_mount_silent(float_mesh,shuttle)
 
 static func _mount_silent(kit:RefCounted,parent:Node3D) -> void:
 	for mesh:MeshInstance3D in kit.mount(parent):mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

@@ -3,6 +3,7 @@ extends Node3D
 ## farm scene. No gameplay, timers, collision bodies or reason to process frames.
 
 const Craft := preload("res://scripts/mesh_craft.gd")
+const Flow := preload("res://scripts/farm_irrigation_flow.gd")
 const Regulator := preload("res://scripts/farm_irrigation_regulator.gd")
 const GATE_MODEL := "res://assets/farm_irrigation/knife_gate_cc0.glb"
 const GATE_SCALE := .64
@@ -33,6 +34,40 @@ var _gate_anchor := Vector3.INF
 var _automation_level := 1
 var _regulator: Node3D
 var _gauge_needle: Node3D
+var _flow_float: Node3D
+# Keys are independent row (fixed) or nozzle (laid) presentation instances.
+# Signal-driven: no frame polling and no second source of gameplay truth.
+var _active_replays: Dictionary = {}
+
+func _init() -> void:
+	child_entered_tree.connect(_watch_flow)
+	child_exiting_tree.connect(_unwatch_flow)
+
+func _watch_flow(node:Node) -> void:
+	if not node is Flow:return
+	var flow:=node as Flow
+	var id:=flow.get_instance_id()
+	var callback:=_flow_activity.bind(id)
+	if not flow.active_changed.is_connected(callback):flow.active_changed.connect(callback)
+	if flow.is_playing():_flow_activity(true,id)
+
+func _unwatch_flow(node:Node) -> void:
+	if not node is Flow:return
+	var flow:=node as Flow
+	var id:=flow.get_instance_id()
+	var callback:=_flow_activity.bind(id)
+	if flow.active_changed.is_connected(callback):flow.active_changed.disconnect(callback)
+	_flow_activity(false,id)
+
+func _flow_activity(active:bool,id:int) -> void:
+	if active and _valve_open:_active_replays[id]=true
+	else:_active_replays.erase(id)
+	_sync_witness()
+
+func _sync_witness() -> void:
+	if is_instance_valid(_flow_float):
+		_flow_float.position.y=Regulator.WITNESS_LIFT if _valve_open and not _active_replays.is_empty() else 0.
+
 
 ## Pure visual retrofit. Upgrading must not rebuild the pipe or restart a
 ## real watering effect that is already traversing its physical route.
@@ -50,12 +85,15 @@ func _sync_regulator() -> void:
 			_regulator.queue_free()
 		_regulator=null
 		_gauge_needle=null
+		_flow_float=null
 		return
 	if not _gate_anchor.is_finite() or is_instance_valid(_regulator):return
 	_regulator=Regulator.build(_gate_anchor)
 	add_child(_regulator)
 	_gauge_needle=_regulator.get_node("PressureGauge/Needle") as Node3D
+	_flow_float=_regulator.get_node("FlowWitness/Float") as Node3D
 	_sync_gauge()
+	_sync_witness()
 
 func _sync_gauge() -> void:
 	# Direction is a mechanical closed/feed cue, not a simulated measurement.
@@ -144,7 +182,9 @@ func valve_hit_half_extents() -> Vector3:
 ## the real valve itself. Changing the model pose cannot trigger water.
 func set_valve_open(opened: bool) -> void:
 	_valve_open=opened
+	if not opened:_active_replays.clear()
 	_sync_gauge()
+	_sync_witness()
 	set_meta("valve_open",opened)
 	if not is_instance_valid(_wheel):return
 	var lift:=VALVE_TRAVEL if opened else 0.0
