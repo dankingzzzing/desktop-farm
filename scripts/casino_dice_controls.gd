@@ -21,6 +21,7 @@ var _labels: Dictionary[String, Label3D] = {}
 var _faces: Dictionary[String, StandardMaterial3D] = {}
 var _seats: Dictionary[String, StandardMaterial3D] = {}
 var _markers: Dictionary[String, MeshInstance3D] = {}
+var _guide_tips: Array[MeshInstance3D] = []
 var _presses: Dictionary[String, Tween] = {}
 var _side_latches: Dictionary[String, Node3D] = {}
 var _palm: Node3D
@@ -56,7 +57,8 @@ func build() -> Node3D:
 	for x: float in [-.687,.687]:
 		for z: float in [-.117,.125]:
 			_mesh(_plate,"Head",screw,Vector3(x,.061,z),screw_head)
-	var rules := _label(_plate,"HouseEtching",Vector3(-.01,.062,-.116),.028)
+	_build_guide()
+	var rules := _label(_plate,"HouseEtching",Vector3(-.01,.062,.135),.019)
 	rules.text = "7 点原注退回"
 	rules.modulate = Color("eee0c1")
 
@@ -64,6 +66,35 @@ func build() -> Node3D:
 		_build_key(ACTIONS[i],KEY_X[i],KEY_WIDTH[i])
 	_refresh()
 	return self
+
+func _build_guide() -> void:
+	# Fastened rear badges form a physical sequence over the corresponding keys.
+	# The middle badge says "check", not "pay": cycling the draft is optional.
+	var badges := Node3D.new()
+	badges.name = "OperatorRail"
+	_plate.add_child(badges)
+	var oak := _finish("594334")
+	var gold := _finish("a68c62",.36)
+	var etched := _finish("f0deae")
+	var centers := [(KEY_X[0]+KEY_X[1])*.5,KEY_X[2],KEY_X[3]]
+	var widths := [.423,.267,.279]
+	var legends := ["1  选小或大","2  核对筹码","3  按木柄"]
+	var ids := ["Choose","Check","Throw"]
+	for i in 3:
+		var x: float = centers[i]
+		var badge := Node3D.new()
+		badge.name = ids[i]
+		badge.position.x = x
+		badges.add_child(badge)
+		var width: float = widths[i]
+		_block(badge,"OakBed",Vector3(0,.063,-.113),Vector3(width,.009,.063),.012,.002,oak)
+		_block(badge,"EdgeInlay",Vector3(0,.068,-.136),Vector3(width-.030,.002,.003),.001,.0004,gold)
+		var label := _label(badge,"Engraving",Vector3(0,.069,-.118),.024)
+		label.text = legends[i]
+		label.modulate = Color("eee0c1")
+		var dot := _block(badge,"IndexNotch",Vector3(0,.069,-.089),Vector3(.040,.004,.005),.002,.0006,etched)
+		dot.hide()
+		_guide_tips.append(dot)
 
 func _build_key(action: String, x: float, width: float) -> void:
 	var confirm := action == "roll"
@@ -151,6 +182,14 @@ func _refresh() -> void:
 	_labels["high"].text = "大  8—12"
 	_labels["stake"].text = "筹码 %d"%_stake if _stake > 0 else "筹码 —"
 	_labels["roll"].text = "读点中" if _animating else "掷骰"
+	var guide := -1
+	if not _animating and _odds_available:
+		if _choice.is_empty():
+			guide = 0
+		elif _can_commit:
+			guide = 2
+	for i in _guide_tips.size():
+		_guide_tips[i].visible = i==guide
 	for action: String in ACTIONS:
 		var confirm := action == "roll"
 		var selected := action == _choice and action in ["low","high"]

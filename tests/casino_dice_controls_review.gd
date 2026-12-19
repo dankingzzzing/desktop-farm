@@ -2,6 +2,7 @@ extends "res://tests/casino_staff_lift.gd"
 ## FPS controls: the shipping active camera targets a collision body and dispatches
 ## ordinary E / primary-click / Escape events, never a HUD or payout action signal.
 const ECONOMY:=preload("res://scripts/casino_economy.gd")
+const DICE_HINT:=preload("res://scripts/casino_hint_dice.gd")
 
 var controls: Node3D
 var live_table: Node3D
@@ -56,6 +57,37 @@ func visibility_and_actions() -> bool:
 			"actual %s control collides and projects into unhidden first-person frame"%action):return false
 	return true
 
+func guide_ready(step: String) -> bool:
+	var guide := controls.get_node("SlopedFace/OperatorRail") as Node3D
+	for badge in guide.get_children():
+		if badge.get_node("IndexNotch").visible != (badge.name==step):
+			return false
+	return true
+
+func first_use_guidance() -> bool:
+	var guide := controls.get_node("SlopedFace/OperatorRail") as Node3D
+	var view:=visit.view as Camera3D
+	var room_rect:=Rect2(Vector2.ZERO,Vector2(visit.room.size)).grow(-8.)
+	for item in [["Choose","1  选小或大"],["Check","2  核对筹码"],["Throw","3  按木柄"]]:
+		var engraving := guide.get_node(item[0]+"/Engraving") as Label3D
+		if not verify(engraving.text==item[1] and not engraving.no_depth_test
+			and engraving.billboard==BaseMaterial3D.BILLBOARD_DISABLED
+			and not view.is_position_behind(engraving.global_position)
+			and room_rect.has_point(view.unproject_position(engraving.global_position)),
+			"mounted stage engraving visible from standing view: %s"%item[0]):return false
+	if not verify(guide_ready("Choose"),"idle physical rail points only to choosing a range"):return false
+	var state := {"choice":"","stake":5,"qualified":true,"enough":true,"can_commit":false,"phase":""}
+	if not verify(DICE_HINT.next(state).contains("不扣筹码"),"idle next cue states that selection costs nothing"):return false
+	state.choice="high"
+	state.can_commit=true
+	if not verify(DICE_HINT.next(state).begins_with("已选大"),"ready next cue names the actual range"):return false
+	state.phase="revealing"
+	if not verify(DICE_HINT.next(state).is_empty(),"reveal leaves generic playback status unmodified"):return false
+	state.phase=""
+	state.can_commit=false
+	state.enough=false
+	return verify(DICE_HINT.next(state).is_empty(),"low balance leaves generic wallet status unmodified")
+
 func test_tour() -> bool:
 	root.size=Vector2i(900,600) if "--narrow" in OS.get_cmdline_user_args() else Vector2i(1280,800)
 	if not verify(farm.set_casino_wallet(505,60),"isolated fictional wallet"):return false
@@ -95,7 +127,7 @@ func test_tour() -> bool:
 	if DisplayServer.get_name()!="headless":
 		if not verify(Input.mouse_mode==Input.MOUSE_MODE_CAPTURED and not visit.screen._card.is_visible_in_tree(),
 			"captured view leaves the side dock shut"):return false
-	if not visibility_and_actions():return false
+	if not visibility_and_actions() or not first_use_guidance():return false
 	var mechanism:=controls.get_node("SlopedFace/DiceControl_roll")
 	var palm:=mechanism.get_node("KeyTravel/PalmLever") as Node3D
 	var pin:=mechanism.get_node("HingePin") as MeshInstance3D
@@ -150,6 +182,7 @@ func test_tour() -> bool:
 	if not verify(await aim("low") and trigger() and visit._spatial_choice=="low","E selects low on the physical key"):return false
 	if not verify(await aim("high") and trigger(true) and visit._spatial_choice=="high","primary click selects the other physical key"):return false
 	if not verify(latch_h.position.y<-.005 and is_zero_approx(latch_l.position.y) and is_equal_approx(palm.rotation.x,rest),"only the chosen range key latches; selecting a range cannot throw the lever"):return false
+	if not verify(guide_ready("Throw"),"physical range selection enables the throw marker without forcing a stake change"):return false
 	if not verify(await aim("stake") and trigger(true) and visit._spatial_stake==10 and farm.casino_chips==60 and visit.screen._history.is_empty() and visit._rng.state==rng_before,
 		"stake key grows the draft from 5 to 10 without settlement"):return false
 	await record_frame("04_stake_cursor",true)
@@ -183,6 +216,7 @@ func test_tour() -> bool:
 		and FileAccess.get_file_as_string(disk_path)!=before and visit._rng.state==rng.state,
 		"chosen high and next stake 10 save precisely one real settlement"):return false
 	if not verify(palm.rotation.x-rest>.24 and pin.global_transform.is_equal_approx(shaft) and is_zero_approx(latch_h.position.y),"accepted physical throw rotates the palm around a fixed axle and releases the side latch"):return false
+	if not verify(guide_ready(""),"operator cue clears during replay; it does not invite another throw"):return false
 	trigger(true)
 	trigger()
 	if not verify(visit.screen._history.size()==1 and farm.casino_chips==int(result.chips) and visit._rng.state==rng.state,

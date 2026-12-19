@@ -45,6 +45,11 @@ const REACH := 2.7
 const STATION_PICK_LAYER := 1 << 6
 const STATION_CONTROL_REACH := 2.35
 const STATION_STAKE_STEP := 5
+# Dedicated desk-side prompts use the existing single hint card. They do not
+# select, confirm, or override the actual target's action.
+const ONBOARDING_HINTS := {
+ "roll":preload("res://scripts/casino_hint_dice.gd"),
+}
 # Only physical stations added to this map take over first-person input.
 const SPATIAL_STATIONS := {
  1:{
@@ -747,6 +752,16 @@ func _choice_label(choice:String) -> String:
  var index:=choices.find(choice)
  return str(names[index]) if index>=0 and index<names.size() else ""
 
+func _spatial_next_step(config:Dictionary, phase:String, ready:bool, enough:bool, qualified:bool) -> String:
+ var hint = ONBOARDING_HINTS.get(config.commit)
+ if hint==null:return ""
+ # The tea bell is free even before a paid action becomes available.
+ if phase not in ["idle","settled"] and not (ready and enough and qualified):return ""
+ var can_commit:=ready and enough and qualified and _spatial_can_commit()
+ var guidance:String=hint.next({"phase":phase,"choice":_spatial_choice,"stake":_spatial_stake,
+  "qualified":qualified,"enough":enough,"can_commit":can_commit})
+ return guidance
+
 func _refresh_spatial_controls(delta:float) -> void:
  if not _spatial_table_open():return
  var controls:=_spatial_controls_for(_table_target)
@@ -767,11 +782,15 @@ func _refresh_spatial_controls(delta:float) -> void:
  screen.set_station_aim(aim_mode)
  _spatial_receipt_left=maxf(0.,_spatial_receipt_left-delta)
  var copy:="%s · E / 左键 · Tab 键盘面板"%config.intro
- if not _can_point_at_control():copy="E / 左键 恢复瞄准 · Tab 键盘面板"
+ if not pointing:copy="E / 左键 恢复瞄准 · Tab 键盘面板"
  elif phase=="observing":copy="正在免费观察 · 跟随花的位置 · 还没下注"
  elif busy:copy="本局已结算 · %s"%config.pending
  elif _spatial_receipt_left>2.25:copy=_spatial_receipt
- elif phase in ["idle","settled"]:copy="E / 左键 · 免费观察藏花与换位" if aimed=="observe" else "先对准观盏铃 · 免费观察，不扣筹码"
+ elif phase in ["idle","settled"]:
+  if aimed=="observe":copy="E / 左键 · 免费观察藏花与换位"
+  else:
+   copy=_spatial_next_step(config,phase,false,enough,_qualified(floor_index))
+   if copy.is_empty():copy="先对准观盏铃 · 免费观察，不扣筹码"
  elif aimed=="observe" and phase=="ready":copy="已看完换位 · 现在请选择一盏"
  elif not enough:copy="筹码不足 · Esc 离桌，到一楼前台兑换"
  elif not _qualified(floor_index):copy="本楼的会员或可用资产条件未满足 · 不会扣筹码，可 Esc 离桌下楼"
@@ -785,6 +804,12 @@ func _refresh_spatial_controls(delta:float) -> void:
   copy="E / 左键 · 拨到 %s · 不扣筹码"%_choice_label(next)
  elif _spatial_valid_choice(aimed):copy="E / 左键 · 选%s · 不扣筹码"%_choice_label(aimed)
  elif _spatial_receipt_left>0.:copy=_spatial_receipt
+ elif aimed.is_empty():
+  if not _spatial_choice.is_empty() and _spatial_stake>Farm.casino_chips:
+   copy="所选筹码超出余额 · 先调低档位"
+  else:
+   var guidance:=_spatial_next_step(config,phase,ready,enough,true)
+   if not guidance.is_empty():copy=guidance+" · Tab 键盘面板"
  screen.set_dice_hud(copy)
 
 func _dial_number(action:String) -> String:
