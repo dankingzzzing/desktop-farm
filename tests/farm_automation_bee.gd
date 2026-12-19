@@ -63,6 +63,67 @@ func _run() -> void:
 	worker.set_process(false)
 	worker._process(4.)
 	verify(not worker.is_sowing() and rig.global_position.is_finite(), "same-point jobs and frame jumps still complete without invalid rotation")
+	var legacy_targets:Array[Vector3]=[soil,soil+Vector3(2.4,0,0)]
+	worker.show_sow_batch(legacy_targets)
+	worker.set_process(false)
+	verify(worker._route.size()==1 and worker._target==soil,"Lv1 keeps one confirmed bed even when issued a batch")
+	worker._process(5.)
+	worker.set_automation_level(2)
+	var ld:=worker.get_node("SeedWorkerDock/TwinCradleServiceDock") as Node3D
+	var bag:=rig.get_node("CanvasSeedPouch/BraidedTwinSeedSatchel") as Node3D
+	var left_slot:=bag.get_node("SeedSlotLeft") as Node3D
+	var right_slot:=bag.get_node("SeedSlotRight") as Node3D
+	verify(ld.is_visible_in_tree() and ld.has_node("CradleLeft") and ld.has_node("CradleRight"),"Lv2 dock has separate physical cradles, not a recolor")
+	verify(not rig.get_node("CanvasSeedPouch/SingleLinenBag").visible and left_slot.position.x<right_slot.position.x and bag.is_visible_in_tree(),"Lv2 satchel replaces the single bag with a pair of fitted seed slots")
+	verify(ld.get_node("CradleLeft").has_node("BakedGeometry") and bag.has_node("BakedGeometry"),"static detail batched by material")
+	verify(not worker.is_processing() and rig.global_position.is_equal_approx(dock+Vector3.UP*BEE.TWIN_PARK_HEIGHT),"upgraded idle lands above the two cradles, no per-frame work")
+	verify(worker.find_children("*","CollisionObject3D",true,false).is_empty(),"upgraded equipment remains a non-blocking prop")
+	var second:=soil+Vector3(2.4,0,0)
+	var third:=soil+Vector3(-2.4,0,0)
+	var dirty:Array[Vector3]=[
+		Vector3(INF,0.,0.),dock+Vector3(14.,0.,0.),soil,soil+Vector3(.004,.02,0.),
+		soil+Vector3(0.,0.,2.65),second,third,
+	]
+	worker.show_sow_batch(dirty)
+	worker.set_process(false)
+	verify(worker._route==[soil,second],"route rejects non-finite, out-of-field, duplicate, cross-row and excess entries")
+	var snapshot:=worker.target_points()
+	snapshot[0]=Vector3.ZERO
+	verify(worker.target_points()==PackedVector3Array([soil,second]),"public replay points are world-space snapshots")
+	var fitted: Mesh=bag.get_node("BakedGeometry").mesh
+	verify(fitted.get_surface_count()>=3 and fitted.surface_get_material(0)!=null and fitted.get_aabb().size.x>.29,"static braid assembly has authentic material surfaces and distinct width")
+	var first_takeoff:=worker._flight_time
+	worker._process(first_takeoff+BEE.SWITCH_TIME*.5)
+	var h0:=left_slot.get_node("HingedHatch") as Node3D
+	var h1:=right_slot.get_node("HingedHatch") as Node3D
+	verify(worker._leg==0 and rig.global_position.is_equal_approx(soil+Vector3.UP*BEE.DIP_HEIGHT)
+		and not is_zero_approx(h0.rotation.x) and is_zero_approx(h1.rotation.x) and glint.visible,"first bed opens its physical slot and drops one seed glint sequence")
+	worker.set_automation_level(2)
+	worker.set_standby_blocked(true)
+	verify(worker.is_sowing() and not wait_flag.visible,"manual hold does not interrupt either already-paid sow")
+	worker._process(BEE.SWITCH_TIME*.5+.001)
+	verify(worker._leg==1 and not glint.visible and rig.global_position.distance_to(soil+Vector3.UP*.58)<.05,"transition departs previous target directly, never revisits the dock")
+	worker._process(worker._flight_time+BEE.SWITCH_TIME*.5-.001)
+	verify(worker._leg==1 and rig.global_position.is_equal_approx(second+Vector3.UP*BEE.DIP_HEIGHT)
+		and is_zero_approx(h0.rotation.x) and not is_zero_approx(h1.rotation.x) and glint.visible,"the second actual bed activates its own hatch")
+	worker._process(5.)
+	verify(not worker.is_sowing() and not glint.visible and worker._route.is_empty() and not worker.is_processing()
+		and rig.global_position.is_equal_approx(dock+Vector3.UP*BEE.TWIN_PARK_HEIGHT),"returns once after both jobs and clears all transient state")
+	verify(wait_flag.visible and worker.standby_blocked(),"manual-hold flag rises only after both jobs are done")
+	worker.set_standby_blocked(false)
+	worker.show_sow_batch(legacy_targets)
+	worker._process(8.)
+	verify(not worker.is_sowing() and not worker.is_processing(),"large frame jump cannot restart either leg")
+	worker.show_sow_batch(legacy_targets)
+	worker.set_automation_level(1)
+	verify(worker.is_sowing() and ld.visible and bag.visible and worker.get_meta("automation_level")==1,"a pending downgrade leaves the accepted route and passes through new equipment level")
+	worker._process(5.)
+	verify(not worker.is_sowing() and not ld.visible and not bag.visible,"equipment refits after returning from both accepted jobs")
+	worker.set_automation_level(2)
+	var next_berth:=dock+Vector3(1.,0.,0.)
+	worker.show_sow_batch(legacy_targets)
+	worker.park(next_berth)
+	verify(not worker.is_sowing() and rig.global_position.is_equal_approx(next_berth+Vector3.UP*BEE.TWIN_PARK_HEIGHT),"relocating the field cancels stale replay and parks at the new berth")
 	holder.queue_free()
 	await process_frame
 	print("FARM_AUTOMATION_BEE_RESULT ",checks-failed,"/",checks)

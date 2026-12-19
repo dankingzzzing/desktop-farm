@@ -220,8 +220,11 @@ func sync() -> void:
   var network:Dictionary=_farm.irrigation_network_state(section) if usable and _farm.has_method("irrigation_network_state") else {}
   var custom:=bool(network.get("active",false))
   var fitted:=custom or bool(irrigation.get("installed",false))
+  var level:int=_farm.automation.level(section) if usable else 0
   if custom:_sync_laid(section,network)
   else:_sync_pipe(section,fitted,bool(irrigation.get("open",false)))
+  var pipe:=irrigation_pipe(section)
+  if is_instance_valid(pipe):pipe.set_automation_level(level)
   var blocked:bool=not settings.is_empty() and (_farm_paused or _save_blocked or _farm.automation.manual_hold(section))
   for kind:String in KINDS:
    var key:=_key(section,kind)
@@ -245,6 +248,7 @@ func sync() -> void:
     _workers[key]=actor
     _parking.erase(key)
     _standby.erase(key)
+   actor.set_automation_level(level)
    _show_standby(key,actor,blocked)
    var p:Vector2=berth(section,kind)
    var shift:Vector3=_world.buildings.displacement(Layout.field_building(section))
@@ -340,12 +344,13 @@ func _flush_actions() -> void:
   var actor:=_workers.get(key) as Node3D
   if not is_instance_valid(actor):continue
   actor.set_meta("last_work_indices",PackedInt32Array(indices))
+  var targets:Array[Vector3]=[]
   if KINDS[key.y]=="sow":
-   # A single worker represents the completed sowing tick. No lingering
-   # process or one-bee-per-bed effect; newest tick replaces old playback.
-   actor.show_sow(_soil_point(indices[0]))
+   # The one bee uses only beds from this committed action batch. Its pouch
+   # and replay length are cosmetic; it cannot request a second bed.
+   for i:int in indices:targets.append(_soil_point(i))
+   actor.show_sow_batch(targets)
   else:
-   var targets:Array[Vector3]=[]
    for i:int in indices:targets.append(actor.to_local(_soil_point(i)))
    if KINDS[key.y]=="harvest":actor.play(targets,_tractor_aisle(actor,key.x))
    else:actor.play(targets)
