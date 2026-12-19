@@ -196,6 +196,25 @@ func stride(delta: float,moving: bool,free: bool,angle: float,weight: float,gait
   var frame:=Basis(tangent,wrist,tangent.cross(wrist))
   hand.transform=Transform3D(frame.scaled(Vector3.ONE*unit*(2.55-.16*lead)),Vector3(x*unit,y*unit,-depth))
 
+# Body phase and displacement own the stroke. No screen bob or new camera.
+func swim_stroke(phase:float,effort:float)->void:
+ if not is_instance_valid(_camera) or not is_instance_valid(_sleeves):return
+ _stride_blend=1.
+ _sleeves.show()
+ for i in 2:
+  var side:=float(i*2-1)
+  var beat:=phase+PI*float(i)
+  var reach:=sin(beat)*effort
+  var gather:=cos(beat)*effort
+  var depth:=maxf(.22,_camera.near*3.)+.036*reach
+  var unit:=depth*tan(deg_to_rad(_camera.fov*.5))
+  var wrist:=Vector3(side*(.65-.28*gather),-.78,.46).normalized()
+  var tangent:=wrist.cross(Vector3.BACK).normalized()
+  var hand:=_gloves[i]
+  hand.show()
+  hand.transform=Transform3D(Basis(tangent,wrist,tangent.cross(wrist)).scaled(Vector3.ONE*unit*2.4),
+   Vector3(side*(.76+.16*gather)*unit,(-1.07+.16*reach)*unit,-depth))
+
 func _paint_sleeves() -> void:
  # Project a compact arc relative to the vertical frustum. Only the glove is
  # camera-local: no bob, recoil, extra light, tween or transform on the camera.

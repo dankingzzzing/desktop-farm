@@ -5,6 +5,7 @@ const Wilds=preload("res://scripts/wilds_terrain.gd")
 const Stream=preload("res://scripts/valley_stream.gd")
 const Riding=preload("res://scripts/field_riding.gd")
 const Avatar=preload("res://scripts/field_avatar.gd")
+const Shore=preload("res://scripts/field_shore_motion.gd")
 const RADIUS:=.245
 const STEP_HEIGHT:=.23
 const FOLLOW_SIZE:=5.8
@@ -22,6 +23,7 @@ var world: Node3D
 var active:=false
 var avatar: Node3D
 var riding=Riding.new()
+var shore=Shore.new()
 var first_person=preload("res://scripts/field_walk_camera.gd").new()
 var heading:=0.
 var velocity:=Vector2.ZERO
@@ -54,6 +56,7 @@ func setup(host: Node3D) -> void:
  game=host;world=game.world
  name="FieldFarmer"
  riding.field=self
+ shore.field=self
  avatar=Avatar.new()
  add_child(avatar);avatar.build()
  position=world.ground_position(SPAWN)
@@ -125,6 +128,7 @@ func setup_prompt() -> void:
 func set_active(enabled: bool) -> void:
  if active==enabled:return
  if not enabled:
+  shore.return_to_bank()
   first_person.leave()
   avatar.clear_farm_gesture()
  active=enabled
@@ -167,8 +171,8 @@ func can_reach(point: Vector3,distance: float=REACH) -> bool:
 func _clear(point: Vector2,previous: Vector2,feet_y: float=-INF,skip_pickup: bool=false) -> bool:
  if not skip_pickup and is_instance_valid(story_pickup) and story_pickup.contact.top_at(point,RADIUS)>feet_y+SURFACE_SKIN:return false
  if world.lake_harbor.deck_height(point)>-INF:return true
- if not Wilds.contains(point) or Wilds.in_lake_margin(point,.48):return false
- if Layout.pond_distance(point)<.11 or Stream.sample(point).x<.10:return false
+ if not Wilds.contains(point) or Layout.pond_distance(point)<.11:return false
+ if (Wilds.in_lake_margin(point,.48) or Stream.sample(point).x<.10) and not shore.permits(point):return false
  for obstacle in _ground_obstacles(point):
   if not obstacle["tree"] and float(obstacle["height"])<=STEP_HEIGHT:continue
   var rect: Rect2=Rect2(obstacle["rect"]).grow(RADIUS)
@@ -251,7 +255,7 @@ func floor_height(point: Vector2) -> float:
   var rect: Rect2=obstacle["rect"]
   var edge: float=(point-point.clamp(rect.position,rect.end)).length()
   step_over=maxf(step_over,float(obstacle["height"])*(1.-smoothstep(.0,.21,edge)))
- return terrain+step_over
+ return shore.raised_support(point,terrain+step_over)
 
 func _support_height(point: Vector2,terrain_y: float,feet_y: float) -> float:
  # A top can support a landing only if the feet reached it from above.
@@ -279,7 +283,7 @@ func _support_height(point: Vector2,terrain_y: float,feet_y: float) -> float:
 
 func _can_accept_jump() -> bool:
  return (
-  active and not Farm.paused and not riding.busy() and world.lake_harbor.field!=self
+  active and not shore.wet() and not Farm.paused and not riding.busy() and world.lake_harbor.field!=self
   and game.fishing.stage==game.fishing.Stage.IDLE and not game.hud.modal_open()
   and not game.decorating.active and not _pending.is_valid()
  )
@@ -370,11 +374,13 @@ func step(axis: Vector2,delta: float,sprint: bool=false) -> void:
   _follow_y=position.y
   return
  if _pending.is_valid():axis=Vector2.ZERO;velocity=Vector2.ZERO
+ shore.update_contact()
  var old:=Vector2(position.x,position.z)
  # Walking translates the camera; only a camera control changes its compass.
  var direction:=Vector2(axis.x,-axis.y).rotated(-deg_to_rad(game._camera_yaw))
- var wanted:=direction.limit_length()*(4.22 if sprint else 2.48)
- if Farm.yard.cells.has(Farm.yard.cell(old)):wanted*=1.15
+ var water_speed:=1.10 if shore.floating() else 1.55
+ var wanted:=direction.limit_length()*(water_speed if shore.wet() else (4.22 if sprint else 2.48))
+ if not shore.wet() and Farm.yard.cells.has(Farm.yard.cell(old)):wanted*=1.15
  # Integrate the acceleration ramp, including the partial frame when it ends.
  var dt:=minf(.05,delta)
  var previous:=velocity
@@ -384,6 +390,7 @@ func step(axis: Vector2,delta: float,sprint: bool=false) -> void:
  velocity=previous.move_toward(wanted,accel*dt)
  var motion:=velocity*dt+(previous-velocity)*(.5*ramp)
  var support_y:=_move_on_foot(motion,minf(.10,delta))
+ shore.update_contact()
  world.forge_workshop.update_walk_view(position,true)
  var displacement:=Vector2(position.x,position.z)-old
  if displacement.length_squared()>.00000001:
@@ -392,8 +399,8 @@ func step(axis: Vector2,delta: float,sprint: bool=false) -> void:
   rotation.y=heading
  action_left=maxf(0.,action_left-delta)
  var progress:=1.-action_left/action_duration if action_left>0. else 0.
- var pose:=gesture if action_left>0. else ""
- if airborne:
+ var pose:="swim" if shore.floating() else (gesture if action_left>0. and not shore.wet() else "")
+ if airborne and not shore.wet():
   pose="jump"
   progress=clampf(1.-absf(_vertical_speed)/JUMP_SPEED,0.,1.)
  if not in_pig_pen():avatar.knife_drawn=false
@@ -425,6 +432,7 @@ func plot_prompt(index: int,point: Vector3) -> Dictionary:
  return item
 
 func _nearest_interaction() -> Dictionary:
+ if shore.wet():return {"kind":"shore_walk","label":shore.cue(),"point":position+Vector3.UP*.63,"enabled":false}
  if is_instance_valid(held) or _pending.is_valid():return {}
  var harbor: Node3D=world.lake_harbor
  if harbor.field==self:
@@ -576,7 +584,7 @@ func _update_prompt() -> void:
   prompt.hide()
   return
  _interactable=_nearest_interaction()
- var mount: Dictionary=riding.nearby()
+ var mount: Dictionary={} if shore.wet() else riding.nearby()
  if _interactable.is_empty():
   if mount.is_empty():
    prompt.hide()
@@ -608,7 +616,7 @@ func _update_prompt() -> void:
  prompt.show()
 
 func interact(pet_only: bool=false) -> void:
- if not active or airborne or riding.busy() or Farm.paused or game.hud.modal_open() or game.decorating.active or game.fishing.stage!=game.fishing.Stage.IDLE:return
+ if not active or shore.wet() or airborne or riding.busy() or Farm.paused or game.hud.modal_open() or game.decorating.active or game.fishing.stage!=game.fishing.Stage.IDLE:return
  if resource_work.active():
   resource_work.hit()
   return

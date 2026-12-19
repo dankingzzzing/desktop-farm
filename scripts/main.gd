@@ -651,7 +651,7 @@ func _input(event: InputEvent) -> void:
      world.lake_harbor.disembark()
      get_viewport().set_input_as_handled()
    KEY_R:
-    if world.lake_harbor.field==field_control:
+    if world.lake_harbor.field==field_control or field_control.shore.wet():
      get_viewport().set_input_as_handled()
      return
     if walk.active:
