@@ -18,6 +18,13 @@ func expect(ok:bool, cue:String) -> void:
 		failures+=1
 		push_error(cue)
 
+func latch_raised(machine: Node3D, expected: bool) -> bool:
+	var latch:=machine.get_node("MachineryBody/StandbyLatch") as Node3D
+	var paddle:=latch.get_node("StopPaddle") as Node3D
+	var cross:=paddle.get_node("CarvedCross") as Node3D
+	var pose_matches:=is_equal_approx(paddle.rotation.z,0.0 if expected else -PI*.5)
+	return bool(latch.get_meta("blocked",false))==expected and cross.visible==expected and pose_matches
+
 func _run() -> void:
 	var farm:=root.get_node("Farm")
 	var isolated:=Array(OS.get_cmdline_user_args()).any(func(a: String) -> bool: return a.begins_with("--save-dir=") and a.length()>11)
@@ -42,18 +49,34 @@ func _run() -> void:
 	var haul_fx:=harvest.get_node("WorkFx") as Node3D
 	var reel:=harvest_body.get_node("PickUpReel") as Node3D
 	expect(water.position.is_zero_approx() and not water_fx.visible and not water.is_processing(),"no idle spray")
+	expect(latch_raised(water,false) and latch_raised(harvest,false),
+		"both parked machines stow the physical paddle")
+	water.call("set_standby_blocked",true)
+	expect(latch_raised(water,true) and latch_raised(harvest,false) and not water.is_processing() and not water_fx.visible,
+		"physical blocked indication raises only its own paddle and starts no work")
 	var points:Array[Vector3]=[Vector3(-1,0,0),Vector3(-3,0,0),Vector3(-3,0,0),Vector3(-5,0,0),Vector3(-20,0,0)]
 	water.call("play",points)
 	expect(water.get("_targets").size()==3 and water_fx.visible and water.is_processing(),"dedup and range cap")
+	expect(latch_raised(water,false),"preexisting stop indication cannot obscure already accepted playback")
+	water.call("set_standby_blocked",false)
+	water.call("set_standby_blocked",true)
+	expect(water.get("_targets").size()==3 and water.is_processing() and latch_raised(water,false),
+		"mid-work block notification preserves the exact ongoing spray")
 	water.call("_process",.31)
 	expect((water_fx.get_node("Jet0") as MeshInstance3D).visible and water_body.position.is_zero_approx(),"spray leaves grounded cart stationary")
 	water.call("_process",1.3)
 	expect(not water_fx.visible and not water.is_processing(),"stops silently after the actual targets")
+	expect(latch_raised(water,true),"on the first idle frame the previously requested block becomes visible")
+	water.call("set_standby_blocked",false)
+	expect(latch_raised(water,false) and not water.is_processing(),"cleared block folds the paddle silently")
 	harvest.call("play",points)
+	harvest.call("set_standby_blocked",true)
 	harvest.call("_process",.44)
+	expect(latch_raised(harvest,false) and harvest.is_processing(),"combine continues work with a requested block")
 	expect(harvest_body.position.length()>.25 and reel.rotation.z!=0 and haul_fx.visible,"active header drives and collects")
 	harvest.call("_process",4.0)
 	expect(harvest_body.position.is_zero_approx() and is_zero_approx(reel.rotation.z) and not haul_fx.visible and not harvest.is_processing(),"harvester returns to its stall")
+	expect(latch_raised(harvest,true),"combine shows its own block after docking")
 	water.call("play",[] as Array[Vector3])
 	expect(not water.is_processing(),"empty events are dark and idle")
 	var beds:Array[Vector3]=[Vector3(-1,0,-1),Vector3(-3,0,1),Vector3(-5,0,-1)]

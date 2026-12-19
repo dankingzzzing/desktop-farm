@@ -13,6 +13,8 @@ var _rig: Node3D
 var _wing_left: Node3D
 var _wing_right: Node3D
 var _pouch: Node3D
+var _blocked_flag: Node3D
+var _standby_blocked := false
 var _seed_meshes: Array[MeshInstance3D] = []
 var _dock_world := Vector3.ZERO
 var _launch := Vector3.ZERO
@@ -67,8 +69,19 @@ func show_sow(world_position: Vector3) -> void:
 	_out_yaw = _yaw_between(_launch,_target,_land_from_yaw)
 	_elapsed = 0.
 	_active = true
+	_sync_blocked_flag()
 	_hide_seeds()
 	set_process(true)
+
+func set_standby_blocked(blocked: bool) -> void:
+	_standby_blocked = blocked
+	_sync_blocked_flag()
+
+func standby_blocked() -> bool:
+	return _standby_blocked
+
+func _sync_blocked_flag() -> void:
+	if _blocked_flag != null:_blocked_flag.visible = _has_dock and _standby_blocked and not _active
 
 func is_sowing() -> bool:
 	return _active
@@ -123,6 +136,7 @@ func _finish() -> void:
 	_pouch.rotation.x = 0.
 	_wing_pose(-.23)
 	_hide_seeds()
+	_sync_blocked_flag()
 
 func _animate_seeds(hover: float) -> void:
 	# The seed glints replay one representative already completed job. They
@@ -156,6 +170,17 @@ func _build_dock(parent: Node3D) -> void:
 	seal.scale.z = .76
 	var notch := _oval(parent,"SplitGrain",Vector3(0,.289,-.005),Vector3(.041,.009,.066),"b2834b")
 	notch.rotation.y = -.42
+	# An inert hinged marker on the dock: appears only when this worker is
+	# waiting for conditions, never announces work or interrupts a flight.
+	_blocked_flag = Node3D.new()
+	_blocked_flag.name = "BlockedFlag"
+	_blocked_flag.position = Vector3(-.132,.281,.094)
+	parent.add_child(_blocked_flag)
+	var tab := _box(_blocked_flag,"AmberStandbyTab",Vector3(0,.031,0),Vector3(.071,.061,.015),"d9a65c")
+	tab.rotation.x = -.19
+	_box(_blocked_flag,"DarkDash",Vector3(0,.033,.010),Vector3(.035,.010,.004),"62533e")
+	_box(_blocked_flag,"Hinge",Vector3.ZERO,Vector3(.077,.015,.023),"7b5843")
+	_sync_blocked_flag()
 
 func _build_pouch() -> void:
 	_pouch = Node3D.new()

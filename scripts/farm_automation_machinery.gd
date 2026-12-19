@@ -21,6 +21,10 @@ var _body: Node3D
 var _head: Node3D
 var _reel: Node3D
 var _fx: Node3D
+var _latch: Node3D
+var _stop_paddle: Node3D
+var _stop_inlay: Node3D
+var _standby_blocked := false
 var _drops: Array[MeshInstance3D] = []
 var _threads: Array[MeshInstance3D] = []
 var _targets: Array[Vector3] = []
@@ -55,6 +59,7 @@ func _setup(kind: String, row_axis: Vector3) -> void:
 		_assemble_irrigator()
 	else:
 		_assemble_harvester()
+	_fit_standby_latch()
 	_fx.hide()
 
 func _ready() -> void:
@@ -147,6 +152,56 @@ func _assemble_harvester() -> void:
 	for i in CHAFF_BITS:
 		_drops.append(_add_mesh(_fx,"LeafFleck%d"%i,chaff,Vector3.ZERO,fleck))
 
+# The service latch is bolted to the chassis. The paddle lies flat while
+# waiting or working, and only stands up to show the carved X when blocked.
+func _fit_standby_latch() -> void:
+	_latch=Node3D.new()
+	_latch.name="StandbyLatch"
+	_latch.position=Vector3(-.143,.338,.183) if _kind=="irrigation" else Vector3(-.140,.517,.223)
+	_latch.rotation.y=-.38
+	_body.add_child(_latch)
+	var iron:=_material(Color("4d4e40"),.34)
+	var brass:=_material(Color("c7a166"),.42)
+	var oak:=_material(Color("936044"),.04)
+	var ash:=_material(Color("f2dcac"),.08)
+	var post:=.263 if _kind=="irrigation" else .099
+	_box(_latch,"ChassisShoe",Vector3(0,-post,-.029),Vector3(.085,.029,.122),iron)
+	_box(_latch,"HingeStem",Vector3(0,-post*.5,0),Vector3(.036,post,.038),iron)
+	_box(_latch,"HingePin",Vector3.ZERO,Vector3(.046,.042,.080),brass)
+	_stop_paddle=Node3D.new()
+	_stop_paddle.name="StopPaddle"
+	_latch.add_child(_stop_paddle)
+	_box(_stop_paddle,"PaddleTongue",Vector3(0,.045,0),Vector3(.020,.101,.043),brass)
+	var octagon:=CylinderMesh.new()
+	octagon.top_radius=.084
+	octagon.bottom_radius=.084
+	octagon.height=.024
+	octagon.radial_segments=8
+	octagon.rings=0
+	var paddle:=_add_mesh(_stop_paddle,"OakFace",octagon,Vector3(0,.137,0),oak)
+	paddle.rotation.z=PI*.5
+	_stop_inlay=Node3D.new()
+	_stop_inlay.name="CarvedCross"
+	_stop_paddle.add_child(_stop_inlay)
+	for side:float in [-1.0,1.0]:
+		for angle:float in [-.785,.785]:
+			var stave:=_box(_stop_inlay,"AshStroke",Vector3(side*.013,.137,0),Vector3(.008,.121,.024),ash)
+			stave.rotation.x=angle
+	_sync_standby_latch()
+
+## Cosmetic only. Never abort an accepted job; update the eventual idle pose.
+func set_standby_blocked(blocked: bool) -> void:
+	if _standby_blocked==blocked:return
+	_standby_blocked=blocked
+	_sync_standby_latch()
+
+func _sync_standby_latch() -> void:
+	if not is_instance_valid(_latch):return
+	var raised:=_standby_blocked and _targets.is_empty()
+	_stop_paddle.rotation.z=0.0 if raised else -PI*.5
+	_stop_inlay.visible=raised
+	_latch.set_meta("blocked",raised)
+
 ## Replay currently accepted targets only. Refuse implausible/duplicate local
 ## coordinates; a repeated visual call is safe and cannot touch farm state.
 func play(targets: Array[Vector3], aisle_z: float = INF) -> void:
@@ -162,6 +217,7 @@ func play(targets: Array[Vector3], aisle_z: float = INF) -> void:
 		if not duplicate:_targets.append(p)
 	if _targets.is_empty():return
 	if _kind=="harvest":_plan_route(aisle_z)
+	_sync_standby_latch()
 	_fx.show()
 	set_process(true)
 	_process(0.0)
@@ -180,6 +236,7 @@ func stop() -> void:
 		_body.rotation.y=_park_yaw
 	if is_instance_valid(_head):_head.rotation.y=0.0
 	if is_instance_valid(_reel):_reel.rotation.z=0.0
+	_sync_standby_latch()
 
 func _process(delta: float) -> void:
 	if _targets.is_empty():
