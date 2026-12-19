@@ -1,0 +1,177 @@
+extends "res://scripts/farm_irrigation_pipes.gd"
+## Built from a durable player-authored graph, not an automatic manifold.
+## Cell and edge positions come only from the shared picking/terrain grid.
+const Grid := preload("res://scripts/farm_pipe_grid.gd")
+const Network := preload("res://scripts/farm_pipe_network.gd")
+const DIRS := [Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT,Vector2i.UP]
+const DEAD := Color("948272")
+const BEND := .105
+const R := .040
+
+var _rails:Dictionary={}
+var _tips:Dictionary={}
+var _edges:Dictionary={}
+var _links:Dictionary={}
+var _bends:Dictionary={}
+
+static func _xy(key:String) -> Vector2i:
+	return Network.position(key)
+
+static func _id(cell:Vector2i) -> String:
+	return "%d:%d"%[cell.x,cell.y]
+
+func assemble(world:Node3D,section:int,state:Dictionary) -> void:
+	var source:=str(state.source)
+	var pieces:Array=[source]
+	for key:String in state.pipes:
+		if key!=source:pieces.append(key)
+	# The ordered topology is authoritative; a nozzle cannot create a ghost
+	# pipe even if a malformed raw record is handed to this display.
+	for key:String in pieces:
+		var cell:=_xy(key)
+		_rails[key]=to_local(Grid.rail(world,section,cell))
+		_links[key]=[]
+		if key in state.nozzles:_tips[key]=to_local(Grid.nozzle(world,section,cell))
+	for key:String in pieces:
+		var cell:=_xy(key)
+		var dirs:Array=[]
+		for dir:Vector2i in DIRS:
+			var other:=_id(cell+dir)
+			if _rails.has(other):
+				_links[key].append(other)
+				dirs.append(dir)
+		if dirs.size()==2 and dirs[0]!=-dirs[1] and key!=source and not _tips.has(key):_bends[key]=true
+	var kit:=Craft.new()
+	for key:String in pieces:
+		var at:Vector3=_rails[key]
+		var fed:bool=key==source or key in state.connected
+		var mat_id:="VerdigrisTube" if fed else "DryTube"
+		var color:=PIPE if fed else DEAD
+		var neighbors:Array=_links[key]
+		# Each edge is built and sampled once, and reused in either direction.
+		for other:String in neighbors:
+			if _edges.has(other+">"+key):continue
+			var line:=PackedVector3Array()
+			for wp:Vector3 in Grid.edge(world,section,_xy(key),_xy(other)):line.append(to_local(wp))
+			if line.size()<2:continue
+			if _bends.has(key):line=_trim(line,BEND)
+			if _bends.has(other):
+				line.reverse();line=_trim(line,BEND);line.reverse()
+			_edges[key+">"+other]=line
+			var back:=line.duplicate()
+			back.reverse()
+			_edges[other+">"+key]=back
+			_draw_tube(kit,line,mat_id,color)
+		if _tips.has(key):
+			var tip:Vector3=_tips[key]
+			_build_nozzle(kit,at,tip,section,int(_xy(key).y)*7+int(_xy(key).x))
+			kit.rod(tip-Vector3.UP*.070,tip-Vector3.UP*.055,.060,"GlazedNozzleCollar",CLAY,.057,10)
+		if key==source:
+			_trunk=PackedVector3Array([at,at+Vector3.LEFT*.30])
+			_build_inlet()
+			_build_gate(at,Vector3.LEFT)
+			continue
+		if _bends.has(key):continue # finish when both incident edges exist
+		if neighbors.size()<=1:
+			var axis:Vector3=(at-Vector3(_rails[neighbors[0]])).normalized() if not neighbors.is_empty() else Vector3.RIGHT
+			if neighbors.is_empty():
+				kit.rod(at-axis*.13,at+axis*.06,R,mat_id,color,R,10)
+				kit.rod(at-axis*.15,at-axis*.10,.051,"ServiceCap",BRASS,.055,8)
+			kit.rod(at,at+axis*.071,R,mat_id,color,R,10)
+			kit.rod(at+axis*.034,at+axis*.077,.053,"ServiceCap",BRASS,.054,8)
+		elif neighbors.size()>=3:
+			kit.egg(at,Vector3(.143,.120,.143),"CastJunctions",DARK,Basis.IDENTITY,10)
+		for other:String in neighbors:
+			var dir:Vector3=(Vector3(_rails[other])-at).normalized()
+			kit.rod(at+dir*.050,at+dir*.098,.052,"CompressionRings",BRASS,.052,8)
+	for key:String in _bends:
+		var neighbors:Array=_links[key]
+		var arc:=_corner(key,str(neighbors[0]),str(neighbors[1]))
+		if arc.size()<2:continue
+		_draw_tube(kit,arc,"CastElbows",DARK,.047)
+		for i in [0,arc.size()-1]:
+			var d:Vector3=(arc[1]-arc[0]).normalized() if i==0 else (arc[-2]-arc[-1]).normalized()
+			kit.rod(arc[i]-d*.017,arc[i]+d*.018,.054,"CompressionRings",BRASS,.054,8)
+	var hardware:=Node3D.new()
+	hardware.name="PlayerLaidHardware"
+	add_child(hardware)
+	for mesh:MeshInstance3D in kit.mount(hardware):mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	set_meta("authored_cells",pieces.duplicate())
+	set_meta("edge_count",_edges.size()>>1)
+	set_meta("elbow_count",_bends.size())
+	set_valve_open(bool(state.open))
+
+func _trim(line:PackedVector3Array,amount:float) -> PackedVector3Array:
+	# Physical elbow ends meet their actual grade samples; do not cut a hollow
+	# halfway through a curve when terrain sampling spacing changes.
+	for i in range(1,line.size()):
+		var span:=line[i-1].distance_to(line[i])
+		if span<=amount:
+			amount-=span
+			continue
+		var result:=line.slice(i-1)
+		result[0]=line[i-1].lerp(line[i],amount/span)
+		return result
+	return line
+
+func _corner(key:String,before:String,after:String) -> PackedVector3Array:
+	var first:PackedVector3Array=_edges.get(key+">"+before,PackedVector3Array())
+	var last:PackedVector3Array=_edges.get(key+">"+after,PackedVector3Array())
+	var result:=PackedVector3Array()
+	if first.is_empty() or last.is_empty():return result
+	var mid:Vector3=_rails[key]
+	for i in 6:
+		var t:=float(i)/5.
+		result.append(first[0].lerp(mid,t).lerp(mid.lerp(last[0],t),t))
+	return result
+
+func _draw_tube(kit:RefCounted,line:PackedVector3Array,material_name:String,tint:Color,radius:float=R) -> void:
+	if line.size()<2:return
+	# Sweep one open-ended octagonal skin along the surveyed centerline. This
+	# omits hundreds of buried/internal cylinder caps on a large installation.
+	var verts:=PackedVector3Array()
+	var normals:=PackedVector3Array()
+	var indices:=PackedInt32Array()
+	for i in line.size():
+		var tangent:=(line[mini(i+1,line.size()-1)]-line[maxi(0,i-1)]).normalized()
+		var across:=tangent.cross(Vector3.UP).normalized()
+		var side:=tangent.cross(across).normalized()
+		for j in 8:
+			var a:=TAU*float(j)/8.
+			var n:=across*cos(a)+side*sin(a)
+			verts.append(line[i]+n*radius)
+			normals.append(n)
+			if i+1==line.size():continue
+			var p:=8*i+j
+			var q:=8*i+((j+1)%8)
+			indices.append_array(PackedInt32Array([p,p+8,q,q,p+8,q+8]))
+	var surface:Array=[]
+	surface.resize(Mesh.ARRAY_MAX)
+	surface[Mesh.ARRAY_VERTEX]=verts
+	surface[Mesh.ARRAY_NORMAL]=normals
+	surface[Mesh.ARRAY_INDEX]=indices
+	var mesh:=ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,surface)
+	kit.add(mesh,Transform3D.IDENTITY,material_name,tint)
+
+func nozzle_tip(key:String) -> Vector3:
+	return _tips.get(key,Vector3.INF)
+
+## Local-space physical route: no diagonal shortcuts on edits, no reaching a
+## neighbouring mouth. The last waypoint is always the working nozzle lip.
+func route_for(keys:Array) -> Array[Vector3]:
+	var result:Array[Vector3]=[]
+	if keys.size()<2 or keys[0]!=Network.SOURCE or not _tips.has(str(keys[-1])):return result
+	for i in range(1,keys.size()):
+		var a:=str(keys[i-1])
+		var b:=str(keys[i])
+		var line:PackedVector3Array=_edges.get(a+">"+b,PackedVector3Array())
+		if line.size()<2:return []
+		if i>1 and _bends.has(a):
+			for point:Vector3 in _corner(a,str(keys[i-2]),b):_put(result,point)
+		for point:Vector3 in line:_put(result,point)
+	_put(result,_tips[str(keys[-1])])
+	return result
+
+func _put(out:Array[Vector3],v:Vector3) -> void:
+	if out.is_empty() or out[-1].distance_squared_to(v)>.000001:out.append(v)

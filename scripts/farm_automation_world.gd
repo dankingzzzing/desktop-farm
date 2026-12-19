@@ -7,6 +7,8 @@ const Bee := preload("res://scripts/farm_automation_bee.gd")
 const Pipe := preload("res://scripts/farm_irrigation_pipes.gd")
 const Flow := preload("res://scripts/farm_irrigation_flow.gd")
 const IrrigationLayout := preload("res://scripts/farm_irrigation_layout.gd")
+const LaidPipe := preload("res://scripts/farm_pipe_network_scene.gd")
+const PipeGrid := preload("res://scripts/farm_pipe_grid.gd")
 const VALVE_REACH := 2.2
 const KINDS := ["water","harvest","sow"]
 const NAMES := {"water":"RowIrrigator","harvest":"RowHarvester","sow":"SowingBee"}
@@ -91,7 +93,13 @@ func irrigation_pipe(section:int) -> Node3D:
 
 func irrigation_flow(section:int,row:int) -> Node3D:
  var flows:Dictionary=_pipes.get(section,{}).get("flows",{})
+ if _pipes.get(section,{}).get("laid",false):return null
  return flows.get(row) as Node3D
+
+## A player-laid outlet replays independently, not once per prefab row.
+func irrigation_target_flow(section:int,plot_index:int) -> Node3D:
+ var live:Dictionary=_pipes.get(section,{})
+ return live.get("flows",{}).get(plot_index) as Node3D if live.get("laid",false) else null
 
 func irrigation_valve_position(section:int) -> Vector3:
  var pipe:=irrigation_pipe(section)
@@ -126,7 +134,40 @@ func _remove_pipe(section:int) -> void:
   actor.queue_free()
  _pipes.erase(section)
 
+func _sync_laid(section:int,state:Dictionary) -> void:
+ var source_point:=PipeGrid.point(_world,section,PipeGrid.SOURCE)
+ if not source_point.is_finite():
+  _remove_pipe(section)
+  return
+ var live:Dictionary=_pipes.get(section,{})
+ # Farm.changed also fires on unrelated crop/economy updates. Meshes are
+ # cached until the actual topology, or its world survey position, changes.
+ if not live.get("laid",false) or live.get("pieces")!=state.pipes or live.get("heads")!=state.nozzles or live.get("anchor")!=source_point:
+  if not live.is_empty():
+   _remove_pipe(section)
+   _pending.erase(_key(section,"water"))
+  var actor:=LaidPipe.new()
+  actor.name="LaidIrrigation%d"%section
+  actor.set_meta("farm_field",section)
+  actor.set_meta("farm_automation_kind","laid_water")
+  add_child(actor)
+  actor.global_transform=Transform3D(Basis.IDENTITY,source_point)
+  actor.assemble(_world,section,state)
+  live={"actor":actor,"laid":true,"pieces":state.pipes.duplicate(),"heads":state.nozzles.duplicate(),"flows":{},"opened":null,"anchor":source_point}
+  _pipes[section]=live
+ live["paths"]=state.paths
+ var opened:=bool(state.open)
+ if live.opened!=opened:
+  live.opened=opened
+  live.actor.set_valve_open(opened)
+  if not opened:
+   for flow:Node3D in live.flows.values():flow.cancel()
+   _pending.erase(_key(section,"water"))
+
 func _sync_pipe(section:int,installed:bool,opened:bool) -> void:
+ if _pipes.get(section,{}).get("laid",false):
+  _remove_pipe(section)
+  _pending.erase(_key(section,"water"))
  if not installed:
   if _pipes.has(section):_remove_pipe(section)
   return
@@ -176,8 +217,11 @@ func sync() -> void:
   var usable:bool=_farm.fields.is_open(section)
   var settings:Dictionary=selected.get(str(section),{}) if usable else {}
   var irrigation:Dictionary=_farm.irrigation_status(section) if usable else {}
-  var fitted:=bool(irrigation.get("installed",false))
-  _sync_pipe(section,fitted,bool(irrigation.get("open",false)))
+  var network:Dictionary=_farm.irrigation_network_state(section) if usable and _farm.has_method("irrigation_network_state") else {}
+  var custom:=bool(network.get("active",false))
+  var fitted:=custom or bool(irrigation.get("installed",false))
+  if custom:_sync_laid(section,network)
+  else:_sync_pipe(section,fitted,bool(irrigation.get("open",false)))
   var blocked:bool=not settings.is_empty() and (_farm_paused or _save_blocked or _farm.automation.manual_hold(section))
   for kind:String in KINDS:
    var key:=_key(section,kind)
@@ -232,9 +276,32 @@ func _tractor_aisle(actor:Node3D,section:int) -> float:
  var shift:Vector3=_world.buildings.displacement(Layout.field_building(section))
  return actor.to_local(_world.to_global(_world.ground_position(point)+shift)).z
 
+func _play_laid(live:Dictionary,indices:Array) -> void:
+ var actor:=live.actor as Node3D
+ var delivered:=PackedInt32Array()
+ for i:int in indices:
+  var route:Array=live.paths.get(i,[])
+  if route.is_empty():continue
+  var points:Array[Vector3]=[]
+  for local:Vector3 in actor.route_for(route):points.append(actor.to_global(local))
+  if points.size()<2:continue
+  var playback:Node3D=live.flows.get(i)
+  if not is_instance_valid(playback):
+   playback=Flow.new()
+   playback.name="CommittedOutlet%d"%i
+   actor.add_child(playback)
+   live.flows[i]=playback
+  if playback.present_laid_water(points,points[-1],_soil_point(i)):delivered.append(i)
+ if not delivered.is_empty():
+  delivered.sort()
+  actor.set_meta("last_work_indices",delivered)
+
 func _play_installed(section:int,indices:Array) -> void:
  var live:Dictionary=_pipes.get(section,{})
  if live.is_empty() or not bool(live.opened):return
+ if live.get("laid",false):
+  _play_laid(live,indices)
+  return
  var actor:=live.actor as Node3D
  var rows:Array=[[],[]]
  for i:int in indices:

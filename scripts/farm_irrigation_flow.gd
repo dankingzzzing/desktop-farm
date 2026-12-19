@@ -62,7 +62,17 @@ func _ready() -> void:
 ## exact mouth and plot center in world space. Other rows are never inferred.
 ## Invalid, empty or duplicate requests must not start anything.
 func present_water(pipe: Array[Vector3], nozzle_to_plots: Array[Dictionary]) -> bool:
-	if not is_inside_tree() or _pipe_fx==null or pipe.size()<2 or pipe.size()>MAX_PIPE_POINTS 		or nozzle_to_plots.is_empty() or nozzle_to_plots.size()>MAX_PLOTS:return false
+	return _present(pipe,nozzle_to_plots,MAX_PIPE_POINTS,MAX_PIPE_LENGTH)
+
+## A seven-by-five authored grid permits winding routes. Keep the original
+## manifold budget for legacy callers; this bounded path is for one real lip.
+func present_laid_water(pipe:Array[Vector3],mouth:Vector3,bed:Vector3) -> bool:
+	if pipe.is_empty() or not pipe[-1].is_equal_approx(mouth):return false
+	var one:Array[Dictionary]=[{"nozzle":mouth,"plot":bed}]
+	return _present(pipe,one,1024,128.)
+
+func _present(pipe:Array[Vector3],nozzle_to_plots:Array[Dictionary],point_limit:int,length_limit:float) -> bool:
+	if not is_inside_tree() or _pipe_fx==null or pipe.size()<2 or pipe.size()>point_limit 		or nozzle_to_plots.is_empty() or nozzle_to_plots.size()>MAX_PLOTS:return false
 	var new_path: Array[Vector3] = []
 	var new_waypoints: Array[float] = []
 	var length := .0
@@ -73,7 +83,7 @@ func present_water(pipe: Array[Vector3], nozzle_to_plots: Array[Dictionary]) -> 
 			var step := v.distance_to(new_path[-1])
 			if step<.002:continue
 			length += step
-			if length>MAX_PIPE_LENGTH:return false
+			if length>length_limit:return false
 		new_path.append(v)
 		new_waypoints.append(length)
 	if new_path.size()<2:return false
