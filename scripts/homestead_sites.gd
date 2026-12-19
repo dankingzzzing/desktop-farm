@@ -9,6 +9,7 @@ const YardTrim := preload("res://scripts/yard_trim.gd")
 const Kitchen := preload("res://scripts/garden_kitchen.gd")
 const Supplies := preload("res://scripts/warehouse_supplies.gd")
 const Workstations := preload("res://scripts/homestead_workstations.gd")
+const CompostYard := preload("res://scripts/compost_yard_model.gd")
 const Contact := preload("res://scripts/model_contact.gd")
 const Picker := preload("res://scripts/prop_picker.gd")
 const WATER_TANK := preload("res://assets/environment/homestead_tank_cc0.glb")
@@ -48,6 +49,7 @@ var world: Node3D
 var sites: Dictionary={}
 var gather_sites: Dictionary={}
 var workstations: Node3D
+var compost_yard: Node3D
 var trades:=preload("res://scripts/homestead_trades.gd").new()
 var interaction_ids: Array=[]
 var obstacles: Array[Dictionary]=[]
@@ -85,6 +87,9 @@ func reserve(land: Node3D) -> void:
   clearance_owner[FUTURE_FOOTPRINTS[i]]=["farmhouse","","warehouse","farm",""][i]
  _exclude.append_array(FUTURE_FOOTPRINTS)
  world.dressing_clearance.append_array(FUTURE_FOOTPRINTS)
+ var compost_bed:=Rect2(CompostYard.FOOT-CompostYard.DRESSING_HALF,CompostYard.DRESSING_HALF*2.)
+ _exclude.append(compost_bed)
+ world.dressing_clearance.append(compost_bed)
 
 func clears_grass(point: Vector2) -> bool:
  for rect in _exclude:
@@ -135,6 +140,9 @@ func setup() -> void:
  workstations=Workstations.new()
  add_child(workstations)
  workstations.setup(world)
+ compost_yard=CompostYard.new()
+ add_child(compost_yard)
+ compost_yard.setup(world)
  interaction_ids=MARKS.keys()+Rules.GATHER_NODES.keys()+Workstations.STATIONS.keys()
  refresh()
 
@@ -178,6 +186,7 @@ func refresh() -> void:
   workstations.refresh(obstacles)
   revision+=1
  workstations.update_indicators()
+ if is_instance_valid(compost_yard):compost_yard.update_from_farm()
  if is_instance_valid(_progress_badge):
   _progress_badge.text="等建材" if waiting else "%s  %d%%"%[_phase_name(phase),mini(99,roundi(rules.progress()*100.))]
 

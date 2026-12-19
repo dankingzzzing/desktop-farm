@@ -3,6 +3,7 @@ extends SceneTree
 # Run headless with --script res://tests/crop_geometry.gd -- --test --save-dir=<empty-dir>.
 const Craft=preload("res://scripts/mesh_craft.gd")
 const Crops=preload("res://scripts/crop_meshes.gd")
+const Catalog=preload("res://scripts/crop_catalog.gd")
 const LEAF_KEYS=["MAT_Wheat_flag_leaf","MAT_Tomato_compound_leaves","MAT_Tomato_calyx",
  "MAT_Corn_blade","MAT_Corn_husk","MAT_Pumpkin_heart_leaf","MAT_Strawberry_trifoliate",
  "MAT_Strawberry_calyx"]
@@ -79,11 +80,28 @@ func check_corn_stages() -> void:
   for part in early_ears:
    if part.key=="MAT_Corn_young_husk":check(faces_outward(part.mesh.surface_get_arrays(0)),"Young husk normals are inverted")
 
+func check_tomato_stages() -> void:
+ for near_view in [false,true]:
+  var flowers:=Crops.parts("tomato",near_view,false,1)
+  var green:=Crops.parts("tomato",near_view,false,2)
+  var ripe:=Crops.parts("tomato",near_view,false,3)
+  var flower_keys:=flowers.map(func(part):return part.key)
+  var green_keys:=green.map(func(part):return part.key)
+  var ripe_keys:=ripe.map(func(part):return part.key)
+  check("MAT_Tomato_blossom" in flower_keys and not flower_keys.any(func(key):return key.begins_with("MAT_Produce_")),"flower stage never depicts mature produce")
+  check("MAT_Produce_Tomato_set" in green_keys and "MAT_Produce_Tomato_shoulder" not in green_keys,"young stage has physically small green fruit rather than ripe silhouette")
+  check("MAT_Produce_Tomato_shoulder" in ripe_keys and "MAT_Produce_Tomato_set" not in ripe_keys,"ripe stage uses full fruit geometry")
+  for part:Dictionary in flowers:
+   if part.key=="MAT_Tomato_blossom":check(faces_outward(part.mesh.surface_get_arrays(0)),"tomato blossom normals")
+
 func _initialize() -> void:
  check_blade()
  check_corn_stages()
- for key in ["wheat","tomato","corn","pumpkin","moonpumpkin","strawberry","milk_tea_tree",
-  "bread_tree","starberry","ember_pepper","dew_mint","wind_bell"]:
+ check_tomato_stages()
+ for key:String in Catalog.DATA:
+  if key in ["carrot","cabbage"]:
+   check(ResourceLoader.exists("res://assets/environment/crop_"+key+".glb","PackedScene"),"missing modeled crop: "+key)
+   continue
   for near_view in [false,true]:
    for giant in [false,true]:
     var parts:=Crops.parts(key,near_view,giant)
@@ -93,5 +111,5 @@ func _initialize() -> void:
      var label: String=part.key
      if label in LEAF_KEYS or label.ends_with("_leaf"):
       check(faces_outward(part.mesh.surface_get_arrays(0)),"bad leaf surface: "+label)
- print("crop geometry: 12 crops x 2 LODs x 2 sizes; failures=",failures)
+ print("crop geometry: 14 catalogue crops (12 procedural 2 LODs/2 sizes + 2 authored GLB); failures=",failures)
  quit(1 if failures else 0)

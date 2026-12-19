@@ -2,13 +2,13 @@ extends RefCounted
 const Craft=preload("res://scripts/mesh_craft.gd")
 static var _cache: Dictionary={}
 static func parts(key: String,detailed: bool=true,giant: bool=false,stage: int=3) -> Array:
- var form:=clampi(stage,1,3) if key=="corn" else 3
+ var form:=clampi(stage,1,3) if key in ["corn","tomato"] else 3
  var cache_key=key+str(detailed)+str(giant)+str(form)
  if _cache.has(cache_key):return _cache[cache_key]
  var craft=Craft.new()
  match key:
   "wheat":_wheat(craft,detailed)
-  "tomato":_tomato(craft,detailed,giant)
+  "tomato":_tomato(craft,detailed,giant,form)
   "corn":_corn(craft,detailed,giant,form)
   "pumpkin","moonpumpkin":preload("res://scripts/fruit_forms.gd").pumpkin(craft,detailed,giant,key=="moonpumpkin")
   "strawberry":preload("res://scripts/fruit_forms.gd").strawberry(craft,detailed,giant)
@@ -69,21 +69,47 @@ static func _wheat(c,detailed: bool):
     c.egg(q,Vector3(.025,.041,.027),"MAT_Produce_Wheat_grain",gold if row%3 else light,Basis(Vector3.FORWARD,-side*.4),8)
     if row%2==0:c.rod(q+Vector3(side*.006,.014,0),q+Vector3(side*.023,.085,.01),.0009,"MAT_Produce_Wheat_awns",light,.0003,5)
 
-static func _tomato(c,detailed: bool,giant: bool=false):
- var green=Color("4f7e45");var leaf=Color("608b49");var stem=Color("74874e")
+static func _tomato(c,detailed: bool,giant: bool=false,stage: int=3):
+ var green:=Color("4f7e45")
+ var leaf:=Color("608b49")
+ var stem:=Color("74874e")
  c.rod(Vector3.ZERO,Vector3(.015,.70,.015),.014,"MAT_Tomato_stems",stem,.008,10)
  c.rod(Vector3(-.04,0,.035),Vector3(-.04,.75,.035),.012,"MAT_Tomato_stake",Color("b69567"),.011)
+ # Growth changes silhouette, not merely the produce shader: pointed star
+ # blossoms, a light set of small fruits, then full clusters on sagging stems.
  for j in 5:
-  var angle=j*2.399;var direction=Vector3(cos(angle),0,sin(angle));var a=Vector3(.01,.19+j*.095,0);var b=a+direction*.13+Vector3.UP*.06
+  var angle:=j*2.399
+  var direction:=Vector3(cos(angle),0,sin(angle))
+  var a:=Vector3(.01,.19+j*.095,0)
+  var b:=a+direction*.13+Vector3.UP*.06
   c.rod(a,b,.007,"MAT_Tomato_stems",stem,.004)
   for side in [-1.,1.]:
-   var wing=direction.rotated(Vector3.UP,side*.65);c.leaf(b-direction*.04,b+wing*.09+Vector3.UP*.035,b+wing*.18-Vector3.UP*.025,.047,"MAT_Tomato_compound_leaves",leaf)
-  var q=b+direction*.04-Vector3.UP*.078
+   var wing:=direction.rotated(Vector3.UP,side*.65)
+   c.leaf(b-direction*.04,b+wing*.09+Vector3.UP*.035,b+wing*.18-Vector3.UP*.025,.047,"MAT_Tomato_compound_leaves",leaf)
+  if stage==1:
+   if j not in [1,3,4]:continue
+   var star:=b+direction*.062+Vector3.UP*.015
+   c.rod(b,star,.004,"MAT_Tomato_stems",stem,.003,7)
+   for petal in (5 if detailed else 3):
+    var theta:=TAU*petal/(5. if detailed else 3.)
+    var ray:=Vector3(cos(theta),0,sin(theta))*.037
+    c.leaf(star,star+ray*.52+Vector3.UP*.018,star+ray,.0105,"MAT_Tomato_blossom",Color("e6bb58"))
+   c.egg(star+Vector3.UP*.011,Vector3(.021,.025,.021),"MAT_Tomato_blossom_heart",Color("c09143"),Basis.IDENTITY,7)
+   continue
+  if stage==2:
+   if j<1 or j==4:continue
+   var p:=b+direction*.044-Vector3.UP*.043
+   c.rod(b,p,.004,"MAT_Tomato_stems",stem,.003,7)
+   c.egg(p,Vector3(.086,.091,.085),"MAT_Produce_Tomato_set",Color("7c9b51"),Basis.IDENTITY,12 if detailed else 7)
+   c.leaf(p+Vector3.UP*.034,p+direction*.027+Vector3.UP*.052,p+direction*.045+Vector3.UP*.034,.010,"MAT_Tomato_calyx",green)
+   continue
+  var q:=b+direction*.04-Vector3.UP*.078
   c.rod(b,q,.004,"MAT_Tomato_stems",stem,.003)
   c.egg(q,Vector3(.205,.185,.20)*(1.45 if giant else 1.),"MAT_Produce_Tomato_"+str(j%2),Color("d75e47") if j%2 else Color("c94b3e"),Basis.IDENTITY,20 if detailed else 10)
   c.egg(q+Vector3(-.035,.056,-.025),Vector3(.065,.024,.062),"MAT_Produce_Tomato_shoulder",Color("e37b58"),Basis.IDENTITY,12)
   for k in 5:
-   var tip=Vector3(cos(k*TAU/5.),.1,sin(k*TAU/5.))*.072;var top=q+Vector3.UP*.076
+   var tip:=Vector3(cos(k*TAU/5.),.1,sin(k*TAU/5.))*.072
+   var top:=q+Vector3.UP*.076
    c.leaf(top,top+tip*.5+Vector3.UP*.018,top+tip,.011,"MAT_Tomato_calyx",green)
 
 # Each row reuses a rounded outward-facing cap. Its rim sits inside the
