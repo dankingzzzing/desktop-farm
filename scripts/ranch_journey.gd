@@ -60,7 +60,8 @@ func harvest(item: Dictionary,well_cared: bool=true,notify: bool=true) -> String
   # persists, so reloading cannot reroll or duplicate the reward.
   if well_cared:farm.progress_data["cared_harvests"]=int(farm.progress_data["cared_harvests"])+1
   if well_cared and int(farm.progress_data["cared_harvests"])%5==0:
-   farm.seeds+=2;farm.message.emit("细心照料的小惊喜 · 找到 2 颗饱满种子")
+   farm.seeds+=2
+   if notify:farm.message.emit("细心照料的小惊喜 · 找到 2 颗饱满种子")
  return level_note
 
 func pet_reward(a: Dictionary) -> void:

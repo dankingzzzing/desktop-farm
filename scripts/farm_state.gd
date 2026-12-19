@@ -6,10 +6,12 @@ signal message(text: String)
 signal harvested(item: Dictionary)
 signal delivery_completed(value: int)
 signal farm_action(kind: String,index: int)
+signal automation_action(kind: String,index: int)
 var inventory_lots: Dictionary={}
 var lots=preload("res://scripts/inventory_lots.gd").new()
 var cultivation=preload("res://scripts/farm_cultivation.gd").new()
 var fields=preload("res://scripts/farm_fields.gd").new()
+var automation=preload("res://scripts/farm_automation.gd").new()
 var outposts=preload("res://scripts/farm_outposts.gd").new()
 var elements=preload("res://scripts/farm_elements.gd").new()
 var planting_mode:=0
@@ -402,6 +404,7 @@ func new_farm(announce: bool=true) -> void:
  pickup.setup(self,true)
  _upgrade_garden()
  fields.setup(self)
+ automation.setup(self)
  outposts.setup(self)
  journey.setup(self)
  yard.setup(self)
@@ -514,6 +517,7 @@ func advance(delta: float,tick_kitchen: bool=true) -> void:
  if _weather_timer > 420.0 and weather_mode == "auto":
   _weather_timer = 0.0
   weather = "rain" if randf() < 0.22 else "sun"
+ automation.tick(delta)
  if _save_timer > 30.0:
   _save_timer = 0.0
   save_game()
@@ -706,14 +710,100 @@ func water_field(section: int) -> int:
   message.emit("%s浇好了 %d 畦"%[Layout.FIELD_SECTIONS[section].name,count])
  return count
 
+func automation_settings() -> Dictionary:
+ return automation.settings()
+
+func automation_status(section: int) -> Dictionary:
+ return automation.status(section)
+
+func set_automation_option(section: int,kind: String,enabled: bool) -> bool:
+ return automation.set_option(section,kind,enabled)
+
+# Write the new plan first; callers publish live settings only after success.
+func _write_automation_settings(next: Dictionary) -> bool:
+ if save_blocked():return false
+ var draft:=_save_data()
+ draft["automation"]=next
+ return _save_slot.write(save_dir,draft,SaveSlot.MAIN,true,_saved_data_valid)
+
+# Synchronous snapshot + mutation + durable write. The transaction never calls
+# signal-bearing manual actions; all automatic events describe committed state.
+func _commit_automation_job(kind: String,indices: Array[int]) -> bool:
+ if paused or save_blocked() or indices.is_empty():return false
+ var verified: Array[int]=automation.job_indices(kind,indices[0])
+ if verified!=indices or indices.any(func(i):return _harvesting.has(i)):return false
+ var before_plots: Dictionary={}
+ for index in indices:before_plots[index]=plots[index].duplicate(true)
+ var was_seeds:=seeds
+ var was_serial:=plant_serial
+ var was_coins:=coins
+ var was_tasks:=tasks.duplicate()
+ var was_discovered:=discovered_crops.duplicate()
+ var was_harvest: Dictionary={}
+ if kind=="harvest":
+  # Roll back only harvest-owned counters, not unrelated workshop or yard state.
+  was_harvest={"inventory":inventory.duplicate(),"lots":inventory_lots.duplicate(true),
+   "records":harvest_records.duplicate(),"quality_harvests":fields.state().quality_harvests,
+   "quality_crops":fields.state().quality_crops.duplicate(),"xp":progress_data["xp"],
+   "harvests":progress_data["harvests"],"cared_harvests":progress_data["cared_harvests"]}
+ var item: Dictionary={}
+ match kind:
+  "water":
+   for index in indices:_water_plot(index)
+   tasks["water"]=true
+   _task_reward(false)
+  "harvest":
+   item=_harvest_plot_item(indices[0],false)
+   tasks["harvest"]=true
+   _task_reward(false)
+  "sow":
+   var plan: Dictionary=automation.sow_plan(indices[0])
+   if plan.is_empty():return false
+   # Uses real seed cost and the last sowing mode; no auto-purchases or
+   # automatic planting XP/level-up seed awards.
+   _seed_plot(indices[0],plan.crop,int(plan.mode))
+  _:return false
+ var ok:=_save_slot.write(save_dir,_save_data(),SaveSlot.MAIN,true,_saved_data_valid)
+ if not ok:
+  for index in before_plots:
+   plots[index].clear()
+   plots[index].merge(before_plots[index])
+  seeds=was_seeds
+  plant_serial=was_serial
+  coins=was_coins
+  tasks.assign(was_tasks)
+  discovered_crops.assign(was_discovered)
+  if kind=="harvest":
+   inventory.assign(was_harvest.inventory)
+   inventory_lots.assign(was_harvest.lots)
+   harvest_records.assign(was_harvest.records)
+   var field_data: Dictionary=fields.state()
+   field_data.quality_harvests=was_harvest.quality_harvests
+   field_data.quality_crops.assign(was_harvest.quality_crops)
+   for key in ["xp","harvests","cared_harvests"]:progress_data[key]=was_harvest[key]
+ else:
+  _save_timer=0.
+ save_status_changed.emit()
+ if ok:
+  if not item.is_empty():harvested.emit(item)
+  for index in indices:automation_action.emit(kind,index)
+ return ok
+
 func harvest_plot(i: int) -> bool:
  if i<0 or i>=plots.size() or _harvesting.has(i):return false
  if not construction.plot_open(i):return false
  var p: Dictionary = plots[i]
  if p["crop"] == "" or float(p["progress"]) < 1.0:return false
- var cared: bool=p["watered"] and not p.get("pests",false) and not p.get("weeds",false)
  _harvesting[i]=true
  farm_action.emit("pluck",i)
+ var item:=_harvest_plot_item(i)
+ _harvesting.erase(i)
+ harvested.emit(item)
+ return true
+
+func _harvest_plot_item(i: int,notify: bool=true) -> Dictionary:
+ var p: Dictionary=plots[i]
+ var cared: bool=p["watered"] and not p.get("pests",false) and not p.get("weeds",false)
  var crop: String = p["crop"]
  var harvest_meta: Dictionary=cultivation.result(p)
  var amount: int=harvest_meta["amount"]
@@ -727,8 +817,8 @@ func harvest_plot(i: int) -> bool:
  p["weeds"] = false;p["pests"] = false;p["weed_mask"] = 0;p["pest_mask"] = 0;p["care_clock"] = 0.0
  var item: Dictionary={"product":crop,"amount":amount,"source":"plot","id":i,"stars":harvest_meta["stars"],"variant":harvest_meta["variant"],"giant":harvest_meta["giant"]}
  fields.record_harvest(crop,int(harvest_meta["stars"]))
- journey.harvest(item,cared);_harvesting.erase(i);harvested.emit(item)
- return true
+ journey.harvest(item,cared,notify)
+ return item
 
 func plant_plot(i: int,kind: String = "") -> bool:
  if i<0 or i>=plots.size():return false
@@ -931,7 +1021,7 @@ func ready_count() -> int:
  return n
 
 func _save_data() -> Dictionary:
- return {"schema":SAVE_SCHEMA,"dish_mail":dish_mail.data,"recipe_mastery":recipe_mastery,"inventory_lots":inventory_lots,"planting_mode":planting_mode,"plant_serial":plant_serial,"cooking_best":cooking_best,"apiary_data":apiary_data,"recipe_book":recipe_book,"cooking_trials":cooking_trials,"kitchen_data":kitchen_data,"market_data":market_data,"rabbit_breed_day":rabbit_breed_day,"progress_data":progress_data,"active_seconds":active_seconds,"market_seed":market_seed,"pen_supplies":pen_supplies,"coat_samples":coat_samples,"coins":coins,"casino_chips":casino_chips,"casino_membership_tier":casino_membership_tier,"feed":feed,"seeds":seeds,"food":food,"water":water,"minute":minute,"day":day,"weather":weather,"weather_mode":weather_mode,"quality":quality,"muted":muted,"animals":animals,"plots":plots,"inventory":inventory,"tasks":tasks,"decorations":decorations,"next_id":next_id,"selected_crop":selected_crop,"discovered_animals":discovered_animals,"discovered_crops":discovered_crops,"harvest_records":harvest_records,"discovered_coats":discovered_coats,"wild_residents":wild_residents,"delivery":delivery,"gates":gates,"rain_direction":rain_direction,"frame_limit":frame_limit,"saved_at":Time.get_unix_time_from_system()}
+ return {"schema":SAVE_SCHEMA,"automation":automation.settings(),"dish_mail":dish_mail.data,"recipe_mastery":recipe_mastery,"inventory_lots":inventory_lots,"planting_mode":planting_mode,"plant_serial":plant_serial,"cooking_best":cooking_best,"apiary_data":apiary_data,"recipe_book":recipe_book,"cooking_trials":cooking_trials,"kitchen_data":kitchen_data,"market_data":market_data,"rabbit_breed_day":rabbit_breed_day,"progress_data":progress_data,"active_seconds":active_seconds,"market_seed":market_seed,"pen_supplies":pen_supplies,"coat_samples":coat_samples,"coins":coins,"casino_chips":casino_chips,"casino_membership_tier":casino_membership_tier,"feed":feed,"seeds":seeds,"food":food,"water":water,"minute":minute,"day":day,"weather":weather,"weather_mode":weather_mode,"quality":quality,"muted":muted,"animals":animals,"plots":plots,"inventory":inventory,"tasks":tasks,"decorations":decorations,"next_id":next_id,"selected_crop":selected_crop,"discovered_animals":discovered_animals,"discovered_crops":discovered_crops,"harvest_records":harvest_records,"discovered_coats":discovered_coats,"wild_residents":wild_residents,"delivery":delivery,"gates":gates,"rain_direction":rain_direction,"frame_limit":frame_limit,"saved_at":Time.get_unix_time_from_system()}
 
 # Gold and chips must be committed in the same slot write. A failed save
 # leaves both balances unchanged, including after switching slots.
@@ -1130,6 +1220,7 @@ func _restore_save(data: Dictionary,simulate_offline: bool) -> void:
  _upgrade_families(int(data.get("schema",0))<4)
  _upgrade_garden()
  fields.setup(self)
+ automation.setup(self,data.get("automation"))
  _upgrade_ranch(int(data.get("schema",0)))
  outposts.setup(self)
  _sync_supplies()
