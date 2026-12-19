@@ -1,5 +1,6 @@
 extends Node3D
 const Layout = preload("res://scripts/ranch_layout.gd")
+const CropArt = preload("res://scripts/crop_meshes.gd")
 var world: Node3D
 var beds: Array[Node3D] = []
 var stages: Array[String] = []
@@ -251,7 +252,7 @@ func _instances(path: String,poses: Array[Transform3D],progress: float,parent: N
  var scene: Node3D
  var parts: Array
  var crop=path.trim_prefix("crop_")
- if crop in ["wheat","tomato","corn","pumpkin","strawberry","milk_tea_tree","bread_tree","starberry","moonpumpkin","ember_pepper","dew_mint","wind_bell"]:
+ if path.begins_with("crop_") and CropArt.supports(crop):
   if detail_mode<0:
    var bounds: Array[AABB]=[]
    for mode in [0,1]:
@@ -259,8 +260,7 @@ func _instances(path: String,poses: Array[Transform3D],progress: float,parent: N
     var result=_instances(path,poses,progress,group,fixed_growth,mode)
     if mode==1:bounds=result
    return bounds
-  var stage:=1 if progress<.50 else (2 if progress<.75 else 3)
-  parts=preload("res://scripts/crop_meshes.gd").parts(crop,detail_mode==1,_growing_form,stage)
+  parts=CropArt.parts(crop,detail_mode==1,_growing_form,CropArt.shape_stage(progress))
  else:
   scene=load("res://assets/environment/"+path+".glb").instantiate();parts=_template_meshes(scene)
  var boxes: Array[AABB] = []
@@ -268,20 +268,21 @@ func _instances(path: String,poses: Array[Transform3D],progress: float,parent: N
  var first := true
  for part in parts:
   var mesh: Mesh = part["mesh"]
-  var mat: StandardMaterial3D = mesh.surface_get_material(0)
+  var mat:=mesh.surface_get_material(0) as StandardMaterial3D
   var key: String=part.get("key",mat.resource_name if mat else "crop")
   var color: Color=part.get("color",mat.albedo_color if mat else Color.WHITE)
-  if not plant_materials.has(key):
+  var style_key:="%s:%08x"%[key,color.to_rgba32()]
+  if not plant_materials.has(style_key):
    var shader := ShaderMaterial.new();shader.shader=load("res://shaders/crop_plant.gdshader")
    shader.set_shader_parameter("base_color",color)
    shader.set_shader_parameter("produce","MAT_Produce_" in key)
-   plant_materials[key]=shader
+   plant_materials[style_key]=shader
   var mm := MultiMesh.new();mm.transform_format=MultiMesh.TRANSFORM_3D;mm.use_custom_data=true;mm.mesh=mesh;mm.instance_count=poses.size()
   for j in poses.size():
    var plant_transform:=poses[j]
    var p:=plant_transform.origin
    var phase:=.5+.5*sin(p.x*8.3+p.z*4.7+j*1.7)
-   if path=="crop_carrot" and not "MAT_Produce_" in key:
+   if path=="crop_carrot" and key in ["MAT_Carrot_petiole","MAT_Carrot_pinna","MAT_Carrot_terminal"]:
     # Both the stems and leaf blades fan from the same root collar.
     var collar:=Vector3.UP*.185
     var fan:=Basis(Vector3.FORWARD,(phase-.5)*.49).scaled_local(Vector3(1.04+phase*.31,1.08-phase*.18,1.19-phase*.17))
@@ -290,7 +291,7 @@ func _instances(path: String,poses: Array[Transform3D],progress: float,parent: N
    mm.set_instance_transform(j,plant_transform);mm.set_instance_custom_data(j,Color(1.0 if fixed_growth else clampf(progress+(phase-.5)*.08,0,1),phase,_color_form,1))
    var box: AABB = plant_transform*mesh.get_aabb()
    boxes[j] = box if first else boxes[j].merge(box)
-  var node := MultiMeshInstance3D.new();node.multimesh=mm;node.material_override=plant_materials[key];node.extra_cull_margin=.1
+  var node := MultiMeshInstance3D.new();node.multimesh=mm;node.material_override=plant_materials[style_key];node.extra_cull_margin=.1
   node.set_meta("fixed_growth",fixed_growth)
   parent.add_child(node)
   first = false
@@ -343,7 +344,7 @@ func refresh() -> void:
   var centre := Layout.plot_center(i)
   if crop!="":
    var poses:=_planting(i,crop,growth,_growing_form)
-   _instances("crop_sprout" if growth<.25 else "crop_"+crop,poses,growth,beds[i])
+   _instances("crop_"+crop,poses,growth,beds[i])
   for kind in ["weed","pest"]:
    var mask: int = weed_mask if kind=="weed" else pest_mask
    if mask==0:continue

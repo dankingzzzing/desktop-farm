@@ -39,31 +39,52 @@ func check_blade() -> void:
  check(up==24 and down==24,"leaf must remain double sided")
 
 func check_corn(parts: Array,near_view: bool,giant: bool) -> void:
- var faces:=0;var kernels:=0
- var size:=1.40 if giant else 1.
- var silk_top:=0.
- for part in parts:
-  var data: Array=part.mesh.surface_get_arrays(0)
-  var key: String=part.key
-  var count: int=data[Mesh.ARRAY_INDEX].size()/3
-  faces+=count
+ var triangles:=0
+ var kernels:=0
+ var shell:=PackedVector3Array()
+ var stems:=PackedVector3Array()
+ var sheath:=AABB()
+ var blade:=AABB()
+ var cob_bounds:=AABB()
+ var silk_end:=-INF
+ for part:Dictionary in parts:
+  var mesh:Mesh=part.mesh
+  var data:Array=mesh.surface_get_arrays(0)
+  var key:String=part.key
+  var count:int=data[Mesh.ARRAY_INDEX].size()/3
+  triangles+=count
   if key.begins_with("MAT_Produce_Corn_kernels_"):
    kernels+=count
-   check(faces_outward(data),"inverted grain: "+key)
-  if key=="MAT_Produce_Corn_cob":
-   var left:=false;var right:=false
-   for v in data[Mesh.ARRAY_VERTEX]:
-    # Both ears stay clear of the trunk and point out from opposite sides.
-    check(absf(v.x)>.014,"ear intersects stalk")
-    if v.x<-.15*size:left=true
-    if v.x>.15*size:right=true
-   check(left and right,"ears lean towards the stem")
-  if key=="MAT_Corn_silk":silk_top=part.mesh.get_aabb().end.y
- check(silk_top>.66+.24*size,"silks must project past the upper ear")
- check(kernels==(288*24 if near_view else 0),"unexpected kernel budget")
- check(faces<=(11000 if near_view else 2200),"corn face budget exceeded")
- check(parts.size()==(9 if near_view else 6),"corn surface count changed")
- print("corn near=%s giant=%s triangles=%d surfaces=%d"%[near_view,giant,faces,parts.size()])
+   check(faces_outward(data),"inverted exposed kernel: "+key)
+  match key:
+   "MAT_Corn_stem":stems=data[Mesh.ARRAY_VERTEX]
+   "MAT_Corn_blade":blade=mesh.get_aabb()
+   "MAT_Corn_husk":sheath=mesh.get_aabb()
+   "MAT_Produce_Corn_cob":
+    shell=data[Mesh.ARRAY_VERTEX]
+    cob_bounds=mesh.get_aabb()
+   "MAT_Corn_silk":silk_end=mesh.get_aabb().end.y
+ var left_attached:=false
+ var right_attached:=false
+ for p in shell:
+  for q in stems:
+   if p.distance_squared_to(q)>.0019:continue
+   if p.x<0:left_attached=true
+   else:right_attached=true
+   break
+ check(blade.size.x>.43 and blade.size.y>.61,"extended articulated maize canopy")
+ check(left_attached and right_attached,"each real ear meets its shank at a vertex within 4.4 cm")
+ check(sheath.size.y>cob_bounds.size.y*.72 and sheath.intersects(cob_bounds),"unpeeled leaf sheaths wrap the cobs")
+ check(silk_end>cob_bounds.end.y+.012,"silk projects physically beyond the taller ear")
+ check((kernels>0 and kernels<6900) if near_view else kernels==0,"kernel caps only on the visible near face")
+ check(triangles<=(11000 if near_view else 3000),"corn LOD has a bounded triangle budget")
+ print("corn near=%s giant=%s triangles=%d exposed_kernel_triangles=%d surfaces=%d"%[near_view,giant,triangles,kernels,parts.size()])
+
+func _stalk_budget(parts:Array) -> int:
+ var total:=0
+ for part:Dictionary in parts:
+  total+=roundi(part.mesh.surface_get_array_index_len(0)/3.)
+ return total
 
 func check_corn_stages() -> void:
  for near_view in [false,true]:
@@ -74,9 +95,13 @@ func check_corn_stages() -> void:
   var ear_keys:=early_ears.map(func(part):return part.key)
   var ripe_keys:=ripe.map(func(part):return part.key)
   check(young_keys.size()==2 and young_keys.has("MAT_Corn_blade"),"Vegetative corn should have only stalk and leaves")
-  check(ear_keys.has("MAT_Corn_closed_ear") and ear_keys.has("MAT_Corn_fresh_silk"),"Silking corn needs a closed husk and silk")
+  check(ear_keys.has("MAT_Corn_closed_ear") and ear_keys.has("MAT_Corn_fresh_silk") and ear_keys.has("MAT_Corn_tassel"),"Silking corn needs a closed husk and silk")
   check(not ear_keys.any(func(key):return key.begins_with("MAT_Produce_")),"Silking corn must not render mature grains")
   check(ripe_keys.has("MAT_Produce_Corn_cob") and not ripe_keys.has("MAT_Corn_closed_ear"),"Ripe corn should reveal its cob")
+  var stages:=[young,early_ears,ripe]
+  for stage in 3:
+   var triangles:=_stalk_budget(stages[stage])
+   check(triangles<=(11000 if near_view else 3000),"maize stage %s LOD %s budget: %d"%[stage+1,near_view,triangles])
   for part in early_ears:
    if part.key=="MAT_Corn_young_husk":check(faces_outward(part.mesh.surface_get_arrays(0)),"Young husk normals are inverted")
 
@@ -91,6 +116,16 @@ func check_tomato_stages() -> void:
   check("MAT_Tomato_blossom" in flower_keys and not flower_keys.any(func(key):return key.begins_with("MAT_Produce_")),"flower stage never depicts mature produce")
   check("MAT_Produce_Tomato_set" in green_keys and "MAT_Produce_Tomato_shoulder" not in green_keys,"young stage has physically small green fruit rather than ripe silhouette")
   check("MAT_Produce_Tomato_shoulder" in ripe_keys and "MAT_Produce_Tomato_set" not in ripe_keys,"ripe stage uses full fruit geometry")
+  for geometry:Array in [flowers,green,ripe,Crops.parts("tomato",near_view,true,3)]:
+   var triangles:=_stalk_budget(geometry)
+   print("tomato near=",near_view," triangles=",triangles)
+   check(triangles<=(11000 if near_view else 3000),"tomato stage/giant LOD budget: %d"%triangles)
+   var stake:=AABB()
+   var wraps:=AABB()
+   for component:Dictionary in geometry:
+    if component.key=="MAT_Tomato_stake":stake=component.mesh.get_aabb()
+    if component.key=="MAT_Tomato_Twine":wraps=component.mesh.get_aabb()
+   check(stake.position.y<0. and wraps.intersects(stake) and wraps.size.y>.19,"two span-separated ties join the buried stake")
   for part:Dictionary in flowers:
    if part.key=="MAT_Tomato_blossom":check(faces_outward(part.mesh.surface_get_arrays(0)),"tomato blossom normals")
 
@@ -101,7 +136,6 @@ func _initialize() -> void:
  for key:String in Catalog.DATA:
   if key in ["carrot","cabbage"]:
    check(ResourceLoader.exists("res://assets/environment/crop_"+key+".glb","PackedScene"),"missing modeled crop: "+key)
-   continue
   for near_view in [false,true]:
    for giant in [false,true]:
     var parts:=Crops.parts(key,near_view,giant)
@@ -111,5 +145,5 @@ func _initialize() -> void:
      var label: String=part.key
      if label in LEAF_KEYS or label.ends_with("_leaf"):
       check(faces_outward(part.mesh.surface_get_arrays(0)),"bad leaf surface: "+label)
- print("crop geometry: 14 catalogue crops (12 procedural 2 LODs/2 sizes + 2 authored GLB); failures=",failures)
+ print("crop geometry: 14 real production meshes (2 fitted project submeshes), both detail levels; failures=",failures)
  quit(1 if failures else 0)

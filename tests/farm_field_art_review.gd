@@ -50,7 +50,7 @@ func crop_at(i:int,key:String,stage:float)->void:
 func point(i:int)->Vector3:
  return game.world.to_global(game.world.plot_position(i))
 
-func test_composition()->void:
+func test_composition(picture_stages:Array[float]=[.38,.63,1.0])->void:
  for i in mini(BED_CROPS.size(),farm.plots.size()):crop_at(i,BED_CROPS[i],1.)
  garden.refresh()
  main_view.size=7.;garden.tick(Vector4.ZERO)
@@ -73,7 +73,7 @@ func test_composition()->void:
   var tall:bool=crop in ["corn","bread_tree","milk_tea_tree","wheat"]
   var view_height:=.54 if tall else .29
   eye(bed+Vector3.UP*view_height,bed+Vector3(-1.05,2.30 if tall else 1.99,2.40 if tall else 2.24),42.)
-  for stage:float in [.38,.63,1.0]:
+  for stage:float in picture_stages:
    crop_at(STUDY_PLOT,crop,stage)
    garden.refresh()
    var visible_parts:=0
@@ -89,12 +89,12 @@ func test_composition()->void:
     tile.resize(TILE,TILE,Image.INTERPOLATE_LANCZOS)
     frames.append(tile)
   if photos:
-   var ok:=frames.size()==3
-   var strip:=Image.create_empty(TILE*3+12,TILE,false,Image.FORMAT_RGB8)
+   var ok:=frames.size()==picture_stages.size()
+   var strip:=Image.create_empty(TILE*picture_stages.size()+(picture_stages.size()-1)*6,TILE,false,Image.FORMAT_RGB8)
    strip.fill(Color("e4e0d2"))
    if ok:
-    for ix in 3:strip.blit_rect(frames[ix],Rect2i(0,0,TILE,TILE),Vector2i(ix*(TILE+6),0))
-   check(ok and strip.save_jpg(farm.save_dir.path_join(tag+"crop-"+crop+".jpg"),.94)==OK,"same-lens three-stage sheet: "+crop)
+    for ix in frames.size():strip.blit_rect(frames[ix],Rect2i(0,0,TILE,TILE),Vector2i(ix*(TILE+6),0))
+   check(ok and strip.save_jpg(farm.save_dir.path_join(tag+"crop-"+crop+".jpg"),.94)==OK,"same-lens %d-stage sheet: %s"%[picture_stages.size(),crop])
   count+=1
  check(count==14,"all fourteen catalogued species visited")
 

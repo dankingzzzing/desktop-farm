@@ -35,28 +35,45 @@ func bell_mouth(mesh:Mesh,near_view:bool) -> void:
 	var vertices:PackedVector3Array=data[Mesh.ARRAY_VERTEX]
 	var normals:PackedVector3Array=data[Mesh.ARRAY_NORMAL]
 	var indices:PackedInt32Array=data[Mesh.ARRAY_INDEX]
+	var tested:=0
+	# Actual three tapered hooks turn the local aperture off the world Y
+	# axis. The same hollow corolla must survive the distant LOD.
 	for stalk:int in 2:
-		var axis:=Vector3(cos(stalk*2.399),0,sin(stalk*2.399))*.241+Vector3.UP*(.66-.048*stalk-.049)
-		var inward:=false
-		var outward:=false
-		var rim:=false
-		var blocked:=false
-		for i in range(0,indices.size(),3):
-			var a:=vertices[indices[i]]-axis
-			if Vector2(a.x,a.z).length()>.080:continue
-			if a.y<-.057:rim=true
-			var b:=vertices[indices[i+1]]-axis
-			var c:=vertices[indices[i+2]]-axis
-			var middle:=(a+b+c)/3.
-			if middle.y<-.014 and middle.y>-.062:
-				var radial:=Vector3(middle.x,0,middle.z).normalized()
-				var facing:=normals[indices[i]].dot(radial)
-				inward=inward or facing<-.35
-				outward=outward or facing>.35
-			if maxf(a.y,maxf(b.y,c.y))<-.055:
-				var polygon:=PackedVector2Array([Vector2(a.x,a.z),Vector2(b.x,b.z),Vector2(c.x,c.z)])
-				if Geometry2D.is_point_in_polygon(Vector2.ZERO,polygon):blocked=true
-		check(inward and outward and rim and not blocked,"bell has a visible inner wall and no capped mouth near=%s stalk=%s"%[near_view,stalk])
+		var d:=Vector3(cos(stalk*2.399+.57),0,sin(stalk*2.399+.57))
+		var lower:=d*.048+Vector3.UP*.36
+		var arch:=d*.131+Vector3.UP*(.66-stalk*.13)
+		for branch:int in (2 if stalk==0 else 1):
+			var dir:=d.rotated(Vector3.UP,-.47 if branch==0 else 1.66)
+			var crown:=arch if branch==0 else arch.lerp(lower,.34)
+			var start:=crown+dir*(.093 if branch==0 else .115)-Vector3.UP*.033
+			var down:=(Vector3.DOWN+dir*.52).normalized()
+			var wing:=Vector3(-dir.z,0,dir.x)
+			var other:=wing.cross(down).normalized()
+			var scale:=1.0 if stalk==0 and branch==0 else .80
+			var inner:=false
+			var outer:=false
+			var rim:=false
+			var blocked:=false
+			for i in range(0,indices.size(),3):
+				var tri:Array[Vector3]=[]
+				for v:int in range(3):
+					var a:=vertices[indices[i+v]]-start
+					tri.append(Vector3(a.dot(wing),a.dot(other),a.dot(down)))
+				var m:=(tri[0]+tri[1]+tri[2])/3.
+				var radial:=Vector2(m.x,m.y)
+				if radial.length()>.075*scale+.011 or m.z<-.008 or m.z>.124*scale+.01:continue
+				if m.z>.082*scale:rim=true
+				if m.z>.019*scale and m.z<.072*scale:
+					var n:=normals[indices[i]]
+					var facing:=Vector2(n.dot(wing),n.dot(other)).dot(radial.normalized())
+					inner=inner or facing<-.37
+					outer=outer or facing>.37
+				if tri.all(func(t:Vector3):return t.z>.073*scale and t.z<=.12*scale+.01):
+					var poly:=PackedVector2Array(tri.map(func(t:Vector3):return Vector2(t.x,t.y)))
+					if Geometry2D.is_point_in_polygon(Vector2.ZERO,poly):blocked=true
+			tested+=1
+			check(inner and outer and rim and not blocked,"bell opening has inner and outer walls, no cap near=%s stalk=%s branch=%s (%s %s %s %s)"%[near_view,stalk,branch,inner,outer,rim,blocked])
+	check(tested==3,"three distinct drooping mouths at both distances")
 
 func run() -> void:
 	var farm:=root.get_node("Farm")
