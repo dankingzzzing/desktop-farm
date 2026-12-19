@@ -51,6 +51,7 @@ const ONBOARDING_HINTS := {
  "roll":preload("res://scripts/casino_hint_dice.gd"),
  "launch":preload("res://scripts/casino_hint_peg.gd"),
  "deal":preload("res://scripts/casino_hint_cards.gd"),
+ "reveal":preload("res://scripts/casino_hint_cup.gd"),
 }
 # Only physical stations added to this map take over first-person input.
 const SPATIAL_STATIONS := {

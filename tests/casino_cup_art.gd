@@ -3,6 +3,7 @@ extends SceneTree
 ## Fixture uses explicit known challenge data; no player save or wager.
 const SIDE := preload("res://scripts/casino_world_side.gd")
 const SIDE_RULES := preload("res://scripts/casino_side.gd")
+const GUIDE := preload("res://scripts/casino_hint_cup.gd")
 const LANES := ["left","middle","right"]
 const TAG := &"casino_cup_action"
 var failures := 0
@@ -33,6 +34,40 @@ func verifies_seats(station: Node3D, selected: int, found: int) -> bool:
 		if pick.position.x>=0. or flower.position.x<=0. or absf(tile.position.x-float(i-1)*.67)>.0001:return false
 	return true
 
+func verify_onboarding(station: Node3D, eye: Vector3) -> void:
+	var state := {"choice":"","stake":25,"qualified":true,"enough":true,"can_commit":false,"phase":"idle"}
+	var bell := station.find_child("BellLegend",true,false) as Label3D
+	var guide := station.find_child("SelectCupLegend",true,false) as Label3D
+	var spoon := station.find_child("SpoonLegend",true,false) as Label3D
+	require(bell.text.begins_with("1 ") and bell.text.contains("免费") and GUIDE.next(state).contains("左侧观盏铃"),
+		"left bell directly teaches the free first step")
+	require(guide.text=="2 选一盏" and spoon.text=="3 揭盏" and target_from(eye,guide.global_position)=="",
+		"choice plaque and separate spoon are numbered; plaque is not another control")
+	var neutral := guide.modulate
+	station.set_phase("ready")
+	state.phase = "ready"
+	require(guide.modulate!=neutral and GUIDE.next(state).contains("杯盖或碟沿") and GUIDE.next(state).contains("不扣筹码"),
+		"step two offers both real pick surfaces and no paid action")
+	for i in 3:
+		state.choice = LANES[i]
+		state.can_commit = true
+		var copy := GUIDE.next(state)
+		require(copy.contains(["左盏","中盏","右盏"][i]) and copy.contains("揭盏匙") and copy.contains("25 筹码"),
+			"step three names the current selection, distinct physical reveal, and exact stake")
+	state.can_commit = false
+	require(GUIDE.next(state).contains("可用筹码档位"),"an unaffordable draft cannot be advertised as a valid confirm")
+	state.enough = false
+	require(GUIDE.next(state).contains("前台兑换"),"low chips directs the player to the cashier")
+	state.qualified = false
+	require(GUIDE.next(state).contains("资格"),"invalid floor eligibility does not invite a commitment")
+	state.phase = "settled"
+	require(GUIDE.next(state).contains("免费") and not GUIDE.next(state).contains("确认"),"only the free action is suggested after settlement")
+	state.phase = "observing"
+	require(GUIDE.next(state).contains("正在免费观察") and not GUIDE.next(state).contains("确认"),"busy observing cannot suggest a paid action")
+	state.phase = "revealing"
+	require(GUIDE.next(state).contains("正在揭盏") and not GUIDE.next(state).contains("确认"),"busy reveal cannot suggest a second paid action")
+	station.set_phase("idle")
+
 func _run() -> void:
 	world = SIDE.build("cup")
 	root.add_child(world)
@@ -43,6 +78,7 @@ func _run() -> void:
 	var eye := Vector3(6.459,1.651,-1.198)
 	for a: String in ["left","middle","right","observe","stake","reveal"]:
 		require(target_from(eye,station.control_target(a))==a,"Blocked physical control " + a)
+	verify_onboarding(station,eye)
 	# Read the built station, not an isolated mesh. Parent transforms are
 	# tilted with the front shelf, so compare in the local mechanism frame.
 	var button := station.find_child("SpringButton",true,false) as Node3D

@@ -18,6 +18,7 @@ var _phase := "idle"
 var _plunger: Node3D
 var _hammer: Node3D
 var _spoon: Node3D
+var _selection_engraving: Label3D
 var _mechanism_tweens: Dictionary = {}
 var _receipt_tokens: Array[Node3D] = []
 var _receipt_flowers: Array[Node3D] = []
@@ -38,6 +39,7 @@ func build() -> Node3D:
 	slab(_rail,"TeaServiceShelf",Vector3(0,-.029,0),Vector3(1.38,.036,.249),finish("664a42"))
 	# Three separate place settings, rather than a bank of colored push buttons.
 	_bell()
+	_selection_guide()
 	_counter()
 	_server()
 	_refresh()
@@ -159,8 +161,18 @@ func _bell() -> void:
 	_hammer = group(mount,"RimHammer",Vector3(0,.002,.066))
 	slab(_hammer,"HammerReed",Vector3(0,.017,.012),Vector3(.010,.037,.010),brass).rotation.x = .46
 	disc(_hammer,"HammerHead",Vector3(0,.033,.022),.013,.022,finish("765e51",.45),12).rotation.z = PI/2.
-	var tag := slab(mover,"EngravedFoothold",Vector3(.070,-.013,0),Vector3(.159,.041,.118),finish("694c47"))
-	_legends["observe"] = legend(tag,"BellLegend",Vector3(0,.023,0),"观盏\n免费",.036)
+	var tag := slab(mover,"EngravedFoothold",Vector3(.070,-.013,0),Vector3(.172,.041,.118),finish("694c47"))
+	_legends["observe"] = legend(tag,"BellLegend",Vector3(0,.023,0),"1 看换位\n免费",.034)
+
+func _selection_guide() -> void:
+	# An engraved fitting between the receipt and the service shelf, not a
+	# selectable target. Every tea cup remains identical and equally marked.
+	var trim := group(self,"SelectionStep",Vector3(0,.018,.609))
+	trim.rotation.x = .49
+	slab(trim,"WalnutSeat",Vector3(0,-.014,0),Vector3(.285,.031,.097),finish("754c45"))
+	slab(trim,"BrassLip",Vector3(0,.002,0),Vector3(.260,.004,.084),finish("aa825f",.32))
+	slab(trim,"EngravingInset",Vector3(0,.006,0),Vector3(.248,.006,.073),finish("3c3037"))
+	_selection_engraving = legend(trim,"SelectCupLegend",Vector3(0,.012,0),"2 选一盏",.038)
 
 func _counter() -> void:
 	var m := key(_rail,TAG,"stake",Vector3(0,.022,.018),Vector3(.28,.072,.206))
@@ -182,7 +194,7 @@ func _server() -> void:
 	lip.scale.z = .81
 	var well := disc(_spoon,"SpoonWell",Vector3(-.069-pivot_x,.015,0),.083,.003,finish("61535b",.22))
 	well.scale.z = .76
-	_legends["reveal"] = legend(_spoon,"SpoonLegend",Vector3(-.069-pivot_x,.018,0),"揭盏",.044)
+	_legends["reveal"] = legend(_spoon,"SpoonLegend",Vector3(-.069-pivot_x,.018,0),"3 揭盏",.044)
 
 func press(action: String) -> void:
 	# Keep the mounts and click shapes still. Presses are cosmetic: no timers
@@ -247,10 +259,11 @@ func _refresh() -> void:
 		_studs[a].visible = selected
 		_inlays[a].material_override = finish("765c59" if selected else "46576a")
 		_legends[a].modulate = Color("fff0bb") if can_choose and _focus==a else Color("dfdfd6")
+	_selection_engraving.modulate = Color("f4ead5") if can_choose and _available and _choice.is_empty() else Color("bfb4a7")
 	var can_watch := not _busy and _phase in ["idle","settled"]
-	_legends["observe"].text = "换位中" if _phase=="observing" else "已观盏" if _phase=="ready" else "观盏\n免费"
+	_legends["observe"].text = "换位中" if _phase=="observing" else "已观盏" if _phase=="ready" else "1 看换位\n免费"
 	_legends["observe"].modulate = Color("ffe4ac") if can_watch and _focus=="observe" else Color("f4ead5") if can_watch else Color("bfb4a7")
 	_legends["stake"].text = "筹码\n%d"%_stake if _stake>0 else "筹码\n—"
 	_legends["stake"].modulate = Color("ffe4ac") if not _busy and _available and _focus=="stake" else Color("f4ead5")
-	_legends["reveal"].text = "揭盏中" if _phase=="revealing" else "揭盏"
+	_legends["reveal"].text = "揭盏中" if _phase=="revealing" else "3 揭盏"
 	_legends["reveal"].modulate = Color("ffe4ac") if _can_reveal and _focus=="reveal" else Color("f4ead5") if _can_reveal else Color("beb5aa")
