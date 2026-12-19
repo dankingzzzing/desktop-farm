@@ -4,6 +4,9 @@ extends "res://scripts/casino_instrument.gd"
 const META := &"casino_wheel_action"
 const ACTIONS := ["red","black","green","odd","even","dozen:1","dozen:2","dozen:3","number_down","number_up","stake","spin"]
 const LEGEND := {"red":"红","black":"黑","green":"绿 0","odd":"单","even":"双","dozen:1":"1–12","dozen:2":"13–24","dozen:3":"25–36"}
+# Four indexed brass stops choose an exact number; +/- remain the single-step detents.
+# All four use the existing canonical number:N market. None launch the wheel.
+const STOPS := [0,9,18,27]
 const NUM := ["number_down","number_up"]
 const MOUNT_AT := Vector3(-.07,.015,.966)
 var _console: Node3D
@@ -53,6 +56,7 @@ func build() -> Node3D:
 	plate(_console,"RegisterWell",Vector3(.144,.080,-.104),Vector3(.367,.015,.123),NAVY)
 	_legend=caption(_console,"ChosenMarket",Vector3(.144,.091,-.104),"未选",.066)
 	caption(_console,"NumberDialLegend",Vector3(.144,.042,-.001),"号码",.031)
+	_build_quick_stops()
 	# The coin cap and brass pivot are independent of the selection bank.
 	var stake:=key(_console,META,"stake",Vector3(.504,.076,0),Vector3(.239,.085,.234))
 	rim("stake",turned(stake,"KnurledSeat",Vector3.ZERO,.111,.116,.039,BRASS,16))
@@ -72,6 +76,27 @@ func build() -> Node3D:
 	_redraw()
 	return self
 
+# The wheelwright's register is carried ahead of the number register on two cantilevers,
+# outside the ivory ball track. Four broad stops let a player jump along the
+# number register; a raised brass pip stays at the selected detent.
+func _build_quick_stops() -> void:
+	var bank:=Node3D.new()
+	bank.name="QuadrantRegister"
+	bank.position=Vector3(.300,.047,.286)
+	_console.add_child(bank)
+	for x:float in [-.208,.208]:
+		plate(bank,"Cantilever",Vector3(x,-.017,-.038),Vector3(.033,.039,.168),BRASS)
+	plate(bank,"Rail",Vector3.ZERO,Vector3(.63,.042,.144),WALNUT)
+	plate(bank,"IndexStrip",Vector3(0,.022,0),Vector3(.617,.010,.133),BRASS)
+	for i in STOPS.size():
+		var a:="number:%d"%STOPS[i]
+		var x:=(float(i)-1.5)*.15
+		var move:=key(bank,META,a,Vector3(x,.044,.0),Vector3(.140,.048,.117))
+		rim(a,plate(move,"StampedRim",Vector3.ZERO,Vector3(.140,.019,.116),BRASS))
+		plate(move,"EnamelStop",Vector3(0,.014,0),Vector3(.129,.016,.108),NAVY)
+		_inscriptions[a]=caption(move,"Number",Vector3(0,.024,-.006),str(STOPS[i]),.057)
+		_pointers[a]=plate(move,"IndexPip",Vector3(0,.026,.039),Vector3(.042,.006,.007),PEARL)
+
 func _wager_key(action: String,x: float,z: float,tint: Color) -> void:
 	var m:=key(_console,META,action,Vector3(x,.063,z),Vector3(.192,.065,.146))
 	rim(action,plate(m,"BrassBezel",Vector3(0,-.016,0),Vector3(.193,.025,.144),BRASS))
@@ -86,7 +111,7 @@ func _redraw() -> void:
 	_dial.rotation.y= -TAU*float(_draft.get_slice(":",1).to_int())/37.0 if is_number else 0.
 	_inscriptions["stake"].text="筹码\n%d"%_stake_value if _stake_value>0 else "筹码\n—"
 	_inscriptions["spin"].text="转动中" if _running else "启轮"
-	for a: String in ACTIONS:
+	for a: String in _targets:
 		var selected:=a==_draft or (is_number and a in NUM)
 		var enabled:=not _running and (_ready_to_start if a=="spin" else _available)
 		indicate(a,selected,enabled)

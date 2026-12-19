@@ -21,7 +21,16 @@ func _run()->void:
 		mount.add_child(model.build())
 	await physics_frame
 	await physics_frame
-	for a:String in ART.ACTIONS:
+	var controls:=ART.ACTIONS.duplicate()
+	for n:int in ART.STOPS:
+		controls.append("number:%d"%n)
+	var economy:=preload("res://scripts/casino_economy.gd")
+	for n in 37:
+		var presses:=37
+		for stop:int in ART.STOPS:
+			presses=mini(presses,1+mini(posmod(n-stop,37),posmod(stop-n,37)))
+		expect(presses<=6 and economy.wheel_market("number:%d"%n)!=Vector2i.ZERO,"legal exact number reachable in at most six presses: %d"%n)
+	for a:String in controls:
 		var target:=model.control_target(a)
 		for eye:Vector3 in [Vector3(0,1.74,2.30),Vector3(-.12,1.72,2.45)]:
 			var hit:=mount.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(eye,target,1|64))
@@ -30,6 +39,9 @@ func _run()->void:
 	for i in 37:
 		model.set_state("number:%d"%i,60,true)
 		expect(model._legend.text=="直押 %d"%i,"precise register %d"%i)
+		for n:int in ART.STOPS:
+			expect(model._pointers["number:%d"%n].visible == (i==n),"only active exact detent rises")
+		expect(not model._pointers["green"].visible,"exact zero is not the green field")
 	for a:String in ART.LEGEND:
 		model.set_state(a,60,true)
 		expect(model._legend.text==ART.LEGEND[a] and model._pointers[a].visible,"raised selector "+a)
