@@ -16,4 +16,26 @@ const DATA := {
  "dew_mint":{"name":"露滴薄荷","grow_seconds":90.,"price":18,"yield":3,"height":.46,"color":"75c5b4","fantasy":true,"seed_cost":2,"element":"water","tip":"售价 18 金币，种在露水田多收 1 份。"},
  "wind_bell":{"name":"风铃花","grow_seconds":115.,"price":25,"yield":3,"height":.70,"color":"a89adb","fantasy":true,"seed_cost":3,"element":"wind","tip":"高处的小花随风摇晃，售价 25 金币。"}
 }
+
+# Fictional collectible appearances. Integer basis points have the same
+# meaning in the guide and deterministic game draw: 100 bp = 1 point (%).
+# Rates are [steady, selective, giant]; unavailable giant always uses steady.
+# Weights are [gold, ivory, violet] and only partition the rare outcome.
+const GENES := {
+ "carrot":{"title":"琥珀根系","role":"快速观察 · 第一轮试种","rates":Vector3i(550,1900,550),"compost":260,"weights":Vector3i(55,25,20)},
+ "pumpkin":{"title":"秋灯果皮","role":"巨果 · 展示和季节货单","rates":Vector3i(500,1800,700),"compost":300,"weights":Vector3i(50,30,20)},
+ "wheat":{"title":"晨光麦芒","role":"稳产 · 磨坊和料理原料","rates":Vector3i(450,1600,450),"compost":220,"weights":Vector3i(55,30,15)},
+ "corn":{"title":"彩穗籽粒","role":"大批量 · 稳产或巨果","rates":Vector3i(600,2000,750),"compost":280,"weights":Vector3i(45,25,30)},
+ "tomato":{"title":"暖霞果簇","role":"料理与订单 · 可兼顾巨果","rates":Vector3i(650,2300,850),"compost":300,"weights":Vector3i(40,25,35)},
+ "cabbage":{"title":"层纹叶心","role":"邻里订单 · 精品供货","rates":Vector3i(700,2200,700),"compost":260,"weights":Vector3i(20,50,30)},
+ "strawberry":{"title":"莓露果衣","role":"高星甜品 · 收藏或巨果","rates":Vector3i(700,2400,950),"compost":320,"weights":Vector3i(25,30,45)},
+ "milk_tea_tree":{"title":"珍珠叶冠","role":"长期经营 · 留出专用田","rates":Vector3i(800,2500,800),"compost":360,"weights":Vector3i(45,35,20)},
+ "bread_tree":{"title":"烤金枝果","role":"长期稳产 · 一次多收","rates":Vector3i(600,2100,600),"compost":320,"weights":Vector3i(55,35,10)},
+ "starberry":{"title":"星灯果芒","role":"长期收藏 · 精品异色","rates":Vector3i(1200,3200,1200),"compost":450,"weights":Vector3i(20,30,50)},
+ "moonpumpkin":{"title":"月盈果棱","role":"慢养巨果 · 陈列与收藏","rates":Vector3i(900,2700,1200),"compost":400,"weights":Vector3i(15,40,45)},
+ "ember_pepper":{"title":"焰纹椒衣","role":"向阳田 · 元素专线","rates":Vector3i(800,2300,800),"compost":340,"weights":Vector3i(65,20,15)},
+ "dew_mint":{"title":"凝露叶缘","role":"露水田 · 元素专线","rates":Vector3i(900,2600,900),"compost":350,"weights":Vector3i(20,55,25)},
+ "wind_bell":{"title":"铃影花瓣","role":"短周期 · 元素异色收藏","rates":Vector3i(1000,2800,1000),"compost":360,"weights":Vector3i(20,30,50)}
+}
+
 const DEMO := ["carrot","pumpkin","wheat","carrot","pumpkin","wheat","corn","tomato","cabbage","strawberry","corn","tomato"]
