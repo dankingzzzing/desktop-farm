@@ -4,6 +4,7 @@ const Layout=preload("res://scripts/ranch_layout.gd")
 const Land=preload("res://scripts/compact_land.gd")
 const Stream=preload("res://scripts/valley_stream.gd")
 const Wilds=preload("res://scripts/wilds_terrain.gd")
+const Pavers=preload("res://scripts/ranch_courtyard_pavers.gd")
 var world: Node3D
 var counts: Dictionary={}
 var background_props: Array[Node3D]=[]
@@ -38,12 +39,23 @@ func _homestead() -> void:
  _furniture("farm_crate",Vector2(5.55,-8.36),.90,-.07,Vector2(.32,.25))
  _furniture("farm_tools",Vector2(5.58,-9.22),.92,PI*.5,Vector2(.19,.29))
  # A distinct limestone doorstep court; every paver follows the terrain height.
+ var paving:=Pavers.new()
  for row in 3:
   for col in 8:
    var p:=Vector2(1.49+col*.372+(.10 if row%2 else 0.0),-6.98+row*.343)
    if p.x>4.40:continue
-   var stone:=_place("courtyard_paver",p,1.0,_rng.randf_range(-.04,.04))
-   stone.position.y-=.008;stone.scale.x=_rng.randf_range(.98,1.06)
+   var stone:=MeshInstance3D.new()
+   stone.name="CourtyardPaver_%02d"%(1+row*8+col)
+   stone.mesh=paving.mesh_for(row,col)
+   world.add_child(stone)
+   stone.position=world.ground_position(p)-Vector3.UP*.008
+   stone.rotation.y=_rng.randf_range(-.04,.04)
+   stone.scale.x=_rng.randf_range(.98,1.06)
+   stone.set_meta("source_asset","courtyard_paver")
+   stone.set_meta("batchable",true)
+   world.placements.append({"asset":"courtyard_paver","point":p})
+   counts["courtyard_paver"]=int(counts.get("courtyard_paver",0))+1
+   world.buildings.track(world.buildings.authored_site_at(p),stone)
  world.dressing_clearance.append(Rect2(1.24,-7.12,3.35,1.02))
  _furniture("farm_crate",Vector2(-6.42,-7.0),.67,.10,Vector2(.25,.18))
 

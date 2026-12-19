@@ -1,6 +1,8 @@
 extends Node3D
 const Layout = preload("res://scripts/ranch_layout.gd")
 const CropArt = preload("res://scripts/crop_meshes.gd")
+const SoilArt = preload("res://scripts/farm_soil_art.gd")
+const SOIL_SHADER = preload("res://shaders/cultivated_soil.gdshader")
 var world: Node3D
 var beds: Array[Node3D] = []
 var stages: Array[String] = []
@@ -11,6 +13,7 @@ var plant_materials: Dictionary = {}
 
 var _growth_values: Array[float]=[]
 var _moisture_values: Array[float]=[]
+var _soil_visual_states: Array[int]=[]
 var _plant_instances: Array=[]
 var _soil_beds: Array[Node3D]=[]
 var _locked_land: Dictionary={}
@@ -39,15 +42,23 @@ func setup(land: Node3D) -> void:
  for i in Layout.MAX_PLOTS:
   var centre := Layout.plot_center(i)
   var group: Node3D=_sections[Layout.field_building(Layout.field_for_plot(i))]
-  var bed: Node3D = world.model("field_bed",world.ground_position(centre),1.0,0,group)
-  bed.name = "SoilBed%d"%i
+  var bed:=MeshInstance3D.new()
+  bed.name="SoilBed%d"%i
+  bed.mesh=SoilArt.mesh()
+  # The 11 cm bevel receives real crop and fence shadows. Its own casting
+  # adds a grid-shaped bias artefact along the shallow shoulder, not useful shade.
+  bed.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+  group.add_child(bed)
+  bed.position=world.ground_position(centre)
   _soil_beds.append(bed)
   var proportions:=Layout.plot_scale(i)
   bed.scale=Vector3(proportions.x,1,proportions.y);bed.rotation.y=Layout.plot_yaw(i)
-  var soil := ShaderMaterial.new();soil.shader=load("res://shaders/cultivated_soil.gdshader")
+  var soil:=ShaderMaterial.new()
+  soil.shader=SOIL_SHADER
   soil.set_shader_parameter("bed_seed",float(i)*2.399+.7)
-  for mesh in bed.find_children("*","MeshInstance3D",true,false):mesh.material_override=soil;mesh.extra_cull_margin=.10
+  bed.material_override=soil
   soil_materials.append(soil)
+  _soil_visual_states.append(-1)
   var plants := Node3D.new();plants.name="Cultivation%d"%i;group.add_child(plants)
   beds.append(plants);stages.append("");_growth_values.append(-1.);_moisture_values.append(-1.);_plant_instances.append([])
   world.plot_nodes.append(plants);world.plot_stage.append("")
@@ -112,6 +123,7 @@ func preview_soil(count: int) -> void:
  # Leave crops, access rights, and the number of tilled beds untouched.
  for i in mini(Layout.STARTING_PLOTS,_soil_beds.size()):
   _soil_beds[i].visible=i<count or world.homestead.plot_visible(i)
+  if i<count and not Farm.construction.plot_open(i):_update_soil(i,false,"",0.)
  world.set_cultivated_count(maxi(count,_shown_plots))
 
 func _refresh_fields() -> void:
@@ -143,11 +155,7 @@ func field_fixture_hit(origin: Vector3,direction: Vector3,from: Vector3=Vector3.
  return chosen
 
 func surface_height(x: float,z: float) -> float:
- var q:=Vector2(absf(x)-.80,absf(z)-.85)
- var distance:=q.max(Vector2.ZERO).length()+minf(maxf(q.x,q.y),0.)-.15
- var bank:=smoothstep(0.,.13,-distance)
- var rows:=.5+.5*cos(x*TAU/.53)
- return .006+(.095+.016*rows)*bank
+ return SoilArt.surface_height(x,z)
 
 func _template_meshes(node: Node3D,parent_transform := Transform3D.IDENTITY) -> Array:
  var result: Array = [];var t: Transform3D = parent_transform*node.transform
@@ -314,13 +322,27 @@ func care_hit(origin: Vector3,direction: Vector3) -> Dictionary:
    chosen=item.duplicate();chosen["distance"]=distance;nearest=distance
  return chosen
 
+func _update_soil(index:int,open:bool,crop:String,wetness:float) -> void:
+ var state:=2 if not open else (1 if not crop.is_empty() else 0)
+ var soil:=soil_materials[index]
+ if state!=_soil_visual_states[index]:
+  _soil_visual_states[index]=state
+  soil.set_shader_parameter("prepared",state==2)
+  soil.set_shader_parameter("planted",state==1)
+ var moist:=clampf(wetness,0.,1.)
+ if absf(moist-_moisture_values[index])>.005:
+  _moisture_values[index]=moist
+  soil.set_shader_parameter("moisture",moist)
+
 func refresh() -> void:
  _refresh_fields()
  for i in mini(beds.size(),Farm.plots.size()):
   var open: bool=Farm.construction.plot_open(i)
   _soil_beds[i].visible=world.homestead.plot_visible(i)
   beds[i].visible=open
-  if not open:continue
+  if not open:
+   if _soil_beds[i].visible:_update_soil(i,false,"",0.)
+   continue
   var p: Dictionary = Farm.plots[i];var crop: String = p["crop"]
   var growth: float = p["progress"]
   var weed_mask := Farm.plot_care_mask(i,"weed")
@@ -328,7 +350,7 @@ func refresh() -> void:
   _growing_form=bool(p.get("giant",false));_color_form=float(["plain","gold","ivory","violet"].find(p.get("variant","plain")))/3.
   var stage := "%s_%d_%d_%d_%s_%s"%[crop,int(growth*4),weed_mask,pest_mask,str(_growing_form),p.get("variant","plain")]
   var wetness=float(p.get("moisture",100. if p["watered"] else 0.))/100.
-  if absf(wetness-_moisture_values[i])>.005:soil_materials[i].set_shader_parameter("moisture",wetness);_moisture_values[i]=wetness
+  _update_soil(i,true,crop,wetness)
   if stages[i]==stage:
    if absf(growth-_growth_values[i])<.002:continue
    _growth_values[i]=growth

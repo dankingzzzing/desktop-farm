@@ -3,6 +3,7 @@ extends Node3D
 signal field_requested(section: int)
 
 const Layout = preload("res://scripts/ranch_layout.gd")
+const BoundaryArt := preload("res://scripts/ranch_fence_art.gd")
 var world: Node3D
 var entries: Array[Dictionary] = []
 var _joinery:=preload("res://scripts/gate_joinery.gd").new()
@@ -12,8 +13,8 @@ var _rail_mesh: Mesh
 func setup(land: Node3D) -> void:
  world = land
  name = "RanchGates"
- _post_mesh=world._timber_mesh(true)
- _rail_mesh=world._timber_mesh(false)
+ _post_mesh=BoundaryArt.timber(true)
+ _rail_mesh=BoundaryArt.timber(false)
  for zone in ["cattle","sheep","pigs","poultry"]:
   var data: Dictionary = Layout.ZONES[zone]
   var r: Rect2 = data["rect"]

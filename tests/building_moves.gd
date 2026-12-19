@@ -108,7 +108,8 @@ func run() -> void:
  check(editor.placement.has("error") and editor._shape.get_shader_parameter("tint")==editor.RED,"an obstructed keyboard destination renders red")
  _key(KEY_ENTER)
  check(layout.displacement("farm")==Vector3.ZERO and game.world.plot_position(0)==start_plot and farm.plots[0]==plot_state,"committing a red destination leaves the garden in place")
- check(game.world.garden._soil_beds[0].find_children("*","MeshInstance3D",true,false)[0].is_visible_in_tree(),"failed placement restores the source model")
+ var restored_soil:=game.world.garden._soil_beds[0] as MeshInstance3D
+ check(restored_soil!=null and restored_soil.mesh!=null and restored_soil.is_visible_in_tree(),"failed placement restores the source soil mesh")
  _key(KEY_D)
  check(editor.placement.has("shift") and editor._shape.get_shader_parameter("tint")==editor.BLUE,"a clear keyboard destination renders blue")
  _key(KEY_ESCAPE)

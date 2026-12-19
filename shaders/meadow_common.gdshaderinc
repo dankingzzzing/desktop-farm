@@ -159,46 +159,69 @@ float turned_soil(vec2 p,int index,float grit){
 // Each vector = fixed centre line, half-width, start and end along the route.
 uniform vec4 cart_lane;
 uniform vec4 cross_lane;
+// This visual region follows the repositionable garden. Expansion lanes
+// use their actual existing rectangles; no duplicate layout/physics layer.
+float garden_lane_tint(vec2 p){
+ vec2 local=p-garden_shift;
+ float home=smoothstep(8.56,9.04,local.x)*(1.-smoothstep(15.96,16.24,local.x));
+ home*=smoothstep(-3.23,-2.91,local.y)*(1.-smoothstep(7.,7.47,local.y));
+ if(p.x>15.7 && p.x<34. && p.y>-1.47 && p.y<5.55){
+  float bed_lane=0.;
+  for(int i=0;i<8;i++){
+   vec4 path=field_paths[i];
+   vec2 q=abs(p-path.xy)-path.zw;
+   bed_lane=max(bed_lane,1.-smoothstep(-.04,.12,max(q.x,q.y)));
+  }
+  home=max(home,bed_lane);
+ }
+ return home;
+}
 vec3 crossroads(vec3 soil,vec2 p,float wash,float crumbs,float sweep,float px){
  vec2 d=p-vec2(cart_lane.x,cross_lane.x);
  float x=abs(d.x);
  float z=abs(d.y);
  if(x<cart_lane.y && p.y>cart_lane.z && p.y<cart_lane.w){
-  // Keep the old wheel impressions. Bleached, compact earth flanks a broken
-  // grassy crown; it disappears at the turn and where the lane meets the yard.
+  // Twin pressed clay runs frame a broken camber. Taper near intersections
+  // so the main lane reads as a continuous width, instead of painted rails.
   float run=min(p.y-cart_lane.z,cart_lane.w-p.y);
-  float wheel=smoothstep(.0,1.2,run)*smoothstep(.49,1.43,z);
+  float wheel=smoothstep(.0,1.2,run)*smoothstep(.56,1.34,z);
   float stripe=x/cart_lane.y;
-  float pale=(1.-smoothstep(.13,.47,abs(stripe-.54)+(crumbs-.5)*.17))*(1.-smoothstep(.80,1.,stripe));
-  float island=abs(d.x/cart_lane.y+(sweep-.5)*.25+(wash-.5)*.15);
-  float crown=(1.-smoothstep(.045,.34,island+(crumbs-.5)*.10))*smoothstep(.23,.60,sweep*.62+wash*.38);
-  soil=mix(soil,soil*vec3(1.22,1.26,1.29),pale*wheel);
-  soil=mix(soil,soil*vec3(.63,.88,.63),crown*wheel);
+  float rut_side=stripe-.55+(wash-.5)*.098;
+  float press=(1.-smoothstep(.11,.32,abs(rut_side)))*(1.-smoothstep(.76,.98,stripe));
+  float chalk=(1.-smoothstep(.075,.245,abs(rut_side-.155)));
+  float island=abs(d.x/cart_lane.y+(sweep-.5)*.22+(wash-.5)*.14);
+  float crown=(1.-smoothstep(.08,.38,island+(crumbs-.5)*.09))*smoothstep(.26,.67,sweep*.72+wash*.28);
+  soil=mix(soil,soil*vec3(.83,.80,.78),press*wheel*.74);
+  soil=mix(soil,soil*vec3(1.17,1.22,1.25),chalk*wheel*.76);
+  // Keep the grassy crown cool without making it deeper than the pressed
+  // wheel channels. A player reads the two grooves even in monochrome.
+  soil=mix(soil,soil*vec3(.85,1.055,.78),crown*wheel);
  }
  if(z>=cross_lane.y || p.x<cross_lane.z || p.x>cross_lane.w)return soil;
- float verge=1.-smoothstep(.56,1.,z/cross_lane.y);
  float ends=min(p.x-cross_lane.z,cross_lane.w-p.x);
- float tread=verge*smoothstep(.0,.63,ends);
- soil=mix(soil,soil*vec3(.88,.88,.95),tread);
- if(x>2.26 || px>=.12)return soil;
- // A short patch of inset, irregular sandstone, not a repeating tile road.
- // Stagger three courses and let the outer stones disappear into the soil.
- vec2 grid=d/vec2(.44,cross_lane.y*.56)+vec2(.50,.50);
- grid+=vec2((wash-.5)*.14,(sweep-.5)*.19)+(crumbs-.5)*.064;
- grid.x+=.44*mod(floor(grid.y),2.);
+ float tread=(1.-smoothstep(.56,1.,z/cross_lane.y))*smoothstep(.0,.63,ends);
+ soil=mix(soil,soil*vec3(.90,.91,.95),tread);
+ if(x>2.26 || px>=.14)return soil;
+ // Sunk sandstone bridge in two offset courses. The soft raised bevel is
+ // painted into the true surface; there's never geometry over the lane.
+ vec2 grid=d/vec2(.52,cross_lane.y*.82)+vec2(.50,1.00);
+ grid+=vec2((wash-.5)*.17,(sweep-.5)*.12)+(crumbs-.5)*.071;
+ grid.x+=.47*mod(floor(grid.y),2.);
  vec2 tile=floor(grid);
  float pick=meadow_hash(tile+vec2(22.,7.));
- vec2 q=fract(grid)-.5;
- q.x+=q.y*(pick-.5)*.15;
- vec2 ext=abs(q)-vec2(.33,.33)+(pick-.5)*.07;
- float slab=length(max(ext,vec2(0.)))+min(max(ext.x,ext.y),0.)-.094;
- float aa=clamp(px*1.60,.012,.14);
+ float angle=(pick-.5)*.37;
+ vec2 q=mat2(vec2(cos(angle),sin(angle)),vec2(-sin(angle),cos(angle)))*(fract(grid)-.5);
+ q.x+=q.y*(pick-.5)*.27;
+ vec2 ext=abs(q)-vec2(.30+pick*.042,.29-pick*.026);
+ float slab=length(max(ext,vec2(0.)))+min(max(ext.x,ext.y),0.)-.102;
+ float aa=clamp(px*1.53,.012,.16);
  float face=1.-smoothstep(-aa,aa,slab);
- float rim=1.-smoothstep(.013,.036+aa,abs(slab+.046));
- float age=(1.-smoothstep(.69,1.96,x+(pick-.5)*.6))*tread*(1.-smoothstep(.035,.12,px));
- vec3 stone=mix(vec3(.350,.284,.201),vec3(.594,.513,.359),pick)*(.91+.17*wash+.055*crumbs);
- stone+=vec3(.15,.13,.09)*rim*clamp(-q.y-q.x*.48,-1.,1.);
- return mix(soil,mix(soil*.77,stone,face),age);
+ float bevel=1.-smoothstep(.015,.074+aa,abs(slab+.057));
+ float contour=1.-smoothstep(.014,.033+aa,abs(slab+.004));
+ float age=(1.-smoothstep(.70,1.91,x+(pick-.5)*.61))*tread*(1.-smoothstep(.049,.14,px));
+ vec3 stone=mix(vec3(.379,.306,.211),vec3(.608,.529,.388),pick)*(.91+.15*wash+.04*crumbs);
+ stone+=vec3(.143,.119,.075)*bevel*clamp(-q.y-q.x*.58,-1.,1.);
+ return mix(soil,mix(soil*(.82-.09*contour),stone,face),age);
 }
 float leaf_stroke(vec2 p,float tilt,float aa){
  // One tapered nib, bent at its tip. Units are fractions of a scatter cell.
@@ -347,8 +370,11 @@ vec3 meadow_color(vec3 p){
   float flecks=meadow_noise(axes*vec2(16.,32.));
   soil*=1.+dust*(smoothstep(.72,.80,flecks)*.085-(1.-smoothstep(.15,.21,flecks))*.11);
   float accent=.48+.52*smoothstep(.18,.51,crumbs);
-  soil*=1.-pen.y*accent*.28;
-  soil+=pen.z*accent*vec3(.186,.167,.120);
+  soil*=1.-pen.y*accent*.19;
+  soil+=pen.z*accent*vec3(.132,.113,.077);
+  float garden_lane=garden_lane_tint(p.xz);
+  float swept=(1.-smoothstep(-.24,.053,edge))*(.79+wash*.18);
+  soil=mix(soil,mix(vec3(.414,.328,.206),vec3(.506,.422,.274),swept),garden_lane*.83);
   soil=crossroads(soil,p.xz,wash,crumbs,sweep,px);
 #endif
   soil*=mix(1.,.68,wetness*(.68+.32*crumbs));

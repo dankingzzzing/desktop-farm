@@ -835,12 +835,12 @@ func _road_verge_instances(image: Image) -> Array:
      style_rng.seed=hash(cell)^425091
      if style_rng.randf()>lerpf(.053 if farm_edge else .085,.92,pocket):continue
      p+=outward*style_rng.randf_range(-.016,.074)
-     var scale_value:=lerpf(.32,.87,pow(style_rng.randf(),1.52))*lerpf(.82,1.10,pocket)
-     if farm_edge:scale_value*=.82
-     var tilt:=style_rng.randf_range(-.19,.19)
-     var rock_basis:=Basis(Vector3.UP,style_rng.randf_range(-PI,PI))*Basis(Vector3.RIGHT,tilt)*Basis.from_scale(Vector3(scale_value,scale_value*style_rng.randf_range(.47,.89),scale_value*style_rng.randf_range(.64,1.09)))
+     var scale_value:=lerpf(.37,.92,pow(style_rng.randf(),1.46))*lerpf(.79,1.12,pocket)
+     if farm_edge:scale_value*=.80
+     var tilt:=style_rng.randf_range(-.12,.12)
+     var rock_basis:=Basis(Vector3.UP,style_rng.randf_range(-PI,PI))*Basis(Vector3.RIGHT,tilt)*Basis.from_scale(Vector3(scale_value,scale_value*style_rng.randf_range(.72,1.04),scale_value*style_rng.randf_range(.77,1.09)))
      var group: Array=garden_groups if farm_edge else groups
-     group[style_rng.randi_range(0,2)].append(Transform3D(rock_basis,ground_position(p)-Vector3(0,.012,0)))
+     group[style_rng.randi_range(0,2)].append(Transform3D(rock_basis,ground_position(p)-Vector3(0,.015,0)))
  return [groups,garden_groups]
 
 func _road_verges() -> void:
@@ -848,24 +848,19 @@ func _road_verges() -> void:
  var batches:=_road_verge_instances(image)
  var groups: Array=batches[0]
  var garden_groups: Array=batches[1]
+ var mark_art=preload("res://scripts/farm_path_verge_art.gd")
  for i in 3:
-  var template: Node3D = load("res://assets/environment/verge_pebble_%d.glb"%i).instantiate()
-  _verge_meshes(template,Transform3D.IDENTITY,groups[i],i)
-  _verge_meshes(template,Transform3D.IDENTITY,garden_groups[i],i,"farm")
-  template.free()
+  var chip: Mesh=mark_art.shape(i)
+  _add_road_verge(groups[i],chip,mark_art.material(i,false),i)
+  _add_road_verge(garden_groups[i],chip,mark_art.material(i,true),i,"farm")
 
-func _verge_meshes(node: Node3D,t: Transform3D,transforms: Array,index: int,building: String="") -> void:
- var current := t*node.transform
- if node is MeshInstance3D:
-  var data: Array[Transform3D] = []
-  for item in transforms:data.append(item*current)
-  var surface_mat: Material = node.mesh.surface_get_material(0)
-  var stones := _instances(data,node.mesh,surface_mat)
-  stones.name = "RoadEdgePebbles_%d"%index
-  stones.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-  buildings.track(building,stones)
- for child in node.get_children():
-  if child is Node3D:_verge_meshes(child,current,transforms,index,building)
+func _add_road_verge(group: Array,chip: Mesh,mat: Material,index: int,building: String="") -> void:
+ var transforms:Array[Transform3D]=[]
+ transforms.assign(group)
+ var stones:=_instances(transforms,chip,mat,false)
+ stones.name="RoadEdgePebbles_%d"%index
+ stones.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+ buildings.track(building,stones)
 
 func _configure_meadow(mat: ShaderMaterial) -> void:
  mat.set_shader_parameter("inlet_field",load("res://assets/terrain/inlet_field.png"))
@@ -1415,14 +1410,16 @@ func _replace_window_materials(node: Node) -> void:
  for child in node.get_children():_replace_window_materials(child)
 
 func _fences() -> void:
- var post_mesh:=_timber_mesh(true)
- var rail_mesh:=_timber_mesh(false)
+ var art:=preload("res://scripts/ranch_fence_art.gd")
+ var post_mesh:=art.timber(true)
+ var rail_mesh:=art.timber(false)
  for zone in Layout.ZONES:
   if zone=="rabbits":continue
   var data: Dictionary = Layout.ZONES[zone]
   if data["fence_height"] <= 0:continue
   var posts: Array[Transform3D] = []
   var rails: Array[Transform3D] = []
+  var panels: Array[Transform3D] = []
   var seen: Dictionary = {}
   var r: Rect2 = data["rect"]
   var inner_x: float = r.end.x if r.position.x < 0 else r.position.x
@@ -1458,7 +1455,10 @@ func _fences() -> void:
      var end := a.lerp(b,float(i+1)/count)
      var forward := (end-p).normalized()
      if zone in ["sheep","pigs","poultry","rabbits"]:
-      _place_pen_panel(zone,p,end)
+      var start:=ground_position(p)
+      var delta:=ground_position(end)-start
+      var side:=Vector3(-delta.z,0,delta.x).normalized()
+      panels.append(Transform3D(Basis(delta,Vector3.UP,side),start+delta*.5))
       continue
      for fraction in [.36,.78]:
       var start := ground_position(p+forward*.027)+Vector3(0,height*fraction,0)
@@ -1472,15 +1472,10 @@ func _fences() -> void:
    var rail_node:=_instances(rails,rail_mesh,_fence_material())
    rail_node.name=zone+"_TimberRails"
    buildings.track(zone,rail_node)
-
-func _place_pen_panel(zone: String,a: Vector2,b: Vector2) -> void:
- var path: String = {"rabbits":"pen_mesh_poultry","sheep":"pen_hurdle_sheep","pigs":"pen_wall_pigs","poultry":"pen_mesh_poultry"}[zone]
- var start := ground_position(a)
- var finish := ground_position(b)
- var delta := finish-start
- var panel := model(path,(start+finish)*.5)
- panel.basis = Basis(Quaternion(Vector3.RIGHT,delta.normalized()))*Basis.from_scale(Vector3(delta.length()/1.485,1,1))
- buildings.track(zone,panel)
+  if not panels.is_empty():
+   var panel_node:=_instances(panels,art.panel(zone,height),null)
+   panel_node.name=zone+"_RoundedPanels"
+   buildings.track(zone,panel_node)
 
 func _fence_material() -> ShaderMaterial:
  if not _detail_materials.has("ranch_fence"):

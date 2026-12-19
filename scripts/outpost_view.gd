@@ -2,6 +2,7 @@ extends Node3D
 
 const Layout=preload("res://scripts/ranch_layout.gd")
 const Craft=preload("res://scripts/mesh_craft.gd")
+const Art=preload("res://scripts/ranch_fence_art.gd")
 const Props=preload("res://scripts/boundary_work_props.gd")
 var world: Node3D
 var sites: Dictionary={}
@@ -86,11 +87,12 @@ func _fence(parent: Node3D,rect: Rect2,gate: float,trim: Color) -> void:
    var start: Vector3=world.ground_position(p)
    if not used.has(p):
     used[p]=true
-    craft.box(start+Vector3.UP*.36,Vector3(.091,.72,.091),"PasturePosts",wood.darkened(.12))
+    Art.timber_span(craft,start,start+Vector3.UP*.72,.0455,.0455,false,wood.darkened(.12))
    if n==count:continue
    var end: Vector3=world.ground_position(a.lerp(b,float(n+1)/count))
    for h in [.26,.53]:
-    craft.rod(start+Vector3.UP*h,end+Vector3.UP*h,.031,"PastureRails",wood,.031,6)
+    Art.timber_span(craft,start+Vector3.UP*h,end+Vector3.UP*h,.031,.031,true,wood)
  for p in [first,last]:
-  craft.box(world.ground_position(p)+Vector3.UP*.75,Vector3(.12,.10,.12),"PastureEntry",trim)
+  var base:Vector3=world.ground_position(p)
+  Art.timber_span(craft,base+Vector3.UP*.68,base+Vector3.UP*.80,.061,.061,false,trim)
  craft.mount(parent)
