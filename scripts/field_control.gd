@@ -720,6 +720,7 @@ func _ray_depth(origin: Vector3,direction: Vector3,point: Vector3,radius: float)
  return depth
 
 func click(screen: Vector2,alternate: bool=false,inspect: bool=false) -> void:
+ if shore.wet():return
  if first_person.active:
   interact()
   return

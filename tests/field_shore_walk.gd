@@ -107,6 +107,9 @@ func run()->void:
  walker=game.field_control
  camera=game.world.camera;water=walker.shore
  f.weather="sun";f.weather_mode="sun";f.minute=690.
+ var click_resident:Dictionary=f.make_animal("cow")
+ f.animals.append(click_resident)
+ game._sync_animals()
  check(f.save_game(),"disposable snapshot before physical traversal")
  var initial:PackedByteArray=FileAccess.get_file_as_bytes(folder.path_join("farm.json"))
  var gold:int=f.coins
@@ -162,6 +165,21 @@ func run()->void:
  check(water.floating() and cap_state.get("depth",INF)<=water.MAX_POOL_DEPTH and cap.distance_to(flat())<.085 and not water.permits(flat()+exit_direction*.18),"bounded float stops continuous travel from reaching open deep water: %s / %s"%[str(flat()),str(cap_state)])
  key(KEY_C)
  check(not walker.first_person.active and water.floating() and not game.hud.control_hint.text.contains("跳跃"),"C changes view, not flotation or wet controls")
+ var specimen:Node3D=game.residents.get_node("Animal_%d"%click_resident.id)
+ var resident_origin:=specimen.global_position
+ specimen.global_position=walker.global_position+Vector3(.62,.38,.24)
+ var point:=camera.unproject_position(specimen.global_position+Vector3.UP*float(specimen.height)*.49)
+ game._select(null)
+ walker.click(point,false,true)
+ check(game.selected==null,"a reachable third-person resident cannot be clicked while swimming")
+ # Positive control at the identical target and camera, bypassing the wet
+ # eligibility gate only temporarily. Merely clicking blank water cannot pass.
+ water.mode=water.DRY
+ walker.click(point,false,true)
+ check(game.selected==specimen,"the same real click ray would select the resident without the water guard")
+ water.mode=water.SWIM
+ game._select(null)
+ specimen.global_position=resident_origin
  key(KEY_C)
  check(drive(B_DRY,60.) and water.mode==water.DRY and game.hud.control_hint.text.contains(" E "),"normal controls and hint restore at the end of the bounded float path")
  await shot("shore-04-returned-bank")
