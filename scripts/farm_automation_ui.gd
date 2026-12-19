@@ -12,6 +12,11 @@ var _body: VBoxContainer
 var _coverage: Label
 var _handoff: Button
 var _hold_note: Label
+var _irrigation_heading: Label
+var _irrigation_reason: Label
+var _irrigation_tip: Label
+var _irrigation_action: Button
+var _irrigation_error: Label
 var _history_toggle: Button
 var _receipt_label: Label
 var _seed_plan: Label
@@ -68,7 +73,7 @@ func build(hud: CanvasLayer) -> void:
   var toggle:=CheckButton.new()
   toggle.name=spec[2]
   toggle.text=spec[1]
-  toggle.tooltip_text={"water":"喷灌车只浇本区缺水的作物；雨天、已湿和等待蓄水补浇的作物会跳过。","harvest":"收获机处理成熟作物，产出直接进普通库存，不会自动出售。","sow":"播种工蜂只在空畦沿用上次的作物和培育方式；用已有种子，不会自动购买。"}.get(kind,"")
+  toggle.tooltip_text={"water":"自动浇水只处理本区缺水作物。未装支管可用喷灌车；装了支管后需打开阀门。","harvest":"收获机处理成熟作物，产出直接进普通库存，不会自动出售。","sow":"播种工蜂只在空畦沿用上次的作物和培育方式；用已有种子，不会自动购买。"}.get(kind,"")
   toggle.custom_minimum_size=Vector2(157,34)
   toggle.add_theme_color_override("font_color",INK)
   toggle.add_theme_color_override("font_hover_color",INK)
@@ -90,6 +95,7 @@ func build(hud: CanvasLayer) -> void:
   _switches[kind]=toggle
   _states[kind]=state
   _hints[kind]=hint
+  if kind=="water":_build_irrigation_card(hud)
  _seed_plan=hud.text(_body,"空畦沿用上次种的品种与培育方式；换作物请先手种。",15,SUBTLE)
  _seed_plan.name="AutomationSeedPlan"
  _seed_plan.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
@@ -110,8 +116,48 @@ func build(hud: CanvasLayer) -> void:
  _body.hide()
  hide()
 
+func _build_irrigation_card(hud: CanvasLayer) -> void:
+ var panel: PanelContainer=hud.panel(_body)
+ panel.name="AutomationIrrigation"
+ var frame: StyleBoxFlat=hud.style(Color("f8f8ec"),9,Color("d3ddd1"))
+ frame.shadow_size=0
+ frame.content_margin_left=11
+ frame.content_margin_right=11
+ frame.content_margin_top=7
+ frame.content_margin_bottom=7
+ panel.add_theme_stylebox_override("panel",frame)
+ var card:=VBoxContainer.new()
+ card.add_theme_constant_override("separation",4)
+ panel.add_child(card)
+ var row:=HBoxContainer.new()
+ row.add_theme_constant_override("separation",9)
+ card.add_child(row)
+ var copy:=VBoxContainer.new()
+ copy.add_theme_constant_override("separation",1)
+ copy.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ row.add_child(copy)
+ _irrigation_heading=hud.text(copy,"喷灌支管",16,INK)
+ _irrigation_heading.name="AutomationIrrigationHeading"
+ _irrigation_heading.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ _irrigation_reason=hud.text(copy,"",14,SUBTLE)
+ _irrigation_reason.name="AutomationIrrigationStatus"
+ _irrigation_reason.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ _irrigation_action=hud.button(row,"建造喷灌支管",_request_irrigation,"",Vector2(144,34))
+ _irrigation_action.name="AutomationIrrigationAction"
+ _irrigation_action.focus_mode=Control.FOCUS_ALL
+ _irrigation_action.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+ _irrigation_tip=hud.text(card,"",14,SUBTLE)
+ _irrigation_tip.name="AutomationIrrigationNote"
+ _irrigation_tip.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ _irrigation_error=hud.text(card,"",14,Color("8b4a2e"))
+ _irrigation_error.name="AutomationIrrigationError"
+ _irrigation_error.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ _irrigation_error.hide()
+
 func refresh_section(section: int) -> void:
- if _section!=section:_error.hide()
+ if _section!=section:
+  _error.hide()
+  _irrigation_error.hide()
  _section=section
  if not Farm.fields.is_open(section):
   hide()
@@ -137,6 +183,7 @@ func refresh_section(section: int) -> void:
  if held:summary="手动接手中 · 保留 %d 项设置"%enabled
  _disclosure.text="%s 自动照料 · %s"%[prefix,summary]
  if not _body.visible:return
+ _refresh_irrigation(state)
  _refresh_receipts()
  var covered:=0
  for index: int in Layout.field_plots(section):
@@ -154,6 +201,47 @@ func refresh_section(section: int) -> void:
  _seed_plan.text="空畦沿用上次种的品种与培育方式；换作物请先手种。"
  if not choices.is_empty():
   _seed_plan.text+="\n上茬待补种：%s · 全补需 %d 颗种子"%["、".join(choices),plan.cost]
+
+func _refresh_irrigation(automation: Dictionary) -> void:
+ var state: Dictionary=Farm.irrigation_status(_section)
+ var built:=bool(state.get("installed",false))
+ var opened:=bool(state.get("open",false))
+ _irrigation_reason.text=str(state.get("reason",""))
+ if not built:
+  _irrigation_heading.text="喷灌支管 · 未建造"
+  _irrigation_action.text="建造喷灌支管 · %d 金币"%int(state.get("cost",0))
+  _irrigation_action.disabled=not state.get("can_build",false)
+  _irrigation_action.tooltip_text="一次建造，只作用于本区。支管初装时为闭阀。"
+  _irrigation_tip.text="未建造时仍可用喷灌车；新阀门默认关闭。"
+  if state.get("code","")=="afford":
+   _irrigation_tip.text+="还差 %d 金币。"%maxi(0,int(state.cost)-Farm.coins)
+  return
+ _irrigation_heading.text="喷灌支管 · 阀门已%s"%("打开" if opened else "关闭")
+ _irrigation_action.text="关阀" if opened else "开阀"
+ _irrigation_action.disabled=not state.get("can_toggle",false)
+ _irrigation_action.tooltip_text="这只改变本区阀门，不会切换自动浇水设置。"
+ if not opened:
+  _irrigation_tip.text="关阀停灌，不改自动浇水勾选。开阀并启用自动浇水后才会调度。"
+ elif not automation.get("water",false):
+  _irrigation_tip.text="阀门已打开；请启用上方「自动浇水」，才会调度喷灌。"
+ elif automation.get("manual_hold",false):
+  _irrigation_tip.text="阀门已打开；本区正由你手动接手，恢复后才会自动调度。"
+ elif Farm.paused or Farm.save_blocked():
+  _irrigation_tip.text="阀门已打开；当前仍暂停自动调度。"
+ else:
+  _irrigation_tip.text="阀门和自动浇水均已开启；等本区有缺水作物才会喷灌。"
+
+func _request_irrigation() -> void:
+ if not Farm.fields.is_open(_section):return
+ var state: Dictionary=Farm.irrigation_status(_section)
+ var built:=bool(state.get("installed",false))
+ if not state.get("can_toggle" if built else "can_build",false):
+  refresh_section(_section)
+  return
+ var saved: bool=Farm.set_irrigation_valve(_section,not state.get("open",false)) if built else Farm.build_irrigation(_section)
+ _irrigation_error.text="操作未完成，保留原来的支管、阀门与金币。"
+ _irrigation_error.visible=not saved
+ refresh_section(_section)
 
 func _set_expanded(expanded: bool) -> void:
  _body.visible=expanded
