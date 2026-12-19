@@ -61,7 +61,7 @@ func _run() -> void:
 		if i:biggest=maxf(biggest,route[i].distance_to(route[i-1]))
 	expect(nearest>.020 and nearest<.055,"flow bends around the fitting rather than through its square corner")
 	expect(biggest<.25,"no diagonal jumps through internal corners")
-	expect(actor.route_for(["6:2","5:0"]).is_empty() and not graph.paths.has(3),"disconnected or diagonal route is never visualized")
+	expect(actor.route_for(["6:2","5:0"]).is_empty() and actor.route_for(["0:4","1:4"]).is_empty() and not graph.paths.has(3),"disconnected or diagonal route is never visualized")
 	var replay:=Flow.new()
 	actor.add_child(replay)
 	var points:Array[Vector3]=[]
