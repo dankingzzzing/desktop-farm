@@ -12,6 +12,7 @@ var lots=preload("res://scripts/inventory_lots.gd").new()
 var cultivation=preload("res://scripts/farm_cultivation.gd").new()
 var fields=preload("res://scripts/farm_fields.gd").new()
 var automation=preload("res://scripts/farm_automation.gd").new()
+var _automation_receipts:=preload("res://scripts/farm_automation_receipts.gd").new()
 var outposts=preload("res://scripts/farm_outposts.gd").new()
 var elements=preload("res://scripts/farm_elements.gd").new()
 var planting_mode:=0
@@ -380,6 +381,7 @@ func switch_homestead_slot() -> void:
   changed.emit()
 
 func new_farm(announce: bool=true) -> void:
+ _automation_receipts.clear()
  dish_mail.data.clear()
  recipe_mastery.clear()
  kitchen.cancel_manual()
@@ -716,6 +718,9 @@ func automation_settings() -> Dictionary:
 func automation_status(section: int) -> Dictionary:
  return automation.status(section)
 
+func automation_receipt(section: int,kind: String) -> Dictionary:
+ return _automation_receipts.latest(section,kind)
+
 func set_automation_option(section: int,kind: String,enabled: bool) -> bool:
  return automation.set_option(section,kind,enabled)
 
@@ -747,13 +752,17 @@ func _commit_automation_job(kind: String,indices: Array[int]) -> bool:
    "quality_crops":fields.state().quality_crops.duplicate(),"xp":progress_data["xp"],
    "harvests":progress_data["harvests"],"cared_harvests":progress_data["cared_harvests"]}
  var item: Dictionary={}
+ var completed: Array[int]=[]
+ var sow_product: String=""
  match kind:
   "water":
-   for index in indices:_water_plot(index)
+   for index in indices:
+    if _water_plot(index):completed.append(index)
    tasks["water"]=true
    _task_reward(false)
   "harvest":
    item=_harvest_plot_item(indices[0],false)
+   if not item.is_empty():completed.append(indices[0])
    tasks["harvest"]=true
    _task_reward(false)
   "sow":
@@ -762,6 +771,8 @@ func _commit_automation_job(kind: String,indices: Array[int]) -> bool:
    # Uses real seed cost and the last sowing mode; no auto-purchases or
    # automatic planting XP/level-up seed awards.
    _seed_plot(indices[0],plan.crop,int(plan.mode))
+   sow_product=plots[indices[0]].crop
+   completed.append(indices[0])
   _:return false
  var ok:=_save_slot.write(save_dir,_save_data(),SaveSlot.MAIN,true,_saved_data_valid)
  if not ok:
@@ -783,10 +794,15 @@ func _commit_automation_job(kind: String,indices: Array[int]) -> bool:
    for key in ["xp","harvests","cared_harvests"]:progress_data[key]=was_harvest[key]
  else:
   _save_timer=0.
+  # Publish before external observers run; a failed write never changes the
+  # last completed work, and no animation can fabricate a receipt.
+  _automation_receipts.publish(kind,completed,day,minute,
+   sow_product if kind=="sow" else str(item.get("product","")),
+   int(item.get("amount",0)),was_seeds-seeds if kind=="sow" else 0)
  save_status_changed.emit()
  if ok:
   if not item.is_empty():harvested.emit(item)
-  for index in indices:automation_action.emit(kind,index)
+  for index in completed:automation_action.emit(kind,index)
  return ok
 
 func harvest_plot(i: int) -> bool:
@@ -1150,6 +1166,7 @@ func load_game(simulate_offline: bool=true,allow_backup: bool=true) -> bool:
  return not data.is_empty()
 
 func _adopt_slot(slot: SaveSlot,data: Dictionary,simulate_offline: bool) -> void:
+ _automation_receipts.clear()
  _save_slot=slot
  offline_report=""
  if not data.is_empty():_restore_save(data,simulate_offline)
