@@ -50,14 +50,39 @@ static func fish_tags(row: Dictionary) -> Dictionary:
 func _same_lot(a: Dictionary,b: Dictionary) -> bool:
  return a["stars"]==b["stars"] and a["variant"]==b["variant"] and a["giant"]==b["giant"] and a.get("species","")==b.get("species","") and a.get("length",0.)==b.get("length",0.)
 func eligible(key: String,minimum: int=1,feature: String="") -> int:
- reconcile();var n:=0
- for row in farm.inventory_lots.get(key,[]):
+ reconcile()
+ return _eligible_rows(farm.inventory_lots.get(key,[]),minimum,feature)
+
+# Reconcile the requested product on a detached copy so displaying the board
+# cannot rewrite legacy/unbalanced metadata in RAM or reserve stock for an order.
+func _readonly_rows(key: String) -> Array:
+ var counts:Dictionary={}
+ var lots:Dictionary={}
+ if farm.inventory.has(key):counts[key]=farm.inventory[key]
+ if farm.inventory_lots.has(key):lots[key]=farm.inventory_lots[key].duplicate(true)
+ reconcile_data(counts,lots)
+ return lots.get(key,[])
+
+func eligible_readonly(key: String,minimum: int=1,feature: String="") -> int:
+ return _eligible_rows(_readonly_rows(key),minimum,feature)
+
+func _eligible_rows(rows: Array,minimum: int,feature: String) -> int:
+ var n:=0
+ for row in rows:
   if _matches(row,minimum,feature):n+=int(row["qty"])
  return n
 func _matches(row: Dictionary,minimum: int,feature: String) -> bool:
  return int(row["stars"])>=minimum and (feature=="" or feature=="giant" and bool(row["giant"]) or feature=="rare" and row["variant"]!="plain" or feature=="special" and (row["variant"]!="plain" or bool(row["giant"])))
 func preview(key: String,amount: int,minimum: int=1,feature: String="",best: bool=false,lowest_stars: bool=false) -> Array:
- reconcile();var rows: Array=farm.inventory_lots.get(key,[]).duplicate(true)
+ reconcile()
+ return _select_rows(farm.inventory_lots.get(key,[]).duplicate(true),key,amount,minimum,feature,best,lowest_stars)
+
+func preview_readonly(key: String,amount: int,minimum: int=1,feature: String="",best: bool=false,lowest_stars: bool=false) -> Array:
+ return _select_rows(_readonly_rows(key),key,amount,minimum,feature,best,lowest_stars)
+
+# Selection truncates its input lots to the actual quantities; both callers
+# provide private arrays and share the same sort/filter/tie semantics.
+func _select_rows(rows: Array,key: String,amount: int,minimum: int,feature: String,best: bool,lowest_stars: bool) -> Array:
  rows=rows.filter(func(row):return _matches(row,minimum,feature))
  rows.sort_custom(func(a,b):
   if lowest_stars and a.stars!=b.stars:return int(a.stars)<int(b.stars)

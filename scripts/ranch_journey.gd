@@ -99,7 +99,7 @@ func _order(slot: int) -> Dictionary:
 func order_value(order: Dictionary) -> int:
  var total =0
  for key in order["cargo"]:
-  var n=int(order["cargo"][key]);var rows=farm.lots.preview(key,n,int(order.get("minimum_stars",1)),order.get("feature",""))
+  var n=int(order["cargo"][key]);var rows=farm.lots.preview_readonly(key,n,int(order.get("minimum_stars",1)),order.get("feature",""))
   total+=farm.lots.value(key,rows) if not rows.is_empty() else n*farm.unit_price(key)*int(order.get("minimum_stars",1))*0.5+n*farm.unit_price(key)*.5
  return ceili(total*(1.+float(order["premium"])/100.))
 
@@ -108,7 +108,7 @@ func can_deliver(index: int) -> bool:
  if index<0 or index>=rows.size() or rows[index]["status"]!="open" or not farm.delivery.is_empty():return false
  if farm.pickup.cargo_units(rows[index]["cargo"])>farm.pickup.capacity():return false
  for key in rows[index]["cargo"]:
-  if farm.lots.eligible(key,int(rows[index].get("minimum_stars",1)),rows[index].get("feature",""))<int(rows[index]["cargo"][key]):return false
+  if farm.lots.eligible_readonly(key,int(rows[index].get("minimum_stars",1)),rows[index].get("feature",""))<int(rows[index]["cargo"][key]):return false
  return true
 
 func deliver(index: int) -> bool:

@@ -263,7 +263,7 @@ func visitor() -> Dictionary:
  var guest: Array=GUESTS[(maxi(farm.day,1)-1)%GUESTS.size()]
  var key: String=guest[1]
  var amount:=maxi(1,rank)
- var lots: Array=farm.lots.preview(key,amount,1,"",false,true)
+ var lots: Array=farm.lots.preview_readonly(key,amount,1,"",false,true)
  var base: int=farm.unit_price(key)*amount if lots.is_empty() else farm.lots.value(key,lots)
  return {"name":guest[0],"key":key,"item":farm.PRODUCTS[key].name,"amount":amount,
   "coins":ceili(base*1.25)+rank*12,"materials":rank,"ready":not lots.is_empty(),
