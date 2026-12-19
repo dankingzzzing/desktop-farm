@@ -16,6 +16,18 @@ const INK := Color("3a382c")
 var _panel: Node3D
 var _gate: Node3D
 var _plunger: Node3D
+var _spring: MeshInstance3D
+var _fork: Node3D
+const PARK_X := -.515
+const LANE_PITCH := .243
+const SPRING_LENGTH := .061
+const STROKE := .029
+var _stroke := 0.0:
+	set(value):
+		_stroke = clampf(value,0.0,1.0)
+		_plunger.position.z = -STROKE*_stroke
+		_spring.scale.z = (SPRING_LENGTH-STROKE*_stroke)/SPRING_LENGTH
+
 var _stake_key: Node3D
 var _stake_label: Label3D
 var _launch_label: Label3D
@@ -58,6 +70,7 @@ func build() -> Node3D:
 		for y: float in [-.082,.082]:
 			_round(_panel,"CaptiveRivet",Vector3(x,y,.063),.012,.007,screw)
 	for i in LANES.size():_mount_detent(i)
+	_build_feed_bridge()
 	_gate = Node3D.new()
 	_gate.name = "SteppingGate"
 	_gate.position = Vector3(DETENTS[0],.053,.074)
@@ -79,14 +92,64 @@ func build() -> Node3D:
 	_plunger = Node3D.new()
 	_plunger.name = "ReleasePlunger"
 	release.add_child(_plunger)
-	_round(_plunger,"PlungerStem",Vector3(0,0,.021),.061,.056,_mat("876e4f",.28),12)
+	_round(_plunger,"GuideRod",Vector3(0,0,.029),.022,.085,_mat("514b42",.45),12)
+	_spring = _mesh(release,"ExposedHelicalSpring",Vector3(0,0,.006),_spring_mesh(),_mat("d7b879",.6))
+	_round(_plunger,"BearingWasher",Vector3(0,0,.067),.050,.008,_mat("946e43",.35),16)
 	_launch_face = _mat("956448",.13)
-	_round(_plunger,"RoundedCap",Vector3(0,0,.049),.073,.027,_launch_face,16)
-	_launch_label = _caption(_plunger,"ReleaseStamp","投珠",Vector3(0,0,.065),.040)
+	_round(_plunger,"RoundedCap",Vector3(0,0,.083),.073,.027,_launch_face,16)
+	_launch_label = _caption(_plunger,"ReleaseStamp","投珠",Vector3(0,0,.099),.040)
 	_build_landing_readout()
 	_sync(true)
 	_sync_landing()
 	return self
+
+# The cross-feed is part of this specific three-inlet bagatelle. A clear span
+# below the guide and between its two tines keeps the actual marble in view.
+func _build_feed_bridge() -> void:
+	var bridge := Node3D.new()
+	bridge.name = "FeedBridge"
+	bridge.rotation.x = .46
+	bridge.position = Vector3(0,0,-.05)+bridge.basis*Vector3(0,.324,-.606)-MOUNT_AT
+	add_child(bridge)
+	var iron := _mat("534941",.32)
+	var metal := _mat("c9a263",.40)
+	for x:float in [-.641,.375]:
+		_box(bridge,"EndMount",Vector3(x,-.035,-.034),Vector3(.048,.088,.126),iron)
+	_box(bridge,"GuideRail",Vector3(-.133,0,0),Vector3(1.055,.026,.034),metal)
+	_fork = Node3D.new()
+	_fork.name = "SlidingFeedFork"
+	_fork.position.x = PARK_X
+	bridge.add_child(_fork)
+	_box(_fork,"TravelShoe",Vector3(0,0,.018),Vector3(.183,.047,.063),_mat("946640",.22))
+	for side:float in [-1.,1.]:
+		var tine := _box(_fork,"FeedTine",Vector3(side*.086,-.036,.044),Vector3(.018,.081,.042),metal)
+		tine.rotation.z = side*.12
+
+# One indexed, low-poly helix, not separate ring impostors. Built once; the
+# accepted key stroke only shortens its axial span between two fixed seats.
+func _spring_mesh() -> ArrayMesh:
+	const STEPS := 42
+	const SIDES := 6
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in range(STEPS+1):
+		var t := float(i)/float(STEPS)
+		var angle := t*TAU*3.5
+		var radial := Vector3(cos(angle),sin(angle),0.)
+		var center := radial*.039+Vector3.BACK*(t*SPRING_LENGTH)
+		var tangent := Vector3(-sin(angle),cos(angle),SPRING_LENGTH/(TAU*3.5*.039)).normalized()
+		var across := radial.cross(tangent).normalized()
+		for j in SIDES:
+			var normal := radial*cos(TAU*j/SIDES)+across*sin(TAU*j/SIDES)
+			surface.set_normal(normal)
+			surface.add_vertex(center+normal*.0042)
+	for i in STEPS:
+		for j in SIDES:
+			var a := i*SIDES+j
+			var b := i*SIDES+(j+1)%SIDES
+			for idx:int in [a,b,a+SIDES,b,b+SIDES,a+SIDES]:
+				surface.add_index(idx)
+	return surface.commit()
 
 func _mount_detent(i: int) -> void:
 	var lane: String = LANES[i]
@@ -151,7 +214,7 @@ func _pick(action: String, at: Vector3, size: Vector3) -> StaticBody3D:
 ## Mirrors the dice panel convention, but with a three-detent physical selector.
 func set_state(choice: String, stake: int, can_launch: bool, moving := false, available := true) -> void:
 	if choice == _choice and stake == _stake and can_launch == _can_launch and moving == _moving and available == _available:return
-	var selection_moved := choice != _choice
+	var selection_moved := choice != _choice or (choice.is_empty() and _moving and not moving)
 	_choice = choice if choice in LANES else ""
 	_stake = maxi(0,stake)
 	_can_launch = can_launch
@@ -167,6 +230,9 @@ func set_focus(action: String) -> void:
 func _sync(selection_moved: bool) -> void:
 	var i := LANES.find(_choice)
 	_gate.visible = i >= 0
+	if selection_moved and (i >= 0 or not _moving):
+		var to := float(i-1)*LANE_PITCH if i>=0 else PARK_X
+		_tween_axis("feed",_fork,"position:x",to,0.,.13)
 	if i >= 0 and selection_moved:
 		_tween_axis("gate",_gate,"position:x",float(DETENTS[i]),0.,.13)
 	for lane: String in LANES:
@@ -190,8 +256,13 @@ func control_target(action: String) -> Vector3:
 ## Optional tactile travel, driven only after Visit accepts the button.
 func press(action: String) -> void:
 	if action == "launch":
-		_plunger.position.z = -.039
-		_tween_axis("launch",_plunger,"position:z",0.,.045,.13)
+		var lane := LANES.find(_choice)
+		if lane>=0:
+			var feed_motion := _motion.get("feed") as Tween
+			if feed_motion and feed_motion.is_valid():feed_motion.kill()
+			_fork.position.x = float(lane-1)*LANE_PITCH
+		_stroke = 1.
+		_tween_axis("launch",self,"_stroke",0.,.045,.14)
 	elif action == "stake":
 		_stake_key.position.z = -.015
 		_tween_axis("stake",_stake_key,"position:z",0.,.032,.09)

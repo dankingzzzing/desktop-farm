@@ -86,6 +86,11 @@ func test_tour() -> bool:
 	var plate:=controls.get_node("RecordedPocket") as Label3D
 	var gate:=controls.get_node("CabinetApron/SteppingGate") as Node3D
 	var tick:=controls.get_node("PocketWitness") as MeshInstance3D
+	var fork:=controls.get_node("FeedBridge/SlidingFeedFork") as Node3D
+	var coil:=controls.get_node("CabinetApron/PegPick_launch/ExposedHelicalSpring") as MeshInstance3D
+	var piston:=controls.get_node("CabinetApron/PegPick_launch/ReleasePlunger") as Node3D
+	if not verify(fork.position.x<-.40 and coil.mesh is ArrayMesh and is_equal_approx(coil.scale.z,1.) and not marble.visible,
+		"off-lane parked feed mechanism and extended wound spring at rest, no false marble"):return false
 	var save:String=farm.save_dir.path_join("farm.json")
 	var disk_before:=FileAccess.get_file_as_string(save)
 	visit._rng.seed=7604
@@ -147,6 +152,8 @@ func test_tour() -> bool:
 			and visit._rng.state==rng_before,"only %s inlet lights; gate selection does not show ball or consume funds"%lane):return false
 		await create_timer(.2).timeout
 		gate_x.append(gate.position.x)
+		var inlet:=controls.get_node("Inlet_"+lane) as Node3D
+		if not verify(absf(fork.position.x-inlet.position.x)<.002,"physical fork aligned over real "+lane+" inlet"):return false
 	if not verify(gate_x[1]-gate_x[0]>.16 and gate_x[2]-gate_x[1]>.16,"three distinct physical selector detents snap across the front rail"):return false
 	if not verify(await aim("stake") and trigger(true) and visit._spatial_stake==10 and farm.casino_chips==60
 		and visit._rng.state==rng_before and visit.screen._history.is_empty(),"stake ratchet adjusts 5 -> 10 without starting a game"):return false
@@ -167,6 +174,8 @@ func test_tour() -> bool:
 		and visit.screen._record.wager==10 and farm.casino_chips==int(recorded.chips) and visit._rng.state==rng.state
 		and marble.visible and not tick.visible and FileAccess.get_file_as_string(save)!=disk_before,
 		"authoritative record and wallet are committed before the ball leaves the right inlet"):return false
+	if not verify(coil.scale.z<.60 and piston.position.z<-.025 and absf(fork.position.x-marble.position.x)<.002,
+		"accepted shot compresses the visible coil; feed fork aligns with recorded launch"):return false
 	var first_x:float=marble.position.x
 	if not verify(first_x>.19,"actual ball first appears at the chosen right inlet"):return false
 	trigger(true)
@@ -192,6 +201,8 @@ func test_tour() -> bool:
 		and plate.text.contains(str(ended+1)) and plate.text.contains("×"+str(SIDE.MULTIPLIERS[ended]))
 		and absf(marble.position.x-float(ended-3)*.243)<.0001,
 		"world plate and landing tick show the same exact stored one-of-seven pocket"):return false
+	if not verify(is_equal_approx(coil.scale.z,1.) and is_zero_approx(piston.position.z),
+		"return spring and release cap reach exact rest after a shot"):return false
 	var face:=controls.get_node("PocketReadoutEnamel") as MeshInstance3D
 	if not await visible_pixels([face],"wood-mounted pocket readout",view,visit.room):return false
 	var world_plate:=view.unproject_position(plate.global_position)*root.get_visible_rect().size/Vector2(visit.room.size)
