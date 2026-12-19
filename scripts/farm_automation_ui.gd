@@ -7,11 +7,15 @@ const ROWS:=[[ "water","自动浇水","AutomationWater" ],[ "harvest","自动收
 const INK:=Color("365847")
 const SUBTLE:=Color("586b58")
 const WARM:=Color("8b4a2e")
+const MIXED_BLOCKERS:={"unconnected":"未接管","seed_shortage":"种子不足","crop_locked":"上茬品种未解锁"}
+const FIXABLE:={"valve_closed":"阀门已关","unconnected":"有缺水畦未接管","seed_shortage":"种子不足","crop_locked":"上茬品种未解锁","no_history":"空畦没有上茬记录"}
 
 var _hud: CanvasLayer
 var _section:=-1
 var _disclosure: Button
 var _body: VBoxContainer
+var _dispatch_summary: Label
+var _batches: Dictionary[String,Label]={}
 var _coverage: Label
 var _handoff: Button
 var _hold_note: Label
@@ -78,6 +82,11 @@ func build(hud: CanvasLayer) -> void:
  _hold_note.name="AutomationHoldNote"
  _hold_note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
  _hold_note.hide()
+ _build_navigation(hud)
+ _dispatch_summary=hud.text(_body,"",15,INK)
+ _dispatch_summary.name="AutomationDispatchSummary"
+ _dispatch_summary.mouse_filter=Control.MOUSE_FILTER_PASS
+ _dispatch_summary.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
  for spec: Array in ROWS:
   var kind: String=spec[0]
   var row:=HBoxContainer.new()
@@ -106,13 +115,18 @@ func build(hud: CanvasLayer) -> void:
   hint.name=spec[2]+"Hint"
   hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
   hint.hide()
+  var batch: Label=hud.text(readout,"",14,INK)
+  batch.name=spec[2]+"Batch"
+  batch.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+  batch.hide()
+  _batches[kind]=batch
   _switches[kind]=toggle
   _states[kind]=state
   _hints[kind]=hint
-  if kind=="water":_build_irrigation_card(hud)
  _seed_plan=hud.text(_body,"空畦沿用上次种的品种与培育方式；换作物请先手种。",15,SUBTLE)
  _seed_plan.name="AutomationSeedPlan"
  _seed_plan.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ _build_irrigation_card(hud)
  _build_upgrade_card(hud)
  _error=hud.text(_body,"",15,Color("8b4a2e"))
  _error.name="AutomationSaveError"
@@ -131,6 +145,51 @@ func build(hud: CanvasLayer) -> void:
  _receipt_label.hide()
  _body.hide()
  hide()
+
+# Landmarks navigate the existing field sheet. In particular, jumping to the
+# upgrade or pipeline must never press the buy, build, or valve control.
+func _build_navigation(hud: CanvasLayer) -> void:
+ var bar:=HBoxContainer.new()
+ bar.name="AutomationLandmarks"
+ bar.add_theme_constant_override("separation",6)
+ _body.add_child(bar)
+ for item:Array in [["作业开关","AutomationJumpJobs","jobs"],["管网与阀门","AutomationJumpPipe","pipe"],["工位升级","AutomationJumpUpgrade","upgrade"]]:
+  var link:Button=hud.button(bar,item[0],_jump_to.bind(str(item[2])),"",Vector2(0,32))
+  link.name=item[1]
+  link.focus_mode=Control.FOCUS_ALL
+  link.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+  link.set_meta("fixed_hit_area",true)
+  link.add_theme_font_size_override("font_size",15)
+  link.tooltip_text="定位到「%s」，不更改任何设置。"%item[0]
+
+# An inert heading can receive landmark focus without arming a purchase or
+# valve. Show a visible focus underline; the next Tab advances to its control.
+func _make_landmark(label:Label) -> void:
+ label.focus_mode=Control.FOCUS_CLICK
+ label.focus_entered.connect(label.queue_redraw)
+ label.focus_exited.connect(label.queue_redraw)
+ label.draw.connect(func():
+  if label.has_focus():
+   label.draw_line(Vector2(0,label.size.y-1),Vector2(label.size.x,label.size.y-1),INK,2.0))
+
+func _jump_to(key:String) -> void:
+ if not _body.is_visible_in_tree() or not Farm.fields.is_open(_section):return
+ var target:Control
+ match key:
+  "jobs":target=_switches.get("water")
+  "pipe":target=_irrigation_heading
+  "upgrade":target=_upgrade_title
+ if not is_instance_valid(target) or not target.is_visible_in_tree():return
+ target.grab_focus()
+ var scroll:ScrollContainer=_hud.field_ui.field_scroll
+ # Follow-focus may change the scrollbar before the container has repositioned
+ # its page. Target-in-page coordinates are independent of that transition.
+ var page:=scroll.get_child(0) as Control
+ if not is_instance_valid(page) or not page.is_ancestor_of(target):
+  scroll.ensure_control_visible(target)
+  return
+ var local_point:=page.get_global_transform().affine_inverse()*target.get_global_transform().origin
+ scroll.scroll_vertical=roundi(local_point.y)-8
 
 # A focused/hovered pressed toggle otherwise falls back to white stock text
 # on the farm's light panel. Match its normal selected outline and dark ink.
@@ -161,6 +220,7 @@ func _build_irrigation_card(hud: CanvasLayer) -> void:
  row.add_child(copy)
  _irrigation_heading=hud.text(copy,"喷灌支管",16,INK)
  _irrigation_heading.name="AutomationIrrigationHeading"
+ _make_landmark(_irrigation_heading)
  _irrigation_heading.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
  _irrigation_reason=hud.text(copy,"",14,SUBTLE)
  _irrigation_reason.name="AutomationIrrigationStatus"
@@ -200,6 +260,7 @@ func _build_upgrade_card(hud: CanvasLayer) -> void:
  card.add_child(heading)
  _upgrade_title=hud.text(heading,"协作工位 I",16,INK)
  _upgrade_title.name="AutomationWorkbenchLevel"
+ _make_landmark(_upgrade_title)
  _upgrade_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  _upgrade_title.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
  _upgrade_action=hud.button(heading,"升级至 II",_request_upgrade,"",Vector2(154,34))
@@ -307,16 +368,23 @@ func refresh_section(section: int) -> void:
    var targets:=PackedStringArray()
    for target:Dictionary in state.get("care_targets",[]):
     var signs:="草、虫" if target.weed and target.pest else ("草" if target.weed else "虫")
-    targets.append("第 %d 畦（%s）"%[posmod(int(target.index),Layout.PLOTS_PER_FIELD)+1,signs])
+    targets.append("第 %d 畦（%s）"%[int(target.index)+1,signs])
    if not targets.is_empty():
     todo="当前："+"、".join(targets)+"。"+("每单巡护 1 畦。" if selected else "启用后才会巡护。")
   _hints[kind].text=todo
-  _hints[kind].visible=not held and not todo.is_empty() and todo!=_states[kind].text
+  # Short reasons stay visible even on inactive switches. Routine detail is
+  # available on hover; inline space is for a blocker or concrete care beds.
+  _states[kind].tooltip_text=todo
+  _states[kind].mouse_filter=Control.MOUSE_FILTER_PASS
+  var code:=str(state.get(kind+"_code",""))
+  var detail:bool=(selected and (code in FIXABLE or code=="write_retry")) or (kind=="care" and code=="ready")
+  _hints[kind].visible=not held and detail and not todo.is_empty() and todo!=_states[kind].text
  var prefix:="▾" if _body.visible else "▸"
  var summary:="已启用 %d 项"%enabled if enabled>0 else "默认关闭"
  if held:summary="手动接手中 · 保留 %d 项设置"%enabled
  _disclosure.text="%s 自动照料 · %s"%[prefix,summary]
  if not _body.visible:return
+ _refresh_dispatch(state,enabled)
  var irrigation: Dictionary=Farm.irrigation_status(_section)
  var net: Dictionary=Farm.irrigation_network_state(_section)
  _refresh_irrigation(state,irrigation,net)
@@ -338,6 +406,49 @@ func refresh_section(section: int) -> void:
  _seed_plan.text="空畦沿用上次种的品种与培育方式；换作物请先手种。"
  if not choices.is_empty():
   _seed_plan.text+="\n上茬待补种：%s · 全补需 %d 颗种子"%["、".join(choices),plan.cost]
+
+# Read the domain snapshot only. This answers "if this job is picked here";
+# it is neither a guarantee of scheduler order nor a record of finished work.
+func _refresh_dispatch(state:Dictionary,enabled:int) -> void:
+ var ready:=0
+ var blockers:=PackedStringArray()
+ for spec:Array in ROWS:
+  var kind:String=spec[0]
+  var code:=str(state.get(kind+"_code",""))
+  var on:=bool(state.get(kind,false))
+  var line:Label=_batches[kind]
+  line.hide()
+  line.text=""
+  if not on:continue
+  # Ready beds can coexist with disconnected/seed-starved beds in the same
+  # job. Use exact counts from the domain instead of repeating its headline.
+  var problems:Dictionary=state.get(kind+"_fixable",{})
+  if code not in ["manual_hold","paused","save_blocked","resume_wait","write_retry"]:
+   for cause:String in MIXED_BLOCKERS:
+    var count:=int(problems.get(cause,0))
+    if count>0:blockers.append("%d 畦%s"%[count,MIXED_BLOCKERS[cause]])
+   if FIXABLE.has(code) and not problems.has(code) and str(FIXABLE[code]) not in blockers:
+    blockers.append(str(FIXABLE[code]))
+  if code!="ready" or not state.get(kind+"_available",false):continue
+  var batch:Dictionary=Farm.automation.preview_batch(_section,kind)
+  if str(batch.get("code",""))!="ready" or batch.get("indices",[]).is_empty():continue
+  var beds:=PackedStringArray()
+  for i:int in batch.indices:beds.append(str(i+1))
+  ready+=1
+  line.text="若轮到本项：第 %s 畦"%("、".join(beds))
+  if kind=="sow":line.text+=" · 耗种 %d 颗"%int(batch.seed_cost)
+  line.show()
+ _dispatch_summary.text="已启用 %d 项 · 可排班 %d 项"%[enabled,ready]
+ if ready>0:_dispatch_summary.text+=" · 全田共享派工间隔"
+ var block:=str(state.get("water_code",""))
+ if block=="manual_hold":_dispatch_summary.text+=" · 正由你接手"
+ elif block=="paused":_dispatch_summary.text+=" · 游戏已暂停"
+ elif block=="save_blocked":_dispatch_summary.text+=" · 存档不可写，暂不派工"
+ elif block=="resume_wait":_dispatch_summary.text+=" · 恢复后等待检查"
+ elif not blockers.is_empty():_dispatch_summary.text+="\n待处理："+"、".join(blockers)
+ elif enabled==0:_dispatch_summary.text+=" · 勾选后才会工作"
+ elif ready==0:_dispatch_summary.text+=" · 等待作业条件"
+ _dispatch_summary.tooltip_text="可排班是此刻符合条件的工种数，不是排队顺序。所有田区共享作业间隔。完成并入账的结果见「最近完成」。"
 
 func _refresh_irrigation(automation: Dictionary,state: Dictionary,net: Dictionary) -> void:
  var built:=bool(state.get("installed",false))
@@ -436,7 +547,7 @@ func _refresh_receipts() -> void:
     var actions:=PackedStringArray()
     if "weed" in receipt.get("resolved",[]):actions.append("除草")
     if "pest" in receipt.get("resolved",[]):actions.append("除虫")
-    result="巡护第 %d 畦"%[posmod(int(receipt.plots[0]),Layout.PLOTS_PER_FIELD)+1]
+    result="巡护第 %d 畦"%[int(receipt.plots[0])+1]
     if not actions.is_empty():result+=" · 已"+"、".join(actions)
    "harvest":
     result="已收获 %d 畦 · %s × %d，已入库存"%[count,crop,int(receipt.amount)] if count>1 else "已收获%s × %d，已入库存"%[crop,int(receipt.amount)]

@@ -209,6 +209,18 @@ func status(section: int) -> Dictionary:
   out[kind+"_reason"]=copy[0]
   out[kind+"_hint"]=copy[1]
  out["care_targets"]=care_targets
+ # Primary reason describes the work type as a whole. Also surface the
+ # actionable per-bed counts even when another bed is already eligible.
+ # Do not treat intentionally unseeded, growing, or otherwise waiting beds
+ # as unfinished chores. This is a fresh read-only diagnostic snapshot.
+ out["water_fixable"]=_fixable_counts(seen.water,["unconnected"])
+ out["sow_fixable"]=_fixable_counts(seen.sow,["seed_shortage","crop_locked"])
+ return out
+
+func _fixable_counts(seen: Dictionary,codes: Array) -> Dictionary:
+ var out: Dictionary={}
+ for code: String in codes:
+  if seen.has(code):out[code]=int(seen[code])
  return out
 
 func _status_copy(kind: String,code: String,count: int,least_seeds: int,crop_lock: String,enabled: bool,section:int) -> Array[String]:
@@ -306,7 +318,9 @@ func _enabled(kind: String,index: int) -> bool:
  return _section_block(section).is_empty() and bool(_rows.get(str(section),{}).get(kind,false))
 
 func _ready_for(kind: String,index: int) -> bool:
- if not _enabled(kind,index):return false
+ # A manual harvest can synchronously notify observers before its bed clears.
+ # Never offer this in-flight bed as an anchor or as an irrigation batch member.
+ if not _enabled(kind,index) or farm._harvesting.has(index):return false
  match kind:
   "water":return water_ready(index)
   "harvest":return harvest_ready(index)
@@ -334,7 +348,7 @@ func job_indices(kind: String,index: int) -> Array[int]:
  var primary:=sow_plan(index) if kind=="sow" else {}
  for offset in range(1,ROW_BEDS):
   var other:=row_start+posmod(index-row_start+offset,ROW_BEDS)
-  if farm._harvesting.has(other) or not _ready_for(kind,other):continue
+  if not _ready_for(kind,other):continue
   if kind=="harvest":
    if farm.plots[other].crop!=farm.plots[index].crop:continue
   else:
@@ -344,6 +358,47 @@ func job_indices(kind: String,index: int) -> Array[int]:
   indices.append(other)
   break
  return indices
+
+# Both the actual scheduler and the settings inspector use this exact search.
+# A section filter answers a conditional question, not which section wins the
+# next global tick. It never advances the cursor or reserves a resource.
+func _first_batch(mode: int,section: int=-1) -> Array[int]:
+ var none: Array[int]=[]
+ var count: int=farm.plots.size()
+ if count==0:return none
+ var start:=section*Layout.PLOTS_PER_FIELD if section>=0 else 0
+ var span:=mini(Layout.PLOTS_PER_FIELD,count-start) if section>=0 else count
+ if span<=0:return none
+ # A field is contiguous. If the global cursor is outside it, the first bed
+ # seen on a circular pass is its first bed. Inspect no unrelated plots.
+ var cursor:=posmod(int(_plot_cursors[mode]),count)
+ var local_start:=cursor-start if cursor>=start and cursor<start+span else 0
+ for offset in span:
+  var index:=start+posmod(local_start+offset,span)
+  var indices:=job_indices(KINDS[mode],index)
+  if not indices.is_empty():return indices
+ return none
+
+func preview_batch(section: int,kind: String) -> Dictionary:
+ var indices: Array[int]=[]
+ var result: Dictionary={"code":"idle","indices":indices,"seed_cost":0}
+ var mode:=KINDS.find(kind)
+ var block:=_section_block(section)
+ if mode<0:result.code="unknown_kind"
+ elif not block.is_empty():result.code=block
+ elif not bool(_rows.get(str(section),{}).get(kind,false)):result.code="off"
+ elif _working or farm._publishing_automation_job:result.code="busy"
+ else:
+  indices=_first_batch(mode,section)
+  if not indices.is_empty():
+   if _failed_jobs.has(_job_key(section,kind)):
+    result.code="write_retry"
+    return result
+   result.code="ready"
+   result.indices=indices
+   if kind=="sow":
+    for index in indices:result.seed_cost+=int(sow_plan(index).cost)
+ return result
 
 func tick(delta: float) -> void:
  if farm==null or farm.paused or farm.save_blocked() or _working or delta<=0. or not is_finite(delta):return
@@ -357,21 +412,17 @@ func tick(delta: float) -> void:
  if _clock<INTERVAL:return
  # Discard overshoot so reopening or a long frame never queues missed orders.
  _clock=0.
- var count: int=farm.plots.size()
- if count==0:return
  _working=true
  for cursor in KINDS.size():
   var mode:=(_kind_cursor+cursor)%KINDS.size()
   var kind: String=KINDS[mode]
-  for offset in count:
-   var index: int=posmod(_plot_cursors[mode]+offset,count)
-   var indices:=job_indices(kind,index)
-   if indices.is_empty():continue
-   _kind_cursor=(mode+1)%KINDS.size()
-   _plot_cursors[mode]=indices[-1]+1
-   var key:=_job_key(Layout.field_for_plot(index),kind)
-   if farm._commit_automation_job(kind,indices):_failed_jobs.erase(key)
-   else:_failed_jobs[key]=true
-   _working=false
-   return
+  var indices:=_first_batch(mode)
+  if indices.is_empty():continue
+  _kind_cursor=(mode+1)%KINDS.size()
+  _plot_cursors[mode]=indices[-1]+1
+  var key:=_job_key(Layout.field_for_plot(indices[0]),kind)
+  if farm._commit_automation_job(kind,indices):_failed_jobs.erase(key)
+  else:_failed_jobs[key]=true
+  _working=false
+  return
  _working=false

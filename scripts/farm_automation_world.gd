@@ -10,8 +10,9 @@ const IrrigationLayout := preload("res://scripts/farm_irrigation_layout.gd")
 const LaidPipe := preload("res://scripts/farm_pipe_network_scene.gd")
 const PipeGrid := preload("res://scripts/farm_pipe_grid.gd")
 const VALVE_REACH := 2.2
-const KINDS := ["water","harvest","sow"]
-const NAMES := {"water":"RowIrrigator","harvest":"RowHarvester","sow":"SowingBee"}
+const CareStand := preload("res://scripts/farm_care_stand.gd")
+const KINDS := ["water","harvest","sow","care"]
+const NAMES := {"water":"RowIrrigator","harvest":"RowHarvester","sow":"SowingBee","care":"FieldCareStand"}
 const MODEL_KINDS := {"water":"irrigation","harvest":"harvest"}
 
 var _garden: Node3D
@@ -68,6 +69,14 @@ static func berth(section:int,kind:String) -> Vector2:
  if section<0 or section>=Layout.FIELD_SECTIONS.size() or kind not in KINDS:return Vector2.INF
  var far_a:=Layout.plot_center(section*Layout.PLOTS_PER_FIELD+2)
  var far_b:=Layout.plot_center(section*Layout.PLOTS_PER_FIELD+5)
+ # The original home field has a raised water race on its east edge. Use
+ # the outer headland; keep the walking gate and player-laid pipes clear.
+ if kind=="care":
+  var rect:Rect2=Layout.FARM_RECT if section<2 else Layout.FIELD_SECTIONS[section].rect
+  var middle:=Layout.plot_center(section*Layout.PLOTS_PER_FIELD+1)
+  var rack_x:=middle.x if section<2 else middle.x-1.20
+  var rack_z:=rect.position.y+.240 if section%2==0 else rect.end.y-.250
+  return Vector2(rack_x,rack_z)
  var z:float
  if section==0:
   z=far_a.y-.04 if kind=="water" else (far_a.y+.68 if kind=="harvest" else far_b.y+.32)
@@ -229,7 +238,7 @@ func sync() -> void:
   for kind:String in KINDS:
    var key:=_key(section,kind)
    var actor:=_workers.get(key) as Node3D
-   if not bool(settings.get(kind,false)) or (kind=="water" and fitted):
+   if not bool(settings.get(kind,false)) or (kind=="care" and level!=2) or (kind=="water" and fitted):
     if is_instance_valid(actor):
      remove_child(actor)
      actor.queue_free()
@@ -239,16 +248,21 @@ func sync() -> void:
     if kind!="water" or not fitted:_pending.erase(key)
     continue
    if not is_instance_valid(actor):
-    actor=Bee.new() if kind=="sow" else Machinery.build(MODEL_KINDS[kind],Vector3.LEFT)
+    if kind=="care":
+     actor=CareStand.new()
+     actor.rotation.y=PI*.5 if section%2==0 else -PI*.5
+    elif kind=="sow":actor=Bee.new()
+    else:actor=Machinery.build(MODEL_KINDS[kind],Vector3.LEFT)
     actor.name=NAMES[kind]+str(section)
-    if kind!="sow":actor.scale=Vector3.ONE*.62 # chassis fits the narrow headland
+    if kind in MODEL_KINDS:actor.scale=Vector3.ONE*.62 # chassis fits the narrow headland
     actor.set_meta("farm_field",section)
     actor.set_meta("farm_automation_kind",kind)
     add_child(actor)
     _workers[key]=actor
     _parking.erase(key)
     _standby.erase(key)
-   actor.set_automation_level(level)
+   if kind!="care":actor.set_automation_level(level)
+   elif _farm.automation_receipt(section,"care").is_empty():actor.clear_receipt()
    _show_standby(key,actor,blocked)
    var p:Vector2=berth(section,kind)
    var shift:Vector3=_world.buildings.displacement(Layout.field_building(section))
@@ -343,6 +357,13 @@ func _flush_actions() -> void:
    continue
   var actor:=_workers.get(key) as Node3D
   if not is_instance_valid(actor):continue
+  if KINDS[key.y]=="care":
+   # One field may receive several ticks before idle flush. Show only the
+   # matching latest committed receipt, not the union or predicted hazards.
+   var receipt:Dictionary=_farm.automation_receipt(key.x,"care")
+   for index:int in indices:
+    if actor.play_receipt(receipt,index):break
+   continue
   actor.set_meta("last_work_indices",PackedInt32Array(indices))
   var targets:Array[Vector3]=[]
   if KINDS[key.y]=="sow":
