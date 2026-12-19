@@ -96,6 +96,14 @@ func test_tour() -> bool:
 		if not verify(Input.mouse_mode==Input.MOUSE_MODE_CAPTURED and not visit.screen._card.is_visible_in_tree(),
 			"captured view leaves the side dock shut"):return false
 	if not visibility_and_actions():return false
+	var mechanism:=controls.get_node("SlopedFace/DiceControl_roll")
+	var palm:=mechanism.get_node("KeyTravel/PalmLever") as Node3D
+	var pin:=mechanism.get_node("HingePin") as MeshInstance3D
+	var latch_l:=controls.get_node("SlopedFace/DiceControl_low/KeyTravel/ChoiceLatch") as Node3D
+	var latch_h:=controls.get_node("SlopedFace/DiceControl_high/KeyTravel/ChoiceLatch") as Node3D
+	var rest:=palm.rotation.x
+	var shaft:=pin.global_transform
+	if not verify(palm.position.is_equal_approx(pin.position) and rest<-.15 and is_zero_approx(latch_l.position.y) and is_zero_approx(latch_h.position.y),"resting palm lever hinges at its fixed spindle; both unselected range keys are level"):return false
 	await record_frame("04_spatial_overview",true)
 	for action: String in ["low","high","stake","roll"]:
 		if not verify(await aim(action),"center ray identifies real control: "+action):return false
@@ -141,6 +149,7 @@ func test_tour() -> bool:
 		"Tab then F1 without choosing still cannot spend any chips"):return false
 	if not verify(await aim("low") and trigger() and visit._spatial_choice=="low","E selects low on the physical key"):return false
 	if not verify(await aim("high") and trigger(true) and visit._spatial_choice=="high","primary click selects the other physical key"):return false
+	if not verify(latch_h.position.y<-.005 and is_zero_approx(latch_l.position.y) and is_equal_approx(palm.rotation.x,rest),"only the chosen range key latches; selecting a range cannot throw the lever"):return false
 	if not verify(await aim("stake") and trigger(true) and visit._spatial_stake==10 and farm.casino_chips==60 and visit.screen._history.is_empty() and visit._rng.state==rng_before,
 		"stake key grows the draft from 5 to 10 without settlement"):return false
 	await record_frame("04_stake_cursor",true)
@@ -164,6 +173,7 @@ func test_tour() -> bool:
 	var pressed:=await aim("roll") and trigger(true)
 	var blocked:bool=pressed and visit.screen._history.is_empty() and farm.casino_chips==60 and visit._rng.state==rng_before and FileAccess.get_file_as_string(disk_path)==before
 	if not verify(DirAccess.remove_absolute(pending)==OK and blocked,"failed physical roll restores RNG and leaves authoritative save untouched"):return false
+	if not verify(is_equal_approx(palm.rotation.x,rest) and latch_h.position.y<0.,"failed debit leaves lever at rest and draft physically selected"):return false
 	var rng:=RandomNumberGenerator.new()
 	rng.state=rng_before
 	var result:Dictionary=ECONOMY.settle(1,505,60,10,"high",rng)
@@ -172,6 +182,7 @@ func test_tour() -> bool:
 		and visit.screen._record.choice=="high" and farm.casino_chips==int(result.chips)
 		and FileAccess.get_file_as_string(disk_path)!=before and visit._rng.state==rng.state,
 		"chosen high and next stake 10 save precisely one real settlement"):return false
+	if not verify(palm.rotation.x-rest>.24 and pin.global_transform.is_equal_approx(shaft) and is_zero_approx(latch_h.position.y),"accepted physical throw rotates the palm around a fixed axle and releases the side latch"):return false
 	trigger(true)
 	trigger()
 	if not verify(visit.screen._history.size()==1 and farm.casino_chips==int(result.chips) and visit._rng.state==rng.state,
@@ -179,6 +190,7 @@ func test_tour() -> bool:
 	var wait:=create_timer(4.0)
 	while wait.time_left>0.0 and float(live_table.get_meta("replay_progress",0.))<1.:
 		await process_frame
+	if not verify(is_equal_approx(palm.rotation.x,rest) and pin.global_transform.is_equal_approx(shaft),"lever spring resets without moving the hinge or rolling again"):return false
 	var result_tag:=live_table.get_node("RecordedValueTag") as Node3D
 	var value_tag:=result_tag.get_node("ActualValue") as Label3D
 	if not verify(result_tag.visible and bool(live_table.get_meta("recorded_play",false)) and

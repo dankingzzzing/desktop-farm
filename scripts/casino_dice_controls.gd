@@ -8,6 +8,9 @@ const KEY_X := [-.55, -.22, .12, .50]
 const KEY_WIDTH := [.280, .280, .278, .325]
 const TOP_Y := .084
 const PRESS_DEPTH := .013
+const LATCH_DEPTH := .006
+const PALM_REST := -PI / 18.0
+const PALM_STOP := PI / 36.0
 const IVORY := Color("f5e6c7")
 const INK := Color("2d2b26")
 const MUTED := Color("c6bbad")
@@ -19,6 +22,9 @@ var _faces: Dictionary[String, StandardMaterial3D] = {}
 var _seats: Dictionary[String, StandardMaterial3D] = {}
 var _markers: Dictionary[String, MeshInstance3D] = {}
 var _presses: Dictionary[String, Tween] = {}
+var _side_latches: Dictionary[String, Node3D] = {}
+var _palm: Node3D
+var _palm_label: Label3D
 var _choice := ""
 var _focus := ""
 var _stake := 0
@@ -84,12 +90,43 @@ func _build_key(action: String, x: float, width: float) -> void:
 	key.add_child(mover)
 	_travel[action] = mover
 	_faces[action] = _finish("766756" if confirm else "43554b")
-	_block(mover,"BevelledCap",Vector3(0,.078,0),Vector3(width-.018,.028,.138),.035 if confirm else .016,.007,_faces[action])
-	var label := _label(mover,"ButtonLabel",Vector3(0,.094,.008),.058 if confirm else .051)
-	_labels[action] = label
+	if confirm:
+		_build_palm(key,mover,width)
+		_labels[action] = _palm_label
+		return
+	var face := mover
 	if action in ["low","high"]:
-		# The raised indicator remains readable without distinguishing its colour.
-		_markers[action] = _block(mover,"SelectionBar",Vector3(0,.094,-.046),Vector3(.065,.004,.012),.004,.001,_finish("eee7c2"))
+		# Spring travel is momentary; the chosen key stays mechanically latched.
+		face = Node3D.new()
+		face.name = "ChoiceLatch"
+		mover.add_child(face)
+		_side_latches[action] = face
+		_markers[action] = _block(face,"SelectionBar",Vector3(0,.094,-.046),Vector3(.065,.004,.012),.004,.001,_finish("eee7c2"))
+	_block(face,"BevelledCap",Vector3(0,.078,0),Vector3(width-.018,.028,.138),.016,.007,_faces[action])
+	_labels[action] = _label(face,"ButtonLabel",Vector3(0,.094,.008),.051)
+
+func _build_palm(key: Node3D, mover: Node3D, width: float) -> void:
+	# Rear axle belongs to the case. The paddle, caption and grip rotate together.
+	var brass := _finish("aa8a59",.48)
+	var oak := _finish("825638")
+	var bearing_x := width*.5-.016
+	for side: float in [-1.,1.]:
+		_block(key,"Bearing",Vector3(side*bearing_x,.076,-.058),Vector3(.026,.038,.044),.005,.003,brass)
+	_palm = Node3D.new()
+	_palm.name = "PalmLever"
+	_palm.position = Vector3(0,.083,-.058)
+	_palm.rotation.x = PALM_REST
+	mover.add_child(_palm)
+	var axle := CylinderMesh.new()
+	axle.height = width+.003
+	axle.top_radius = .009
+	axle.bottom_radius = .009
+	axle.radial_segments = 12
+	var spindle := _mesh(key,"HingePin",axle,_palm.position,brass)
+	spindle.rotation.z = PI*.5
+	_block(_palm,"PalmFace",Vector3(0,.000,.059),Vector3(width-.074,.018,.119),.016,.004,_faces["roll"])
+	_block(_palm,"OakFingerRest",Vector3(0,.014,.113),Vector3(width-.062,.019,.022),.009,.004,oak)
+	_palm_label = _label(_palm,"ButtonLabel",Vector3(0,.0105,.058),.051)
 
 func set_state(choice: String, stake: int, can_commit: bool, animating := false, odds_available := true) -> void:
 	if choice == _choice and stake == _stake and can_commit == _can_commit and animating == _animating and odds_available == _odds_available:
@@ -134,6 +171,7 @@ func _refresh() -> void:
 		_labels[action].modulate = INK if confirm and ready else IVORY if ready or selected else MUTED
 		if _markers.has(action):
 			_markers[action].visible = selected
+			_side_latches[action].position.y = -LATCH_DEPTH if selected else 0.0
 
 ## World target for camera positioning and regression inspection. Live picking
 ## uses the static bodies with room-occlusion checks in the visit controller.
@@ -150,6 +188,13 @@ func press(action: String) -> void:
 	var previous := _presses.get(action) as Tween
 	if previous and previous.is_valid():
 		previous.kill()
+	if action == "roll":
+		_palm.rotation.x = PALM_STOP
+		var return_spring := create_tween()
+		return_spring.tween_interval(.052)
+		return_spring.tween_property(_palm,"rotation:x",PALM_REST,.145).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		_presses[action] = return_spring
+		return
 	key.position.y = -PRESS_DEPTH
 	var tween := create_tween()
 	tween.tween_interval(.038)
