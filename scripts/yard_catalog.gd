@@ -260,6 +260,8 @@ func _roads() -> void:
   row.add_child(sample)
   var button:=_button(row,"%s     %d 金币 / 格"%[spec.name,spec.price],ui.choose.bind(id),ui.tool==id,54.)
   button.name="Pave_"+id
+  button.tooltip_text=str(spec.get("note",""))
+  if ui.tool==id and spec.has("note"):_text(content,spec.note,15)
  var edit:=_row(content)
  _button(edit,"收起路面",ui.choose.bind(""),ui.tool=="")
  _text(content,"换材只结算差价，收起全额返还。退出工坊前可撤销最近 30 笔铺路、摆设和图纸施工。",16)

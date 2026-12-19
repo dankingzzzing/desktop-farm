@@ -4,9 +4,11 @@ extends RefCounted
 const Yard=preload("res://scripts/farm_yard.gd")
 const Land=preload("res://scripts/compact_land.gd")
 const PavingShader=preload("res://shaders/yard_paving.gdshader")
+const PavingArt=preload("res://scripts/yard_paving_art.gd")
 const H:=Yard.TILE*.5
 const CORNERS:=[Vector2(-H,-H),Vector2(H,-H),Vector2(-H,H),Vector2(H,H)]
 const ORDER:=[[0,1,2,3],[2,0,3,1],[3,2,1,0],[1,3,0,2]]
+var _stone_art:=PavingArt.new()
 var _tool: SurfaceTool
 var _meshes: Dictionary={}
 var _samples: Dictionary={}
@@ -50,6 +52,7 @@ func _template(kind: String,pattern: int) -> ArrayMesh:
   material.shader=PavingShader
   material.set_shader_parameter("tile_size",Yard.TILE)
   material.set_shader_parameter("paving_kind",1 if kind=="timber" else 0)
+  if kind in ["stone","bluestone","cobble"]:_tool.index()
   _tool.set_material(material)
   _meshes[key]=_tool.commit()
  return _meshes[key]
@@ -62,7 +65,7 @@ func build(world: Node3D,tiles: Dictionary,terrain_changed: bool=false) -> Node3
  for at in tiles:
   var layer:="Island" if Land.contains(Yard.center(at)) else "Outskirts"
   var kind: String=tiles[at]
-  var pattern:=absi(at.y)%2 if kind=="brick" else 0
+  var pattern:=_pattern(kind,at)
   var mesh:=_template(kind,pattern)
   if not layers.has(layer):layers[layer]={}
   if not layers[layer].has(mesh):layers[layer][mesh]=[]
@@ -81,8 +84,7 @@ func build(world: Node3D,tiles: Dictionary,terrain_changed: bool=false) -> Node3
    for i in entries.size():
     var at: Vector2i=entries[i]
     var pos:=Yard.center(at)
-    var turn:=absi(hash(at))%4 if tiles[at]=="stone" else 0
-    if tiles[at]=="timber" and not (tiles.has(at+Vector2i.UP) or tiles.has(at+Vector2i.DOWN)):turn=1
+    var turn:=_turn(tiles,at)
     var heights:=Color(0,0,0,0)
     var mid:=0.
     for j in 4:
@@ -97,6 +99,30 @@ func build(world: Node3D,tiles: Dictionary,terrain_changed: bool=false) -> Node3
    node.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
    layer.add_child(node)
  return root
+
+static func _pattern(kind:String,at:Vector2i) -> int:
+ if kind=="brick":return absi(at.y)%2
+ if kind=="bluestone":return posmod(at.x+at.y,2)
+ if kind in ["stone","cobble"]:return posmod(hash(at),3)
+ return 0
+
+static func _turn(tiles:Dictionary,at:Vector2i) -> int:
+ var kind:String=tiles[at]
+ if kind in ["stone","cobble"]:return posmod(hash(at),4)
+ if kind=="timber":
+  return 0 if tiles.has(at+Vector2i.UP) or tiles.has(at+Vector2i.DOWN) else 1
+ if kind!="bluestone":return 0
+ # Prefer the same material's axis, otherwise carry the mixed route's
+ # running direction across a junction. Never encode orientation in saves.
+ var horizontal:=0
+ var vertical:=0
+ for dir in [Vector2i.LEFT,Vector2i.RIGHT,Vector2i.UP,Vector2i.DOWN]:
+  var neighbour:String=tiles.get(at+dir,"")
+  if neighbour.is_empty():continue
+  var count:=2 if neighbour==kind else 1
+  if dir.x!=0:horizontal+=count
+  else:vertical+=count
+ return 1 if vertical>horizontal else 0
 
 func _tile(at: Vector2i,kind: String) -> void:
  var color: Color=Yard.PAVING[kind].color
@@ -118,13 +144,7 @@ func _tile(at: Vector2i,kind: String) -> void:
     seed+=3
     x+=width
  else:
-  for i in 2:
-   var split:=.28+float((seed+i*4)%7)*.03
-   for j in 2:
-    var width:=split if j==0 else Yard.TILE-split
-    var x:=(-H+width*.5) if j==0 else (H-width*.5)
-    var tone:=color.lerp(Color("929892"),((seed+3*i+2*j)%7)*.09)
-    _slab(Vector2(x,(i-.5)*H),Vector2(width-.014,H-.014),tone,.034)
+  _stone_art.build(_tool,kind,at.y,Yard.TILE)
 
 func _quad(a: Vector3,b: Vector3,c: Vector3,d: Vector3,color: Color) -> void:
  var n:=(c-a).cross(b-a).normalized()
