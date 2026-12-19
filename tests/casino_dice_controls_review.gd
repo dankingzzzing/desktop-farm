@@ -40,6 +40,10 @@ func trigger(use_mouse:=false) -> bool:
 	visit.handle_input(release)
 	return accepted
 
+func aim_feedback() -> String:
+	visit._refresh_spatial_controls(0.)
+	return visit.screen._reticle.mode
+
 func visibility_and_actions() -> bool:
 	var room_rect:=Rect2(Vector2.ZERO,Vector2(visit.room.size)).grow(-8.)
 	for action: String in ["low","high","stake","roll"]:
@@ -110,6 +114,8 @@ func test_tour() -> bool:
 	await physics_frame
 	await physics_frame
 	var stopped:bool=visit._looked_spatial_action("table").is_empty()
+	if DisplayServer.get_name()!="headless":
+		if not verify(aim_feedback()=="idle","solid occlusion returns center mark to neutral dot"):return false
 	trigger(true)
 	block.queue_free()
 	await physics_frame
@@ -118,12 +124,17 @@ func test_tour() -> bool:
 		"first solid blocks the reticle and physical input does not settle"):return false
 	if DisplayServer.get_name()=="headless":
 		return verify(visit._spatial_mode and farm.casino_chips==60,"headless geometry only; native suite verifies captured physical controls")
+	if not verify(await aim("roll") and aim_feedback()=="blocked","unarmed roll shows a segmented ring"):return false
+	if not verify(await aim("low") and aim_feedback()=="ready","physical selection shows solid ring"):return false
+	visit._capture(false)
+	if not verify(aim_feedback()=="paused","released pointer clears aim feedback"):return false
+	if not verify(trigger() and visit._spatial_choice.is_empty() and aim_feedback()=="ready","first press restores aim without selecting anything"):return false
 	if not verify(await aim("roll") and trigger(true) and visit.screen._history.is_empty() and farm.casino_chips==60 and visit._rng.state==rng_before,
 		"physical roll without chosen side cannot spend chips"):return false
 	visit.handle_input(key_down(KEY_TAB))
 	await settle()
 	if not verify(not visit._spatial_mode and visit.screen._card.is_visible_in_tree()
-		and Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED,"Tab provides an accessible keyboard alternative"):return false
+		and Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED and not visit.screen._reticle.visible,"Tab hides aim and provides an accessible keyboard alternative"):return false
 	visit.handle_input(key_down(KEY_F1))
 	if not verify(visit._spatial_mode and not visit.screen._card.is_visible_in_tree() and visit._spatial_choice.is_empty()
 		and await aim("roll") and trigger(true) and farm.casino_chips==60 and visit.screen._history.is_empty(),
@@ -133,7 +144,7 @@ func test_tour() -> bool:
 	if not verify(await aim("stake") and trigger(true) and visit._spatial_stake==10 and farm.casino_chips==60 and visit.screen._history.is_empty() and visit._rng.state==rng_before,
 		"stake key grows the draft from 5 to 10 without settlement"):return false
 	await record_frame("04_stake_cursor",true)
-	if not verify(await aim("roll"),"physical commit position"):return false
+	if not verify(await aim("roll") and aim_feedback()=="ready","armed physical commit has a solid ring"):return false
 	var modified_key:=key_down(KEY_E)
 	modified_key.ctrl_pressed=true
 	visit.handle_input(modified_key)
@@ -144,7 +155,7 @@ func test_tour() -> bool:
 	visit.handle_input(modified_click)
 	if not verify(farm.casino_chips==60 and visit.screen._history.is_empty() and visit._rng.state==rng_before,
 		"Ctrl+E and modified click never settle at an otherwise armed key"):return false
-	if not verify(farm.set_casino_wallet(505,7) and trigger(true) and farm.casino_chips==7 and visit.screen._history.is_empty() and visit._rng.state==rng_before,
+	if not verify(farm.set_casino_wallet(505,7) and aim_feedback()=="blocked" and trigger(true) and farm.casino_chips==7 and visit.screen._history.is_empty() and visit._rng.state==rng_before,
 		"physical commit respects changed wallet; cannot pay a stale stake"):return false
 	if not verify(farm.set_casino_wallet(505,60),"restore test fixture funds for subsequent authorized round"):return false
 	before=FileAccess.get_file_as_string(disk_path)

@@ -34,7 +34,31 @@ var _nameplate: Label
 var _wallet: Label
 var _hint: Label
 var _hint_card: PanelContainer
-var _reticle: Label
+# Shape, not color alone: passive dot, actionable ring, unavailable dashed ring.
+class StationReticle extends Control:
+	var mode := "idle":
+		set(value):
+			if mode == value: return
+			mode = value
+			queue_redraw()
+
+	func _draw() -> void:
+		var center := size * 0.5
+		var edge := Color(0.05, 0.08, 0.08, 0.90)
+		if mode == "paused": return
+		if mode == "idle":
+			draw_circle(center, 2.5, edge, true, -1.0, true)
+			draw_circle(center, 1.25, Color("#f7efe0"), true, -1.0, true)
+			return
+		var ink := Color("#f9e9bf") if mode == "ready" else Color("#ffc9ae")
+		var sections := 1 if mode == "ready" else 4
+		for i in range(sections):
+			var start := TAU * i / sections
+			var end := start + (TAU if sections == 1 else TAU * 0.14)
+			draw_arc(center, 5.5, start, end, 24, edge, 3.5, true)
+			draw_arc(center, 5.5, start, end, 24, ink, 1.5, true)
+
+var _reticle: StationReticle
 var _leave_button: Button
 var _ledger_button: Button
 var _history: Array[Dictionary] = []
@@ -414,6 +438,7 @@ func set_dice_spatial(spatial: bool) -> void:
 	if not _station_spatial_table or not _modal_open or _station_spatial == spatial:
 		return
 	_station_spatial = spatial
+	_reticle.mode = "idle"
 	_card.visible = not spatial
 	_world_dock_toggle.visible = not spatial
 	_world_dock_toggle.text = "回到桌面"
@@ -428,6 +453,11 @@ func set_dice_spatial(spatial: bool) -> void:
 		elif is_instance_valid(_wheel_market) and not _wheel_market.disabled and _table_choices.selected < 0:
 			first = _wheel_market
 		first.grab_focus()
+
+
+func set_station_aim(mode: String) -> void:
+	if _station_spatial:
+		_reticle.mode = mode
 
 
 func set_dice_hud(copy: String) -> void:
@@ -803,12 +833,10 @@ func _build_status() -> void:
 	_ledger_button.name="CasinoOpenReceipts"
 	_ledger_button.focus_mode=Control.FOCUS_NONE
 	_ledger_button.pressed.connect(func() -> void:action.emit("receipts",null))
-	_reticle = _add_text(_screen, "·", IVORY, 31, false)
-	_reticle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_reticle.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_reticle.add_theme_color_override("font_shadow_color", Color.BLACK)
-	_reticle.add_theme_constant_override("shadow_offset_x", 1)
-	_reticle.add_theme_constant_override("shadow_offset_y", 1)
+	_reticle = StationReticle.new()
+	_reticle.name = "CasinoAimMark"
+	_reticle.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_screen.add_child(_reticle)
 	_hint_card = _floating(_screen, "CasinoInteractPrompt")
 	_hint = _add_text(_hint_card, "", IVORY, 18)
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -992,7 +1020,7 @@ func _layout() -> void:
 	_edges(_leave_button, 1, 0, 1, 0, -122, 20, -20, 62)
 	if _screen.size.x<545: _edges(_ledger_button,1,0,1,0,-126,70,-20,112)
 	else: _edges(_ledger_button,1,0,1,0,-238,20,-132,62)
-	_edges(_reticle, 0.5, 0.5, 0.5, 0.5, -16, -19, 16, 17)
+	_edges(_reticle, 0.5, 0.5, 0.5, 0.5, -16, -16, 16, 16)
 	_layout_interaction_hint()
 	if not _counter_dock_active:
 		_edges(_notice_card, 0.5, 1, 0.5, 1, -width * 0.5, -138, width * 0.5, -94)
@@ -1047,6 +1075,7 @@ func _clear_content() -> void:
 	_station_spatial_table = false
 	_station_spatial = false
 	_station_spatial_hint = ""
+	_reticle.mode = "idle"
 	_layout_interaction_hint()
 	_world_dock_toggle.hide()
 	_card.show()

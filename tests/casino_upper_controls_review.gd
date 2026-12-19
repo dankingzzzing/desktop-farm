@@ -101,8 +101,15 @@ func observation(expected_rng:RandomNumberGenerator) -> bool:
 	var start_pose:Array=[]
 	for cup in cups:start_pose.append(cup.position)
 	observed=SIDE_RULES.cup_challenge(expected_rng)
-	if not verify(await aim("observe") and push_action(true) and visit._cup==observed and visit._rng.state==expected_rng.state and flower.visible and not visit.screen.can_confirm_round(),
+	if not verify(await aim("observe"),"aim reaches free bell"):return false
+	if DisplayServer.get_name()!="headless":
+		visit._refresh_spatial_controls(0.)
+		if not verify(visit.screen._reticle.mode=="ready","free bell shows solid ring before round is ready"):return false
+	if not verify(push_action(true) and visit._cup==observed and visit._rng.state==expected_rng.state and flower.visible and not visit.screen.can_confirm_round(),
 		"free bell starts one recorded swap sequence with initial flower revealed"):return false
+	if DisplayServer.get_name()!="headless":
+		visit._refresh_spatial_controls(0.)
+		if not verify(visit.screen._reticle.mode=="blocked","free bell has a segmented ring while busy"):return false
 	var watch:=create_timer(8.)
 	var changed:=false
 	var covered:=false

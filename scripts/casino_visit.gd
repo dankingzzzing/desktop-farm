@@ -753,13 +753,18 @@ func _refresh_spatial_controls(delta:float) -> void:
  var config:Dictionary=_station_config(_table_target)
  var ready:bool=screen.can_confirm_round()
  var enough:=Farm.casino_chips>=int(_spatial_rules.min_bet)
- var aimed:=_looked_spatial_action(_table_target) if _spatial_mode and _can_point_at_control() else ""
+ var pointing:=_spatial_mode and _can_point_at_control()
+ var aimed:=_looked_spatial_action(_table_target) if pointing else ""
  var phase:String=screen.cup_phase() if config.get("free_observe",false) else ""
  var busy:=phase in ["observing","revealing"] if not phase.is_empty() else not ready
  controls.set_focus(aimed)
  controls.set_state(_spatial_choice,_spatial_stake,_spatial_mode and ready and _spatial_can_commit(),busy,enough)
  if not phase.is_empty():controls.set_phase(phase)
  if not _spatial_mode:return
+ var aim_mode:="paused" if not pointing else "idle"
+ if not aimed.is_empty():
+  aim_mode="ready" if _spatial_action_available(aimed,ready,enough,config.commit) else "blocked"
+ screen.set_station_aim(aim_mode)
  _spatial_receipt_left=maxf(0.,_spatial_receipt_left-delta)
  var copy:="%s · E / 左键 · Tab 键盘面板"%config.intro
  if not _can_point_at_control():copy="E / 左键 恢复瞄准 · Tab 键盘面板"
@@ -796,6 +801,13 @@ func _spatial_valid_choice(choice:String) -> bool:
 func _spatial_can_commit() -> bool:
  return _qualified(floor_index) and _spatial_valid_choice(_spatial_choice) and _spatial_stake>=int(_spatial_rules.min_bet) and _spatial_stake<=mini(int(_spatial_rules.max_bet),Farm.casino_chips)
 
+# Query the same guards for the aim feedback and activation.
+func _spatial_action_available(aimed:String, ready:bool, enough:bool, commit:String) -> bool:
+ if aimed.is_empty():return false
+ if aimed=="observe":return _can_start_cup_observation()
+ if not ready or not enough:return false
+ return aimed!=commit or _spatial_can_commit()
+
 func _activate_spatial_control() -> void:
  if not _spatial_mode or not _spatial_table_open() or not get_window().has_focus():return
  if not _can_point_at_control():
@@ -803,18 +815,16 @@ func _activate_spatial_control() -> void:
   _capture(true)
   return
  var aimed:=_looked_spatial_action(_table_target)
- if aimed.is_empty():return
+ if not _spatial_action_available(aimed,screen.can_confirm_round(),Farm.casino_chips>=int(_spatial_rules.min_bet),_station_config(_table_target).commit):
+  _refresh_spatial_controls(0.)
+  return
  var controls:=_spatial_controls_for(_table_target)
  if aimed=="observe":
   if _start_cup_observation():
    controls.press("observe")
    _refresh_spatial_controls(0.)
   return
- if not screen.can_confirm_round() or Farm.casino_chips<int(_spatial_rules.min_bet):return
  if aimed==_station_config(_table_target).commit:
-  if not _spatial_can_commit():
-   _refresh_spatial_controls(0.)
-   return
   if not _settle_bet({"wager":_spatial_stake,"choice":_spatial_choice}):return
   # Disarm until an explicit new selection, including instant results.
   _spatial_choice=""
@@ -987,9 +997,11 @@ func _action(kind:String,payload:Variant) -> void:
    # The hidden keyboard panel cannot confirm an active spatial session.
    if not _spatial_mode and payload is Dictionary:_settle_bet(payload)
 
+func _can_start_cup_observation() -> bool:
+ return active and not _ended and stage=="walk" and floor_index==2 and _target()=="secondary" and _table_target=="secondary" and screen.is_open() and _cup.is_empty() and screen.cup_phase() in ["idle","settled"]
+
 func _start_cup_observation() -> bool:
- if not active or _ended or stage!="walk" or floor_index!=2 or _target()!="secondary" or _table_target!="secondary" or not screen.is_open():return false
- if not _cup.is_empty() or screen.cup_phase() not in ["idle","settled"]:return false
+ if not _can_start_cup_observation():return false
  _spatial_choice=""
  _spatial_receipt_left=0.
  _cup=Side.cup_challenge(_rng)
