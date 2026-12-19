@@ -32,6 +32,7 @@ var weather_fx: Node3D
 var roof_visibility: Node3D
 var decorating: Node
 var building_editor: CanvasLayer
+var pipe_editor: Node3D
 var action_feedback: Node3D
 var harvest_fx: Control
 var recipe_discovery: Control
@@ -127,6 +128,7 @@ func _ready() -> void:
  Farm.delivery_completed.connect(harvest_fx.payment)
  decorating=preload("res://scripts/ranch_decorating.gd").new();add_child(decorating);decorating.setup(self)
  building_editor=preload("res://scripts/building_editor.gd").new();add_child(building_editor);building_editor.setup(self)
+ pipe_editor=preload("res://scripts/farm_pipe_editor.gd").new();add_child(pipe_editor);pipe_editor.setup(self)
  hud.journal_ui.placement_requested.connect(building_editor.open_decor)
  action_feedback=preload("res://scripts/farm_action_feedback.gd").new();add_child(action_feedback);action_feedback.setup(self)
  Farm.farm_action.connect(action_feedback.launch)
@@ -334,6 +336,9 @@ func locate_homestead_site(id: String) -> void:
 
 # The same durable valve action is used from the field ray and orbit click.
 # Pressurization visuals are driven by a successful irrigation job, not a click.
+func open_pipe_editor(section:int) -> bool:
+ return is_instance_valid(pipe_editor) and pipe_editor.open(section)
+
 func toggle_field_irrigation(section: int) -> bool:
  var status: Dictionary=Farm.irrigation_status(section)
  if not status.get("installed",false):return false
@@ -412,7 +417,9 @@ func _process(delta: float) -> void:
  if field_control.first_person.active and not field_control.first_person.can_walk():
   field_control.first_person.leave()
  if (intro and intro.active) or forge_station.active:return
- if field_control.active:
+ if pipe_editor.active:
+  pass # Keep time, weather and automation running, but never move/aim the player.
+ elif field_control.active:
   var axis:=Vector2.ZERO
   var can_move: bool=get_window().has_focus() and not Farm.paused and not hud.modal_open() and not decorating.active
   if can_move:axis=_wasd()
@@ -420,7 +427,7 @@ func _process(delta: float) -> void:
   field_control.step(axis,delta if not Farm.paused else 0.,Input.is_physical_key_pressed(KEY_SHIFT))
  elif not building_editor.active:_move_view(delta)
  fishing.ui.update_goal(delta)
- if _camera_dirty:_ease_camera(delta)
+ if _camera_dirty and not pipe_editor.active:_ease_camera(delta)
  fishing.update_framing()
  var want_ssil: int = 1 if (Farm.quality == 1 and world.camera.size < 38.) else 0
  if want_ssil != _ssil_on:
@@ -476,6 +483,9 @@ func reload_after_creator() -> void:
 
 func _input(event: InputEvent) -> void:
  if not _world_ready:return
+ if pipe_editor.active:
+  if pipe_editor.handle_input(event):get_viewport().set_input_as_handled()
+  return
  if is_instance_valid(casino_visit):
   if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_F11:
    toggle_fullscreen()
@@ -662,7 +672,7 @@ func _input(event: InputEvent) -> void:
   get_window().position = _window_origin+DisplayServer.mouse_get_position()-_drag_origin
 
 func _unhandled_input(event: InputEvent) -> void:
- if not _world_ready or is_instance_valid(casino_visit) or field_control.first_person.active:return
+ if not _world_ready or pipe_editor.active or is_instance_valid(casino_visit) or field_control.first_person.active:return
  if forge_station.active:
   forge_station.click_bench(event)
   return
