@@ -6,6 +6,7 @@ const ROWS:=[[ "water","自动浇水","AutomationWater" ],[ "harvest","自动收
 const INK:=Color("365847")
 const SUBTLE:=Color("586b58")
 
+var _hud: CanvasLayer
 var _section:=-1
 var _disclosure: Button
 var _body: VBoxContainer
@@ -16,6 +17,7 @@ var _irrigation_heading: Label
 var _irrigation_reason: Label
 var _irrigation_tip: Label
 var _irrigation_action: Button
+var _valve_action: Button
 var _irrigation_error: Label
 var _history_toggle: Button
 var _receipt_label: Label
@@ -26,6 +28,7 @@ var _hints: Dictionary[String,Label]={}
 var _error: Label
 
 func build(hud: CanvasLayer) -> void:
+ _hud=hud
  name="FieldAutomation"
  add_theme_constant_override("separation",7)
  var card: PanelContainer=hud.panel(self)
@@ -142,10 +145,15 @@ func _build_irrigation_card(hud: CanvasLayer) -> void:
  _irrigation_reason=hud.text(copy,"",14,SUBTLE)
  _irrigation_reason.name="AutomationIrrigationStatus"
  _irrigation_reason.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
- _irrigation_action=hud.button(row,"建造喷灌支管",_request_irrigation,"",Vector2(144,34))
+ _irrigation_action=hud.button(row,"进入铺管模式",_open_pipe_editor,"",Vector2(144,36))
  _irrigation_action.name="AutomationIrrigationAction"
  _irrigation_action.focus_mode=Control.FOCUS_ALL
  _irrigation_action.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+ _valve_action=hud.button(card,"开阀",_toggle_valve,"",Vector2(108,32))
+ _valve_action.name="AutomationValveAction"
+ _valve_action.size_flags_horizontal=Control.SIZE_SHRINK_BEGIN
+ _valve_action.focus_mode=Control.FOCUS_ALL
+ _valve_action.tooltip_text="只切换本区阀门，不会更改自动浇水设置。"
  _irrigation_tip=hud.text(card,"",14,SUBTLE)
  _irrigation_tip.name="AutomationIrrigationNote"
  _irrigation_tip.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
@@ -204,23 +212,32 @@ func refresh_section(section: int) -> void:
 
 func _refresh_irrigation(automation: Dictionary) -> void:
  var state: Dictionary=Farm.irrigation_status(_section)
+ var net: Dictionary=Farm.irrigation_network_state(_section)
  var built:=bool(state.get("installed",false))
+ var own:=bool(net.get("active",false))
  var opened:=bool(state.get("open",false))
- _irrigation_reason.text=str(state.get("reason",""))
+ _irrigation_action.text="进入铺管模式"
+ _irrigation_action.disabled=not bool(net.get("editable",false))
+ _irrigation_action.tooltip_text="打开田区俯视图；进入和查看都免费，放下零件时才扣金币。"
+ _valve_action.visible=built
+ _valve_action.disabled=not bool(state.get("can_toggle",false))
+ _valve_action.text="关闭阀门" if opened else "打开阀门"
+ _irrigation_heading.text="自铺管网" if own else ("原有喷灌支管" if built else "田间铺管")
+ if built:_irrigation_heading.text+=" · 阀门已%s"%("开" if opened else "关")
+ if not _irrigation_action.disabled:
+  if own:
+   var total:=int(net.get("nozzles",[]).size())
+   var wet:=int(net.get("wet",[]).size())
+   _irrigation_reason.text="接水喷头 %d/%d · 覆盖 %d 畦"%[wet,total,wet]
+  elif built:
+   _irrigation_reason.text="第一件自铺零件落地后，原有支管会被替换，新阀门默认关闭。"
+  else:
+   _irrigation_reason.text="从进水口逐格铺管，在田畦接口安装喷头。"
+ else:
+  _irrigation_reason.text=str(state.get("reason","目前无法施工"))
  if not built:
-  _irrigation_heading.text="喷灌支管 · 未建造"
-  _irrigation_action.text="建造喷灌支管 · %d 金币"%int(state.get("cost",0))
-  _irrigation_action.disabled=not state.get("can_build",false)
-  _irrigation_action.tooltip_text="一次建造，只作用于本区。支管初装时为闭阀。"
-  _irrigation_tip.text="未建造时仍可用喷灌车；新阀门默认关闭。"
-  if state.get("code","")=="afford":
-   _irrigation_tip.text+="还差 %d 金币。"%maxi(0,int(state.cost)-Farm.coins)
-  return
- _irrigation_heading.text="喷灌支管 · 阀门已%s"%("打开" if opened else "关闭")
- _irrigation_action.text="关阀" if opened else "开阀"
- _irrigation_action.disabled=not state.get("can_toggle",false)
- _irrigation_action.tooltip_text="这只改变本区阀门，不会切换自动浇水设置。"
- if not opened:
+  _irrigation_tip.text="进入免费 · 每段管 %d 金币 · 喷头 %d 金币。未铺管时仍可用喷灌车。"%[int(net.get("pipe_cost",6)),int(net.get("nozzle_cost",8))]
+ elif not opened:
   _irrigation_tip.text="关阀停灌，不改自动浇水勾选。开阀并启用自动浇水后才会调度。"
  elif not automation.get("water",false):
   _irrigation_tip.text="阀门已打开；请启用上方「自动浇水」，才会调度喷灌。"
@@ -228,18 +245,26 @@ func _refresh_irrigation(automation: Dictionary) -> void:
   _irrigation_tip.text="阀门已打开；本区正由你手动接手，恢复后才会自动调度。"
  elif Farm.paused or Farm.save_blocked():
   _irrigation_tip.text="阀门已打开；当前仍暂停自动调度。"
+ elif own and net.get("wet",[]).is_empty():
+  _irrigation_tip.text="阀门已开，但没有喷头接通进水口；请补全断开的管段。"
  else:
-  _irrigation_tip.text="阀门和自动浇水均已开启；等本区有缺水作物才会喷灌。"
+  _irrigation_tip.text="已就绪；有接水喷头的田畦缺水时会自动喷灌。" if own else "阀门和自动浇水均已开启；等本区有缺水作物才会喷灌。"
 
-func _request_irrigation() -> void:
+func _open_pipe_editor() -> void:
  if not Farm.fields.is_open(_section):return
+ var game:=_hud.get_parent()
+ if not game.has_method("open_pipe_editor"):return
+ _hud.close_modals()
+ if not game.open_pipe_editor(_section):
+  _hud.field_ui.open_fields(_section)
+  _irrigation_error.text="暂时不能进入铺管模式；田区和金币没有更改。"
+  _irrigation_error.show()
+
+func _toggle_valve() -> void:
  var state: Dictionary=Farm.irrigation_status(_section)
- var built:=bool(state.get("installed",false))
- if not state.get("can_toggle" if built else "can_build",false):
-  refresh_section(_section)
-  return
- var saved: bool=Farm.set_irrigation_valve(_section,not state.get("open",false)) if built else Farm.build_irrigation(_section)
- _irrigation_error.text="操作未完成，保留原来的支管、阀门与金币。"
+ if not state.get("can_toggle",false):return
+ var saved: bool=Farm.set_irrigation_valve(_section,not state.open)
+ _irrigation_error.text="阀门未能保存，原来的设置没有更改。"
  _irrigation_error.visible=not saved
  refresh_section(_section)
 
