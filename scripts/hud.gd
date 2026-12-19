@@ -1393,6 +1393,8 @@ func set_field_mode(active: bool, first_person: bool=false) -> void:
  var player:=get_parent().get("field_control") as Node3D
  if active and player and player.world.lake_harbor.field==player:
   control_hint.text="WASD 划船 · 鼠标环顾 · C / Esc 返回" if field_walk_active else "WASD 划船 · E 选钓点 · F 回港 · C 船上视角"
+ elif active and player and player.shore.wet():
+  control_hint.text="WASD 移动 · 鼠标环顾 · C 切换视角" if field_walk_active else "WASD 移动 · C 切换视角"
  elif field_walk_active:
   control_hint.text="芽芽漫步 · 鼠标环顾 · E / 左键互动 · C / Esc 返回"
  elif active:

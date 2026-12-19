@@ -48,7 +48,8 @@ func state_at(p:Vector2)->Dictionary:
  # Wet lips can touch the stream's outline. Use physical water, never
  # animated normal maps, for the hysteresis and buoyancy thresholds.
  var depth:=surface-bed if bank<=.04 else minf(0.,surface-bed)
- return {"route":route,"lake":is_lake,"bed":bed,"surface":surface,"depth":depth}
+ var hull_blocked:bool=is_lake and depth>=EXIT_DEPTH and field.world.lake_harbor.protects_swimmer(p,float(field.RADIUS)+.05)
+ return {"route":route,"lake":is_lake,"bed":bed,"surface":surface,"depth":depth,"hull_blocked":hull_blocked}
 
 func wet()->bool:return mode!=DRY
 func floating()->bool:return mode==SWIM
@@ -57,7 +58,7 @@ func permits(point:Vector2)->bool:
  return allows(state_at(point))
 
 func allows(data:Dictionary)->bool:
- if data.is_empty():return false
+ if data.is_empty() or data.hull_blocked:return false
  if float(data.depth)>(MAX_POOL_DEPTH if data.lake else MAX_CREEK_DEPTH):return false
  if float(data.depth)>=EXIT_DEPTH and (is_instance_valid(field.held) or field.resource_work.active() or field.riding.busy()):return false
  return true
@@ -83,7 +84,7 @@ func update_contact()->void:
   return
  last_route=int(data.route)
  var depth:float=data.depth
- if depth>(MAX_POOL_DEPTH if data.lake else MAX_CREEK_DEPTH):
+ if data.hull_blocked or depth>(MAX_POOL_DEPTH if data.lake else MAX_CREEK_DEPTH):
   if wet():return_to_bank()
   return
  # Jump arcs may cross a shoreline while still high and dry.
@@ -101,6 +102,7 @@ func change_mode(value:int)->void:
  mode=value
  field.avatar.reset_feet()
  if wet():field.avatar.clear_farm_gesture()
+ if is_instance_valid(field.game.hud):field.game.hud.set_field_mode(field.active,field.first_person.active)
 
 func return_to_bank()->void:
  if not wet():return
