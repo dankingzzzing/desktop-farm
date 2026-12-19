@@ -2,6 +2,10 @@ extends Node3D
 ## A presentation-only replay of successful farm work. No Farm, save, or economy
 ## references: animation cannot water, harvest, spend, or retry anything.
 
+const Craft := preload("res://scripts/mesh_craft.gd")
+const PACK_START := Vector3(.332,.185,-.258)
+const PACK_END := Vector3(-.144,.654,-.258)
+const FLIGHT_COUNT := 6
 const CART_PATH := "res://assets/farm_automation/sprinkler_cart_cc0.glb"
 const COMBINE_PATH := "res://assets/farm_automation/combine_cc0.glb"
 const WATER_STEP := .52
@@ -16,6 +20,11 @@ const CHAFF_BITS := 7
 static var _models: Dictionary[String,PackedScene] = {}
 
 var _kind := ""
+var _level:=1
+var _packing:Node3D
+var _packing_flap:Node3D
+var _flights:Array[MeshInstance3D]=[]
+var _standard_bin:Array[Node3D]=[]
 var _park_yaw := 0.0
 var _body: Node3D
 var _head: Node3D
@@ -46,6 +55,7 @@ static func build(kind: String, row_axis := Vector3.RIGHT) -> Node3D:
 
 func _setup(kind: String, row_axis: Vector3) -> void:
 	_kind = kind
+	set_meta("automation_level",1)
 	name = "IrrigationMachine" if _kind=="irrigation" else "HarvestMachine"
 	_park_yaw = _yaw(row_axis,0.0)
 	_body = Node3D.new()
@@ -124,7 +134,11 @@ func _assemble_irrigator() -> void:
 		_drops.append(_add_mesh(_fx,"Droplet%d"%i,mist,Vector3.ZERO,streak))
 
 func _assemble_harvester() -> void:
-	_mount_source(COMBINE_PATH,.245)
+	var source:=_mount_source(COMBINE_PATH,.245)
+	if source!=null:
+		for id:String in ["grain-body","unloading-auger","auger-discharge"]:
+			var component:=source.find_child(id,true,false) as Node3D
+			if component!=null:_standard_bin.append(component)
 	var steel:=_material(Color("b7b09a"),.30)
 	var painted:=_material(Color("8a9d5b"),.10)
 	var dark:=_material(Color("4d5546"),.12)
@@ -151,6 +165,116 @@ func _assemble_harvester() -> void:
 	var fleck := _material(Color("c4c88a"),.0)
 	for i in CHAFF_BITS:
 		_drops.append(_add_mesh(_fx,"LeafFleck%d"%i,chaff,Vector3.ZERO,fleck))
+
+## Custom compact packing assembly in the existing CC0 combine wheelbase.
+## Standalone grain conveyor imports were too large (even the smallest
+## full model includes its own field wheels and support frame); the fit-up
+## depicts the same feed/roll/discharge logic with no second vehicle.
+func _fit_packing_deck() -> void:
+	_packing=Node3D.new()
+	_packing.name="HarvestPackingDeck"
+	_body.add_child(_packing)
+	var steel:=Color("a0a99c")
+	var alloy:=Color("3f6458")
+	var rubber:=Color("414c46")
+	var birch:=Color("c5a671")
+	var boards:=Color("a7895a")
+	var brass:=Color("cb9d58")
+	var kit:=Craft.new()
+	kit.box(Vector3(-.100,.487,.018),Vector3(.255,.031,.450),"CarrierChannel",alloy)
+	kit.box(Vector3(-.100,.510,.018),Vector3(.230,.019,.397),"CarrierWeb",steel)
+	for i in 2:
+		var crate:=Node3D.new()
+		crate.name="CrateL" if i==0 else "CrateR"
+		crate.position=Vector3(-.100,.534,-.081 if i==0 else .116)
+		_packing.add_child(crate)
+		var frame:=Craft.new()
+		frame.box(Vector3.ZERO,Vector3(.217,.022,.165),"WoodPallet",boards)
+		for side:float in [-1.,1.]:
+			for y:float in [.037,.079]:
+				frame.box(Vector3(side*.102,y,0),Vector3(.017,.029,.171),"OpenCrateSlats",birch)
+				frame.box(Vector3(0,y,side*.077),Vector3(.204,.029,.017),"OpenCrateSlats",birch)
+			for z:float in [-.076,.076]:
+				frame.box(Vector3(side*.101,.055,z),Vector3(.023,.103,.022),"CornerIron",alloy)
+			frame.box(Vector3(side*.104,.096,0),Vector3(.022,.017,.174),"WearRim",alloy)
+			frame.box(Vector3(0,.096,side*.078),Vector3(.200,.017,.022),"WearRim",alloy)
+			frame.box(Vector3(side*.118,.072,0),Vector3(.026,.018,.067),"HandGrip",brass)
+		for mesh:MeshInstance3D in frame.mount(crate):mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+	# Stepped lift from the existing header to a pair of open bins; keep all
+	# attachments between the original wheel sides and fore/aft header.
+	var span:=PACK_END-PACK_START
+	var axis:=span.normalized()
+	var belt_basis:=Basis(Quaternion(Vector3.UP,axis))
+	kit.add(_packing_box(Vector3(.027,span.length()+.027,.108)),Transform3D(belt_basis,PACK_START.lerp(PACK_END,.5)),"ConveyorBed",alloy)
+	var normal:=belt_basis.x.normalized()
+	if normal.y<0.:normal=-normal
+	kit.add(_packing_box(Vector3(.016,span.length(),.075)),Transform3D(belt_basis,PACK_START.lerp(PACK_END,.5)+normal*.022),"RubberTrack",rubber)
+	for at:Vector3 in [PACK_START,PACK_END]:
+		kit.rod(at-Vector3.BACK*.054,at+Vector3.BACK*.054,.027,"TurnDrums",steel,.027,8)
+		kit.rod(at-Vector3.BACK*.056,at-Vector3.BACK*.042,.038,"DriveCaps",brass,.030,8)
+	for side:float in [-1.,1.]:
+		var rail:=Vector3.BACK*.054*side+normal*.017
+		kit.rod(PACK_START+rail,PACK_END+rail,.012,"TubeGuides",steel,.012,6)
+	kit.rod(Vector3(-.160,.485,-.206),PACK_END-Vector3.UP*.026,.020,"LiftSupport",alloy,.020,6)
+	kit.rod(Vector3(.025,.206,-.201),PACK_START.lerp(PACK_END,.44),.018,"LiftSupport",alloy,.018,6)
+	var chute:=Craft.new()
+	var a:=Vector3(-.149,.641,-.229)
+	var b:=Vector3(-.149,.655,.122)
+	var chute_dir:=b-a
+	var chute_basis:=Basis(Quaternion(Vector3.UP,chute_dir.normalized()))
+	chute.add(_packing_box(Vector3(.101,chute_dir.length(),.019)),Transform3D(chute_basis,a.lerp(b,.5)),"SplitChute",alloy)
+	for x:float in [-.053,.053]:
+		chute.rod(a+Vector3(x,.017,0),b+Vector3(x,.017,0),.009,"ChuteSides",steel,.009,6)
+	for z:float in [-.081,.116]:
+		chute.rod(Vector3(-.149,.641,z),Vector3(-.149,.625,z),.035,"DropFunnel",brass,.027,8)
+	_packing_flap=Node3D.new()
+	_packing_flap.name="DropGate"
+	_packing_flap.position=Vector3(-.151,.674,.008)
+	_packing.add_child(_packing_flap)
+	_box(_packing_flap,"PivotPlate",Vector3(0,.005,0),Vector3(.068,.018,.087),_material(brass,.29))
+	for part:Craft in [kit,chute]:
+		for mesh:MeshInstance3D in part.mount(_packing):mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var flight:=_packing_box(Vector3(.022,.034,.069))
+	var flight_mat:=_material(Color("d9ba76"),.25)
+	for i in FLIGHT_COUNT:
+		var mesh:=_add_mesh(_packing,"BeltFlight%d"%i,flight,Vector3.ZERO,flight_mat)
+		mesh.basis=belt_basis
+		_flights.append(mesh)
+	_packing_pose(0.,-1)
+
+func _packing_box(size:Vector3) -> BoxMesh:
+	var mesh:=BoxMesh.new()
+	mesh.size=size
+	return mesh
+
+func _packing_pose(phase:float,bed:int) -> void:
+	if not is_instance_valid(_packing):return
+	# Belt phase/selector have no authority to mint cargo. They are simply
+	# driven by the existing animation clock for the selected committed bed.
+	for i in _flights.size():
+		var flight:=_flights[i]
+		var t:=fposmod(float(i)/float(FLIGHT_COUNT)+phase,1.)
+		var normal:=flight.basis.x.normalized()
+		if normal.y<0.:normal=-normal
+		flight.position=PACK_START.lerp(PACK_END,t)+normal*.036
+	_packing_flap.rotation.x=0. if bed<0 else (-.34 if bed%2==0 else .34)
+
+## A level edit never stops a moving actor or starts its own service.
+func set_automation_level(level:int) -> void:
+	level=clampi(level,1,2)
+	if level==_level:return
+	_level=level
+	set_meta("automation_level",level)
+	if _kind!="harvest":return
+	if level==2 and not is_instance_valid(_packing):_fit_packing_deck()
+	if is_instance_valid(_packing):_packing.visible=level==2
+	for node:Node3D in _standard_bin:node.visible=level==1
+
+func target_points() -> PackedVector3Array:
+	var result:=PackedVector3Array()
+	for point:Vector3 in _targets:result.append(to_global(point))
+	return result
 
 # The service latch is bolted to the chassis. The paddle lies flat while
 # waiting or working, and only stands up to show the carved X when blocked.
@@ -236,6 +360,7 @@ func stop() -> void:
 		_body.rotation.y=_park_yaw
 	if is_instance_valid(_head):_head.rotation.y=0.0
 	if is_instance_valid(_reel):_reel.rotation.z=0.0
+	if _level==2:_packing_pose(0.,-1)
 	_sync_standby_latch()
 
 func _process(delta: float) -> void:
@@ -327,6 +452,7 @@ func _harvest_frame(delta: float) -> void:
 	_body.position=from.lerp(_route[i],smoothstep(0.,.86,f) if target>=0 else smoothstep(0.,1.,f))
 	_body.rotation.y=lerp_angle(_body.rotation.y,_headings[i],clampf(delta*12.,0.,1.))
 	_reel.rotation.z=-_elapsed*15.0 if target>=0 else 0.
+	if _level==2:_packing_pose(_elapsed*1.42 if target>=0 else 0.,target)
 	_fx.visible=target>=0 and f>.55
 	if not _fx.visible:return
 	var goal:=_targets[target]+Vector3.UP*.09
