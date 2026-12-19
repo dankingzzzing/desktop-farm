@@ -332,6 +332,21 @@ func locate_homestead_site(id: String) -> void:
  _pan=Vector3.ZERO
  _camera_dirty=true
 
+# The same durable valve action is used from the field ray and orbit click.
+# Pressurization visuals are driven by a successful irrigation job, not a click.
+func toggle_field_irrigation(section: int) -> bool:
+ var status: Dictionary=Farm.irrigation_status(section)
+ if not status.get("installed",false):return false
+ if not status.get("can_toggle",false):
+  hud.show_toast(str(status.get("reason","现在不能操作水阀")))
+  return false
+ if not Farm.set_irrigation_valve(section,not status.open):
+  hud.show_toast("水阀设置未保存，已保留原状态")
+  return false
+ var enabled: bool=Farm.automation_status(section).water
+ hud.show_toast("已关阀 · 保留自动浇水设置" if status.open else ("已开阀 · 等待缺水作物" if enabled else "已开阀 · 要自动喷水，请启用自动浇水"))
+ return true
+
 func use_farm_work(id: String) -> void:
  if Farm.paused or world.homestead.interaction(id).is_empty():return
  var work=Farm.construction.operations
@@ -749,6 +764,9 @@ func _pick_observation(screen: Vector2) -> void:
   Farm.remove_plot_hazard(care["plot"],care["kind"],care["slot"])
   _select(null)
   return
+ var valve: Dictionary=world.garden.automation_world.irrigation_valve_trace(origin,direction)
+ if not valve.is_empty() and float(valve.distance)<nearest:
+  _select(null);toggle_field_irrigation(int(valve.section));return
  if chosen:
   _select(chosen)
   return

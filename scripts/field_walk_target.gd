@@ -124,6 +124,10 @@ func _work() -> void:
   var n: int=Farm.apiary.state(Farm,id).get("ready",0)
   _hit({"kind":"hive","id":id,"point":front+Vector3.UP*.51,
    "label":"收取蜂蜜 ×%d"%n if n>0 else "查看蜂箱"},Vector3(.36,.50,.38))
+ var valve: Dictionary=world.garden.automation_world.irrigation_valve_trace(_eye,_ray,field.position)
+ if not valve.is_empty() and field.can_reach(valve.point,2.15):
+  var valve_option: Dictionary=field.irrigation_valve_prompt(valve.section,valve.point)
+  if not valve_option.is_empty():_offer(valve_option,float(valve.distance))
  for section in world.garden.field_fixtures:
   var point: Vector3=world.garden.field_fixtures[section].global_position
   if field.can_reach(point,1.55):

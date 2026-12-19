@@ -4,6 +4,10 @@ extends Node3D
 const Layout := preload("res://scripts/ranch_layout.gd")
 const Machinery := preload("res://scripts/farm_automation_machinery.gd")
 const Bee := preload("res://scripts/farm_automation_bee.gd")
+const Pipe := preload("res://scripts/farm_irrigation_pipes.gd")
+const Flow := preload("res://scripts/farm_irrigation_flow.gd")
+const IrrigationLayout := preload("res://scripts/farm_irrigation_layout.gd")
+const VALVE_REACH := 2.2
 const KINDS := ["water","harvest","sow"]
 const NAMES := {"water":"RowIrrigator","harvest":"RowHarvester","sow":"SowingBee"}
 const MODEL_KINDS := {"water":"irrigation","harvest":"harvest"}
@@ -12,6 +16,7 @@ var _garden: Node3D
 var _farm: Node
 var _world: Node3D
 var _workers: Dictionary = {}
+var _pipes: Dictionary = {}
 var _parking: Dictionary = {}
 var _pending: Dictionary = {}
 var _queued := false
@@ -81,6 +86,86 @@ func _key(section:int,kind:String) -> Vector2i:
 func worker(section:int,kind:String) -> Node3D:
  return _workers.get(_key(section,kind)) as Node3D
 
+func irrigation_pipe(section:int) -> Node3D:
+ return _pipes.get(section,{}).get("actor") as Node3D
+
+func irrigation_flow(section:int,row:int) -> Node3D:
+ var flows:Dictionary=_pipes.get(section,{}).get("flows",{})
+ return flows.get(row) as Node3D
+
+func irrigation_valve_position(section:int) -> Vector3:
+ var pipe:=irrigation_pipe(section)
+ if not is_instance_valid(pipe):return Vector3.INF
+ return pipe.to_global(pipe.valve_target())
+
+func irrigation_valve_hit(origin:Vector3,direction:Vector3,from:Vector3=Vector3.INF) -> int:
+ return int(irrigation_valve_trace(origin,direction,from).get("section",-1))
+
+func irrigation_valve_trace(origin:Vector3,direction:Vector3,from:Vector3=Vector3.INF) -> Dictionary:
+ if not origin.is_finite() or not direction.is_finite() or direction.length_squared()<.000001:return {}
+ var winner:Dictionary={}
+ var ray:=direction.normalized()
+ for section:int in _pipes:
+  var pipe:=irrigation_pipe(section)
+  if not is_instance_valid(pipe):continue
+  var point:=irrigation_valve_position(section)
+  if from.is_finite() and Vector2(from.x-point.x,from.z-point.z).length_squared()>VALVE_REACH*VALVE_REACH:continue
+  var half:Vector3=pipe.valve_hit_half_extents()
+  var hit:Variant=AABB(point-half,half*2.).intersects_ray(origin,ray)
+  if hit==null:continue
+  var distance:=origin.distance_to(hit)
+  if winner.is_empty() or distance<float(winner.distance):
+   winner={"section":section,"point":point,"distance":distance}
+ return winner
+
+func _remove_pipe(section:int) -> void:
+ var actor:=irrigation_pipe(section)
+ if is_instance_valid(actor):
+  for flow:Node3D in _pipes[section].flows.values():flow.cancel()
+  remove_child(actor)
+  actor.queue_free()
+ _pipes.erase(section)
+
+func _sync_pipe(section:int,installed:bool,opened:bool) -> void:
+ if not installed:
+  if _pipes.has(section):_remove_pipe(section)
+  return
+ var open_beds:=PackedInt32Array()
+ for index:int in Layout.field_plots(section):
+  if _farm.construction.plot_open(index):open_beds.append(index)
+ if open_beds.is_empty():
+  if _pipes.has(section):_remove_pipe(section)
+  return
+ if not _pipes.has(section) or _pipes[section].beds!=open_beds:
+  if _pipes.has(section):_remove_pipe(section)
+  var design:=IrrigationLayout.draw(_world,section,berth(section,"water"),service_lane_z(section),open_beds)
+  var actor:=Pipe.build(design.trunk,design.branches,int(design.valve_index),design.nozzles)
+  if not is_instance_valid(actor):return
+  actor.name="InstalledIrrigation%d"%section
+  actor.set_meta("farm_field",section)
+  actor.set_meta("farm_automation_kind","installed_water")
+  add_child(actor)
+  var flows:Dictionary={}
+  for row in 2:
+   if design.nozzles[row].is_empty():continue
+   var playback:=Flow.new()
+   playback.name="IrrigationRowFlow%d"%row
+   actor.add_child(playback)
+   flows[row]=playback
+  _pipes[section]={"actor":actor,"flows":flows,"beds":open_beds,"anchor":design.anchor,"columns":design.columns,"opened":null}
+ var live:Dictionary=_pipes[section]
+ var worker_node:=live.actor as Node3D
+ var offset:Vector3=_world.buildings.displacement(Layout.field_building(section))
+ var at:Vector3=_world.to_global(live.anchor+offset)
+ if not worker_node.global_position.is_equal_approx(at):
+  for flow:Node3D in live.flows.values():flow.cancel()
+  worker_node.global_position=at
+ if live.opened!=opened:
+  live.opened=opened
+  worker_node.set_valve_open(opened)
+  if not opened:
+   for flow:Node3D in live.flows.values():flow.cancel()
+
 func sync() -> void:
  if not is_instance_valid(_farm) or not is_instance_valid(_world):return
  # Inspect only deployed settings, not each bed's simulation / eligibility.
@@ -88,19 +173,23 @@ func sync() -> void:
  _save_blocked=_farm.save_blocked()
  var selected:Dictionary=_farm.automation_settings().get("rows",{})
  for section in Layout.FIELD_SECTIONS.size():
-  var settings:Dictionary=selected.get(str(section),{}) if _farm.fields.is_open(section) else {}
+  var usable:bool=_farm.fields.is_open(section)
+  var settings:Dictionary=selected.get(str(section),{}) if usable else {}
+  var irrigation:Dictionary=_farm.irrigation_status(section) if usable else {}
+  var fitted:=bool(irrigation.get("installed",false))
+  _sync_pipe(section,fitted,bool(irrigation.get("open",false)))
   var blocked:bool=not settings.is_empty() and (_farm_paused or _save_blocked or _farm.automation.manual_hold(section))
   for kind:String in KINDS:
    var key:=_key(section,kind)
    var actor:=_workers.get(key) as Node3D
-   if not bool(settings.get(kind,false)):
+   if not bool(settings.get(kind,false)) or (kind=="water" and fitted):
     if is_instance_valid(actor):
      remove_child(actor)
      actor.queue_free()
     _workers.erase(key)
     _parking.erase(key)
     _standby.erase(key)
-    _pending.erase(key)
+    if kind!="water" or not fitted:_pending.erase(key)
     continue
    if not is_instance_valid(actor):
     actor=Bee.new() if kind=="sow" else Machinery.build(MODEL_KINDS[kind],Vector3.LEFT)
@@ -143,17 +232,46 @@ func _tractor_aisle(actor:Node3D,section:int) -> float:
  var shift:Vector3=_world.buildings.displacement(Layout.field_building(section))
  return actor.to_local(_world.to_global(_world.ground_position(point)+shift)).z
 
+func _play_installed(section:int,indices:Array) -> void:
+ var live:Dictionary=_pipes.get(section,{})
+ if live.is_empty() or not bool(live.opened):return
+ var actor:=live.actor as Node3D
+ var rows:Array=[[],[]]
+ for i:int in indices:
+  if live.columns.has(i):rows[live.columns[i].x].append(i)
+ var delivered:=PackedInt32Array()
+ for row in 2:
+  var playback:=irrigation_flow(section,row)
+  if not is_instance_valid(playback) or rows[row].is_empty():continue
+  var droplets:Array[Dictionary]=[]
+  var farthest:=0
+  for i:int in rows[row]:
+   var column:int=live.columns[i].y
+   var mouth:Vector3=actor.to_global(actor.nozzle(row,column))
+   droplets.append({"nozzle":mouth,"plot":_soil_point(i)})
+   farthest=maxi(farthest,column)
+  var points:Array[Vector3]=[]
+  for local:Vector3 in actor.flow_path(row,farthest):points.append(actor.to_global(local))
+  if playback.present_water(points,droplets):
+   for i:int in rows[row]:delivered.append(i)
+ if not delivered.is_empty():
+  delivered.sort()
+  actor.set_meta("last_work_indices",delivered)
+
 func _flush_actions() -> void:
  _queued=false
  sync()
  var batch:=_pending
  _pending={}
  for key:Vector2i in batch:
-  var actor:=_workers.get(key) as Node3D
-  if not is_instance_valid(actor):continue
   var indices:Array=batch[key]
   indices.sort()
   if indices.is_empty():continue
+  if KINDS[key.y]=="water" and _pipes.has(key.x):
+   _play_installed(key.x,indices)
+   continue
+  var actor:=_workers.get(key) as Node3D
+  if not is_instance_valid(actor):continue
   actor.set_meta("last_work_indices",PackedInt32Array(indices))
   if KINDS[key.y]=="sow":
    # A single worker represents the completed sowing tick. No lingering

@@ -485,6 +485,15 @@ func _nearest_interaction() -> Dictionary:
   if rank<score:
    best={"kind":"gate","gate":gate,"point":point,"label":world.gates.action_text(gate)}
    score=rank
+ for section in Layout.FIELD_SECTIONS.size():
+  var valve_point: Vector3=world.garden.automation_world.irrigation_valve_position(section)
+  if not valve_point.is_finite() or not can_reach(valve_point,2.15):continue
+  var valve_rank:=_rank(valve_point)-.18
+  if valve_rank<score:
+   var valve_option:=irrigation_valve_prompt(section,valve_point)
+   if not valve_option.is_empty():
+    best=valve_option
+    score=valve_rank
  for section in world.garden.field_fixtures:
   var point: Vector3=world.garden.field_fixtures[section].global_position
   if not can_reach(point,1.55):continue
@@ -546,6 +555,13 @@ func toggle_knife() -> void:
  avatar.knife_drawn=not avatar.knife_drawn
  if avatar.knife_drawn:_play("raise_knife",.46)
 
+func irrigation_valve_prompt(section: int,point: Vector3) -> Dictionary:
+ var status: Dictionary=Farm.irrigation_status(section)
+ if not point.is_finite() or not status.get("installed",false):return {}
+ var usable: bool=status.get("can_toggle",false)
+ return {"kind":"irrigation_valve","id":section,"point":point,"reach":2.15,"enabled":usable,
+  "label":("关喷灌水阀" if status.open else "开喷灌水阀") if usable else "喷灌水阀 · "+str(status.reason)}
+
 func _rank(point: Vector3) -> float:
  var offset:=Vector2(point.x-position.x,point.z-position.z)
  return offset.length()+.40*(1.-offset.normalized().dot(Vector2(sin(heading),cos(heading))))
@@ -603,7 +619,7 @@ func interact(pet_only: bool=false) -> void:
   if not first_person.target.same(item,_interactable):return
   if pet_only and item.kind not in ["animal","pet"]:return
   if pet_only:item.kind="pet"
-  if item.kind not in ["gate","plot","animal","pet","nest","care","hive","boat","boat_fish","fish"]:first_person.leave()
+  if item.kind not in ["gate","irrigation_valve","plot","animal","pet","nest","care","hive","boat","boat_fish","fish"]:first_person.leave()
  _face(item["point"])
  match item["kind"]:
   "gate":
@@ -618,6 +634,8 @@ func interact(pet_only: bool=false) -> void:
    if Farm.remove_plot_hazard(item.id,item.hazard,item.slot):
     _play("work")
     avatar.farm_gesture("gather",item.point)
+  "irrigation_valve":
+   if game.toggle_field_irrigation(item.id):_play("work")
   "field_sign":game.hud.field_ui.open_fields(item["id"])
   "flowers":game.building_editor.open_yard(4)
   "outpost_sign":game.hud.outpost_ui.open(item["id"])
@@ -749,6 +767,12 @@ func click(screen: Vector2,alternate: bool=false,inspect: bool=false) -> void:
     avatar.farm_gesture("gate",gate.centre)
     break
   return
+ if not alternate and not inspect:
+  var valve: Dictionary=world.garden.automation_world.irrigation_valve_trace(origin,direction,position)
+  if not valve.is_empty() and can_reach(valve.point,2.15):
+   _face(valve.point)
+   if game.toggle_field_irrigation(int(valve.section)):_play("work")
+   return
  var section: int=world.garden.field_fixture_hit(origin,direction,position)
  if section>=0:game.hud.field_ui.open_fields(section);return
  var outpost: String=world.outpost_view.pick(origin,direction,position)
