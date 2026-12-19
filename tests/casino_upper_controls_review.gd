@@ -87,7 +87,7 @@ func no_prereveal() -> bool:
 			if absf(actor.get_node("WoodHorse%d"%i).position.x+1.09)>.015 or control.get_node("FinishSignal%d/WinningPennant"%(i+1)).visible:return false
 	if kind=="cup":return not actor.get_node("ObservationFlower").visible
 	if kind=="cards":
-		return not actor.get_node("DealtCard1/Face").visible and not actor.get_node("DealtCard2/Face").visible and not actor.get_node("RecordedValueTag").visible
+		return not actor.get_node("DealtCard1/Face").visible and not actor.get_node("DealtCard2/Face").visible and not actor.get_node("CardReadingStand/TiltedBoard/RecordedValueTag").visible
 	return true
 
 func observation(expected_rng:RandomNumberGenerator) -> bool:
@@ -224,8 +224,20 @@ func assert_record(values:Array) -> bool:
 				"card %d shows the saved rank and suit, not another draw"%(i+1)):return false
 		var stock:=actor.get_node("DealtCard1/Face/IvoryStock") as MeshInstance3D
 		if not await visible_pixels([stock],"player card visible on actual felt",visit.view,visit.room):return false
-		var tag:=actor.get_node("RecordedValueTag/ActualValue") as Label3D
-		if not verify(tag.is_visible_in_tree() and tag.text.contains(MAIN_RULES.card_label(int(values[0]))) and tag.text.contains(MAIN_RULES.card_label(int(values[1]))) and not_hidden_by_hint(tag.global_position),"both recorded card values visible above footer"):return false
+		var register := actor.get_node("CardReadingStand/TiltedBoard/RecordedValueTag") as Node3D
+		var rank_a:=int(values[0])%13
+		var rank_b:=int(values[1])%13
+		var mark:=register.get_node("Compare") as Label3D
+		var tie_label:=register.get_node("EqualRanks") as Label3D
+		for i in 2:
+			var rank:=register.get_node("PlayerCard" if i==0 else "DealerCard") as Label3D
+			if not verify(rank.is_visible_in_tree() and rank.text==MAIN_RULES.card_label(int(values[i])) and not_hidden_by_hint(rank.global_position),"recorded face %d has its own visible caption above footer"%(i+1)):return false
+			if not await legible_world_label(rank):return false
+		if not verify(mark.is_visible_in_tree() and mark.text==("=" if rank_a==rank_b else (">" if rank_a>rank_b else "<")) and not_hidden_by_hint(mark.global_position),"paired rank relation is readable without color"):return false
+		if not verify(tie_label.visible==(rank_a==rank_b),"tie instruction only shown for matching ranks"):return false
+		if tie_label.visible:
+			if not verify(tie_label.text=="同点 · 退注" and not_hidden_by_hint(tie_label.global_position),"same rank explicit on actual stand"):return false
+			if not await legible_world_label(tie_label):return false
 	return true
 
 func fixture_floor() -> bool:
@@ -267,6 +279,19 @@ func test_tour() -> bool:
 	var view:=visit.view as Camera3D
 	var body_pose:Transform3D=visit.body.transform
 	visit._rng.seed=7615
+	if kind=="cards" and "--card-tie" in OS.get_cmdline_user_args():
+		# Fixture only: arrange a real identical-rank round and still dispatch
+		# through physical input, settlement, and replay, just like any round.
+		var arranged:=false
+		var picker:=RandomNumberGenerator.new()
+		for seed_ in range(512):
+			picker.seed=seed_
+			var candidate:=picker.state
+			if MAIN_RULES.settle(2,COINS,CHIPS,25,"high",picker).push:
+				visit._rng.state=candidate
+				arranged=true
+				break
+		if not verify(arranged,"isolated fixture can exercise an actual tie"):return false
 	var before:int=visit._rng.state
 	var file:String=farm.save_dir.path_join("farm.json")
 	var disk:=FileAccess.get_file_as_string(file)

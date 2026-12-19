@@ -24,6 +24,7 @@ var _card_faces: Array[Node3D] = []
 var _card_backs: Array[Node3D] = []
 var _card_suits: Array[Label3D] = []
 var _card_ranks: Array[Label3D] = []
+var _card_readout: Node3D
 var _rotor: MeshInstance3D
 var _ball: MeshInstance3D
 var _indicator: Node3D
@@ -270,7 +271,8 @@ func _build_cards() -> void:
 		mark.rotation.z = PI/4.0
 		var inset := _block(back,"DiamondInset",Vector3(0,0,.011),Vector3(.050,.050,.002),"velvet",false)
 		inset.rotation.z = PI/4.0
-	_build_indicator(Vector3(.82,0,.39),.032)
+	_card_readout=preload("res://scripts/casino_card_readout.gd").new().build()
+	add_child(_card_readout)
 	add_child(preload("res://scripts/casino_card_controls.gd").new().build())
 
 func _card_leaf() -> ArrayMesh:
@@ -311,8 +313,13 @@ func _place_cards(values: PackedInt32Array,time: float) -> void:
 			var tint := Color("9e3d46") if card_id>=13 and card_id<=38 else Color("233039")
 			_card_suits[i].modulate = tint
 			_card_ranks[i].modulate = tint
-	var both := dealt and time>=.43
-	_set_indicator(both,"%s  /  %s"%[Economy.card_label(values[0]),Economy.card_label(values[1])] if both else "")
+		else:
+			if not _card_suits[i].text.is_empty():_card_suits[i].text=""
+			if not _card_ranks[i].text.is_empty():_card_ranks[i].text=""
+	# Reveal the comparator only when the dealer's physical face has turned
+	# all the way toward the visitor. The first card still reveals on its own.
+	var show_pair := dealt and time>=.43+.108
+	_card_readout.present(values[0] if show_pair else -1,values[1] if show_pair else -1)
 
 func _build_wheel() -> void:
 	var surface := SurfaceTool.new()
