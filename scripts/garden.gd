@@ -18,6 +18,7 @@ var field_trim:=preload("res://scripts/field_trim.gd").new()
 const Props=preload("res://scripts/boundary_work_props.gd")
 var field_fixtures: Dictionary={}
 var _sections: Dictionary={}
+var automation_world: Node3D
 var _shown_plots:=-1
 var detailed=false
 var _growing_form:=false
@@ -51,6 +52,10 @@ func setup(land: Node3D) -> void:
   world.plot_nodes.append(plants);world.plot_stage.append("")
   care_targets.append([])
  _build_field_markers()
+ automation_world=preload("res://scripts/farm_automation_world.gd").new()
+ automation_world.name="FarmAutomationWorld"
+ add_child(automation_world)
+ automation_world.setup(self,Farm)
  refresh()
 
 func _build_field_markers() -> void:
@@ -122,6 +127,7 @@ func _refresh_fields() -> void:
   field_trim.refresh(self,section,level,_shown_plots)
  for section in field_fixtures:
   _locked_land[section].visible=not Farm.fields.is_open(section)
+ if is_instance_valid(automation_world):automation_world.sync()
 
 func field_fixture_hit(origin: Vector3,direction: Vector3,from: Vector3=Vector3.INF) -> int:
  var chosen:=-1
