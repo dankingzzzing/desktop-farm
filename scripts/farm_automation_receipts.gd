@@ -19,7 +19,7 @@ func latest(section: int, kind: String) -> Dictionary:
 	return receipt.duplicate(true)
 
 func publish(kind: String, plots: Array[int], day: int, minute: float,
-		product: String="", amount: int=0, seeds_spent: int=0) -> void:
+		product: String="", amount: int=0, seeds_spent: int=0, resolved: Array[String]=[]) -> void:
 	if not kind in KINDS or plots.is_empty() or plots.size()>Layout.PLOTS_PER_FIELD or not is_finite(minute):return
 	var section := Layout.field_for_plot(plots[0])
 	if section<0 or section>=Layout.FIELD_SECTIONS.size():return
@@ -36,8 +36,15 @@ func publish(kind: String, plots: Array[int], day: int, minute: float,
 			if plots.size()>MAX_PICK_BATCH or product.is_empty() or amount<=0 or seeds_spent!=0:return
 		"sow":
 			if plots.size()>MAX_PICK_BATCH or product.is_empty() or amount!=0 or seeds_spent<=0:return
+	# Only report what the committed job actually removed. Receipts are transient.
+	if kind=="care":
+		if resolved.is_empty() or resolved.size()>2:return
+		for hazard in resolved:
+			if hazard not in ["weed","pest"] or resolved.count(hazard)!=1:return
+	elif not resolved.is_empty():return
 	_sequence += 1
 	var section_receipts: Dictionary = _by_section.get_or_add(section,{})
 	section_receipts[kind] = {"section":section,"kind":kind,"plots":plots.duplicate(),
 		"count":plots.size(),"day":day,"minute":clampi(floori(minute),0,1439),"sequence":_sequence,
 		"product":product,"amount":amount,"seeds_spent":seeds_spent}
+	if kind=="care":section_receipts[kind]["resolved"]=resolved.duplicate()

@@ -897,7 +897,7 @@ func _commit_automation_job(kind: String,indices: Array[int]) -> bool:
   _save_timer=0.
   # Publish before external observers run; a failed write never changes the
   # last completed work, and no animation can fabricate a receipt.
-  _automation_receipts.publish(kind,completed,day,minute,product,amount,was_seeds-seeds if kind=="sow" else 0)
+  _automation_receipts.publish(kind,completed,day,minute,product,amount,was_seeds-seeds if kind=="sow" else 0,resolved)
  # Observers of the first bed must see the same receipt as observers of
  # the second; a callback cannot publish a nested batch between notices.
  _publishing_automation_job=true

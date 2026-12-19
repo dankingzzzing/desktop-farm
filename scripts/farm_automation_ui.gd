@@ -58,6 +58,7 @@ func build(hud: CanvasLayer) -> void:
  _disclosure.focus_mode=Control.FOCUS_ALL
  _disclosure.custom_minimum_size=Vector2(0,38)
  _disclosure.toggled.connect(_set_expanded)
+ _style_toggle(_disclosure)
  _body=VBoxContainer.new()
  _body.name="AutomationOptions"
  _body.add_theme_constant_override("separation",6)
@@ -92,6 +93,7 @@ func build(hud: CanvasLayer) -> void:
   toggle.add_theme_color_override("font_pressed_color",INK)
   toggle.add_theme_font_size_override("font_size",16)
   row.add_child(toggle)
+  _style_toggle(toggle)
   toggle.toggled.connect(_set_option.bind(kind))
   var readout:=VBoxContainer.new()
   readout.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -122,12 +124,20 @@ func build(hud: CanvasLayer) -> void:
  _history_toggle.alignment=HORIZONTAL_ALIGNMENT_LEFT
  _history_toggle.toggle_mode=true
  _history_toggle.toggled.connect(_set_receipts_expanded)
+ _style_toggle(_history_toggle)
  _receipt_label=hud.text(_body,"",15,SUBTLE)
  _receipt_label.name="AutomationReceipts"
  _receipt_label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
  _receipt_label.hide()
  _body.hide()
  hide()
+
+# A focused/hovered pressed toggle otherwise falls back to white stock text
+# on the farm's light panel. Match its normal selected outline and dark ink.
+func _style_toggle(button:BaseButton) -> void:
+ for key:String in ["font_focus_color","font_hover_pressed_color"]:
+  button.add_theme_color_override(key,INK)
+ button.add_theme_stylebox_override("hover_pressed",button.get_theme_stylebox("pressed","Button"))
 
 func _build_irrigation_card(hud: CanvasLayer) -> void:
  var panel: PanelContainer=hud.panel(_body)
@@ -293,6 +303,13 @@ func refresh_section(section: int) -> void:
   _switches[kind].disabled=not state.get("open",false) or (kind=="care" and Farm.automation.level(section)<2)
   _states[kind].text=str(state.get(kind+"_reason",""))
   var todo:=str(state.get(kind+"_hint",""))
+  if kind=="care" and state.get("care_code","")=="ready":
+   var targets:=PackedStringArray()
+   for target:Dictionary in state.get("care_targets",[]):
+    var signs:="草、虫" if target.weed and target.pest else ("草" if target.weed else "虫")
+    targets.append("第 %d 畦（%s）"%[posmod(int(target.index),Layout.PLOTS_PER_FIELD)+1,signs])
+   if not targets.is_empty():
+    todo="当前："+"、".join(targets)+"。"+("每单巡护 1 畦。" if selected else "启用后才会巡护。")
   _hints[kind].text=todo
   _hints[kind].visible=not held and not todo.is_empty() and todo!=_states[kind].text
  var prefix:="▾" if _body.visible else "▸"
@@ -415,7 +432,12 @@ func _refresh_receipts() -> void:
   var result:=""
   match str(receipt.kind):
    "water":result="已浇水 %d 畦"%count
-   "care":result="已巡护 1 畦 · 清理杂草或小虫"
+   "care":
+    var actions:=PackedStringArray()
+    if "weed" in receipt.get("resolved",[]):actions.append("除草")
+    if "pest" in receipt.get("resolved",[]):actions.append("除虫")
+    result="巡护第 %d 畦"%[posmod(int(receipt.plots[0]),Layout.PLOTS_PER_FIELD)+1]
+    if not actions.is_empty():result+=" · 已"+"、".join(actions)
    "harvest":
     result="已收获 %d 畦 · %s × %d，已入库存"%[count,crop,int(receipt.amount)] if count>1 else "已收获%s × %d，已入库存"%[crop,int(receipt.amount)]
    "sow":

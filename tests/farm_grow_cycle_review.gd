@@ -206,6 +206,8 @@ func fertilizer_and_care() -> void:
 		p["progress"]=.32
 		p["weeds"]=true;p["weed_mask"]=1
 		p["pests"]=true;p["pest_mask"]=2
+	# A pest-only neighbor must not be mislabeled as a weed job.
+	farm.plots[1]["weeds"]=false;farm.plots[1]["weed_mask"]=0
 	farm.changed.emit()
 	await settle()
 	check(not farm.set_automation_option(0,"care",true),"level I cannot opt into automated weed and pest work")
@@ -214,6 +216,9 @@ func fertilizer_and_care() -> void:
 	if not verify(await go(upgrade,ui.field_scroll) and farm.automation_upgrade_status(0).level==2,"real paid automation II unlock"):return
 	var care:=node(ui.field_panel,"AutomationCare")
 	if not verify(is_instance_valid(care) and await go(care,ui.field_scroll) and farm.automation_status(0).get("care",false),"responsibility opted in using real automation toggle"):return
+	var care_hint:=node(ui.field_panel,"AutomationCareHint") as Label
+	check(care_hint!=null and care_hint.visible and "第 1 畦（草、虫）" in care_hint.text and "第 2 畦（虫）" in care_hint.text,"workbench identifies the actual affected bed and hazards before dispatch")
+	if capture and OS.get_cmdline_user_args().has("--care-detail-proof") and await reveal(care_hint,ui.field_scroll):await photo_actual("13-care-targets")
 	var xp:int=farm.progress_data.xp
 	var remaining:int=farm.compost_status().fertilizer
 	var exact:Array[int]=[GOOD_PLOT]
@@ -235,6 +240,9 @@ func fertilizer_and_care() -> void:
 	await photo_world("12-hazards-after",bedpoint+Vector3.UP*.23,bedpoint+Vector3(-.78,2.75,1.72),39.)
 	var history:=node(ui.field_panel,"AutomationHistoryDisclosure")
 	if is_instance_valid(history):await go(history,ui.field_scroll)
+	var care_history:=node(ui.field_panel,"AutomationReceipts") as Label
+	check(care_history!=null and care_history.visible and "巡护第 1 畦 · 已除草、除虫" in care_history.text and "第 1 畦（" not in care_hint.text,"history reports only actual committed care while remaining workload updates")
+	if capture and OS.get_cmdline_user_args().has("--care-detail-proof") and await reveal(care_history,ui.field_scroll):await photo_actual("14-care-receipt")
 	await photo_actual("09-automation-care")
 	if not verify(await open_bed(),"reopen independently affected planted bed"):return
 	var bug:=node(ui.plot_panel,"FieldPest")
@@ -318,7 +326,7 @@ func run() -> void:
 	game.set_process(false);hud=game.hud;ui=hud.field_ui
 	await settle()
 	world_camera=root.get_camera_3d()
-	review_camera=Camera3D.new();game.add_child(review_camera)
+	review_camera=Camera3D.new();review_camera.cull_mask=world_camera.cull_mask;game.add_child(review_camera)
 	var ranch:Node3D=game.world.homestead
 	bin=ranch.get("compost_yard") as Node3D if is_instance_valid(ranch) else null
 	check(is_instance_valid(bin),"main shipping landscape contains physical compost station")

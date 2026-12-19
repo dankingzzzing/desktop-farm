@@ -157,55 +157,93 @@ func _template_meshes(node: Node3D,parent_transform := Transform3D.IDENTITY) -> 
 
 # Positions and silhouettes belong to the bed and species, not the current
 # growth stage, the LOD, a care slot or the farm's simulation RNG.
+# These are display clusters within one planted tile, not additional plants
+# to harvest. The 0.53 m planting lines match the modeled soil furrows.
+# Every species shares the bed axes, not the same spacing or silhouette.
+func _row_plan(crop: String,giant: bool) -> Array[Vector2]:
+ var points: Array[Vector2]=[]
+ match crop:
+  "wheat":
+   # Paired seed drills with a little soil showing between the three ribbons.
+   for col in 3:
+    for side in 2:
+     for step in 8:
+      points.append(Vector2((col-1)*.53+(side-.5)*.158,(step-3.5)*.174+(side-.5)*.061))
+  "pumpkin","moonpumpkin":
+   # Keep the same primary crown if a giant sets; two trailing crowns stay
+   # inside the bed. The asymmetric spacing gives broad leaves room.
+   points.append(Vector2.ZERO)
+   if not giant:points.append_array([Vector2(-.45,-.35),Vector2(.45,.38)])
+  "milk_tea_tree","bread_tree":
+   points.append(Vector2.ZERO)
+  "starberry":
+   # A wider canopy than the other berry plants: four, with breathing room.
+   for x in [-.46,.46]:
+    for z in [-.46,.46]:points.append(Vector2(x,z))
+  "cabbage":
+   # Stagger the middle pair between outer rosettes without random omissions.
+   for col in 3:
+    var heads:=2 if col==1 else 3
+    for row in heads:points.append(Vector2((col-1)*.53,(row-(heads-1)*.5)*.55))
+  "corn","tomato","ember_pepper":
+   # Face pairs onto a continuous picking aisle; don't fill it with stakes.
+   for col in 2:
+    for row in 3:points.append(Vector2((col-.5)*1.04,(row-1)*.52+(col-.5)*.09))
+  "wind_bell":
+   # Short alternating sprays, so the bell heads keep distinct silhouettes.
+   for col in 3:
+    for row in 2:points.append(Vector2((col-1)*.53,(row-.5)*.72+(.12 if col==1 else -.07)))
+  "carrot","strawberry","dew_mint":
+   for col in 3:
+    for row in 3:
+     var stagger:=0.0 if crop=="carrot" else (.115 if col==1 else -.045)
+     points.append(Vector2((col-1)*.53,(row-1)*.50+stagger))
+  _:
+   points.append(Vector2.ZERO)
+ return points
+
 func _planting(index: int,crop: String,growth: float,giant: bool) -> Array[Transform3D]:
  var poses: Array[Transform3D]=[]
  var centre:=Layout.plot_center(index)
- var count:=9
- if crop=="wheat":count=56
- elif crop in ["pumpkin","moonpumpkin"]:count=1 if giant else 3
- elif crop in ["milk_tea_tree","bread_tree"]:count=1
+ var points:=_row_plan(crop,giant)
  var rolls:=RandomNumberGenerator.new()
  rolls.seed=hash([crop,index])
  var heading:=rolls.randf()*TAU
  var drift:=Vector2.from_angle(heading)
- var stagger:=1. if drift.x>0. else -1.
+ var flip:=1. if index%2==0 else -1.
+ var grain:=crop=="wheat"
+ var vine:=crop in ["pumpkin","moonpumpkin"]
+ var tree:=crop in ["milk_tea_tree","bread_tree"]
  var factor:=.55 if growth<.25 else (.62 if growth<.5 else (.82 if growth<.75 else 1.0))
- for j in count:
-  if count==9 and index in [1,3,7,10] and j==(index*5+1)%9:continue
-  var offset: Vector2
-  if count==1:
-   offset=drift*.073
-  elif count==3:
-   # Trailing vines spread from a loose triangle, rotated from bed to bed.
-   offset=Vector2.from_angle(heading+j*TAU/3.+rolls.randf_range(-.12,.12))*rolls.randf_range(.39,.46)
-  elif crop=="wheat":
-   var row:=floori(j/7.)
-   offset=Vector2((j%7-3)*.222+sin(heading+row*.88)*.042,(row-3.5)*.200)
-   offset+=Vector2(rolls.randf_range(-.022,.022),rolls.randf_range(-.044,.044))
-  else:
-   # Follow the ridges; the middle seedlings bow to one side. Allow
-   # carrots and low runners to spread more than broad heads or stakes.
-   var col:=j%3-1
-   var row:=floori(j/3.)-1
-   var room:=1. if crop in ["carrot","strawberry","dew_mint"] else .53
-   var bow:=(.093 if row==0 else -.043)*stagger+rolls.randf_range(-.033,.033)
-   var skew:=col*drift.y*.103+rolls.randf_range(-.049,.049)
-   offset=Vector2(col*.505+bow*room,row*.53+skew*room)
+ for j in points.size():
+  var slot:=points[j]
+  # Mirror the second end of each neighboring patch, never rotate the rows.
+  slot.y*=flip
+  var sway:=sin(heading+slot.y*1.9)*.011
+  var offset:=slot+Vector2(sway+rolls.randf_range(-.012,.012),rolls.randf_range(-.023,.023))
   var pos:=centre+Layout.plot_offset(index,offset)
-  # A sheltered high side and shorter edge plants give the whole patch a profile.
-  var vigour:=drift.dot(offset)*.145+rolls.randf_range(-.11,.11)
-  var width:=rolls.randf_range(.895,1.04)
-  var size:=Vector3(width,1.+vigour,width*rolls.randf_range(.93,1.06))*factor
-  var aim:=drift*(.10 if crop=="wheat" else .025)+Vector2.from_angle(rolls.randf()*TAU)*.055
-  if count<=3 or crop=="cabbage":aim*=.24
+  # Height flows gently along the planting band. Variation is mostly in the
+  # crowns (not random lean of entire tomato stakes or accidental bare spots).
+  var crest:=cos(slot.y*2.3+heading+slot.x*.8)
+  var width:=rolls.randf_range(.91,1.025)
+  var vigour:=1.+crest*(.09 if grain else .044)+rolls.randf_range(-.047,.047)
+  var size:=Vector3(width,vigour,width*rolls.randf_range(.96,1.04))*factor
+  var aim:=drift*(.067 if grain else .014)+Vector2.from_angle(rolls.randf()*TAU)*.029
+  if vine or tree or crop in ["cabbage","tomato"]:aim*=.24
   var lean:=Basis(Quaternion(Vector3.UP,Vector3(aim.x,1.,aim.y).normalized()))
-  var basis:=lean*Basis(Vector3.UP,rolls.randf()*TAU).scaled_local(size)
+  var yaw:=heading+slot.x*1.9+slot.y*.42+rolls.randf_range(-.56,.56)
+  if crop in ["corn","tomato","ember_pepper"]:
+   yaw=(0. if slot.x<0 else PI)+rolls.randf_range(-.36,.36)+slot.y*.38
+  var basis:=lean*Basis(Vector3.UP,yaw+Layout.plot_yaw(index)).scaled_local(size)
   var depth:=.006
   if crop=="carrot":
-   # Sample even for sprouts so later roots stay put across the first stage.
-   # The GLB shoulder is 20 cm above its origin; bury all but 4–7 cm.
+   # Sample for sprouts too; the GLB collar sits 20 cm above the root.
    var shoulder:=rolls.randf_range(.040,.070)*factor
    if growth>=.25:depth=.20*basis.y.y-shoulder
+  elif crop=="cabbage" and growth>=.25:
+   # The outer rosette in the authored GLB starts 5.6 cm above the
+   # narrow spherical heart, so plant it at the leaf collar's height.
+   depth+=.052*basis.y.y
   poses.append(Transform3D(basis,Vector3(pos.x,world.height_at(pos.x,pos.y)+surface_height(offset.x,offset.y)-depth,pos.y)))
  return poses
 

@@ -171,6 +171,7 @@ func status(section: int) -> Dictionary:
  var out:={"open":open,"manual_hold":open and manual_hold(section)}
  var chosen: Dictionary=_rows.get(str(section),{})
  var seen:={"water":{},"harvest":{},"sow":{},"care":{}}
+ var care_targets: Array[Dictionary]=[]
  var least_seeds:=0
  var crop_lock:=""
  if open:
@@ -178,7 +179,10 @@ func status(section: int) -> Dictionary:
    if not _open_bed(index):continue
    _record_code(seen.water,_water_code(index))
    _record_code(seen.harvest,_harvest_code(index))
-   _record_code(seen.care,_care_code(index))
+   var care_state:=_care_code(index)
+   _record_code(seen.care,care_state)
+   if care_state=="ready":
+    care_targets.append({"index":index,"weed":farm.plot_care_mask(index,"weed")!=0,"pest":farm.plot_care_mask(index,"pest")!=0})
    var recipe:=_sow_recipe(index)
    var sow_state:=_sow_code(index,recipe)
    _record_code(seen.sow,sow_state)
@@ -204,6 +208,7 @@ func status(section: int) -> Dictionary:
   var copy:=_status_copy(kind,code,count,least_seeds,crop_lock,enabled,section)
   out[kind+"_reason"]=copy[0]
   out[kind+"_hint"]=copy[1]
+ out["care_targets"]=care_targets
  return out
 
 func _status_copy(kind: String,code: String,count: int,least_seeds: int,crop_lock: String,enabled: bool,section:int) -> Array[String]:
