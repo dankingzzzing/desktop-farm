@@ -5,6 +5,7 @@ const Layout=preload("res://scripts/ranch_layout.gd")
 const ROWS:=[[ "water","自动浇水","AutomationWater" ],[ "harvest","自动收获","AutomationHarvest" ],[ "sow","工蜂补种","AutomationSow" ]]
 const INK:=Color("365847")
 const SUBTLE:=Color("586b58")
+const WARM:=Color("8b4a2e")
 
 var _hud: CanvasLayer
 var _section:=-1
@@ -19,6 +20,12 @@ var _irrigation_tip: Label
 var _irrigation_action: Button
 var _valve_action: Button
 var _irrigation_error: Label
+var _upgrade_title: Label
+var _upgrade_preview: Label
+var _upgrade_limits: Label
+var _upgrade_status: Label
+var _upgrade_action: Button
+var _upgrade_error: Label
 var _history_toggle: Button
 var _receipt_label: Label
 var _seed_plan: Label
@@ -102,6 +109,7 @@ func build(hud: CanvasLayer) -> void:
  _seed_plan=hud.text(_body,"空畦沿用上次种的品种与培育方式；换作物请先手种。",15,SUBTLE)
  _seed_plan.name="AutomationSeedPlan"
  _seed_plan.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ _build_upgrade_card(hud)
  _error=hud.text(_body,"",15,Color("8b4a2e"))
  _error.name="AutomationSaveError"
  _error.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
@@ -162,10 +170,84 @@ func _build_irrigation_card(hud: CanvasLayer) -> void:
  _irrigation_error.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
  _irrigation_error.hide()
 
+func _build_upgrade_card(hud: CanvasLayer) -> void:
+ var panel: PanelContainer=hud.panel(_body)
+ panel.name="AutomationWorkbench"
+ var frame: StyleBoxFlat=hud.style(Color("edf2e2"),9,Color("cbd7c1"))
+ frame.shadow_size=0
+ frame.content_margin_left=11
+ frame.content_margin_right=11
+ frame.content_margin_top=7
+ frame.content_margin_bottom=7
+ panel.add_theme_stylebox_override("panel",frame)
+ var card:=VBoxContainer.new()
+ card.add_theme_constant_override("separation",4)
+ panel.add_child(card)
+ var heading:=HBoxContainer.new()
+ heading.add_theme_constant_override("separation",9)
+ card.add_child(heading)
+ _upgrade_title=hud.text(heading,"协作工位 I",16,INK)
+ _upgrade_title.name="AutomationWorkbenchLevel"
+ _upgrade_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ _upgrade_title.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ _upgrade_action=hud.button(heading,"升级至 II",_request_upgrade,"",Vector2(154,34))
+ _upgrade_action.name="AutomationWorkbenchUpgrade"
+ _upgrade_action.focus_mode=Control.FOCUS_ALL
+ _upgrade_action.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+ _upgrade_action.set_meta("fixed_hit_area",true)
+ _upgrade_action.tooltip_text="只升级当前田区，不会打开作业、开阀或解除手动接手。"
+ _upgrade_preview=hud.text(card,"",15,INK)
+ _upgrade_preview.name="AutomationWorkbenchPreview"
+ _upgrade_limits=hud.text(card,"",14,SUBTLE)
+ _upgrade_limits.name="AutomationWorkbenchLimits"
+ _upgrade_status=hud.text(card,"",14,SUBTLE)
+ _upgrade_status.name="AutomationWorkbenchStatus"
+ _upgrade_error=hud.text(card,"",14,WARM)
+ _upgrade_error.name="AutomationWorkbenchError"
+ _upgrade_error.hide()
+ for label:Label in [_upgrade_preview,_upgrade_limits,_upgrade_status,_upgrade_error]:
+  label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+
+func _refresh_upgrade() -> void:
+ var state: Dictionary=Farm.automation_upgrade_status(_section)
+ var full:=int(state.level)>=2
+ _upgrade_title.text="协作工位 II · 已满级" if full else "协作工位 I"
+ _upgrade_action.visible=not full
+ _upgrade_action.disabled=not bool(state.can_upgrade)
+ _upgrade_action.text="升级至 II · %d 金币"%int(state.cost)
+ if full:
+  _upgrade_error.hide()
+  _upgrade_preview.text="作业上限 · 管网浇水两排最多 6 畦；收获、补种各最多 2 畦。"
+ else:
+  _upgrade_preview.text="升级预览 · 管网浇水从单排 3 畦增至两排 6 畦；收获、补种从各 1 畦增至各 2 畦。"
+ _upgrade_limits.text="上限按每次作业计算。喷灌车仍是单排最多 3 畦；收获与补种只能合并同排同作物，补种按各畦原配方扣种。"
+ var net: Dictionary=Farm.irrigation_network_state(_section)
+ if net.get("active",false):
+  _upgrade_limits.text+="\n当前自铺管网接通 %d 个喷头；打开阀门后，只浇接通且有缺水作物的田畦。"%net.get("wet",[]).size()
+ _upgrade_limits.text+="\n作业间隔不变，不会自动启用照料。"
+ var code:=str(state.code)
+ _upgrade_status.text=""
+ if not full and not state.can_upgrade:
+  _upgrade_status.text="还差 %d 金币"%maxi(0,int(state.cost)-Farm.coins) if code=="afford" else str(state.reason)
+ _upgrade_status.visible=not _upgrade_status.text.is_empty()
+ _upgrade_status.add_theme_color_override("font_color",WARM if code=="afford" or code=="save_blocked" else SUBTLE)
+
+func _request_upgrade() -> void:
+ if _section<0:return
+ var state: Dictionary=Farm.automation_upgrade_status(_section)
+ if not state.can_upgrade:
+  _refresh_upgrade()
+  return
+ var saved: bool=Farm.upgrade_automation(_section)
+ _upgrade_error.text="工位升级未保存，金币没有扣除。"
+ _upgrade_error.visible=not saved
+ refresh_section(_section)
+
 func refresh_section(section: int) -> void:
  if _section!=section:
   _error.hide()
   _irrigation_error.hide()
+  _upgrade_error.hide()
  _section=section
  if not Farm.fields.is_open(section):
   hide()
@@ -192,6 +274,7 @@ func refresh_section(section: int) -> void:
  _disclosure.text="%s 自动照料 · %s"%[prefix,summary]
  if not _body.visible:return
  _refresh_irrigation(state)
+ _refresh_upgrade()
  _refresh_receipts()
  var covered:=0
  for index: int in Layout.field_plots(section):
@@ -305,7 +388,9 @@ func _refresh_receipts() -> void:
   var result:=""
   match str(receipt.kind):
    "water":result="已浇水 %d 畦"%count
-   "harvest":result="已收获%s × %d，已入库存"%[crop,int(receipt.amount)]
-   "sow":result="已补种%s，耗种子 %d 颗"%[crop,int(receipt.seeds_spent)]
+   "harvest":
+    result="已收获 %d 畦 · %s × %d，已入库存"%[count,crop,int(receipt.amount)] if count>1 else "已收获%s × %d，已入库存"%[crop,int(receipt.amount)]
+   "sow":
+    result="已补种 %d 畦 · %s，耗种子 %d 颗"%[count,crop,int(receipt.seeds_spent)] if count>1 else "已补种%s，耗种子 %d 颗"%[crop,int(receipt.seeds_spent)]
   lines.append("第 %d 天 %02d:%02d · %s"%[int(receipt.day),floori(float(minute)/60.0),minute%60,result])
  _receipt_label.text="本区还没有自动作业完成。" if lines.is_empty() else "\n".join(lines)
