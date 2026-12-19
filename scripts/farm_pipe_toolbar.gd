@@ -6,6 +6,7 @@ signal close_requested
 signal valve_requested
 
 const Layout=preload("res://scripts/ranch_layout.gd")
+const Graph:=preload("res://scripts/farm_pipe_network.gd")
 const INK:=Color("284d43")
 const MUTED:=Color("536b5c")
 const WARN:=Color("8b492c")
@@ -15,6 +16,7 @@ var _area: Label
 var _budget: Label
 var _summary: Label
 var _hint: Label
+var _impact: Label
 var _status: Label
 var _valve: Button
 var _tools: Dictionary[String,Button]={}
@@ -57,6 +59,8 @@ func setup(hud: CanvasLayer) -> void:
  _valve=hud.button(stack,"打开阀门",func():valve_requested.emit(),"",Vector2(0,32))
  _valve.name="PipeEditorValve"
  _dress_button(hud,_valve)
+ _impact=_line(hud,stack,"PipeCoverageImpact",14)
+ _impact.tooltip_text="○ 接到水源　× 喷头未接通　＋／− 预计接通／断开的田畦。只预览，不施工。"
  _status=_line(hud,stack,"PipeHoverQuote",15)
 
 func _line(hud: CanvasLayer,parent: Control,id: String,font_size: int) -> Label:
@@ -84,9 +88,9 @@ func _dress_button(hud: CanvasLayer,b: Button) -> void:
   b.add_theme_stylebox_override(key,frame)
  for key in ["font_color","font_pressed_color","font_hover_color","font_hover_pressed_color","font_focus_color"]:b.add_theme_color_override(key,INK)
 
-func refresh(section: int,action: String,cell: String,quote: Dictionary={},notice: String="") -> void:
+func refresh(section: int,action: String,cell: String,quote: Dictionary={},notice: String="",diagnostic: Dictionary={},net: Dictionary={}) -> void:
  if _area==null or section<0 or section>=Layout.FIELD_SECTIONS.size():return
- var net: Dictionary=Farm.irrigation_network_state(section)
+ if net.is_empty():net=Farm.irrigation_network_state(section)
  var existing: Dictionary=Farm.irrigation_status(section)
  var automation: Dictionary=Farm.automation_status(section)
  var pipe_cost:=int(net.get("pipe_cost",6))
@@ -124,14 +128,46 @@ func refresh(section: int,action: String,cell: String,quote: Dictionary={},notic
  _valve.visible=active
  _valve.disabled=not existing.get("can_toggle",false)
  _valve.text="关闭阀门" if existing.get("open",false) else "打开阀门"
+ var impact:=_impact_text(section,action,cell,net,diagnostic)
+ _impact.text=impact
+ _impact.visible=not impact.is_empty()
+ _impact.add_theme_color_override("font_color",WARN if not diagnostic.get("lost",[]).is_empty() else MUTED)
  var blocked:=not bool(quote.get("ok",false))
  if not notice.is_empty():
   _status.text=notice
  elif cell.is_empty() or quote.is_empty():
-  _status.text="指向地块查看报价 · 左键施工"
+  _status.text="鼠标或方向键选格 · 左键或回车施工"
  elif blocked:
   _status.text=str(quote.get("reason","此处无法施工"))
  else:
   var cost:=int(quote.get("cost",0))
-  _status.text="左键%s · %s"%[tool_names.get(action,"施工"),("%d 金币"%cost) if cost>0 else "不退款"]
+  _status.text="左键%s · %s（或回车）"%[tool_names.get(action,"施工"),("%d 金币"%cost) if cost>0 else "不退款"]
  _status.add_theme_color_override("font_color",WARN if not cell.is_empty() and not quote.is_empty() and blocked and notice.is_empty() else INK)
+
+# Topological reach is not a claim that the bed has already been watered.
+func _impact_text(section:int,action:String,cell:String,net:Dictionary,d:Dictionary) -> String:
+ if d.is_empty():return ""
+ if d.preview:
+  var gains:int=d.gained.size()
+  var losses:int=d.lost.size()
+  var bends:int=d.rerouted.size()
+  if losses>0:return "拆后：%d 畦将断开（−），剩 %d 畦接通。"%[losses,d.after.size()]
+  if gains>0:return "建后：%d 畦将接通（＋），共 %d 畦。"%[gains,d.after.size()]
+  if action=="remove":
+   return "拆后：%d 畦改道绕行，不减少覆盖。"%bends if bends>0 else "拆后：不会断开已接通的喷头。"
+  if action=="nozzle" and d.disconnected_after.size()>d.disconnected_before.size():
+   return "装后：喷头仍未接通；先把这段管接回水源。"
+  if bends>0:return "建后：%d 畦改道，覆盖不变。"%bends
+ var pos:=Graph.position(cell)
+ var bed:=-1
+ if pos.x>=0 and pos.x%2==1:
+  var pad:="%d:%d"%[pos.x,0 if pos.y<2 else 4]
+  if pos.y!=2:bed=Graph.outlet_plot(section,pad)
+ if bed>=0:
+  if not Farm.construction.plot_open(bed):return "此畦尚未开垦，不能装喷头。"
+  if not net.active:return "这里是第 %d 畦；自建喷头要接回水源。"%(bed%Layout.PLOTS_PER_FIELD+1)
+  if bed in d.before:return "○ 此畦已接到水源。" if net.open else "○ 此畦已接到水源；阀门尚未打开。"
+  if bed in d.disconnected_before:return "× 此畦喷头已装，但水管未接到水源。"
+  return "此畦未装喷头；在外缘菱形位接管安装。"
+ if net.active:return "○ 接到水源　× 喷头断开；不是土壤湿度。"
+ return ""

@@ -16,6 +16,11 @@ var camera: Camera3D
 var toolbar: PanelContainer
 var survey: MeshInstance3D
 var preview: Node3D
+var coverage_marks: MeshInstance3D
+var _coverage_ink: StandardMaterial3D
+var _diagnostic: Dictionary={}
+var _diagnostic_key: Array=[]
+var _mark_key: Array=[]
 var _overlay: CanvasLayer
 var _original_camera: Camera3D
 var _original_focus: WeakRef
@@ -61,7 +66,7 @@ func open(field:int) -> bool:
  Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
  _original_hud=game.hud.visible
  game.hud.hide()
- section=field;action="pipe";cell=NONE;_notice="从蓝色水源沿相邻位置接管，菱形田边可装喷头。首次铺管会切换到自建管网并关阀。"
+ section=field;action="pipe";cell=NONE;_notice=""
  active=true
  camera=Camera3D.new()
  camera.name="PipeSurveyCamera"
@@ -72,6 +77,16 @@ func open(field:int) -> bool:
  camera.make_current()
  survey=_build_survey()
  add_child(survey)
+ coverage_marks=MeshInstance3D.new()
+ coverage_marks.name="PipeCoverageMarks"
+ coverage_marks.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+ _coverage_ink=StandardMaterial3D.new()
+ _coverage_ink.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
+ _coverage_ink.vertex_color_use_as_albedo=true
+ _coverage_ink.cull_mode=BaseMaterial3D.CULL_DISABLED
+ _coverage_ink.no_depth_test=true
+ _coverage_ink.render_priority=2
+ add_child(coverage_marks)
  preview=Grid.new()
  preview.name="TilePreview"
  add_child(preview)
@@ -88,11 +103,12 @@ func close() -> void:
  # Select the old lens before removing the temporary one: Godot may otherwise
  # auto-select an unrelated gameplay camera, especially after a window resize.
  if is_instance_valid(_original_camera):_original_camera.make_current()
- for child:Node in [preview,survey,camera]:
+ for child:Node in [preview,survey,coverage_marks,camera]:
   if is_instance_valid(child):
    remove_child(child)
    child.queue_free()
- camera=null;preview=null;survey=null;section=-1;cell=NONE
+ camera=null;preview=null;survey=null;coverage_marks=null;_coverage_ink=null;section=-1;cell=NONE
+ _diagnostic.clear();_diagnostic_key.clear();_mark_key.clear()
  if not _had_first_person or game.field_control.first_person.active:
   if _original_mouse!=Input.MOUSE_MODE_CAPTURED or game.get_window().has_focus():Input.mouse_mode=_original_mouse
  if _original_focus:
@@ -159,16 +175,23 @@ func _refresh_if_active() -> void:
 func _refresh() -> void:
  var id:="" if cell==NONE else _key_id(cell)
  var quote:Dictionary={} if id.is_empty() else Farm.irrigation_network_quote(section,action,id)
+ var net:Dictionary=Farm.irrigation_network_state(section)
+ # Farm.changed also covers the clock and wallet. Identical snapshots must not
+ # traverse the graph again, rebuild a mesh or simulate an actual work order.
+ var snapshot:Array=[section,action,cell,net.active,net.open,net.pipes,net.nozzles,bool(quote.get("ok",false))]
+ if snapshot!=_diagnostic_key:
+  _diagnostic_key=snapshot
+  _diagnostic=Graph.diagnose_edit(net,cell,action,section,quote)
+ _paint_coverage(_diagnostic)
  if is_instance_valid(preview):
   if cell==NONE:preview.clear_preview()
-  else:preview.set_preview(game.world,section,_survey_route(quote),bool(quote.get("ok",false)))
- toolbar.refresh(section,action,id,quote,_notice)
+  else:preview.set_preview(game.world,section,_survey_route(quote,net),bool(quote.get("ok",false)))
+ toolbar.refresh(section,action,id,quote,_notice,_diagnostic,net)
 
 # Ghost the exact adjoining couplings before purchase, without authoring a route
 # for the player. Separated strokes never suggest diagonal or imaginary pipes.
-func _survey_route(quote:Dictionary) -> Array:
+func _survey_route(quote:Dictionary,net:Dictionary) -> Array:
  if action!="pipe" or not quote.get("ok",false):return [cell]
- var net:Dictionary=Farm.irrigation_network_state(section)
  var route:Array=[]
  for step:Vector2i in Graph.STEPS:
   var near_at:=cell+step
@@ -177,6 +200,50 @@ func _survey_route(quote:Dictionary) -> Array:
    if not route.is_empty():route.append(NONE)
    route.append(near_at);route.append(cell)
  return route if not route.is_empty() else [cell]
+
+# Temporary chalk glyphs alongside the matching crop bed. Their shape carries
+# the meaning even in grayscale: connected ring, broken X, projected + / −.
+# No collisions, 3D labels, per-frame animation or persistent objects.
+func _paint_coverage(d:Dictionary) -> void:
+ if not is_instance_valid(coverage_marks):return
+ var anchor:=Grid.point(game.world,section,Vector2i.ZERO)
+ var marks:Array=[]
+ for bed:int in range(section*Grid.Layout.PLOTS_PER_FIELD,(section+1)*Grid.Layout.PLOTS_PER_FIELD):
+  var kind:=""
+  if bed in d.gained:kind="gain"
+  elif bed in d.lost:kind="lose"
+  elif bed in d.before:kind="on"
+  elif bed in d.disconnected_before:kind="off"
+  if not kind.is_empty():marks.append([bed,kind])
+ var key:Array=[section,anchor,marks]
+ if key==_mark_key:return
+ _mark_key=key
+ if marks.is_empty():
+  coverage_marks.mesh=null
+  coverage_marks.hide()
+  return
+ var mesh:=ImmediateMesh.new()
+ mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES,_coverage_ink)
+ for marker:Array in marks:
+  var local_id:int=int(marker[0])%Grid.Layout.PLOTS_PER_FIELD
+  var center:=Vector2i(1+2*(local_id%3),1 if local_id<3 else 3)
+  var p:=coverage_marks.to_local(Grid.point(game.world,section,center))+Vector3(.37,.18,0)
+  var kind:String=marker[1]
+  var color:Color={"on":Color("84e6d2"),"off":Color("efb272"),"gain":Color("93ffcf"),"lose":Color("ffab76")}[kind]
+  var r:=.145
+  if kind=="on":
+   for edge:int in 16:
+    var a:=Vector2.from_angle(TAU*edge/16.)*r
+    var b:=Vector2.from_angle(TAU*(edge+1)/16.)*r
+    _stroke(mesh,p+Vector3(a.x,0,a.y),p+Vector3(b.x,0,b.y),.038,color)
+  elif kind=="off":
+   for sign_x:float in [-1.,1.]:_stroke(mesh,p+Vector3(-r*sign_x,0,-r),p+Vector3(r*sign_x,0,r),.05,color)
+  else:
+   _stroke(mesh,p-Vector3.RIGHT*r,p+Vector3.RIGHT*r,.065,color)
+   if kind=="gain":_stroke(mesh,p-Vector3.BACK*r,p+Vector3.BACK*r,.065,color)
+ mesh.surface_end()
+ coverage_marks.mesh=mesh
+ coverage_marks.show()
 
 func _over_toolbar(pos:Vector2) -> bool:
  return toolbar.is_visible_in_tree() and toolbar.get_global_rect().has_point(pos)
