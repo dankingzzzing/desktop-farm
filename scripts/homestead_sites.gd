@@ -40,7 +40,7 @@ const MARKS := {
 }
 const SITE_MODELS := {
  "Farmhouse":"house","FarmhouseWindowsLight":"house",
- "FarmWarehouse":"warehouse","WarehouseLabHatch":"warehouse",
+ "FarmWarehouse":"warehouse",
  "GardenKitchenModel":"kitchen","Windmill":"mill","WindmillWindowsLight":"mill","WindmillStoneFooting":"mill"
 }
 

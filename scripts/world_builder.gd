@@ -962,7 +962,6 @@ func _structures() -> void:
  var store:=model("farm_warehouse",ground_position(Layout.WAREHOUSE))
  store.name="FarmWarehouse"
  buildings.track("warehouse",store)
- _warehouse_lab_hatch(store.position)
  forge_workshop=preload("res://scripts/forge_workshop.gd").new()
  add_child(forge_workshop)
  forge_workshop.build(self)
@@ -1358,27 +1357,6 @@ func animal_route(type: String,start: Vector3,goal: Vector3,radius: float,body_o
  elif not body_obstacles.is_empty():return animal_route(type,start,goal,radius)
  else:result.append(ground_position(b))
  return result
-
-func _warehouse_lab_hatch(warehouse: Vector3) -> void:
- var hatch:=Node3D.new()
- hatch.name="WarehouseLabHatch"
- hatch.set_meta("batchable",false)
- add_child(hatch)
- hatch.position=warehouse+Vector3(-1.88,1.18,3.49)
- buildings.track("warehouse",hatch)
- var craft=preload("res://scripts/mesh_craft.gd").new()
- craft.box(Vector3.ZERO,Vector3(.78,1.08,.11),"LabHatchFrame",Color("594f3d"))
- for i in 5:
-  craft.box(Vector3(-.285+i*.142,0,.070),Vector3(.138,.93,.052),"LabHatchOak",Color("917551"))
- for y in [-.30,.30]:
-  craft.box(Vector3(0,y,.105),Vector3(.66,.07,.034),"LabHatchStraps",Color("4b5248"))
-  for x in [-.24,.24]:
-   craft.box(Vector3(x,y,.129),Vector3(.034,.034,.016),"LabHatchRivets",Color("a89865"))
- craft.box(Vector3(.19,-.045,.125),Vector3(.15,.21,.055),"LabHatchLock",Color("616450"))
- craft.box(Vector3(.19,-.005,.164),Vector3(.083,.050,.019),"LabHatchLock",Color("c3a770"))
- craft.box(Vector3(-.12,.15,.11),Vector3(.13,.04,.022),"LabHatchInlay",Color("8ba778"))
- preload("res://scripts/lab_hatch_trim.gd").build(craft)
- craft.mount(hatch)
 
 func _route_box(rectangle: Rect2) -> AABB:
  return AABB(Vector3(rectangle.position.x,-2,rectangle.position.y),Vector3(rectangle.size.x,4,rectangle.size.y))

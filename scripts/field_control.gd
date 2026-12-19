@@ -33,7 +33,6 @@ var _homestead_revision := -1
 var pens: Dictionary={}
 var mailbox: Node3D
 var story_pickup: Node3D
-var lab_hatch: Node3D
 var held: Node3D
 var held_origin:=Vector3.ZERO
 var arcs: Array[Dictionary]=[]
@@ -60,7 +59,6 @@ func setup(host: Node3D) -> void:
  position=world.ground_position(SPAWN)
  mailbox=world.get_node_or_null("EntranceMailbox")
  story_pickup=world.get_node_or_null("DeliveryPickup")
- lab_hatch=world.get_node_or_null("WarehouseLabHatch")
  refresh_homestead_bounds()
  hide()
 
@@ -449,9 +447,6 @@ func _nearest_interaction() -> Dictionary:
   if not garage.is_empty() and first_person.target.reachable(garage):
    best=garage
    score=_rank(garage.point)-.24
- if is_instance_valid(lab_hatch) and lab_hatch.visible and position.z>lab_hatch.position.z and can_reach(lab_hatch.position,1.86):
-  best={"kind":"lab","point":lab_hatch.position+Vector3.UP*.26,"label":"打开实验室"}
-  score=_rank(lab_hatch.position)-.30
  if is_instance_valid(mailbox) and can_reach(mailbox.position,1.64):
   # The mailbox and west door share a patch of road. Respect facing
   # and distance instead of overwriting a closer garage interaction.
@@ -636,7 +631,6 @@ func interact(pet_only: bool=false) -> void:
   "fish":game.fishing.start(item["spot"])
   "mail":game.hud.town_ui.open_mailbox()
   "garage":game.hud.garage.open()
-  "lab":game.hud.lab_ui.open()
   "kitchen":game.hud.kitchen_ui.open()
   "forge":game.forge_station.enter()
   "hive":
