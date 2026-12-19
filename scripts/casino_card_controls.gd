@@ -13,6 +13,10 @@ var _can_deal := false
 var _busy := false
 var _enabled := true
 var _focus := ""
+var _shoe_roller: Node3D
+var _shoe_foot: Node3D
+var _choice_carriage: Node3D
+var _shoe_tween: Tween
 
 func build() -> Node3D:
 	if _rail:return self
@@ -35,6 +39,15 @@ func build() -> Node3D:
 		var selected := disc(mover,"RaisedSelectorStud",Vector3(0,.026,-.084),.026,.024,finish("efc58b",.42),12)
 		_selection[a] = selected
 		_legends[a] = legend(mover,"WovenLegend",Vector3(0,.014,.017),NAMES[a],.058)
+	# A little brass vernier travels to the chosen leather leaf. Neutral retracts it.
+	# This is the player's DRAFT, never an indication of which card is higher.
+	var slot := group(_rail,"PredictionRegister",Vector3(-.46,.008,-.151))
+	slab(slot,"EbonyGroove",Vector3.ZERO,Vector3(.436,.018,.045),finish("30262c"))
+	slab(slot,"Runner",Vector3(0,.011,0),Vector3(.426,.007,.011),finish("b09066",.42))
+	_choice_carriage=group(slot,"DraftCursor")
+	slab(_choice_carriage,"Shoe",Vector3(0,.019,0),Vector3(.061,.013,.033),finish("e6c593",.45))
+	var point:=slab(_choice_carriage,"IndexTip",Vector3(0,.020,.021),Vector3(.027,.009,.027),finish("f5e1b8",.3))
+	point.rotation.y=PI*.25
 	# Chip-changing well: eight edge inserts remain legible from an oblique first-person viewpoint.
 	var chip := key(_rail,TAG,"stake",Vector3(.115,.031,.012),Vector3(.295,.073,.260))
 	disc(chip,"BrassWell",Vector3(0,-.029,0),.153,.017,finish("9c784d",.35))
@@ -45,11 +58,30 @@ func build() -> Node3D:
 		var notch := slab(chip,"IvoryEdge",Vector3(sin(phi)*.122,.022,cos(phi)*.122),Vector3(.027,.004,.023),finish("774454"))
 		notch.rotation.y = phi
 	_legends["stake"] = legend(chip,"ChipValue",Vector3(0,.029,0),"",.040)
-	# A thumb slide with an exposed vellum edge evokes the shoe behind the two real cards.
+	# Low working draw shoe: stepped leaves, axle cheeks, scalloped pressure
+	# foot, and an exposed thumb slide. All paper is an anonymous card back.
 	var receiver := group(_rail,"WalnutDrawCradle",Vector3(.585,.010,.012))
-	slab(receiver,"Bed",Vector3(0,-.004,0),Vector3(.38,.042,.235),finish("543b39"))
+	slab(receiver,"Bed",Vector3(0,-.004,-.044),Vector3(.38,.042,.391),finish("543b39"))
+	for i in 3:
+		var at:=Vector3(0,.020+i*.009,-.155-i*.006)
+		slab(receiver,"StockEdge%d"%i,at,Vector3(.278,.007,.134),finish("dbcfb6" if i%2==0 else "bba58c"))
+	var backstop:=slab(receiver,"WalnutHeel",Vector3(0,.055,-.225),Vector3(.328,.098,.026),finish("60483d"))
+	backstop.rotation.x=-.16
 	for x: float in [-.171,.171]:
-		slab(receiver,"Guide",Vector3(x,.019,0),Vector3(.020,.045,.212),finish("a88860",.38))
+		slab(receiver,"Guide",Vector3(x,.019,-.042),Vector3(.020,.046,.335),finish("a88860",.38))
+		slab(receiver,"AxleCheek",Vector3(x,.059,-.095),Vector3(.024,.089,.067),finish("684a3e"))
+		var pin:=disc(receiver,"AxleCap",Vector3(x+signf(x)*.015,.081,-.095),.017,.012,finish("e1c494",.51),12)
+		pin.rotation.z=PI/2.
+	_shoe_roller=group(receiver,"FeedRoller",Vector3(0,.081,-.095))
+	var drum:=disc(_shoe_roller,"BurnishedRoller",Vector3.ZERO,.033,.321,finish("5b4947",.36),20)
+	drum.rotation.z=PI/2.
+	for x:float in [-.120,.120]:
+		var band:=disc(_shoe_roller,"Collar",Vector3(x,0,0),.035,.018,finish("ceb081",.48),20)
+		band.rotation.z=PI/2.
+	slab(_shoe_roller,"RollerInlay",Vector3(0,.032,0),Vector3(.185,.003,.009),finish("d5ba91",.4))
+	_shoe_foot=group(receiver,"PressureFoot",Vector3(0,.077,-.20))
+	var tongue:=slab(_shoe_foot,"BentLeaf",Vector3(0,.002,.038),Vector3(.078,.009,.083),finish("b8986c",.44))
+	tongue.rotation.x=-.10
 	var slider := key(receiver,TAG,"deal",Vector3(0,.040,.0),Vector3(.315,.067,.197))
 	slab(slider,"PaperEdge",Vector3(0,-.006,-.006),Vector3(.302,.031,.18),finish("d6bf9b"))
 	slab(slider,"EmbossedBack",Vector3(0,.012,-.008),Vector3(.277,.009,.156),finish("683b4a"))
@@ -69,9 +101,35 @@ func set_state(choice: String, stake: int, can_commit: bool, animating := false,
 	_choice = choice
 	_stake = stake
 	_can_deal = can_commit
+	var start_draw := animating and not _busy
 	_busy = animating
+	if start_draw and _rail and is_inside_tree():
+		_begin_shoe_stroke()
+	elif not animating and _shoe_tween != null:
+		_shoe_tween.kill()
+		_shoe_tween=null
+		_set_shoe_stroke(0.)
 	_enabled = odds_available
 	if _rail:_refresh()
+
+func _begin_shoe_stroke() -> void:
+	if _shoe_tween != null: _shoe_tween.kill()
+	_shoe_tween=create_tween()
+	_set_shoe_stroke(0.)
+	_shoe_tween.tween_method(_set_shoe_stroke,0.,1.,.095).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_shoe_tween.tween_interval(.045)
+	_shoe_tween.tween_method(_set_shoe_stroke,1.,0.,.17).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+func _set_shoe_stroke(t:float) -> void:
+	var slider:=_stamp["deal"] as Node3D
+	slider.position=Vector3(0,-.004*t,.071*t)
+	_shoe_roller.rotation.x=t*1.82
+	_shoe_foot.rotation.x=-.13*t
+
+func press(action:String) -> void:
+	# Start only on the committed presentation's actual busy edge (keyboard or
+	# physical). Cold clicks, failed writes and instant results never pull the shoe.
+	if action!="deal":super.press(action)
 
 func set_focus(action: String) -> void:
 	if _focus == action:return
@@ -79,6 +137,8 @@ func set_focus(action: String) -> void:
 	if _rail:_refresh()
 
 func _refresh() -> void:
+	_choice_carriage.visible = _choice in ["high","low"]
+	_choice_carriage.position.x = -.19 if _choice=="high" else .19
 	for a: String in NAMES:
 		var ready := not _busy and (_can_deal if a=="deal" else _enabled)
 		_legends[a].modulate = Color("ffe5a5") if ready and a==_focus else Color("fff3dc") if ready else Color("c5bcb5")
