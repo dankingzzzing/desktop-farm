@@ -4,6 +4,7 @@ extends Node3D
 const ALLOWLIST := {
 	"dice":"res://scripts/casino_atmo_dice.gd",
 	"peg":"res://scripts/casino_atmo_peg.gd",
+	"cards":"res://scripts/casino_atmo_cards.gd",
 }
 const ACTORS := [&"CasinoLiveTable",&"CasinoLiveSecondary"]
 const EAR_LIMIT := 4.50
