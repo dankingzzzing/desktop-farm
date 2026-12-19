@@ -718,6 +718,15 @@ func water_field(section: int) -> int:
 func irrigation_status(section: int) -> Dictionary:
  return irrigation.status(section)
 
+func irrigation_network_state(section: int) -> Dictionary:
+ return irrigation.network_state(section)
+
+func irrigation_network_quote(section: int,action: String,cell: String) -> Dictionary:
+ return irrigation.quote(section,action,cell)
+
+func edit_irrigation_network(section: int,action: String,cell: String) -> bool:
+ return irrigation.edit(section,action,cell)
+
 func build_irrigation(section: int) -> bool:
  return irrigation.build(section)
 
