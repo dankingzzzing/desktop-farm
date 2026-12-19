@@ -2,6 +2,7 @@ extends VBoxContainer
 ## Optional, per-field settings. The current farm status is read-only here;
 ## the domain is the only authority for changes, effects and persistence.
 const Layout=preload("res://scripts/ranch_layout.gd")
+const WorkRules:=preload("res://scripts/farm_automation.gd")
 const ROWS:=[[ "water","自动浇水","AutomationWater" ],[ "harvest","自动收获","AutomationHarvest" ],[ "sow","工蜂补种","AutomationSow" ]]
 const INK:=Color("365847")
 const SUBTLE:=Color("586b58")
@@ -23,6 +24,7 @@ var _irrigation_error: Label
 var _upgrade_title: Label
 var _upgrade_preview: Label
 var _upgrade_limits: Label
+var _upgrade_reach: Label
 var _upgrade_status: Label
 var _upgrade_action: Button
 var _upgrade_error: Label
@@ -71,7 +73,7 @@ func build(hud: CanvasLayer) -> void:
  _handoff.name="AutomationManualHold"
  _handoff.focus_mode=Control.FOCUS_ALL
  _handoff.tooltip_text="只暂停本区的自动作业；原来的勾选不变。接手状态仅限本次游玩。"
- _hold_note=hud.text(_body,"本区已交给你 · 只限本次游玩，保留三项开关设置。",15,INK)
+ _hold_note=hud.text(_body,"本次游玩由你接手。开关、阀门和工位等级不变；交还后按正常间隔检查，不补做停工期间的作业。",15,INK)
  _hold_note.name="AutomationHoldNote"
  _hold_note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
  _hold_note.hide()
@@ -198,6 +200,8 @@ func _build_upgrade_card(hud: CanvasLayer) -> void:
  _upgrade_action.tooltip_text="只升级当前田区，不会打开作业、开阀或解除手动接手。"
  _upgrade_preview=hud.text(card,"",15,INK)
  _upgrade_preview.name="AutomationWorkbenchPreview"
+ _upgrade_reach=hud.text(card,"",15,INK)
+ _upgrade_reach.name="AutomationWorkbenchReach"
  _upgrade_limits=hud.text(card,"",14,SUBTLE)
  _upgrade_limits.name="AutomationWorkbenchLimits"
  _upgrade_status=hud.text(card,"",14,SUBTLE)
@@ -205,10 +209,28 @@ func _build_upgrade_card(hud: CanvasLayer) -> void:
  _upgrade_error=hud.text(card,"",14,WARM)
  _upgrade_error.name="AutomationWorkbenchError"
  _upgrade_error.hide()
- for label:Label in [_upgrade_preview,_upgrade_limits,_upgrade_status,_upgrade_error]:
+ for label:Label in [_upgrade_preview,_upgrade_reach,_upgrade_limits,_upgrade_status,_upgrade_error]:
   label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
 
-func _refresh_upgrade() -> void:
+# Potential throughput by actual open beds and pipe routing. This is not a
+# job forecast: moisture, rain, opt-in, valves and other dispatch guards are
+# described by the authoritative per-worker status, not guessed here.
+func _water_reach(net: Dictionary, installed: bool) -> Vector2i:
+ var counts: Array[int]=[]
+ var wet: Array=net.get("wet",[])
+ for index: int in Layout.field_plots(_section):
+  if not Farm.construction.plot_open(index) or (net.get("active",false) and index not in wet):continue
+  var row:=floori(float(posmod(index,Layout.PLOTS_PER_FIELD))/WorkRules.ROW_BEDS)
+  while counts.size()<=row:counts.append(0)
+  counts[row]+=1
+ var single:=0
+ var all:=0
+ for n:int in counts:
+  single=maxi(single,n)
+  all+=n
+ return Vector2i(single,all if installed else single)
+
+func _refresh_upgrade(net: Dictionary, installed: bool) -> void:
  var state: Dictionary=Farm.automation_upgrade_status(_section)
  var full:=int(state.level)>=2
  _upgrade_title.text="协作工位 II · 已满级" if full else "协作工位 I"
@@ -221,10 +243,15 @@ func _refresh_upgrade() -> void:
  else:
   _upgrade_preview.text="升级预览 · 管网浇水从单排 3 畦增至两排 6 畦；收获、补种从各 1 畦增至各 2 畦。"
  _upgrade_limits.text="上限按每次作业计算。喷灌车仍是单排最多 3 畦；收获与补种只能合并同排同作物，补种按各畦原配方扣种。"
- var net: Dictionary=Farm.irrigation_network_state(_section)
+ var reach:=_water_reach(net,installed)
+ _upgrade_reach.text="本区实效 · 浇水最多 %d 畦/单"%reach.y if full else "本区实效 · 浇水 %d → %d 畦/单"%[reach.x,reach.y]
  if net.get("active",false):
-  _upgrade_limits.text+="\n当前自铺管网接通 %d 个喷头；打开阀门后，只浇接通且有缺水作物的田畦。"%net.get("wet",[]).size()
- _upgrade_limits.text+="\n作业间隔不变，不会自动启用照料。"
+  _upgrade_limits.text+="\n当前自铺管网接通 %d 个喷头。"%net.get("wet",[]).size()
+  if not full and reach.x==reach.y:
+   _upgrade_reach.text+="；现有管线升档不会多浇田畦。"
+ elif not installed:
+  _upgrade_reach.text+="（喷灌车）"
+ _upgrade_limits.text+=" 作业间隔不变，不会自动启用照料。"
  var code:=str(state.code)
  _upgrade_status.text=""
  if not full and not state.can_upgrade:
@@ -236,7 +263,7 @@ func _request_upgrade() -> void:
  if _section<0:return
  var state: Dictionary=Farm.automation_upgrade_status(_section)
  if not state.can_upgrade:
-  _refresh_upgrade()
+  refresh_section(_section)
   return
  var saved: bool=Farm.upgrade_automation(_section)
  _upgrade_error.text="工位升级未保存，金币没有扣除。"
@@ -273,13 +300,15 @@ func refresh_section(section: int) -> void:
  if held:summary="手动接手中 · 保留 %d 项设置"%enabled
  _disclosure.text="%s 自动照料 · %s"%[prefix,summary]
  if not _body.visible:return
- _refresh_irrigation(state)
- _refresh_upgrade()
+ var irrigation: Dictionary=Farm.irrigation_status(_section)
+ var net: Dictionary=Farm.irrigation_network_state(_section)
+ _refresh_irrigation(state,irrigation,net)
+ _refresh_upgrade(net,bool(irrigation.get("installed",false)))
  _refresh_receipts()
  var covered:=0
  for index: int in Layout.field_plots(section):
   if Farm.construction.plot_open(index):covered+=1
- _coverage.text="仅本区 · 覆盖 %d 畦 · 库存 %d 颗种子"%[covered,Farm.seeds]
+ _coverage.text="本区开垦范围 · 覆盖 %d 畦 · 库存 %d 颗种子"%[covered,Farm.seeds]
  var plan: Dictionary=Farm.fields.replant_plan(section)
  var crop_counts: Dictionary[String,int]={}
  for row: Dictionary in plan.rows:
@@ -293,9 +322,7 @@ func refresh_section(section: int) -> void:
  if not choices.is_empty():
   _seed_plan.text+="\n上茬待补种：%s · 全补需 %d 颗种子"%["、".join(choices),plan.cost]
 
-func _refresh_irrigation(automation: Dictionary) -> void:
- var state: Dictionary=Farm.irrigation_status(_section)
- var net: Dictionary=Farm.irrigation_network_state(_section)
+func _refresh_irrigation(automation: Dictionary,state: Dictionary,net: Dictionary) -> void:
  var built:=bool(state.get("installed",false))
  var own:=bool(net.get("active",false))
  var opened:=bool(state.get("open",false))
@@ -307,17 +334,17 @@ func _refresh_irrigation(automation: Dictionary) -> void:
  _valve_action.text="关闭阀门" if opened else "打开阀门"
  _irrigation_heading.text="自铺管网" if own else ("原有喷灌支管" if built else "田间铺管")
  if built:_irrigation_heading.text+=" · 阀门已%s"%("开" if opened else "关")
- if not _irrigation_action.disabled:
-  if own:
-   var total:=int(net.get("nozzles",[]).size())
-   var wet:=int(net.get("wet",[]).size())
-   _irrigation_reason.text="接水喷头 %d/%d · 覆盖 %d 畦"%[wet,total,wet]
-  elif built:
-   _irrigation_reason.text="第一件自铺零件落地后，原有支管会被替换，新阀门默认关闭。"
-  else:
-   _irrigation_reason.text="从进水口逐格铺管，在田畦接口安装喷头。"
+ if own:
+  var total:=int(net.get("nozzles",[]).size())
+  var wet:=int(net.get("wet",[]).size())
+  _irrigation_reason.text="接水喷头 %d/%d · 管线覆盖 %d 畦"%[wet,total,wet]
+  if total>wet:_irrigation_reason.text+=" · %d 个未接通进水口"%(total-wet)
+ elif built:
+  _irrigation_reason.text="第一件自铺零件落地后，原有支管会被替换，新阀门默认关闭。"
  else:
-  _irrigation_reason.text=str(state.get("reason","目前无法施工"))
+  _irrigation_reason.text="从进水口逐格铺管，在田畦接口安装喷头。"
+ if _irrigation_action.disabled:
+  _irrigation_reason.text+=" · "+str(state.get("reason","目前无法施工"))
  if not built:
   _irrigation_tip.text="进入免费 · 每段管 %d 金币 · 喷头 %d 金币。未铺管时仍可用喷灌车。"%[int(net.get("pipe_cost",6)),int(net.get("nozzle_cost",8))]
  elif not opened:
@@ -326,12 +353,12 @@ func _refresh_irrigation(automation: Dictionary) -> void:
   _irrigation_tip.text="阀门已打开；请启用上方「自动浇水」，才会调度喷灌。"
  elif automation.get("manual_hold",false):
   _irrigation_tip.text="阀门已打开；本区正由你手动接手，恢复后才会自动调度。"
- elif Farm.paused or Farm.save_blocked():
-  _irrigation_tip.text="阀门已打开；当前仍暂停自动调度。"
+ elif automation.get("water_code","") in ["save_blocked","paused","resume_wait","write_retry"]:
+  _irrigation_tip.text="调度状态 · "+str(automation.water_reason)
  elif own and net.get("wet",[]).is_empty():
-  _irrigation_tip.text="阀门已开，但没有喷头接通进水口；请补全断开的管段。"
+  _irrigation_tip.text="阀门已开，但还没有接水喷头；请在畦边装喷头并接回进水口。"
  else:
-  _irrigation_tip.text="已就绪；有接水喷头的田畦缺水时会自动喷灌。" if own else "阀门和自动浇水均已开启；等本区有缺水作物才会喷灌。"
+  _irrigation_tip.text="阀门已开 · "+str(automation.water_reason)
 
 func _open_pipe_editor() -> void:
  if not Farm.fields.is_open(_section):return
