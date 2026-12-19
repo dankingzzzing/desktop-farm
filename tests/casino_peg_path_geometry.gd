@@ -44,6 +44,13 @@ func _render_centers(stage: Node3D, machine: Node3D, positions: Array[Vector3]) 
 			centers.append(local)
 	return centers
 
+func _register_only(tabs: Array[Node3D], flat_angle: float, landed: int) -> bool:
+	for i in tabs.size():
+		var rise := tabs[i].rotation.x-flat_angle
+		var correct := rise>=.45 if i==landed else absf(rise)<=.001
+		if not correct:return false
+	return true
+
 func _run() -> void:
 	# The repo's Farm autoload is bypassed with an explicitly isolated slot.
 	var isolated:=false
@@ -81,6 +88,18 @@ func _run() -> void:
 	_expect(machine.find_children("PegMarble","MeshInstance3D",true,false).size()==1 and not ball.visible
 		and not witness.visible,"uncommitted machine hides the only marble and the receipt")
 	var instant_to_board:=Basis(Vector3.RIGHT,.46).inverse()
+	var tabs: Array[Node3D] = []
+	var register := controls.get_node("PocketRegister")
+	for i in 7:
+		var tab := register.get_node("PocketTab%d" % (i+1)) as Node3D
+		tabs.append(tab)
+		var tab_board := instant_to_board*(machine.to_local(tab.global_position)-BOARD_ORIGIN)
+		var lip_x := (dividers[i].x+dividers[i+1].x)*.5
+		_expect(absf(tab_board.x-lip_x)<.003 and tab_board.z>dividers[i].z+.14 and tab_board.y<.19
+			and (tab.get_node("PocketNumber") as Label3D).text==str(i+1),
+			"hinged tag %d is stamped and bolted outside the path at its own actual pocket" % (i+1))
+	var flat := tabs[0].rotation.x
+	_expect(_register_only(tabs,flat,-1),"no raised tab on unplayed cabinet")
 	var minima:Array[float]=[INF,INF,INF,INF]
 	for entry in 3:
 		for turns in 16:
@@ -101,7 +120,9 @@ func _run() -> void:
 					var row:=clampi(roundi((pin.z-row_z[0])/.22),0,3)
 					var gap:=Vector2(pin.x,pin.z).distance_to(Vector2(pose.x,pose.z))
 					minima[row]=minf(minima[row],gap)
-			_expect(not witness.visible and readout.text=="落点  —","not-yet-complete replay has no world receipt")
+			machine.call("present",sample,.999)
+			_expect(not witness.visible and readout.text=="落点  —" and _register_only(tabs,flat,-1),
+				"not-yet-complete replay has no visible receipt or raised tab even after the ball reaches the slot")
 			machine.call("present",sample,1.)
 			var slot:=path[4]
 			var end:=instant_to_board*(ball.position-BOARD_ORIGIN)
@@ -109,14 +130,18 @@ func _run() -> void:
 			var witness_board:=instant_to_board*(machine.to_local(witness.global_position)-BOARD_ORIGIN)
 			_expect(ball.visible and absf(end.x-pocket_center)<.003 and absf(end.z-dividers[slot].z)<.003
 				and absf(end.y-.205)<.0001 and witness.visible and absf(witness_board.x-end.x)<.0001
-				and readout.text=="第 %d 格  ·  ×%d"%[slot+1,MULTIPLIERS[slot]],
+				and readout.text=="第 %d 格  ·  ×%d"%[slot+1,MULTIPLIERS[slot]] and _register_only(tabs,flat,slot),
 				"entry %d, pattern %02d: visual ball, witness and printed multiplier match real pocket %d"
 					%[entry+1,turns,slot+1])
 	for i in 4:
 		_expect(minima[i]>=MIN_PIN_CLEARANCE,"all ball paths clear actual pin row %d by at least %.3fm"%[i+1,MIN_PIN_CLEARANCE])
 	for sample:Dictionary in [{},{"values":[0,1,2,4,4]},{"values":[0,1,2,3,"4"]},{"ok":false,"values":[0,1,2,3,4]}]:
 		machine.call("present",sample,1.)
-		_expect(not ball.visible and not witness.visible and readout.text=="落点  —","empty/rejected/invalid path clears receipt and ball")
+		_expect(not ball.visible and not witness.visible and readout.text=="落点  —" and _register_only(tabs,flat,-1),
+			"empty/rejected/invalid path clears receipt, tab and ball")
+	controls.call("set_landing",3,3)
+	_expect(not witness.visible and readout.text=="落点  —" and _register_only(tabs,flat,-1),
+		"an invalid slot/multiplier pairing never raises a tag or prints a receipt")
 	art.free()
 	print("CASINO_PEG_PATH_GEOMETRY ",_checks-_failures,"/",_checks," actual row minima=",minima)
 	quit(1 if _failures else 0)

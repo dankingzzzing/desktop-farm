@@ -2,6 +2,7 @@ extends Node3D
 ## Original front-mounted stepping gate and sprung plunger for 1F bagatelle.
 ## The Visit supplies draft/round state. This never selects a result, drives
 ## PegMarble, touches money or starts a round.
+const Side := preload("res://scripts/casino_side.gd")
 const PICK_LAYER := 1 << 6
 const PICK_META := &"casino_peg_action"
 const MOUNT_AT := Vector3(0,-.208,.910) # In the existing CasinoLiveSecondary frame.
@@ -22,6 +23,11 @@ const PARK_X := -.515
 const LANE_PITCH := .243
 const SPRING_LENGTH := .061
 const STROKE := .029
+const BOARD_ORIGIN := Vector3(0,0,-.05)
+const BOARD_PITCH := .46
+const POCKET_COUNT := 7
+const TAB_FLAT := -1.38
+const TAB_RAISED := -.77
 var _stroke := 0.0:
 	set(value):
 		_stroke = clampf(value,0.0,1.0)
@@ -35,6 +41,7 @@ var _launch_face: StandardMaterial3D
 var _stake_face: StandardMaterial3D
 var _pocket_text: Label3D
 var _landing_tick: MeshInstance3D
+var _pocket_tabs: Array[Node3D] = []
 var _landing_slot := -1
 var _landing_multiplier := -1
 var _detents: Dictionary[String, StandardMaterial3D] = {}
@@ -98,6 +105,7 @@ func build() -> Node3D:
 	_launch_face = _mat("956448",.13)
 	_round(_plunger,"RoundedCap",Vector3(0,0,.083),.073,.027,_launch_face,16)
 	_launch_label = _caption(_plunger,"ReleaseStamp","投珠",Vector3(0,0,.099),.040)
+	_build_pocket_register()
 	_build_landing_readout()
 	_sync(true)
 	_sync_landing()
@@ -168,13 +176,42 @@ func _mount_detent(i: int) -> void:
 	add_child(port)
 	_inlets[lane] = _box(port,"InletTick",Vector3.ZERO,Vector3(.102,.009,.030),_mat("e7cf92",.18))
 
+# A hinged brass index register is attached to the operator edge just beyond
+# the mouth of the seven actual pockets. Flat tags are static location marks;
+# only a recorded terminal result raises the matching tag above that row.
+func _build_pocket_register() -> void:
+	var lip := Node3D.new()
+	lip.name = "PocketRegister"
+	lip.rotation.x = BOARD_PITCH
+	lip.position = BOARD_ORIGIN + lip.basis * Vector3(0,.148,.765)-MOUNT_AT
+	add_child(lip)
+	var brass := _mat("ac8758",.36)
+	var iron := _mat("4c4035",.46)
+	var stamp := _mat("3a4c45",.14)
+	_box(lip,"HingeRail",Vector3.ZERO,Vector3(1.78,.038,.057),brass)
+	for side:float in [-1.,1.]:
+		_box(lip,"RailFoot",Vector3(side*.848,-.035,-.023),Vector3(.074,.079,.088),iron)
+	for i in POCKET_COUNT:
+		var tab := Node3D.new()
+		tab.name = "PocketTab%d" % (i+1)
+		tab.position = Vector3(float(i-3)*LANE_PITCH,.021,-.005)
+		lip.add_child(tab)
+		tab.rotation.x = TAB_FLAT
+		_pocket_tabs.append(tab)
+		_box(tab,"PressedBrass",Vector3(0,.039,0),Vector3(.147,.079,.013),brass)
+		_box(tab,"EnamelInset",Vector3(0,.040,.008),Vector3(.124,.058,.006),stamp)
+		_caption(tab,"PocketNumber",str(i+1),Vector3(0,.040,.013),.056)
+		var axle := _round(lip,"HingePin",tab.position,.012,.154,iron)
+		axle.rotation = Vector3(0,0,PI*.5)
+
 func _build_landing_readout() -> void:
 	# The left bay in the existing wooden backbox holds the result strip.
 	# It is physically attached and visible even with the text panel closed.
 	var at := Vector3(-.485,.725,-.468)-MOUNT_AT
-	_box(self,"PocketReadoutCase",at,Vector3(.635,.134,.040),_mat("af905e",.34))
-	_box(self,"PocketReadoutEnamel",at+Vector3.BACK*.022,Vector3(.607,.110,.013),_mat("243733"))
-	_pocket_text = _caption(self,"RecordedPocket","落点  —",at+Vector3.BACK*.031,.060)
+	_box(self,"PocketReadoutCase",at,Vector3(.635,.161,.040),_mat("af905e",.34))
+	_box(self,"PocketReadoutEnamel",at+Vector3.BACK*.022,Vector3(.607,.136,.013),_mat("243733"))
+	_caption(self,"GrossReturnStamp","落点记录  /  返还含本金",at+Vector3(0,.043,.031),.027)
+	_pocket_text = _caption(self,"RecordedPocket","落点  —",at+Vector3(0,-.023,.031),.063)
 	_landing_tick = _box(self,"PocketWitness",Vector3.ZERO,Vector3(.108,.011,.028),_mat("e9cf9a"))
 	_landing_tick.rotation.x = .46
 
@@ -187,10 +224,13 @@ func set_landing(slot: int, multiplier: int) -> void:
 	if is_instance_valid(_pocket_text):_sync_landing()
 
 func _sync_landing() -> void:
-	var valid := _landing_slot in range(7) and _landing_multiplier in [0,1,3]
+	var valid: bool = (_landing_slot >= 0 and _landing_slot < POCKET_COUNT
+		and _landing_multiplier == Side.MULTIPLIERS[_landing_slot])
+	for i in _pocket_tabs.size():
+		_pocket_tabs[i].rotation.x = TAB_RAISED if valid and i == _landing_slot else TAB_FLAT
 	_landing_tick.visible = valid
 	if valid:
-		_landing_tick.position = Vector3(0,0,-.05)+Basis(Vector3.RIGHT,.46)*Vector3((_landing_slot-3)*.243,.189,.685)-MOUNT_AT
+		_landing_tick.position = BOARD_ORIGIN+Basis(Vector3.RIGHT,BOARD_PITCH)*Vector3((_landing_slot-3)*LANE_PITCH,.189,.685)-MOUNT_AT
 		_pocket_text.text = "第 %d 格  ·  ×%d" % [_landing_slot+1,_landing_multiplier]
 	else:
 		_pocket_text.text = "落点  —"

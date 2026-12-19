@@ -89,6 +89,8 @@ func test_tour() -> bool:
 	var fork:=controls.get_node("FeedBridge/SlidingFeedFork") as Node3D
 	var coil:=controls.get_node("CabinetApron/PegPick_launch/ExposedHelicalSpring") as MeshInstance3D
 	var piston:=controls.get_node("CabinetApron/PegPick_launch/ReleasePlunger") as Node3D
+	var register:=controls.get_node("PocketRegister") as Node3D
+	var flat:float=register.get_node("PocketTab1").rotation.x
 	if not verify(fork.position.x<-.40 and coil.mesh is ArrayMesh and is_equal_approx(coil.scale.z,1.) and not marble.visible,
 		"off-lane parked feed mechanism and extended wound spring at rest, no false marble"):return false
 	var save:String=farm.save_dir.path_join("farm.json")
@@ -188,7 +190,10 @@ func test_tour() -> bool:
 	var tableau:Control=visit.screen._tableau
 	tableau.set_process(false)
 	var expected_mid:=float(machine.get_meta("replay_progress",0.))
-	if not verify(expected_mid>=.46 and expected_mid<1. and not tick.visible and plate.text.contains("—"),
+	var all_flat:=true
+	for i in 7:
+		all_flat=all_flat and is_equal_approx(register.get_node("PocketTab%d"%(i+1)).rotation.x,flat)
+	if not verify(expected_mid>=.46 and expected_mid<1. and not tick.visible and all_flat and plate.text.contains("—"),
 		"rolling marble has no earlier landing light or unearned result"):return false
 	view.look_at(machine.to_global(Vector3(0,.045,.19)),Vector3.UP)
 	if not await visible_pixels([marble],"recorded marble on sloped board",view,visit.room):return false
@@ -203,6 +208,11 @@ func test_tour() -> bool:
 		"world plate and landing tick show the same exact stored one-of-seven pocket"):return false
 	if not verify(is_equal_approx(coil.scale.z,1.) and is_zero_approx(piston.position.z),
 		"return spring and release cap reach exact rest after a shot"):return false
+	var landed_tab:=register.get_node("PocketTab%d"%(ended+1)) as Node3D
+	if not verify(landed_tab.rotation.x-flat>.45 and absf(landed_tab.position.x-marble.position.x)<.002,
+		"only the real occupied pocket lifts its physical numbered flag"):return false
+	var numbered_flag:=landed_tab.get_node("PressedBrass") as MeshInstance3D
+	if not await visible_pixels([numbered_flag],"raised brass flag on actual landing",view,visit.room):return false
 	var face:=controls.get_node("PocketReadoutEnamel") as MeshInstance3D
 	if not await visible_pixels([face],"wood-mounted pocket readout",view,visit.room):return false
 	var world_plate:=view.unproject_position(plate.global_position)*root.get_visible_rect().size/Vector2(visit.room.size)
