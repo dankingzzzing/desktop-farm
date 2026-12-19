@@ -72,3 +72,61 @@ static func topology(section: int,pipes: Array,nozzles: Array) -> Dictionary:
   wet.append(index)
  wet.sort()
  return {"connected":connected,"paths":paths,"wet":wet}
+
+# Read-only survey result. "before"/"after" are topological reach, not running
+# jets, a watering forecast, or the coverage of a legacy fixed pipe / cart.
+# Authority for affordability, field locks, save state and permissions remains
+# the exact quote passed by the caller. No purchases, Farm calls or save writes.
+static func diagnose_edit(network: Dictionary,cell: Vector2i,action: String,section: int,quote: Dictionary) -> Dictionary:
+ var custom:=bool(network.get("active",false))
+ var opened:=bool(network.get("open",false))
+ var pipes:Array[String]=[]
+ var nozzles:Array[String]=[]
+ var before:Array[int]=[]
+ var paths:Dictionary={}
+ if custom:
+  pipes.assign(network.get("pipes",[]))
+  nozzles.assign(network.get("nozzles",[]))
+  before.assign(network.get("wet",[]))
+  before.sort()
+  paths=network.get("paths",{})
+ var stranded:=_unreached_heads(section,nozzles,paths)
+ var report:Dictionary={"preview":false,"custom_before":custom,"custom_after":custom,
+  "valve_open_before":opened,"valve_open_after":opened,"before":before,"after":before.duplicate(),
+  "gained":[],"lost":[],"rerouted":[],"disconnected_before":stranded,"disconnected_after":stranded.duplicate()}
+ var key:="%d:%d"%[cell.x,cell.y]
+ if not quote.get("ok",false) or not network.get("editable",false) or not buildable(key):return report
+ if section<0 or section>=Layout.FIELD_SECTIONS.size():return report
+ # Operate only on private arrays, precisely mirroring the accepted change.
+ match action:
+  "pipe":
+   if key in pipes:return report
+   pipes.append(key)
+  "nozzle":
+   if key not in pipes or key in nozzles or outlet_plot(section,key)<0:return report
+   nozzles.append(key)
+  "remove":
+   if key not in pipes:return report
+   pipes.erase(key)
+   nozzles.erase(key)
+  _:return report
+ var planned:=topology(section,pipes,nozzles)
+ report.preview=true
+ report.custom_after=true
+ report.valve_open_after=opened if custom else false
+ report.after=planned.wet
+ report.disconnected_after=_unreached_heads(section,nozzles,planned.paths)
+ for index:int in before:
+  if not planned.paths.has(index):report.lost.append(index)
+  elif paths.get(index,[])!=planned.paths[index]:report.rerouted.append(index)
+ for index:int in planned.wet:
+  if not paths.has(index):report.gained.append(index)
+ return report
+
+static func _unreached_heads(section: int,nozzles: Array[String],paths: Dictionary) -> Array[int]:
+ var result:Array[int]=[]
+ for cell:String in nozzles:
+  var index:=outlet_plot(section,cell)
+  if index>=0 and not paths.has(index):result.append(index)
+ result.sort()
+ return result
