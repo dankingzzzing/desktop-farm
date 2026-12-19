@@ -87,6 +87,7 @@ var journal_ui: Node
 var outpost_ui: Node
 var journal_button: Button
 var field_ui: Node
+var order_field_planner: Node
 var creator_ui: Node
 var view_strip: HBoxContainer
 var view_toggle: Button
@@ -156,6 +157,7 @@ func build() -> void:
  field_ui=preload("res://scripts/field_ui.gd").new();add_child(field_ui);field_ui.build(self)
  actions=preload("res://scripts/animal_actions.gd").new();add_child(actions);actions.setup(self)
  journal_ui=preload("res://scripts/journey_ui.gd").new();add_child(journal_ui);journal_ui.build(self)
+ order_field_planner=preload("res://scripts/farm_order_field_ui.gd").new();add_child(order_field_planner);order_field_planner.build(self)
  outpost_ui=preload("res://scripts/outpost_ui.gd").new();add_child(outpost_ui);outpost_ui.build(self)
  management_scroll=ScrollContainer.new()
  management_scroll.name="ManagementFlyout"
@@ -229,7 +231,7 @@ func _fit_layout() -> void:
  var fish_book: Control=fishing.ui.book if fishing and fishing.ui else null
  var fish_merchant: Control=fishing.ui.merchant if fishing and fishing.ui else null
  var creator_panel: Control=creator_ui.panel if creator_ui else null
- for modal in [fish_merchant,fish_book,shop,settings,help_panel,field_ui.field_panel,field_ui.plot_panel,field_ui.book_panel,actions.dialog,actions.guide,journal_ui.panel,outpost_ui.panel,town_ui.panel,town_ui.market_panel,kitchen_ui.panel,creator_panel,buildings.panel,garage.panel]:
+ for modal in [fish_merchant,fish_book,shop,settings,help_panel,field_ui.field_panel,field_ui.plot_panel,field_ui.book_panel,actions.dialog,actions.guide,journal_ui.panel,order_field_planner.panel,outpost_ui.panel,town_ui.panel,town_ui.market_panel,kitchen_ui.panel,creator_panel,buildings.panel,garage.panel]:
   if not is_instance_valid(modal):continue
   modal.z_index=100
   if modal.visible:required=required.max(modal.get_combined_minimum_size()+Vector2(50,50))
@@ -1414,6 +1416,7 @@ func close_modals() -> void:
  if actions:actions.close()
  if field_ui:field_ui.close()
  if journal_ui:journal_ui.panel.hide()
+ if order_field_planner:order_field_planner.panel.hide()
  if outpost_ui:outpost_ui.panel.hide()
  if town_ui:town_ui.panel.hide();town_ui.market_panel.hide()
  if kitchen_ui:
@@ -1438,6 +1441,7 @@ func modal_open() -> bool:
  if (buildings and buildings.panel.visible) or (garage and garage.panel.visible):return true
  if creator_ui and creator_ui.is_open():return true
  if outpost_ui and outpost_ui.panel.visible:return true
+ if order_field_planner and order_field_planner.panel.visible:return true
  return (fishing and fishing.ui and (fishing.ui.book.visible or fishing.ui.merchant.visible)) or (kitchen_ui!=null and kitchen_ui.panel.visible) or (town_ui!=null and (town_ui.panel.visible or town_ui.market_panel.visible)) or (journal_ui!=null and journal_ui.panel.visible) or (actions!=null and actions.is_open()) or shop.visible or settings.visible or help_panel.visible or (field_ui!=null and (field_ui.field_panel.visible or field_ui.plot_panel.visible or field_ui.book_panel.visible))
 
 func toggle_pause() -> void:

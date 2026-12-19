@@ -3,6 +3,7 @@ extends Node
 signal placement_requested(key: String)
 const StoryJournal=preload("res://scripts/story_journal.gd")
 const Paper=preload("res://scripts/ledger_paper.gd")
+const OrderFieldPlan=preload("res://scripts/order_field_plan.gd")
 const STORY_TAB:=3
 
 var hud: CanvasLayer
@@ -20,6 +21,8 @@ var _revision:=""
 var _tip:=""
 var _notice_timer: Timer
 var _page:=-1
+var _field_badges: Dictionary[int,Label]={}
+var _field_revision: Array=[]
 
 func build(owner_hud: CanvasLayer) -> void:
  hud=owner_hud
@@ -105,6 +108,20 @@ func open_orders() -> void:
  tab=0
  open()
 
+func return_from_field_plan(index:int,order_id:String) -> void:
+ open_orders()
+ _restore_order_action.call_deferred(index,order_id)
+
+func _restore_order_action(index:int,order_id:String) -> void:
+ if not panel.visible or tab!=0:return
+ var orders: Array=Farm.progress_data["orders"]
+ if index>=0 and index<orders.size() and orders[index].get("id","")==order_id:
+  var button:=content.find_child("OrderFieldPlan_%d"%index,true,false) as Button
+  if is_instance_valid(button):
+   button.grab_focus()
+   return
+ _tabs[0].grab_focus()
+
 func open_story() -> void:
  tab=STORY_TAB
  open()
@@ -145,7 +162,9 @@ func refresh(force: bool=false) -> void:
   1:data.append_array([d.completed,d.harvests,d.cared_harvests,d.decor.size()])
   2:data.append_array([d.decor,Farm.coins])
  var revision:=JSON.stringify(data)
- if not force and revision==_revision:return
+ if not force and revision==_revision:
+  if tab==0:_refresh_field_badges()
+  return
  _revision=revision
  title.text="牧场小日记"
  var level: int=Farm.journey.level()
@@ -155,6 +174,8 @@ func refresh(force: bool=false) -> void:
  milestone.text="Lv.%d     %d 经验  ·  已满级"%[level,xp] if full else "Lv.%d     %d / %d 经验"%[level,xp,goal]
  progress.max_value=maxi(1,goal-Farm.journey.THRESHOLDS[level-1])
  progress.value=progress.max_value if full else xp-Farm.journey.THRESHOLDS[level-1]
+ _field_badges.clear()
+ _field_revision.clear()
  for child in content.get_children():
   content.remove_child(child)
   child.queue_free()
@@ -185,11 +206,17 @@ func _column(parent: Control,width: int=0) -> VBoxContainer:
 func _orders() -> void:
  var orders: Array=Farm.progress_data["orders"]
  var ready:=0
+ var plans: Array[Dictionary]=[]
  var ready_flags: Array[bool]=[]
+ var truck_available:bool=Farm.delivery.is_empty()
+ var capacity:int=Farm.pickup.capacity()
  for i in orders.size():
-  ready_flags.append(Farm.journey.can_deliver(i))
-  if ready_flags[i]:ready+=1
- var choices:=_heading("第 %d 天的委托"%Farm.day,"可装车 %d 单   ·   载量 %d 份"%[ready,Farm.pickup.capacity()] if Farm.delivery.is_empty() else "运货车在路上，回程后再装车")
+  var plan:=OrderFieldPlan.read(Farm,i)
+  plans.append(plan)
+  var can_ship:bool=Farm.journey.can_deliver(i)
+  ready_flags.append(can_ship)
+  if can_ship:ready+=1
+ var choices:=_heading("第 %d 天的委托"%Farm.day,"可装车 %d 单   ·   载量 %d 份"%[ready,capacity] if truck_available else "运货车在路上，回程后再装车")
  choices.add_theme_constant_override("separation",7)
  var market: Button=Paper.button(hud.button(choices,"市集卖货",func():hud.town_ui.open("market"),"",Vector2(108,42)))
  market.name="BusinessOpenMarket"
@@ -198,49 +225,108 @@ func _orders() -> void:
  _tip="未完成的订单会保留，已完成的次日换新。净收已扣油费，装车时锁定。"
  for i in orders.size():
   var order: Dictionary=orders[i]
-  var key: String=order["cargo"].keys()[0]
-  var need:=int(order["cargo"][key])
+  var plan:Dictionary=plans[i]
+  var cargo:Array=plan.get("rows",[])
+  if cargo.is_empty():continue
+  var key: String=cargo[0].key
   var stars:=int(order.get("minimum_stars",1))
   var feature: String=order.get("feature","")
-  var available: int=Farm.lots.eligible(key,stars,feature)
+  var need:=0
+  var available:=0
+  var shortage:=0
+  var has_crop:=false
+  var goods_names:=PackedStringArray()
+  for line:Dictionary in cargo:
+   need+=int(line.needed)
+   # Match requirements per product rather than offsetting one gap with
+   # another product's surplus. The single-product card can show all stock.
+   available+=int(line.eligible) if cargo.size()==1 else mini(int(line.eligible),int(line.needed))
+   shortage+=int(line.shortage)
+   has_crop=has_crop or bool(line.is_crop)
+   goods_names.append("%s × %d"%[Farm.PRODUCTS[line.key].name,line.needed])
   var volume: int=Farm.pickup.cargo_units(order["cargo"])
   var net: int=order.locked_value if order.has("locked_value") else Farm.pickup.net(Farm.journey.order_value(order),volume)
   var can_ship:=ready_flags[i]
   var closed: bool=order.status!="open"
-  var card:=Paper.group(content,Paper.LEAF if can_ship else Paper.LINEN,20,14)
+  var card:=Paper.group(content,Paper.LEAF if can_ship else Paper.LINEN,16,12)
   card.name="Order_%d"%i
   card.custom_minimum_size.y=111
   var row:=HBoxContainer.new()
-  row.add_theme_constant_override("separation",18)
+  row.add_theme_constant_override("separation",12)
   card.add_child(row)
-  hud.icon(row,key,72)
+  var picture:TextureRect=hud.icon(row,key,56)
+  picture.size_flags_vertical=Control.SIZE_SHRINK_CENTER
   var info:=_column(row)
-  hud.text(info,order.name,21,Paper.INK)
-  var quality: String="异色或巨果" if feature!="" else "至少 %d 星"%stars if stars>1 else "品质不限"
-  hud.text(info,"%s × %d  ·  %s"%[Farm.PRODUCTS[key].name,need,quality],17,Paper.MUTED)
-  var stock:=_column(row,143)
-  hud.text(stock,"已装车 %d 份"%need if closed else "合格库存 %d 份"%available,18,Paper.INK)
+  hud.text(info,order.name,20,Paper.INK)
+  var quality:String={"giant":"只收巨果","rare":"只收异色","special":"异色或巨果"}.get(feature,"")
+  if stars>1:quality=("%s · "%quality if not quality.is_empty() else "")+"至少 %d 星"%stars
+  if quality.is_empty():quality="品质不限"
+  var what: Label=hud.text(info,"、".join(goods_names)+" · "+quality,15,Paper.MUTED)
+  what.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+  var stock:=_column(row,243)
+  var stock_label:Label=hud.text(stock,"已装车 %d 份"%need if closed else "合格库存 %d / %d 份"%[available,need],17,Paper.INK)
+  stock_label.name="OrderInventory_%d"%i
   var meter:=Paper.meter()
   meter.max_value=need
-  meter.value=need if closed else mini(available,need)
+  meter.value=need if closed else need-shortage
   stock.add_child(meter)
-  var reward:=_column(row,181)
-  hud.text(reward,"净收 %d 金币"%net if closed else "预计净收 %d 金币"%net,18,Paper.INK)
-  hud.text(reward,"溢价 %d%%  ·  +%d 经验"%[order.premium,order.xp],16,Paper.MUTED)
+  if has_crop and not closed:
+   var badge:Label=hud.text(stock,_crop_badge_text(plan),14,Paper.MUTED)
+   badge.name="OrderSupply_%d"%i
+   _field_badges[i]=badge
+  var reward:=_column(row,146)
+  hud.text(reward,"净收 %d 金币"%net if closed else "预计净收 %d 金币"%net,16,Paper.INK)
+  hud.text(reward,"溢价 %d%% · +%d 经验"%[order.premium,order.xp],14,Paper.MUTED)
+  var actions:=_column(row,136)
+  actions.add_theme_constant_override("separation",3)
   if can_ship:
-   var action:=Paper.button(hud.button(row,"装车送货",_deliver.bind(i),"",Vector2(142,48)),true)
+   var action:=Paper.button(hud.button(actions,"装车送货",_deliver.bind(i),"",Vector2(0,40)),true)
    action.name="DeliverOrder_%d"%i
-   action.size_flags_vertical=Control.SIZE_SHRINK_CENTER
   else:
-   var caption: String="还差 %d 份"%maxi(0,need-available)
+   var caption: String="还差 %d 份"%shortage
    if order.status=="done":caption="已送达"
    elif order.status=="shipping":caption="运送中"
-   elif volume>Farm.pickup.capacity():caption="需换大车"
-   elif available>=need:caption="等待车辆"
-   var state: Label=hud.text(row,caption,18,Paper.HERB if closed else Paper.RUST)
+   elif volume>capacity:caption="需换大车"
+   elif shortage==0:caption="等待车辆"
+   var state: Label=hud.text(actions,caption,16,Paper.HERB if closed else Paper.RUST)
    state.name="OrderState_%d"%i
    state.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-   state.custom_minimum_size.x=142
+  if has_crop and not closed:
+   var go:=Paper.button(hud.button(actions,"去田里看",_open_field_plan.bind(i,str(plan.order_id)),"leaf",Vector2(0,36)))
+   go.name="OrderFieldPlan_%d"%i
+   go.tooltip_text="查看田畦位置和成熟状态，不消耗金币或种子。"
+ if not _field_badges.is_empty():_field_revision=_crop_revision()
+
+func _crop_badge_text(plan:Dictionary) -> String:
+ var planted:=0
+ var shortage:=0
+ for row:Dictionary in plan.get("rows",[]):
+  planted+=int(row.planted)
+  shortage+=int(row.shortage)
+ return "已种未收 %d 畦 · 还差 %d 份"%[planted,shortage]
+
+func _crop_revision() -> Array:
+ # Only the crop identities and unlocked bed count matter for these badges.
+ # Never compare growing progress or reset buttons during background ticks.
+ var tiles: Array=[Farm.construction.field_count()]
+ for plot:Dictionary in Farm.plots:tiles.append(plot.get("crop",""))
+ return tiles
+
+func _refresh_field_badges() -> void:
+ if _field_badges.is_empty():return
+ var latest:=_crop_revision()
+ if latest==_field_revision:return
+ _field_revision=latest
+ for i:int in _field_badges:
+  _field_badges[i].text=_crop_badge_text(OrderFieldPlan.read(Farm,i))
+
+func _open_field_plan(index:int,order_id:String) -> void:
+ var orders: Array=Farm.progress_data["orders"]
+ if index<0 or index>=orders.size() or orders[index].get("id","")!=order_id or orders[index].get("status","")!="open":
+  refresh(true)
+  notice("这份委托已更新，请重新选择。")
+  return
+ hud.order_field_planner.open_order(index)
 
 func _deliver(index: int) -> void:
  if not Farm.journey.deliver(index):refresh(true)

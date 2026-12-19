@@ -33,6 +33,7 @@ var roof_visibility: Node3D
 var decorating: Node
 var building_editor: CanvasLayer
 var pipe_editor: Node3D
+var order_field_locator: Node3D
 var action_feedback: Node3D
 var harvest_fx: Control
 var recipe_discovery: Control
@@ -129,6 +130,7 @@ func _ready() -> void:
  decorating=preload("res://scripts/ranch_decorating.gd").new();add_child(decorating);decorating.setup(self)
  building_editor=preload("res://scripts/building_editor.gd").new();add_child(building_editor);building_editor.setup(self)
  pipe_editor=preload("res://scripts/farm_pipe_editor.gd").new();add_child(pipe_editor);pipe_editor.setup(self)
+ order_field_locator=preload("res://scripts/order_field_locator.gd").new();add_child(order_field_locator);order_field_locator.setup(self)
  hud.journal_ui.placement_requested.connect(building_editor.open_decor)
  action_feedback=preload("res://scripts/farm_action_feedback.gd").new();add_child(action_feedback);action_feedback.setup(self)
  Farm.farm_action.connect(action_feedback.launch)
@@ -337,7 +339,10 @@ func locate_homestead_site(id: String) -> void:
 # The same durable valve action is used from the field ray and orbit click.
 # Pressurization visuals are driven by a successful irrigation job, not a click.
 func open_pipe_editor(section:int) -> bool:
- return is_instance_valid(pipe_editor) and pipe_editor.open(section)
+ return is_instance_valid(pipe_editor) and (not is_instance_valid(order_field_locator) or not order_field_locator.active) and pipe_editor.open(section)
+
+func open_order_field_locator(indices: Array,empty: bool=false) -> bool:
+ return is_instance_valid(order_field_locator) and order_field_locator.open(indices,empty)
 
 func toggle_field_irrigation(section: int) -> bool:
  var status: Dictionary=Farm.irrigation_status(section)
@@ -414,10 +419,10 @@ func _process(delta: float) -> void:
  _apply_frame_limit()
  if not _world_ready:return
  if is_instance_valid(casino_visit):return
- if field_control.first_person.active and not field_control.first_person.can_walk():
+ if not order_field_locator.active and field_control.first_person.active and not field_control.first_person.can_walk():
   field_control.first_person.leave()
  if (intro and intro.active) or forge_station.active:return
- if pipe_editor.active:
+ if pipe_editor.active or order_field_locator.active:
   pass # Keep time, weather and automation running, but never move/aim the player.
  elif field_control.active:
   var axis:=Vector2.ZERO
@@ -427,7 +432,7 @@ func _process(delta: float) -> void:
   field_control.step(axis,delta if not Farm.paused else 0.,Input.is_physical_key_pressed(KEY_SHIFT))
  elif not building_editor.active:_move_view(delta)
  fishing.ui.update_goal(delta)
- if _camera_dirty and not pipe_editor.active:_ease_camera(delta)
+ if _camera_dirty and not pipe_editor.active and not order_field_locator.active:_ease_camera(delta)
  fishing.update_framing()
  var want_ssil: int = 1 if (Farm.quality == 1 and world.camera.size < 38.) else 0
  if want_ssil != _ssil_on:
@@ -465,7 +470,7 @@ func _exit_tree() -> void:
 
 func _notification(what: int) -> void:
  if what in [NOTIFICATION_WM_WINDOW_FOCUS_OUT,NOTIFICATION_APPLICATION_FOCUS_OUT]:
-  if _world_ready and is_instance_valid(field_control):field_control.first_person.leave()
+  if _world_ready and is_instance_valid(field_control) and not order_field_locator.active:field_control.first_person.leave()
  if what == NOTIFICATION_WM_CLOSE_REQUEST:
   Farm.save_game()
   get_tree().quit()
@@ -483,6 +488,9 @@ func reload_after_creator() -> void:
 
 func _input(event: InputEvent) -> void:
  if not _world_ready:return
+ if order_field_locator.active:
+  if order_field_locator.handle_input(event):get_viewport().set_input_as_handled()
+  return
  if pipe_editor.active:
   if pipe_editor.handle_input(event):get_viewport().set_input_as_handled()
   return
@@ -672,7 +680,7 @@ func _input(event: InputEvent) -> void:
   get_window().position = _window_origin+DisplayServer.mouse_get_position()-_drag_origin
 
 func _unhandled_input(event: InputEvent) -> void:
- if not _world_ready or pipe_editor.active or is_instance_valid(casino_visit) or field_control.first_person.active:return
+ if not _world_ready or pipe_editor.active or order_field_locator.active or is_instance_valid(casino_visit) or field_control.first_person.active:return
  if forge_station.active:
   forge_station.click_bench(event)
   return
