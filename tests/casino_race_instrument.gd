@@ -31,6 +31,23 @@ func _run()->void:
 		model.set_state(ART.LANES[lane],60,true)
 		for i in 3:
 			expect(model._silk_pins[i].visible==(i==lane),"lane pins %d/%d"%[i,lane])
+			expect(model._silk_knots[i].visible==(i==lane),"draft ties a silk knot only to selected runner")
+	model.set_state("",60,false)
+	var short_race:={"id":"race","ok":true,"choice":"rose","values":[0,0,0,0]}
+	var long_race:={"id":"race","ok":true,"choice":"rose","values":[0,1,2,0,1,2,0,1,2,0]}
+	var tapes:=model._starting_tapes
+	expect(tapes.get_parent().find_children("LaneSilk*","MeshInstance3D",true,false).size()==3,"three lane tapes mounted on the same carriage")
+	for sample:Dictionary in [short_race,long_race]:
+		var duration:float=.20+.19*sample["values"].size()
+		for seconds:float in [0.,.10,.20]:
+			mount.call("present",sample,seconds/duration)
+			expect(is_equal_approx(tapes.position.y,ART.GATE_REST+ART.GATE_LIFT*smoothstep(0.,.20,seconds)),"linked tapes clear before first beat at %.2f seconds"%seconds)
+			expect(is_equal_approx((mount.get_node("WoodHorse0") as Node3D).position.x,-1.09),"horses remain at start throughout gate lift")
+			expect(model._winner==-1 and model._silk_knots[1].visible and not model._silk_knots[0].visible,"tracking choice never foretells actual finish")
+		mount.call("present",sample,1.)
+		expect(model._winner==0 and not model._silk_knots[1].visible and tapes.position.y>.52,"direct finish has open gate, actual flag and no stale choice")
+		mount.call("present",{},0.)
+		expect(is_equal_approx(tapes.position.y,ART.GATE_REST) and model._winner==-1,"idle resets the carriage and finish together")
 	for lane in [-1,0,1,2,9]:
 		model.set_finish(lane)
 		for i in 3:expect(model._pennants[i].visible==(i==lane),"finish signals %d/%d"%[i,lane])

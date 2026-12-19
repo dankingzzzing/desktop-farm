@@ -68,7 +68,7 @@ func present(data: Dictionary, progress: float) -> void:
 	match _kind:
 		"peg": _peg(data.get("values",[]) if data.get("ok",true) else [],p)
 		"cup": _cups(data,p)
-		"race": _derby(data.get("values",[]) if data.get("ok",true) and data.get("id","race")=="race" else [],p)
+		"race": _derby(data.get("values",[]) if data.get("ok",true) and data.get("id","race")=="race" else [],p,str(data.get("choice","")))
 
 func _peg(path: Variant, p: float) -> void:
 	if not path is Array or path.size()!=5 or not path[0] is int or path[0]<0 or path[0]>2:
@@ -145,15 +145,17 @@ func _cups(data: Dictionary, p: float) -> void:
 			_flower.visible=p>=.68
 			_pieces[slot].position.y+=.255*smoothstep(.15,.92,p)
 
-func _derby(path: Variant, p: float) -> void:
+func _derby(path: Variant, p: float, ticket:String) -> void:
 	var positions := [0.0,0.0,0.0]
 	var activity := -1
 	var hop := 0.0
 	var pitch:=0.0
 	var valid:=_derby_valid(path)
 	_race_controls.call("set_finish",int(path[-1]) if valid and p>=1. else -1)
+	var duration:float=.20+.19*path.size() if valid else .20
+	_race_controls.call("set_starting_gate",p*duration/.20 if valid else 0.,
+		ticket if valid and p<1. else "")
 	if valid:
-		var duration: float = .20 + .19*path.size()
 		# Reserve the wind-up at the start. The last beat now ends at the
 		# flagged finish, not 80 ms before the real line judge reacts.
 		var shown := float(path.size()) if p>=1. else clampf((duration*p-.20)/.19,0.0,float(path.size()))

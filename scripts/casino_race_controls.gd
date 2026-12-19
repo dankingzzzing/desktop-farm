@@ -12,6 +12,11 @@ var _silk_pins: Array[MeshInstance3D]=[]
 var _pennants: Array[Node3D]=[]
 var _hammer: Node3D
 var _winner: int=-1
+var _starting_tapes: Node3D
+var _silk_knots: Dictionary[int,Node3D] = {}
+var _ticket_lane := -1
+const GATE_REST := 0.287
+const GATE_LIFT := 0.244
 
 func build() -> Node3D:
 	if _case:return self
@@ -67,8 +72,40 @@ func build() -> Node3D:
 		number.rotation.x=0.
 		_pennants.append(flag)
 		flag.visible=false
+	_build_starting_tapes()
 	_redraw()
 	return self
+
+# Model a miniature lift gate in front of the horses' resting noses. Both
+# outer sliders and all three coloured silks are connected to one rigid spar.
+# Nothing on this assembly has a pick collider or casts a real-time shadow.
+func _build_starting_tapes() -> void:
+	var gate := Node3D.new()
+	gate.name = "LinkedStartingGate"
+	gate.position = Vector3(-.738,0,0)-MOUNT_AT
+	add_child(gate)
+	for z:float in [-.737,.737]:
+		plate(gate,"Shoe",Vector3(0,.020,z),Vector3(.112,.042,.075),WALNUT)
+		turned(gate,"SlideRail",Vector3(0,.30,z),.012,.016,.56,BRASS,10)
+		turned(gate,"RailStop",Vector3(0,.578,z),.025,.027,.015,INK,10)
+	_starting_tapes=Node3D.new()
+	_starting_tapes.name="TapeCarriage"
+	_starting_tapes.position.y=GATE_REST
+	gate.add_child(_starting_tapes)
+	for z:float in [-.737,.737]:
+		turned(_starting_tapes,"MovingSleeve",Vector3(0,0,z),.025,.024,.048,PEARL,10)
+	plate(_starting_tapes,"Spreader",Vector3.ZERO,Vector3(.022,.014,1.47),PEARL)
+	for lane in 3:
+		var z:=.48*float(lane-1)
+		plate(_starting_tapes,"LaneSilk%d"%(lane+1),Vector3(0,-.018,z),Vector3(.017,.046,.37),SILKS[lane])
+
+# A direct replay readout, not a clock: no animation or input of its own.
+func set_starting_gate(opening:float, ticket:String) -> void:
+	_starting_tapes.position.y=GATE_REST+GATE_LIFT*smoothstep(0.,1.,clampf(opening,0.,1.))
+	var ticket_lane:=LANES.find(ticket)
+	if _ticket_lane!=ticket_lane:
+		_ticket_lane=ticket_lane
+		_show_selection()
 
 ## Fold one saddlecloth around the back. The number is sewn into each flank,
 ## not a camera-facing label. Horses remain recognizable in grayscale.
@@ -77,6 +114,18 @@ func dress_runner(horse: Node3D,lane: int) -> void:
 	var silks:=Node3D.new()
 	silks.name="RaceSilks"
 	horse.add_child(silks)
+	# One miniature silk bow pinned to the back of the selected saddle. Unlike
+	# the gantry flag this tracks the player's choice, not the winning lane.
+	var knot:=Node3D.new()
+	knot.name="TicketSilkKnot"
+	knot.position=Vector3(-.113,.286,0)
+	silks.add_child(knot)
+	_silk_knots[lane]=knot
+	for wing:float in [-1.,1.]:
+		var fold:=pip(knot,"RibbonLoop",Vector3(0,.018,wing*.039),Vector3(.037,.025,.077),PEARL)
+		fold.rotation.x=-wing*.28
+	pip(knot,"Pin",Vector3(0,.027,0),Vector3(.032,.028,.030),BRASS)
+	_show_selection()
 	for side:float in [-1.,1.]:
 		var mesh:=SurfaceTool.new()
 		mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -98,7 +147,13 @@ func dress_runner(horse: Node3D,lane: int) -> void:
 		var n:=caption(silks,"SewnNumber",Vector3(-.025,.213,side*.100),str(lane+1),.085)
 		n.rotation=Vector3(0,0 if side>0 else PI,0)
 
+func _show_selection() -> void:
+	var lane:=_ticket_lane if _ticket_lane>=0 else LANES.find(_draft)
+	for i:int in _silk_knots:
+		_silk_knots[i].visible=(i==lane)
+
 func _redraw() -> void:
+	_show_selection()
 	if _inscriptions.size()!=5:return
 	for i in 3:
 		var a: String=LANES[i]
