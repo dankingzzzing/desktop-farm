@@ -72,9 +72,11 @@ func _foot(p: Vector2) -> Vector3:
  return Vector3(p.x,y,p.y)
 
 func _pocket(angle: float,span: float,count: int) -> void:
- var density:=absi(count)
  var lush:=count>0
- var height:=_rng.randf_range(.85,1.22) if lush else .64
+ # Gravel fans stay open where the wave line comes ashore. Sedge roots
+ # cluster in the adjacent inlets rather than surrounding the entire lake.
+ var density:=count if lush else maxi(2,floori(absi(count)*.5))
+ var height:=_rng.randf_range(.85,1.22) if lush else .37
  for i in density:
   var u:=(i+_rng.randf_range(.12,.88))*2./density-1.
   var t:=u+.085*sin(PI*3.*u)
@@ -155,6 +157,8 @@ func _shingle(p: Vector3,along: Vector3,size: float,lift: float=0.) -> void:
  var across:=Vector3.UP.cross(along)*_rng.randf_range(.47,.68)
  var height:=maxf(lift,size*_rng.randf_range(.33,.66))
  var tint:=Color("7a8378").lerp(Color("b2a185"),_rng.randf())
+ var wet:=1.-smoothstep(_water+.035,_water+.41,p.y)
+ var waterline:=tint.lerp(Color("565d53"),wet*.68)
  var ring:=PackedVector3Array()
  var toes:=PackedVector3Array()
  for i in 6:
@@ -170,9 +174,10 @@ func _shingle(p: Vector3,along: Vector3,size: float,lift: float=0.) -> void:
   var b:=ring[(i+1)%6]
   var high:=p.lerp(apex,.65)
   var next:=toes[(i+1)%6]
-  _face(toes[i],high+a*.77,next,tint.darkened(.23))
-  _face(next,high+a*.77,high+b*.77,tint.darkened(.13))
-  _face(high+a*.77,apex,high+b*.77,tint.lightened(.125))
+  var worn:=tint.lerp(Color("889388"),wet*.28)
+  _face(toes[i],high+a*.77,next,waterline.darkened(.20),worn.darkened(.08),waterline.darkened(.20))
+  _face(next,high+a*.77,high+b*.77,waterline,worn,worn)
+  _face(high+a*.77,apex,high+b*.77,worn,worn.lightened(.12),worn)
 
 func _stem(a: Vector3,b: Vector3,base: float,tip: float,tint: Color,n: int,cap: bool=false) -> void:
  var axis:=(b-a).normalized()

@@ -1,6 +1,7 @@
 extends Node3D
 
 const Stream=preload("res://scripts/valley_stream.gd")
+const Riffle:=preload("res://scripts/stream_riffle_art.gd")
 const Land=preload("res://scripts/compact_land.gd")
 var world: Node3D
 var background_props: Array[Node3D]=[]
@@ -25,6 +26,9 @@ func setup(land: Node3D) -> void:
  blockers.append(Vector3(-23.9,-23.2,1.14))
  blockers.append(Vector3(12.0,-9.0,2.35))
  _source_rocks()
+ var shingle:=Riffle.mount(world)
+ # This is already a MultiMesh; the static-prop batch consumes individual GLBs.
+ if is_instance_valid(shingle):world.expansion_nodes.append(shingle)
 
 func _orchard() -> void:
  # A low, unenclosed kitchen orchard fills the unused east shoulder. Keep

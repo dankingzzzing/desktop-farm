@@ -40,8 +40,22 @@ void fragment() {
  vec3 reflection = mix(vec3(.15,.26,.224),vec3(.40,.62,.63),smoothstep(.27,.79,weather.g + swell*.13));
  body = mix(body,reflection,fresnel*(.32+daylight*.24));
  float sparkle = smoothstep(.81,.97,broad.r + fine.b*.16 + swell*.06)*fresnel*daylight*power;
- ALBEDO = body + vec3(.18,.23,.20)*(ripples*.48+shore*fine.a*(.15+.42*swell*swell)+foam*.9+sparkle*.41);
- EMISSION = vec3(.13,.24,.22)*(ripples*.18+foam*.20)*daylight;
+ // Lake crests run in long spans across the available wind fetch, not
+ // in the downstream arcs used by the creek. Preserve the shared displaced
+ // surface for the landing, darter and boat; only the brush marks differ.
+ float phase = across.x*1.76 + .51*sin(across.y*.31) + weather.r*2.0 - t*(.31+wind_strength*.22);
+ float ribbon_form = .5+.5*sin(phase);
+ float crest = smoothstep(.87,.992,ribbon_form)*(1.-smoothstep(.13,.46,fwidth(ribbon_form)));
+ vec4 fetch_patch = texture(water_flow,across*vec2(.248,.047)+vec2(t*-.008,.19));
+ float fetch_length = smoothstep(.16,1.05,depth)*smoothstep(.20,.70,fetch_patch.a)*(1.-mouth*.84);
+ float wind_ribbon = crest*fetch_length*clamp(wind_strength*.78,.4,1.);
+ // Feather the slate band into the visible stone shallows with the shipped
+ // depth samples, not a painted polygon flying above the shoreline.
+ float shelf = smoothstep(.045,.19,depth)*(1.-smoothstep(.48,.83,depth));
+ body = mix(body,vec3(.206,.431,.373),shelf*.24*(.57+.43*weather.b));
+ ALBEDO = body + vec3(.18,.23,.20)*(ripples*.42+shore*fine.a*(.15+.42*swell*swell)+foam*.9+sparkle*.41);
+ ALBEDO += vec3(.104,.165,.164)*wind_ribbon*(.43+daylight*.47);
+ EMISSION = vec3(.13,.24,.22)*(ripples*.15+foam*.20+wind_ribbon*.12)*daylight;
  // Paint two receding brush marks directly on the displaced surface.
  if (darter_ring.w > 0.0) {
   float age = darter_ring.z;
@@ -60,6 +74,9 @@ void fragment() {
   EMISSION += vec3(.40,.56,.48)*(stroke + echo*.67)*strength;
  }
  ROUGHNESS = .29;
- ALPHA = smoothstep(.020,.080,depth) * mix(.28,.88,deep);
+ // At the lake's lobe the stock creek surface continues below this rim.
+ // Feather only the overlapping outer rows so they don't read as a shelf lip.
+ float lobe_feather = 1.0 - mouth * smoothstep(.88,.998,COLOR.r) * .32;
+ ALPHA = smoothstep(.020,.080,depth) * mix(.28,.88,deep) * lobe_feather;
 }
 
