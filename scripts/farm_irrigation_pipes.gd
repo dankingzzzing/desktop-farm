@@ -3,6 +3,7 @@ extends Node3D
 ## farm scene. No gameplay, timers, collision bodies or reason to process frames.
 
 const Craft := preload("res://scripts/mesh_craft.gd")
+const Regulator := preload("res://scripts/farm_irrigation_regulator.gd")
 const GATE_MODEL := "res://assets/farm_irrigation/knife_gate_cc0.glb"
 const GATE_SCALE := .64
 const PIPE := Color("667d71")
@@ -27,6 +28,38 @@ var _wheel: Node3D
 var _stem: MeshInstance3D
 var _valve_pos := Vector3.INF
 var _valve_open := false
+
+var _gate_anchor := Vector3.INF
+var _automation_level := 1
+var _regulator: Node3D
+var _gauge_needle: Node3D
+
+## Pure visual retrofit. Upgrading must not rebuild the pipe or restart a
+## real watering effect that is already traversing its physical route.
+func set_automation_level(level:int) -> void:
+	var normalized:=clampi(level,1,2)
+	if level<1:normalized=1
+	if _automation_level==normalized:return
+	_automation_level=normalized
+	_sync_regulator()
+
+func _sync_regulator() -> void:
+	if _automation_level<2:
+		if is_instance_valid(_regulator):
+			remove_child(_regulator)
+			_regulator.queue_free()
+		_regulator=null
+		_gauge_needle=null
+		return
+	if not _gate_anchor.is_finite() or is_instance_valid(_regulator):return
+	_regulator=Regulator.build(_gate_anchor)
+	add_child(_regulator)
+	_gauge_needle=_regulator.get_node("PressureGauge/Needle") as Node3D
+	_sync_gauge()
+
+func _sync_gauge() -> void:
+	# Direction is a mechanical closed/feed cue, not a simulated measurement.
+	if is_instance_valid(_gauge_needle):_gauge_needle.rotation.z=Regulator.FEED_ANGLE if _valve_open else Regulator.REST_ANGLE
 
 ## All coordinates are local rail centerlines. Branch[0] must match a trunk
 ## vertex. Explicit spray mouths share X/Z with a branch vertex, with placed
@@ -111,6 +144,7 @@ func valve_hit_half_extents() -> Vector3:
 ## the real valve itself. Changing the model pose cannot trigger water.
 func set_valve_open(opened: bool) -> void:
 	_valve_open=opened
+	_sync_gauge()
 	set_meta("valve_open",opened)
 	if not is_instance_valid(_wheel):return
 	var lift:=VALVE_TRAVEL if opened else 0.0
@@ -177,6 +211,7 @@ func _build_gate(at: Vector3, direction: Vector3) -> void:
 	var gate:=Node3D.new()
 	gate.name="GateValve"
 	gate.position=at
+	_gate_anchor=at
 	var heading:=Vector3(direction.x,0,direction.z)
 	if heading.length_squared()>.00001:gate.rotation.y=atan2(-heading.x,-heading.z)
 	add_child(gate)
@@ -227,6 +262,7 @@ func _build_gate(at: Vector3, direction: Vector3) -> void:
 	stem_mat.roughness=.62
 	_stem.material_override=stem_mat
 	gate.add_child(_stem)
+	_sync_regulator()
 
 static func _load_gate() -> Node3D:
 	if _gate_resource==null and ResourceLoader.exists(GATE_MODEL,"PackedScene"):
