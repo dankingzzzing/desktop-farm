@@ -3,6 +3,7 @@ extends SceneTree
 const MAIN := preload("res://scripts/casino_world_main.gd")
 const RULES := preload("res://scripts/casino_economy.gd")
 const READOUT := "CardReadingStand/TiltedBoard/RecordedValueTag"
+const HINTS := preload("res://scripts/casino_hint_cards.gd")
 var failures := 0
 var checks := 0
 
@@ -42,12 +43,46 @@ func review_readout(world:Node3D) -> void:
 		require(not readout.visible and player.text.is_empty() and dealer.text.is_empty() and mark.text.is_empty() and not tie.visible and tie.text.is_empty(),"Invalid/reset frame left stale readout ink")
 	require(not face2.visible and face2.get_node("Rank").text.is_empty(),"Whole-table reset did not clear prior round")
 
+func review_first_use(station:Node3D) -> void:
+	var guide := station.find_child("PredictionEtching",true,false) as Node3D
+	var first := guide.get_node("FirstStep") as Label3D
+	var deal := station.find_child("DrawLegend",true,false) as Label3D
+	require(first.text=="① 选谁点数大" and deal.text=="② 发牌","Distinct physical groups read select and then deal")
+	require(first.global_position.x<deal.global_position.x-.6,"Explanation is adjacent to predictions, outside the lever")
+	for action:String in ["high","low"]:
+		var pad:=station.find_child("Pick_"+action,true,false) as StaticBody3D
+		var pair := pad.get_node("Travel/SizeComparisonStamp") as Node3D
+		var player_mesh := pair.get_node("Player/BackOutline") as MeshInstance3D
+		var dealer_mesh := pair.get_node("Dealer/BackOutline") as MeshInstance3D
+		var player_box := player_mesh.mesh as BoxMesh
+		var dealer_box := dealer_mesh.mesh as BoxMesh
+		require(player_mesh.global_position.x<dealer_mesh.global_position.x,"Player/dealer left-to-right order must match the real cards")
+		require((player_box.size.x>dealer_box.size.x)==(action=="high"),"Neutral outline sizes illustrate the corresponding comparison")
+		require(pair.find_children("*","StaticBody3D",true,false).is_empty() and pair.find_children("*","Label3D",true,false).is_empty(),"The stamp is neither a second button nor a preview card value")
+	var state:={"choice":"","stake":25,"qualified":true,"enough":true,"can_commit":false,"phase":"idle"}
+	require(HINTS.next(state).contains("左玩家，右庄家") and state.choice=="","Idle hint explains the choices without creating one")
+	state.choice="high"
+	require(HINTS.next(state).is_empty(),"Blocked confirmation defers to the controller")
+	state.can_commit=true
+	require(HINTS.next(state).contains("玩家") and HINTS.next(state).contains("发牌滑片"),"Prepared first selection leads to its separate next control")
+	state.choice="low"
+	require(HINTS.next(state).contains("庄家"),"Prepared second selection echoes the draft, not the result")
+	state.phase="busy"
+	require(HINTS.next(state).is_empty(),"Busy does not suggest another action")
+	state.phase="ready"
+	state.qualified=false
+	require(HINTS.next(state).is_empty(),"Unavailable floors are not prompted")
+	state.qualified=true
+	state.enough=false
+	require(HINTS.next(state).is_empty(),"An insufficient wallet keeps the controller's explanation")
+
 func _run() -> void:
 	var world: Node3D = MAIN.build("cards")
 	root.add_child(world)
 	await physics_frame
 	review_readout(world)
 	var station: Node3D = world.get_node("CardControls")
+	review_first_use(station)
 	for action: String in ["high","low","stake","deal"]:
 		var hit: Vector3 = station.control_target(action)
 		var ray := PhysicsRayQueryParameters3D.create(hit+Vector3(0,1.,.65),hit-Vector3(0,.05,.0325),1<<6)

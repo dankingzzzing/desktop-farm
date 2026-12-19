@@ -38,7 +38,14 @@ func build() -> Node3D:
 		# A real brass stud and a side notch make selection visible without relying on color.
 		var selected := disc(mover,"RaisedSelectorStud",Vector3(0,.026,-.084),.026,.024,finish("efc58b",.42),12)
 		_selection[a] = selected
-		_legends[a] = legend(mover,"WovenLegend",Vector3(0,.014,.017),NAMES[a],.058)
+		_legends[a] = legend(mover,"WovenLegend",Vector3(0,.014,.022),NAMES[a],.058)
+		_stamp_prediction(mover,a=="high")
+	# One low etched instruction for the pair, far enough behind the picks
+	# and fore-edge of each live face to stay on the table instead of the HUD.
+	var guide:=group(_rail,"PredictionEtching",Vector3(-.46,.003,-.209))
+	slab(guide,"WalnutSupport",Vector3(0,-.001,0),Vector3(.374,.014,.076),finish("543b39"))
+	slab(guide,"EtchedBand",Vector3(0,.006,0),Vector3(.350,.003,.056),finish("392b30"))
+	legend(guide,"FirstStep",Vector3(0,.009,0),"① 选谁点数大",.036,Color("e8d3ae"))
 	# A little brass vernier travels to the chosen leather leaf. Neutral retracts it.
 	# This is the player's DRAFT, never an indication of which card is higher.
 	var slot := group(_rail,"PredictionRegister",Vector3(-.46,.008,-.151))
@@ -86,7 +93,7 @@ func build() -> Node3D:
 	slab(slider,"PaperEdge",Vector3(0,-.006,-.006),Vector3(.302,.031,.18),finish("d6bf9b"))
 	slab(slider,"EmbossedBack",Vector3(0,.012,-.008),Vector3(.277,.009,.156),finish("683b4a"))
 	slab(slider,"DrawLip",Vector3(0,.018,.077),Vector3(.232,.021,.015),finish("d9b888",.45))
-	_legends["deal"] = legend(slider,"DrawLegend",Vector3(0,.019,-.005),"发牌",.055)
+	_legends["deal"] = legend(slider,"DrawLegend",Vector3(0,.019,-.005),"② 发牌",.055)
 	# Flat, physically mounted indications tie each recorded card back to its owner.
 	for i in 2:
 		var x := (-1.+2.*i)*.238
@@ -95,6 +102,23 @@ func build() -> Node3D:
 	legend(self,"PushRule",Vector3(-.57,.011,.46),"平点退注",.035)
 	_refresh()
 	return self
+
+func _stamp_prediction(pad:Node3D,player_larger:bool) -> void:
+	var pair:=group(pad,"SizeComparisonStamp",Vector3(0,.013,-.042))
+	# Both options use the same material; the left (player) and right (dealer)
+	# backs differ only in outline size. They never display ranks or suits.
+	var frame:=finish("dcc199",.38)
+	var fill:=finish("5a3c44")
+	for i in 2:
+		var at:=Vector3(-.033 if i==0 else .033,0,0)
+		var large:=player_larger==(i==0)
+		var width:=.048 if large else .034
+		var length:=.052 if large else .036
+		var which:="Player" if i==0 else "Dealer"
+		var emblem:=group(pair,which,at)
+		emblem.rotation.y = -.11 if i==0 else .11
+		slab(emblem,"BackOutline",Vector3.ZERO,Vector3(width,.0028,length),frame)
+		slab(emblem,"BlindInlay",Vector3(0,.0019,0),Vector3(width-.007,.0014,length-.007),fill)
 
 func set_state(choice: String, stake: int, can_commit: bool, animating := false, odds_available := true) -> void:
 	if [choice,stake,can_commit,animating,odds_available]==[_choice,_stake,_can_deal,_busy,_enabled]:return
@@ -146,4 +170,4 @@ func _refresh() -> void:
 			_selection[a].visible = a==_choice
 			_selection_base[a].material_override = finish("794553" if _choice==a else "4f3942")
 	_legends["stake"].text = "筹码\n%d"%_stake if _stake>0 else "筹码\n—"
-	_legends["deal"].text = "翻牌中" if _busy else "发牌"
+	_legends["deal"].text = "翻牌中" if _busy else "② 发牌"
