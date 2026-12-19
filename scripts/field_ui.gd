@@ -12,6 +12,7 @@ var field_title: Label
 var field_total: Label
 var field_detail: Label
 var field_open_content: VBoxContainer
+var field_automation: Control
 var field_upgrade_hint: Label
 var field_notice: Label
 var field_actions: Dictionary={}
@@ -326,6 +327,9 @@ func _build_field_panel() -> void:
  field_actions["replant"]=_field_button(care,"按上轮补种",func():Farm.replant_field(field_index),"seed",Vector2(266,44))
  field_actions["replant"].name="ReplantField"
  for action in ["harvest","water","replant"]:field_actions[action].size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ field_automation=preload("res://scripts/farm_automation_ui.gd").new()
+ field_open_content.add_child(field_automation)
+ field_automation.build(hud)
  _divider(field_open_content)
  field_upgrade_hint=hud.text(field_open_content,"",16,BOOK_MUTED)
  field_upgrade_hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
@@ -397,6 +401,7 @@ func _refresh_field_panel() -> void:
  field_actions["story"].visible=not unlocked and field_index in [Farm.fields.EXTENSION,Farm.fields.DEW]
  field_actions["story"].text="查看溪谷复兴第 %d 章"%[2 if field_index==Farm.fields.DEW else 1]
  field_open_content.visible=unlocked
+ field_automation.refresh_section(field_index)
  var element: String=Farm.fields.affinity(field_index)
  var affinity: String=""
  if element!="":affinity="\n田地适性 · 种植%s多收 1 份。"%Farm.PRODUCTS[Farm.elements.TYPES[element].crop].name
