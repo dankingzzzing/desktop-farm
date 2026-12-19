@@ -2,7 +2,7 @@ extends RefCounted
 ## UI-only projection: at most one successful work receipt per field and
 ## worker kind in this session. Not part of the save or scheduling model.
 const Layout := preload("res://scripts/ranch_layout.gd")
-const KINDS := ["water","harvest","sow"]
+const KINDS := ["water","harvest","sow","care"]
 const BEDS_PER_ROW := 3
 const MAX_PICK_BATCH := 2
 
@@ -29,8 +29,9 @@ func publish(kind: String, plots: Array[int], day: int, minute: float,
 		if kind!="water" and floori(float(index)/BEDS_PER_ROW)!=floori(float(plots[0])/BEDS_PER_ROW):return
 		unique[index] = true
 	match kind:
-		"water":
+		"water","care":
 			if not product.is_empty() or amount!=0 or seeds_spent!=0:return
+			if kind=="care" and plots.size()!=1:return
 		"harvest":
 			if plots.size()>MAX_PICK_BATCH or product.is_empty() or amount<=0 or seeds_spent!=0:return
 		"sow":

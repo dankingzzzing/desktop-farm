@@ -14,6 +14,7 @@ var cultivation=preload("res://scripts/farm_cultivation.gd").new()
 var fields=preload("res://scripts/farm_fields.gd").new()
 var automation=preload("res://scripts/farm_automation.gd").new()
 var irrigation=preload("res://scripts/farm_irrigation.gd").new()
+var compost=preload("res://scripts/farm_compost.gd").new()
 var _automation_receipts:=preload("res://scripts/farm_automation_receipts.gd").new()
 var outposts=preload("res://scripts/farm_outposts.gd").new()
 var elements=preload("res://scripts/farm_elements.gd").new()
@@ -412,6 +413,7 @@ func new_farm(announce: bool=true) -> void:
  irrigation.setup(self)
  automation.setup(self)
  outposts.setup(self)
+ compost.setup(self)
  journey.setup(self)
  yard.setup(self)
  campaign.setup(self)
@@ -523,6 +525,7 @@ func advance(delta: float,tick_kitchen: bool=true) -> void:
  if _weather_timer > 420.0 and weather_mode == "auto":
   _weather_timer = 0.0
   weather = "rain" if randf() < 0.22 else "sun"
+ compost.tick(delta)
  automation.tick(delta)
  if _save_timer > 30.0:
   _save_timer = 0.0
@@ -741,6 +744,36 @@ func _write_irrigation_settings(next: Dictionary,next_coins: int) -> bool:
  draft["coins"]=next_coins
  return _save_slot.write(save_dir,draft,SaveSlot.MAIN,true,_saved_data_valid)
 
+func compost_status(index: int=-1) -> Dictionary:
+ return compost.status(index)
+
+func collect_manure(pen: String) -> bool:
+ return compost.collect_manure(pen)
+
+func start_compost() -> bool:
+ return compost.start()
+
+func collect_compost() -> bool:
+ return compost.collect()
+
+func fertilize_plot(index: int) -> bool:
+ return compost.fertilize(index)
+
+# Work-in-progress never leaks a live plot or a resource debit into save
+# listeners: the caller publishes the two committed values together.
+func _write_compost(next: Dictionary,index: int,next_plot: Dictionary) -> bool:
+ if paused or save_blocked() or _publishing_automation_job:return false
+ var draft:=_save_data()
+ draft["compost"]=next
+ if index>=0:
+  if index>=plots.size() or next_plot.is_empty():return false
+  var beds:=plots.duplicate()
+  beds[index]=next_plot
+  draft["plots"]=beds
+ var ok:=_save_slot.write(save_dir,draft,SaveSlot.MAIN,true,_saved_data_valid)
+ if ok:_save_timer=0.
+ return ok
+
 func automation_settings() -> Dictionary:
  return automation.settings()
 
@@ -790,6 +823,7 @@ func _commit_automation_job(kind: String,indices: Array[int]) -> bool:
    "quality_crops":fields.state().quality_crops.duplicate(),"xp":progress_data["xp"],
    "harvests":progress_data["harvests"],"cared_harvests":progress_data["cared_harvests"]}
  var items:Array[Dictionary]=[]
+ var resolved:Array[String]=[]
  var completed: Array[int]=[]
  var product: String=""
  var amount:=0
@@ -825,6 +859,21 @@ func _commit_automation_job(kind: String,indices: Array[int]) -> bool:
     _seed_plot(indices[i],plans[i].crop,int(plans[i].mode))
     product=plans[i].crop
     completed.append(indices[i])
+  "care":
+   if indices.size()!=1:return false
+   var index:=indices[0]
+   if index<0 or index>=plots.size() or not construction.plot_open(index):return false
+   var plot:Dictionary=plots[index]
+   if plot.crop=="" or float(plot.progress)>=1.:return false
+   for hazard:String in ["weed","pest"]:
+    if _care_mask(plot,hazard)==0:continue
+    plot["weeds" if hazard=="weed" else "pests"]=false
+    plot[hazard+"_done"]=true
+    plot[hazard+"_mask"]=0
+    resolved.append(hazard)
+   if resolved.is_empty():return false
+   cultivation.care(plot)
+   completed.append(index)
   _:return false
  var ok:=completed.size()==indices.size() and _save_slot.write(save_dir,_save_data(),SaveSlot.MAIN,true,_saved_data_valid)
  if not ok:
@@ -855,6 +904,7 @@ func _commit_automation_job(kind: String,indices: Array[int]) -> bool:
  save_status_changed.emit()
  if ok:
   for item in items:harvested.emit(item)
+  for hazard in resolved:farm_action.emit(hazard,completed[0])
   for index in completed:automation_action.emit(kind,index)
  _publishing_automation_job=false
  return ok
@@ -1091,7 +1141,7 @@ func ready_count() -> int:
  return n
 
 func _save_data() -> Dictionary:
- return {"schema":SAVE_SCHEMA,"automation":automation.settings(),"irrigation":irrigation.settings(),"dish_mail":dish_mail.data,"recipe_mastery":recipe_mastery,"inventory_lots":inventory_lots,"planting_mode":planting_mode,"plant_serial":plant_serial,"cooking_best":cooking_best,"apiary_data":apiary_data,"recipe_book":recipe_book,"cooking_trials":cooking_trials,"kitchen_data":kitchen_data,"market_data":market_data,"rabbit_breed_day":rabbit_breed_day,"progress_data":progress_data,"active_seconds":active_seconds,"market_seed":market_seed,"pen_supplies":pen_supplies,"coat_samples":coat_samples,"coins":coins,"casino_chips":casino_chips,"casino_membership_tier":casino_membership_tier,"feed":feed,"seeds":seeds,"food":food,"water":water,"minute":minute,"day":day,"weather":weather,"weather_mode":weather_mode,"quality":quality,"muted":muted,"animals":animals,"plots":plots,"inventory":inventory,"tasks":tasks,"decorations":decorations,"next_id":next_id,"selected_crop":selected_crop,"discovered_animals":discovered_animals,"discovered_crops":discovered_crops,"harvest_records":harvest_records,"discovered_coats":discovered_coats,"wild_residents":wild_residents,"delivery":delivery,"gates":gates,"rain_direction":rain_direction,"frame_limit":frame_limit,"saved_at":Time.get_unix_time_from_system()}
+ return {"schema":SAVE_SCHEMA,"automation":automation.settings(),"irrigation":irrigation.settings(),"compost":compost.settings(),"dish_mail":dish_mail.data,"recipe_mastery":recipe_mastery,"inventory_lots":inventory_lots,"planting_mode":planting_mode,"plant_serial":plant_serial,"cooking_best":cooking_best,"apiary_data":apiary_data,"recipe_book":recipe_book,"cooking_trials":cooking_trials,"kitchen_data":kitchen_data,"market_data":market_data,"rabbit_breed_day":rabbit_breed_day,"progress_data":progress_data,"active_seconds":active_seconds,"market_seed":market_seed,"pen_supplies":pen_supplies,"coat_samples":coat_samples,"coins":coins,"casino_chips":casino_chips,"casino_membership_tier":casino_membership_tier,"feed":feed,"seeds":seeds,"food":food,"water":water,"minute":minute,"day":day,"weather":weather,"weather_mode":weather_mode,"quality":quality,"muted":muted,"animals":animals,"plots":plots,"inventory":inventory,"tasks":tasks,"decorations":decorations,"next_id":next_id,"selected_crop":selected_crop,"discovered_animals":discovered_animals,"discovered_crops":discovered_crops,"harvest_records":harvest_records,"discovered_coats":discovered_coats,"wild_residents":wild_residents,"delivery":delivery,"gates":gates,"rain_direction":rain_direction,"frame_limit":frame_limit,"saved_at":Time.get_unix_time_from_system()}
 
 # Gold and chips must be committed in the same slot write. A failed save
 # leaves both balances unchanged, including after switching slots.
@@ -1295,6 +1345,7 @@ func _restore_save(data: Dictionary,simulate_offline: bool) -> void:
  automation.setup(self,data.get("automation"))
  _upgrade_ranch(int(data.get("schema",0)))
  outposts.setup(self)
+ compost.setup(self,data.get("compost"))
  _sync_supplies()
  journey.setup(self)
  yard.setup(self)

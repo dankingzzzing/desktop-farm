@@ -2,7 +2,7 @@ extends RefCounted
 ## Online crop helpers. One durable work order per interval. A paid workbench
 ## increases batch breadth, never cadence, output per bed or offline work.
 const Layout := preload("res://scripts/ranch_layout.gd")
-const KINDS := ["water","harvest","sow"]
+const KINDS := ["water","harvest","sow","care"]
 const INTERVAL := 8.0
 const DRY_THRESHOLD := 25.0
 const ROW_BEDS := 3
@@ -17,7 +17,7 @@ var _resume_delays: Dictionary = {}
 var _failed_jobs: Dictionary = {}
 var _clock := 0.0
 var _kind_cursor := 0
-var _plot_cursors := [0,0,0]
+var _plot_cursors := [0,0,0,0]
 var _working := false
 
 func setup(owner: Node, saved: Variant = null) -> void:
@@ -40,12 +40,15 @@ func setup(owner: Node, saved: Variant = null) -> void:
    if not farm.fields.is_open(section):continue
    var lvl:Variant=levels.get(str(section))
    if (lvl is int or lvl is float) and lvl==COOP_LEVEL:_levels[str(section)]=COOP_LEVEL
+ for key: String in _rows.keys():
+  if not _levels.has(key):_rows[key].erase("care")
+  if _rows[key].is_empty():_rows.erase(key)
  _manual_holds.clear()
  _resume_delays.clear()
  _failed_jobs.clear()
  _clock=0.
  _kind_cursor=0
- _plot_cursors=[0,0,0]
+ _plot_cursors=[0,0,0,0]
  _working=false
 
 func _settings_for(rows: Dictionary,levels: Dictionary) -> Dictionary:
@@ -83,7 +86,8 @@ func upgrade_status(section: int) -> Dictionary:
  }.get(code,"")
  return {"level":lvl,"cost":UPGRADE_COST,"can_upgrade":code=="available","reason":reason,"code":code,
   "water_cap":_water_cap(section,lvl) if lvl>0 else 0,
-  "harvest_cap":2 if lvl==COOP_LEVEL else lvl,"sow_cap":2 if lvl==COOP_LEVEL else lvl}
+  "harvest_cap":2 if lvl==COOP_LEVEL else lvl,"sow_cap":2 if lvl==COOP_LEVEL else lvl,
+  "care_cap":1 if lvl==COOP_LEVEL else 0}
 
 func upgrade(section: int) -> bool:
  if not upgrade_status(section).can_upgrade:return false
@@ -120,6 +124,7 @@ func set_manual_hold(section: int, held: bool) -> bool:
 
 func set_option(section: int, kind: String, enabled: bool) -> bool:
  if farm==null or kind not in KINDS or not farm.fields.is_open(section) or farm.save_blocked() or _working:return false
+ if enabled and kind=="care" and level(section)!=COOP_LEVEL:return false
  var key:=str(section)
  var current: Dictionary=_rows.get(key,{})
  if bool(current.get(kind,false))==enabled:return true
@@ -165,7 +170,7 @@ func status(section: int) -> Dictionary:
  var open:=block!="locked"
  var out:={"open":open,"manual_hold":open and manual_hold(section)}
  var chosen: Dictionary=_rows.get(str(section),{})
- var seen:={"water":{},"harvest":{},"sow":{}}
+ var seen:={"water":{},"harvest":{},"sow":{},"care":{}}
  var least_seeds:=0
  var crop_lock:=""
  if open:
@@ -173,6 +178,7 @@ func status(section: int) -> Dictionary:
    if not _open_bed(index):continue
    _record_code(seen.water,_water_code(index))
    _record_code(seen.harvest,_harvest_code(index))
+   _record_code(seen.care,_care_code(index))
    var recipe:=_sow_recipe(index)
    var sow_state:=_sow_code(index,recipe)
    _record_code(seen.sow,sow_state)
@@ -181,7 +187,8 @@ func status(section: int) -> Dictionary:
    elif sow_state=="crop_locked" and crop_lock.is_empty():crop_lock=recipe.lock
  var intrinsic:={"water":_first_code(seen.water,["ready","valve_closed","rain","unconnected","reservoir_wait","adequate","no_growing"]),
   "harvest":_first_code(seen.harvest,["ready","growing","no_crop"]),
-  "sow":_first_code(seen.sow,["ready","seed_shortage","crop_locked","no_history","occupied"])}
+  "sow":_first_code(seen.sow,["ready","seed_shortage","crop_locked","no_history","occupied"]),
+  "care":_first_code(seen.care,["ready","needs_station","clean"])}
  for kind: String in KINDS:
   var count: int=seen[kind].get("ready",0)
   var enabled:=open and bool(chosen.get(kind,false))
@@ -206,7 +213,9 @@ func _status_copy(kind: String,code: String,count: int,least_seeds: int,crop_loc
   "save_blocked":return ["存档不可写 · 停工","先排除存档问题，恢复可写后才能继续。"]
   "paused":return ["已暂停","解除全局暂停后继续。"]
   "resume_wait":return ["已恢复 · 等待下一次检查","不会补做接管期间错过的工作。"]
-  "write_retry":return ["上次写入失败 · 没有执行","下个正常间隔再检查，不会重复扣种或入库。"]
+  "write_retry":return ["上次写入失败 · 没有执行","下个正常间隔再检查，不会再次结算未写入的结果。"]
+  "needs_station":return ["工位 II 解锁","升级后可单独启用；仍可手动拔草和除虫。"]
+  "clean":return ["暂无待清理的生长中作物","不处理空畦或成熟作物，不消耗堆肥。"]
   "valve_closed":return ["灌溉阀门已关","打开阀门或手动浇水；该区不会改用浇水车。"]
   "unconnected":return ["缺水田畦未接通管网","在田畦外缘安装喷头，并用连续的水管接回水源。"]
   "rain":return ["雨天无需浇灌","雨水会润湿作物，不会启动灌溉设备。"]
@@ -232,6 +241,7 @@ func _status_copy(kind: String,code: String,count: int,least_seeds: int,crop_loc
     "sow":
      var scope:=" 同排同作物同种植档最多两畦，按实际种子成本补种。" if level(section)==COOP_LEVEL else " 按上茬的实际种子成本补种。"
      return ["可补种 %d 畦 · 消耗种子"%count,next+scope]
+    "care":return ["待巡护 %d 畦"%count,next+" 每次只处理 1 畦的杂草和小虫，不施肥。"]
  return ["等待检查",""]
 
 func _open_bed(index: int) -> bool:
@@ -259,6 +269,13 @@ func _harvest_code(index: int) -> String:
 
 func harvest_ready(index: int) -> bool:
  return _harvest_code(index)=="ready"
+
+func _care_code(index: int) -> String:
+ if not _open_bed(index):return "locked"
+ if level(Layout.field_for_plot(index))!=COOP_LEVEL:return "needs_station"
+ var p: Dictionary=farm.plots[index]
+ if p.crop=="" or float(p.progress)>=1.0:return "clean"
+ return "ready" if farm.plot_care_mask(index,"weed")>0 or farm.plot_care_mask(index,"pest")>0 else "clean"
 
 func _sow_recipe(index: int) -> Dictionary:
  if not _open_bed(index):return {}
@@ -289,6 +306,7 @@ func _ready_for(kind: String,index: int) -> bool:
   "water":return water_ready(index)
   "harvest":return harvest_ready(index)
   "sow":return not sow_plan(index).is_empty()
+  "care":return _care_code(index)=="ready"
  return false
 
 func job_indices(kind: String,index: int) -> Array[int]:
@@ -304,7 +322,7 @@ func job_indices(kind: String,index: int) -> Array[int]:
    if _ready_for(kind,i):indices.append(i)
   return indices
  indices.append(index)
- if lvl!=COOP_LEVEL:return indices
+ if lvl!=COOP_LEVEL or kind=="care":return indices
  # Keep the anchor first, so the transaction can reproduce the exact choice.
  # Pick at most one other ready plot in the same physical row. Never mix crops
  # or sowing modes; if only one bed is affordable it still gets seeded.

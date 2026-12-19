@@ -3,7 +3,7 @@ extends VBoxContainer
 ## the domain is the only authority for changes, effects and persistence.
 const Layout=preload("res://scripts/ranch_layout.gd")
 const WorkRules:=preload("res://scripts/farm_automation.gd")
-const ROWS:=[[ "water","自动浇水","AutomationWater" ],[ "harvest","自动收获","AutomationHarvest" ],[ "sow","工蜂补种","AutomationSow" ]]
+const ROWS:=[[ "water","自动浇水","AutomationWater" ],[ "harvest","自动收获","AutomationHarvest" ],[ "sow","工蜂补种","AutomationSow" ],[ "care","自动巡护","AutomationCare" ]]
 const INK:=Color("365847")
 const SUBTLE:=Color("586b58")
 const WARM:=Color("8b4a2e")
@@ -85,7 +85,7 @@ func build(hud: CanvasLayer) -> void:
   var toggle:=CheckButton.new()
   toggle.name=spec[2]
   toggle.text=spec[1]
-  toggle.tooltip_text={"water":"自动浇水只处理本区缺水作物。未装支管可用喷灌车；装了支管后需打开阀门。","harvest":"收获机处理成熟作物，产出直接进普通库存，不会自动出售。","sow":"播种工蜂只在空畦沿用上次的作物和培育方式；用已有种子，不会自动购买。"}.get(kind,"")
+  toggle.tooltip_text={"water":"自动浇水只处理本区缺水作物。未装支管可用喷灌车；装了支管后需打开阀门。","harvest":"收获机处理成熟作物，产出直接进普通库存，不会自动出售。","sow":"播种工蜂只在空畦沿用上次的作物和培育方式；用已有种子，不会自动购买。","care":"工位 II 可启用。每单清理 1 畦未成熟作物的杂草与小虫；不施肥、不改变种植路线。"}.get(kind,"")
   toggle.custom_minimum_size=Vector2(157,34)
   toggle.add_theme_color_override("font_color",INK)
   toggle.add_theme_color_override("font_hover_color",INK)
@@ -239,9 +239,9 @@ func _refresh_upgrade(net: Dictionary, installed: bool) -> void:
  _upgrade_action.text="升级至 II · %d 金币"%int(state.cost)
  if full:
   _upgrade_error.hide()
-  _upgrade_preview.text="作业上限 · 管网浇水两排最多 6 畦；收获、补种各最多 2 畦。"
+  _upgrade_preview.text="作业上限 · 管网浇水两排最多 6 畦；收获、补种各最多 2 畦；巡护每单 1 畦。"
  else:
-  _upgrade_preview.text="升级预览 · 管网浇水从单排 3 畦增至两排 6 畦；收获、补种从各 1 畦增至各 2 畦。"
+  _upgrade_preview.text="升级预览 · 管网浇水从单排 3 畦增至两排 6 畦；收获、补种从各 1 畦增至各 2 畦，并解锁可选巡护。"
  _upgrade_limits.text="上限按每次作业计算。喷灌车仍是单排最多 3 畦；收获与补种只能合并同排同作物，补种按各畦原配方扣种。"
  var reach:=_water_reach(net,installed)
  _upgrade_reach.text="本区实效 · 浇水最多 %d 畦/单"%reach.y if full else "本区实效 · 浇水 %d → %d 畦/单"%[reach.x,reach.y]
@@ -290,7 +290,7 @@ func refresh_section(section: int) -> void:
   var selected:=bool(state.get(kind,false))
   enabled+=int(selected)
   _switches[kind].set_pressed_no_signal(selected)
-  _switches[kind].disabled=not state.get("open",false)
+  _switches[kind].disabled=not state.get("open",false) or (kind=="care" and Farm.automation.level(section)<2)
   _states[kind].text=str(state.get(kind+"_reason",""))
   var todo:=str(state.get(kind+"_hint",""))
   _hints[kind].text=todo
@@ -415,6 +415,7 @@ func _refresh_receipts() -> void:
   var result:=""
   match str(receipt.kind):
    "water":result="已浇水 %d 畦"%count
+   "care":result="已巡护 1 畦 · 清理杂草或小虫"
    "harvest":
     result="已收获 %d 畦 · %s × %d，已入库存"%[count,crop,int(receipt.amount)] if count>1 else "已收获%s × %d，已入库存"%[crop,int(receipt.amount)]
    "sow":
