@@ -14,6 +14,10 @@ var _busy := false
 var _available := true
 var _focus := ""
 var _phase := "idle"
+var _plunger: Node3D
+var _hammer: Node3D
+var _spoon: Node3D
+var _mechanism_tweens: Dictionary = {}
 
 func build() -> Node3D:
 	if _rail:return self
@@ -76,15 +80,35 @@ func _pick_profile(body: StaticBody3D, id: String, rings: Array[Vector2]) -> voi
 
 func _bell() -> void:
 	var mover := key(_rail,TAG,"observe",Vector3(-.462,.039,0),Vector3(.35,.131,.210))
-	disc(mover,"BellPlinth",Vector3(-.079,-.015,0),.092,.022,finish("6b4941"))
-	var dome := SphereMesh.new()
-	dome.radius = .079
-	dome.height = .079
-	dome.is_hemisphere = true
-	dome.radial_segments = 18
-	dome.rings = 7
-	part(mover,"BrassBellDome",dome,Vector3(-.079,-.004,0),finish("b69b65",.55))
-	disc(mover,"PorcelainBellStud",Vector3(-.079,.080,0),.028,.023,finish("f8ecd7"),16)
+	# A fixed resonator with a spring button; the hammer pivots against the
+	# flared lip. Only this desk's accepted observation strokes the mechanism.
+	# Construction reference: Soundiron Desk Bell user manual, not a sampled sound.
+	var brass := finish("b69b65",.55)
+	var enamel := finish("f8ecd7")
+	var mount := group(mover,"BellMount",Vector3(-.079,0,0))
+	disc(mount,"BellPlinth",Vector3(0,-.015,0),.096,.022,finish("6b4941"))
+	disc(mount,"FootIvory",Vector3(0,-.002,0),.089,.008,enamel)
+	var canopy := SphereMesh.new()
+	canopy.radius = .076
+	canopy.height = .064
+	canopy.is_hemisphere = true
+	canopy.radial_segments = 24
+	canopy.rings = 8
+	part(mount,"BrassBellDome",canopy,Vector3(0,.024,0),brass)
+	var skirt := CylinderMesh.new()
+	skirt.bottom_radius = .084
+	skirt.top_radius = .075
+	skirt.height = .013
+	skirt.radial_segments = 24
+	skirt.rings = 0
+	part(mount,"RolledBellLip",skirt,Vector3(0,.021,0),brass)
+	_plunger = group(mount,"SpringButton",Vector3(0,.096,0))
+	disc(_plunger,"Spindle",Vector3(0,-.004,0),.012,.029,brass,12)
+	disc(_plunger,"PorcelainBellStud",Vector3(0,.012,0),.034,.017,enamel,16)
+	# Forward-facing, on a stationary pivot: the head can swing into the bell.
+	_hammer = group(mount,"RimHammer",Vector3(0,.002,.066))
+	slab(_hammer,"HammerReed",Vector3(0,.017,.012),Vector3(.010,.037,.010),brass).rotation.x = .46
+	disc(_hammer,"HammerHead",Vector3(0,.033,.022),.013,.022,finish("765e51",.45),12).rotation.z = PI/2.
 	var tag := slab(mover,"EngravedFoothold",Vector3(.070,-.013,0),Vector3(.159,.041,.118),finish("694c47"))
 	_legends["observe"] = legend(tag,"BellLegend",Vector3(0,.023,0),"观盏\n免费",.036)
 
@@ -99,13 +123,39 @@ func _counter() -> void:
 func _server() -> void:
 	var m := key(_rail,TAG,"reveal",Vector3(.46,.025,0),Vector3(.360,.080,.175))
 	slab(m,"WalnutRest",Vector3(0,-.017,0),Vector3(.362,.028,.166),finish("624843"))
-	slab(m,"SpoonStem",Vector3(.074,.011,0),Vector3(.178,.021,.025),finish("c5ab87",.56))
-	disc(m,"Finial",Vector3(.156,.010,0),.024,.019,finish("f4e5c6"),10)
-	var lip := disc(m,"DessertSpoon",Vector3(-.069,.014,0),.097,.019,finish("d1b998",.5))
+	var pivot_x := .035
+	disc(m,"ServingFulcrum",Vector3(pivot_x,.002,0),.019,.062,finish("997858",.5),12).rotation.x = PI/2.
+	_spoon = group(m,"ServingRocker",Vector3(pivot_x,.016,0))
+	slab(_spoon,"SpoonStem",Vector3(.074-pivot_x,.002,0),Vector3(.178,.019,.025),finish("c5ab87",.56))
+	disc(_spoon,"Finial",Vector3(.156-pivot_x,.003,0),.024,.019,finish("f4e5c6"),10)
+	var lip := disc(_spoon,"DessertSpoon",Vector3(-.069-pivot_x,.004,0),.097,.019,finish("d1b998",.5))
 	lip.scale.z = .81
-	var well := disc(m,"SpoonWell",Vector3(-.069,.025,0),.083,.003,finish("61535b",.22))
+	var well := disc(_spoon,"SpoonWell",Vector3(-.069-pivot_x,.015,0),.083,.003,finish("61535b",.22))
 	well.scale.z = .76
-	_legends["reveal"] = legend(m,"SpoonLegend",Vector3(-.069,.028,0),"揭盏",.044)
+	_legends["reveal"] = legend(_spoon,"SpoonLegend",Vector3(-.069-pivot_x,.018,0),"揭盏",.044)
+
+func press(action: String) -> void:
+	# Keep the mounts and click shapes still. Presses are cosmetic: no timers
+	# start a challenge, touch a receipt, or consult the hidden flower.
+	if action not in ["observe","reveal"]:
+		super.press(action)
+		return
+	if not _rail or not is_inside_tree():return
+	var old := _mechanism_tweens.get(action) as Tween
+	if old and old.is_valid():old.kill()
+	var t := create_tween()
+	_mechanism_tweens[action] = t
+	if action=="observe":
+		_plunger.position.y = .076
+		_hammer.rotation.x = -.41
+		t.tween_interval(.035)
+		t.tween_property(_plunger,"position:y",.096,.15).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		t.parallel().tween_property(_hammer,"rotation:x",.13,.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		t.tween_property(_hammer,"rotation:x",0.,.12).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	else:
+		_spoon.rotation.z = -.20
+		t.tween_interval(.045)
+		t.tween_property(_spoon,"rotation:z",0.,.21).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 
 func arc(parent: Node3D, id: String, inner: float, outer: float, start: float, end: float, h: float, mat: Material) -> MeshInstance3D:
 	var st := SurfaceTool.new()

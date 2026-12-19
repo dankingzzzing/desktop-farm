@@ -32,6 +32,32 @@ func _run() -> void:
 	var eye := Vector3(6.459,1.651,-1.198)
 	for a: String in ["left","middle","right","observe","stake","reveal"]:
 		require(target_from(eye,station.control_target(a))==a,"Blocked physical control " + a)
+	# Read the built station, not an isolated mesh. Parent transforms are
+	# tilted with the front shelf, so compare in the local mechanism frame.
+	var button := station.find_child("SpringButton",true,false) as Node3D
+	var dome := station.find_child("BrassBellDome",true,false) as MeshInstance3D
+	var hammer := station.find_child("RimHammer",true,false) as Node3D
+	var spoon := station.find_child("ServingRocker",true,false) as Node3D
+	var spoon_bowl := station.find_child("DessertSpoon",true,false) as MeshInstance3D
+	var anchor := station.find_child("ServingFulcrum",true,false) as Node3D
+	var depot := station.control_target("observe") as Vector3
+	var rest := button.position.y
+	var dome_pose := dome.global_transform
+	var base_pose := anchor.global_transform
+	var top := button.get_node("PorcelainBellStud") as MeshInstance3D
+	require(top.position.y+rest > dome.position.y+dome.get_aabb().end.y, "bell button stands proud of the dome")
+	station.press("observe")
+	require(button.position.y<rest-.012 and hammer.rotation.x<-.3, "free bell plunger travels into stationary housing and swings the hammer")
+	require(dome.global_transform.is_equal_approx(dome_pose) and station.control_target("observe").is_equal_approx(depot), "bell housing and pick never travel")
+	require(spoon.rotation.is_zero_approx(), "free bell does not move paid reveal spoon")
+	await create_timer(.42).timeout
+	require(is_equal_approx(button.position.y,rest) and hammer.rotation.is_zero_approx(), "bell rebounds to rest")
+	var bowl_height := spoon_bowl.global_position.y
+	station.press("reveal")
+	require(spoon.rotation.z<-.15 and spoon_bowl.global_position.y>bowl_height+.008, "reveal lever raises physical spoon bowl")
+	require(anchor.global_transform.is_equal_approx(base_pose) and is_equal_approx(button.position.y,rest), "spoon keeps a stationary pivot and cannot ring the free bell")
+	await create_timer(.36).timeout
+	require(spoon.rotation.is_zero_approx(), "reveal lever returns to rest")
 	var pattern := {"start":0,"swaps":[[0,1],[1,2],[0,1]]}
 	var flower: Node3D = world.get_node("ObservationFlower")
 	for i in 3:
