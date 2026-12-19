@@ -3,6 +3,7 @@ extends Node3D
 ## recorded inputs and normalized playback position. No RNG, physics or money.
 const SIDE := preload("res://scripts/casino_side.gd")
 const PEG_CONTROLS := preload("res://scripts/casino_peg_controls.gd")
+const CUP_CONTROLS := preload("res://scripts/casino_cup_controls.gd")
 const BRASS := Color("c5a26f")
 const IVORY := Color("f5e5c1")
 const COBALT := Color("385b78")
@@ -20,6 +21,7 @@ var _ball: Node3D
 var _peg_controls: Node3D
 var _race_controls: Node3D
 var _flower: Node3D
+var _cup_controls: Node3D
 var _pieces: Array[Node3D] = []
 
 # Mount at x=6.5, z=-3 and height 1.24 (peg/cup) or 1.19 (race).
@@ -47,7 +49,8 @@ func _setup(kind: String) -> void:
 				_pieces.append(_piece("CeramicCup%d"%i,mesh))
 			_flower=_piece("ObservationFlower",_flower_model())
 			_flower.rotation.y=.14
-			add_child(preload("res://scripts/casino_cup_controls.gd").new().build())
+			_cup_controls = CUP_CONTROLS.new().build()
+			add_child(_cup_controls)
 		"race":
 			for i in 3:
 				_pieces.append(_piece("WoodHorse%d"%i,_horse_model(LANE_TINT[i])))
@@ -117,7 +120,9 @@ func _cups(data: Dictionary, p: float) -> void:
 	_flower.visible=false
 	for i in 3:
 		_pieces[i].position=_cup_seat(i)
-	if data.has("start") and SIDE.cup_end(data)>=0:
+	if data.has("start"):
+		_cup_controls.set_reveal_receipt(-1,-1)
+		if not data.get("start") is int or not data.get("swaps") is Array or SIDE.cup_end(data)<0:return
 		var time := p*3.55
 		if time<.80:
 			var start: int = data.start
@@ -137,13 +142,27 @@ func _cups(data: Dictionary, p: float) -> void:
 				# Both cups return to the same neutral models when motion is over.
 				_pieces[a].position=_cup_seat(a).lerp(_cup_seat(b),f)+Vector3(0,.412,-.233)*lift
 				_pieces[b].position=_cup_seat(b).lerp(_cup_seat(a),f)+Vector3(0,.242,.428)*lift
-	else:
-		var path: Variant = data.get("values",[])
-		if path is Array and path.size()==2 and path[1] is int and path[1]>=0 and path[1]<3:
-			var slot: int = path[1]
-			_flower.position=_cup_seat(slot)
-			_flower.visible=p>=.68
-			_pieces[slot].position.y+=.255*smoothstep(.15,.92,p)
+		return
+	var path: Variant = data.get("values",[])
+	if not path is Array or path.size()!=2 or not path[1] is int or path[1] not in [0,1,2]:
+		_cup_controls.set_reveal_receipt(-1,-1)
+		return
+	# Preserve the original physical flower replay for callers that supply
+	# its minimal values; only a complete paid record may stamp the receipt.
+	var found: int = path[1]
+	_flower.position=_cup_seat(found)
+	_flower.visible=p>=.68
+	_pieces[found].position.y+=.255*smoothstep(.15,.92,p)
+	var selected := _cup_receipt_selection(data,path) if p>=1. else -1
+	_cup_controls.set_reveal_receipt(selected,found if selected>=0 else -1)
+
+func _cup_receipt_selection(data: Dictionary, path: Array) -> int:
+	var selected: Variant = data.get("selected")
+	if data.get("ok")!=true or data.get("id")!="cup" or not path[0] is int or path[0] not in [0,1,2]:
+		return -1
+	if not selected is int or selected not in [0,1,2] or data.get("choice")!=CUP_CONTROLS.LANES[selected]:
+		return -1
+	return selected
 
 func _derby(path: Variant, p: float, ticket:String) -> void:
 	var positions := [0.0,0.0,0.0]

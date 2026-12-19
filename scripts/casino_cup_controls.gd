@@ -1,6 +1,7 @@
 extends "res://scripts/casino_salon_hardware.gd"
 ## Saucer lips, a china service bell, counter and server's spoon use the original tea table.
-## Never receives the flower location or swap list. Cup geometry is not recolored or decorated.
+## Only accepts the two recorded seats after terminal paid replay, never the
+## hidden observation coordinates or swap list. Cups are still identical.
 const TAG := &"casino_cup_action"
 const LANES := ["left","middle","right"]
 var _rail: Node3D
@@ -18,12 +19,17 @@ var _plunger: Node3D
 var _hammer: Node3D
 var _spoon: Node3D
 var _mechanism_tweens: Dictionary = {}
+var _receipt_tokens: Array[Node3D] = []
+var _receipt_flowers: Array[Node3D] = []
+var _receipt_selected := -1
+var _receipt_found := -1
 
 func build() -> Node3D:
 	if _rail:return self
 	name = "CupControls"
 	for i in LANES.size():
 		_saucer(i)
+		_cup_receipt_mount(i)
 	_rail = group(self,"TeaService",Vector3(0,-.138,.862))
 	_rail.rotation.x = .72
 	# Drop the desk fittings onto a tilted front shelf, below the sightline to all three rims.
@@ -64,6 +70,50 @@ func _saucer(i: int) -> void:
 	# a single tall cylinder would catch air at the neck and miss the foot/knop.
 	_pick_profile(pick, "PorcelainShell", [Vector2(.220,.009),Vector2(.238,.014),Vector2(.241,.034),Vector2(.181,.164),Vector2(.111,.279),Vector2(.100,.287)])
 	_pick_profile(pick, "LidKnop", [Vector2(.063,.285),Vector2(.072,.295),Vector2(.041,.318),Vector2(.020,.344)])
+
+func _cup_receipt_mount(i: int) -> void:
+	# Three low inlaid plaques, all identical until a readout exists. They sit
+	# between the real saucer and the service shelf, outside every pick shape.
+	var plaque := group(self,"CupReceipt_"+LANES[i],Vector3((i-1)*.67,.016,.490))
+	plaque.rotation.x = .57
+	var brass := finish("aa825f",.32)
+	var walnut := finish("754c45")
+	var inset := finish("342e33")
+	for x: float in [-.101,.101]:
+		slab(plaque,"MountFoot",Vector3(x,-.019,0),Vector3(.038,.044,.091),walnut)
+	slab(plaque,"WalnutCartouche",Vector3.ZERO,Vector3(.260,.021,.113),walnut)
+	slab(plaque,"NarrowBezel",Vector3(0,.012,0),Vector3(.246,.005,.101),brass)
+	slab(plaque,"EnamelBedding",Vector3(0,.015,0),Vector3(.231,.005,.089),inset)
+	slab(plaque,"SocketDivider",Vector3(0,.018,0),Vector3(.003,.003,.065),brass)
+	var pick := group(plaque,"ChosenToken",Vector3(-.061,.023,0))
+	# Solid cut rhombus on the left records what the player picked.
+	disc(pick,"EngravedRhombus",Vector3.ZERO,.036,.010,finish("e5c68f",.28),4)
+	disc(pick,"TokenInset",Vector3(0,.005,0),.010,.003,walnut,12)
+	pick.hide()
+	_receipt_tokens.append(pick)
+	var result := group(plaque,"FoundBlossom",Vector3(.061,.023,0))
+	# Five ivory petals on the right name the flower's seat, whether or not
+	# it is the player's seat. Same materials and silhouettes on every result.
+	var petals := finish("f0e2bd")
+	for j in 5:
+		var angle := float(j)*TAU/5.
+		var petal := disc(result,"Petal",Vector3(sin(angle)*.023,0.,cos(angle)*.023),.014,.006,petals,9)
+		petal.scale.z = 1.3
+		petal.rotation.y = angle
+	disc(result,"FlowerHeart",Vector3(0,.003,0),.012,.008,brass,12)
+	result.hide()
+	_receipt_flowers.append(result)
+
+func set_reveal_receipt(selected: int, found: int) -> void:
+	if not (selected in [0,1,2] and found in [0,1,2]):
+		selected = -1
+		found = -1
+	if _receipt_selected==selected and _receipt_found==found:return
+	_receipt_selected = selected
+	_receipt_found = found
+	for i in LANES.size():
+		_receipt_tokens[i].visible = i==selected
+		_receipt_flowers[i].visible = i==found
 
 func _pick_profile(body: StaticBody3D, id: String, rings: Array[Vector2]) -> void:
 	var points := PackedVector3Array()

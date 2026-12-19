@@ -2,6 +2,8 @@ extends SceneTree
 ## Test the world's tea apparatus from an unmodified standing visitor position.
 ## Fixture uses explicit known challenge data; no player save or wager.
 const SIDE := preload("res://scripts/casino_world_side.gd")
+const SIDE_RULES := preload("res://scripts/casino_side.gd")
+const LANES := ["left","middle","right"]
 const TAG := &"casino_cup_action"
 var failures := 0
 var checks := 0
@@ -21,6 +23,15 @@ func target_from(eye: Vector3, at: Vector3) -> String:
 	var ray := PhysicsRayQueryParameters3D.create(eye,at+(at-eye).normalized()*.09,1|1<<6)
 	var h := world.get_world_3d().direct_space_state.intersect_ray(ray)
 	return str(h.collider.get_meta(TAG,"")) if h.has("collider") else ""
+
+func verifies_seats(station: Node3D, selected: int, found: int) -> bool:
+	for i in LANES.size():
+		var tile := station.get_node("CupReceipt_"+LANES[i]) as Node3D
+		var pick := tile.get_node("ChosenToken") as Node3D
+		var flower := tile.get_node("FoundBlossom") as Node3D
+		if pick.visible!=(i==selected) or flower.visible!=(i==found):return false
+		if pick.position.x>=0. or flower.position.x<=0. or absf(tile.position.x-float(i-1)*.67)>.0001:return false
+	return true
 
 func _run() -> void:
 	world = SIDE.build("cup")
@@ -68,9 +79,9 @@ func _run() -> void:
 		require(target_from(eye,cup.global_position+Vector3(.185,.040,.110))==a,"Flared ceramic foot unpickable " + a)
 		require(cup.mesh==world.get_node("CeramicCup0").mesh,"Cup not identical")
 	world.present(pattern,.01)
-	require(flower.visible,"Missing teaching reveal")
+	require(flower.visible and verifies_seats(station,-1,-1),"Teaching flower appears without receipt reliefs")
 	world.present(pattern,.8)
-	require(not flower.visible,"Leak during swap")
+	require(not flower.visible and verifies_seats(station,-1,-1),"No flower or receipt leak during swap")
 	world.present(pattern,1.)
 	station.set_state("left",25,true)
 	station.set_phase("ready")
@@ -78,12 +89,43 @@ func _run() -> void:
 	require(not flower.visible,"Choice revealed flower early")
 	station.press("left")
 	require(not flower.visible,"Touching an unpaid cup revealed flower")
-	world.present({"ok":true,"values":[0,2]},.67)
-	require(not flower.visible,"Receipt revealed before cup lift")
-	world.present({"ok":true,"values":[0,2]},1.)
+	var local_rng := RandomNumberGenerator.new()
+	local_rng.seed = 92149
+	var wrong := SIDE_RULES.settle(2,10500,200,25,"left",local_rng,pattern)
+	require(wrong.ok and wrong.values==[0,2] and wrong.selected==0 and wrong.choice=="left","Actual cup rules provide a paid mismatch sample")
+	world.present(wrong,.67)
+	require(not flower.visible and verifies_seats(station,-1,-1),"No receipt before the physical lift")
+	world.present(wrong,.72)
+	require(flower.visible and verifies_seats(station,-1,-1),"The real flower emerges first; reliefs still blank")
+	world.present(wrong,1.)
 	require(flower.visible and absf(flower.global_position.x-(world.global_position.x+.67))<.001,"Incorrect paid physical reveal")
-	world.present({},1.)
-	require(not flower.visible,"Prior result leaked on reset")
+	require(verifies_seats(station,0,2),"Different seats show only the right blossoming seal and the left chosen token")
+	world.present(pattern,.01)
+	require(flower.visible and verifies_seats(station,-1,-1),"New free observation clears both markers immediately")
+	for selected in 3:
+		# Swap seats 0 and 1 once net; start 2 stays in place. This matrix
+		# covers every recorded actual/selected pair through the real rules.
+		for start in 3:
+			var sequence := {"start":start,"swaps":[[0,1],[0,1],[0,1]]}
+			var receipt := SIDE_RULES.settle(2,10500,200,25,LANES[selected],local_rng,sequence)
+			var outcome := SIDE_RULES.cup_end(sequence)
+			world.present(receipt,1.)
+			require(receipt.ok and verifies_seats(station,selected,outcome),
+				"Physical match row %d / %d; both distinct symbols remain visible if both seats coincide"%[selected,outcome])
+	world.present({"ok":true,"values":[0,2]},1.)
+	require(flower.visible and verifies_seats(station,-1,-1),"Minimal replay still lifts a cup without making a paid receipt")
+	# Invalid/failure inputs are not an authoritative reveal.
+	for rejected: Dictionary in [
+		{}, {"ok":false,"id":"cup","selected":0,"choice":"left","values":[0,2]},
+		{"ok":true,"id":"race","selected":0,"choice":"left","values":[0,2]},
+		{"ok":true,"id":"cup","selected":0,"choice":"right","values":[0,2]},
+		{"ok":true,"id":"cup","selected":0,"choice":"left","values":[0,3]},
+		{"ok":true,"id":"cup","selected":0,"choice":"left","values":[2.0,2]},
+		{"ok":true,"id":"cup","selected":0,"choice":"left","values":[0,2],"start":0,"swaps":"bad"},
+	]:
+		world.present(wrong,1.)
+		world.present(rejected,1.)
+		require(verifies_seats(station,-1,-1),"Rejected or reset frame clears all prior markers: "+str(rejected))
 	world.queue_free()
 	await process_frame
 	print("CUP_ART_CHECKS ",checks," FAILURES ",failures)
