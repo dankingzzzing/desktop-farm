@@ -57,7 +57,7 @@ func suggest(ui: PanelContainer) -> void:
   if Plans.reason(yard,Plans.layout(yard,design,cell,turn))=="":
    pinned=true
    searching=false
-   ui.focus(yard.center(cell),10. if design=="square" else 8.)
+   ui.focus(yard.center(cell),14. if design in Plans.SLOTS else (10. if design=="square" else 8.))
    preview(ui,cell,true)
    ui.catalog.refresh()
    return
@@ -74,7 +74,7 @@ func display(on: bool) -> void:
 
 func preview(ui: PanelContainer,cell: Vector2i,force: bool=false) -> void:
  display(true)
- if anchor==cell and not force and not _parts.is_empty():return
+ if anchor==cell and not force and (is_instance_valid(_floor) or not _parts.is_empty()):return
  anchor=cell
  var plot:=Plans.layout(Farm.yard,design,cell,turn)
  problem=Plans.reason(Farm.yard,plot)
@@ -94,9 +94,12 @@ func preview(ui: PanelContainer,cell: Vector2i,force: bool=false) -> void:
  if is_instance_valid(_floor):
   _floor.hide()
   _floor.queue_free()
- if pinned and valid:_floor=_paving.build(ui.game.world,plot.paths)
+ _floor=null
+ if plot.paths.is_empty():pass
+ elif pinned and valid:_floor=_paving.build(ui.game.world,plot.paths)
  else:_floor=_paving.preview(ui.game.world,plot.paths,not valid,_heights)
- ui.game.world.add_child(_floor)
+ if _floor:ui.game.world.add_child(_floor)
+ if not pinned and Time.get_ticks_msec()<ui._message_time:return
  if not valid:ui.say(problem,true)
  elif pinned:ui.say("已选址 · 可点击别处调整，确认后扣款。")
  else:ui.say("左键选址 · R 旋转 · 暂不扣款")
