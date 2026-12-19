@@ -50,12 +50,15 @@ func _run()->void:
 	var ball:=mount.get_node("ActualPocketBall") as MeshInstance3D
 	var tag:=mount.get_node("RecordedValueTag") as Node3D
 	var rotor:=mount.get_node("TurningPocketRing") as MeshInstance3D
+	var marker:=mount.get_node("SettledPocketIndex") as Node3D
+	expect(not marker.visible,"no pocket marker upon entering the unloaded table")
 	# Check the actual world inscription through both measured eye positions:
 	# overlap with even a non-colliding piece of the console fails this check.
 	var face:=tag.get_node("ActualValue") as Label3D
+	expect(face.pixel_size >= .001, "enlarged physical readout glyph size")
 	var shell:=model.find_children("*","MeshInstance3D",true,false)
 	for eye:Vector3 in [Vector3(0,1.75,2.3),Vector3(0,1.75,2.50)]:
-		for x:float in [-.12,0.,.12]:
+		for x:float in [-.15,0.,.15]:
 			var end:=face.to_global(Vector3(x,-.021,0.))
 			var clear:=true
 			for mesh:MeshInstance3D in shell:
@@ -67,15 +70,32 @@ func _run()->void:
 	for value in 37:
 		var record:={"id":"wheel","ok":true,"values":[value]}
 		mount.call("present",record,.14)
-		expect(ball.visible and rotor.visible and not tag.visible,"visible outer lap before receipt %d"%value)
+		expect(ball.visible and rotor.visible and not tag.visible and not marker.visible,"visible outer lap before receipt %d"%value)
 		var before:=ball.position
 		mount.call("present",record,.46)
 		expect(before.distance_to(ball.position)>.06 and not tag.visible,"neutral ball visibly travels before settling")
-		mount.call("present",record,1.)
+		mount.call("present",record,.83999)
+		expect(not marker.visible and not tag.visible,"neither marker nor readout appears before real landing")
+		mount.call("present",record,.84)
 		var a:=float(order.find(value))*TAU/37.
 		var finish:=Vector3(-.26+.56*sin(a),.267,.56*cos(a))
 		expect(ball.position.distance_to(finish)<.001 and tag.visible and absf(rotor.rotation.y)<.001,"pocket, ball and engraved tag agree %d"%value)
+		var radial:Vector3=(ball.position-rotor.position)*Vector3(1,0,1)
+		expect(marker.visible and marker.transform.basis.z.dot(radial.normalized())>.99999,"raised arrow matches authoritative slot %d"%value)
+		var tone:="绿" if value==0 else ("红" if value in economy.RED_POCKETS else "黑")
+		expect(face.text=="%d · %s"%[value,tone],"exact number and color word from same result")
+		for tip:Node in marker.get_children():
+			var piece:=tip as MeshInstance3D
+			var corner:=piece.get_aabb()
+			var safe:=true
+			for x:float in [corner.position.x,corner.end.x]:
+				for z:float in [corner.position.z,corner.end.z]:
+					var vertex:=piece.transform*Vector3(x,0.,z)
+					safe=safe and absf(atan2(vertex.x,vertex.z)) < PI/37. and vertex.length()>.645
+			expect(safe,"raised mark fits one sector and stays clear of the settled ball")
 	mount.call("present",{"ok":false,"values":[26]},1.)
-	expect(not ball.visible and not tag.visible,"no counterfeit ball for a failed record")
+	expect(not ball.visible and not tag.visible and not marker.visible,"failed record clears newest readout and marker")
+	mount.call("present",{"values":[37]},1.)
+	expect(not ball.visible and not tag.visible and not marker.visible,"invalid pocket cannot appear")
 	print("WHEEL_INSTRUMENT checks ended: ",failures," failure(s)")
 	quit(1 if failures else 0)

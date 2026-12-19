@@ -10,3 +10,12 @@ func fixture_floor() -> bool:
 	quick.append_array(spec.choices)
 	spec.choices=quick
 	return await super.fixture_floor()
+
+func assert_record(values:Array) -> bool:
+	if not await super.assert_record(values):return false
+	var index:=actor.get_node("SettledPocketIndex") as Node3D
+	var panels:Array[MeshInstance3D]=[]
+	for child:Node in index.get_children():
+		if child.name.begins_with("IvoryEdge"):panels.append(child as MeshInstance3D)
+	if not verify(index.is_visible_in_tree() and panels.size()==2,"physical settled slot has a two-arm reading notch"):return false
+	return await visible_pixels(panels,"actual raised roulette slot index under standing eye",visit.view,visit.room)

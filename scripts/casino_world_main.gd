@@ -26,6 +26,7 @@ var _card_suits: Array[Label3D] = []
 var _card_ranks: Array[Label3D] = []
 var _card_readout: Node3D
 var _rotor: MeshInstance3D
+var _pocket_index: Node3D
 var _ball: MeshInstance3D
 var _indicator: Node3D
 var _indicator_label: Label3D
@@ -351,7 +352,30 @@ func _build_wheel() -> void:
 	# Keep the result on a short brass stand above the rear edge of the telegraph,
 	# to the right of the rolling ball; the near register is the selected wager.
 	_build_indicator(Vector3(.99,0,.27),.139)
+	var frame := _indicator.get_node("BrassLip") as MeshInstance3D
+	var insert := _indicator.get_node("EbonyLeaf") as MeshInstance3D
+	(frame.mesh as BoxMesh).size = Vector3(.414,.114,.022)
+	(insert.mesh as BoxMesh).size = Vector3(.391,.091,.010)
+	_indicator_label.pixel_size = .00108
+	_build_pocket_index()
 	add_child(preload("res://scripts/casino_wheel_controls.gd").new().build())
+
+func _build_pocket_index() -> void:
+	# A small raised inlay on the outer slope points inward, away from
+	# the etched number and the ball. Geometry conveys the slot without color.
+	_pocket_index = Node3D.new()
+	_pocket_index.name = "SettledPocketIndex"
+	_pocket_index.position = WHEEL_AT
+	add_child(_pocket_index)
+	var tip := Vector3(0.,.264,.663)
+	for side:float in [-1.,1.]:
+		var heel := Vector3(side*.026,.264,.700)
+		var span := heel-tip
+		var midpoint := (heel+tip)*.5
+		var foot := _block(_pocket_index,"BrassSeatL" if side<0. else "BrassSeatR",midpoint,Vector3(.017,.015,span.length()),"brass",false)
+		foot.rotation.y = atan2(span.x,span.z)
+		var enamel := _block(_pocket_index,"IvoryEdgeL" if side<0. else "IvoryEdgeR",midpoint+Vector3.UP*.009,Vector3(.008,.005,span.length()-.004),"porcelain",false)
+		enamel.rotation.y = foot.rotation.y
 
 func _ring_point(radius: float,height: float,angle: float) -> Vector3:
 	return Vector3(sin(angle)*radius,height,cos(angle)*radius)
@@ -392,8 +416,8 @@ func _place_wheel(values: PackedInt32Array,time: float) -> void:
 	var phase:=clampf(time/.84,0.,1.)
 	_rotor.rotation.y=(1.-smoothstep(0.,1.,phase))*-TAU*1.42
 	_ball.visible=spun
+	var finish_angle:=float(WHEEL_ORDER.find(values[0]))*TAU/37. if spun else 0.
 	if spun:
-		var finish_angle:=WHEEL_ORDER.find(values[0])*TAU/37.
 		var start_angle:=.93
 		# Counter-rotate the ivory ball against the brass pocket ring.
 		var travel:=TAU+fposmod(start_angle-finish_angle,TAU)
@@ -401,7 +425,9 @@ func _place_wheel(values: PackedInt32Array,time: float) -> void:
 		var settle:=smoothstep(.57,.97,phase)
 		_ball.position=WHEEL_AT+_ring_point(lerpf(.797,.560,settle),lerpf(.287,.267,settle),angle)
 	var resolved:=spun and phase>=1.
+	_pocket_index.visible = resolved
 	if resolved:
+		_pocket_index.rotation.y = finish_angle
 		var tone := "绿" if values[0]==0 else ("红" if values[0] in Economy.RED_POCKETS else "黑")
 		_set_indicator(true,"%d · %s"%[values[0],tone])
 	else:
