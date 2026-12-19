@@ -9,11 +9,13 @@ const ROW_BEDS := 3
 
 var farm: Node
 var _rows: Dictionary = {}
+var _manual_holds: Dictionary = {}
+var _resume_delays: Dictionary = {}
+var _failed_jobs: Dictionary = {}
 var _clock := 0.0
 var _kind_cursor := 0
 var _plot_cursors := [0,0,0]
 var _working := false
-var _last_write_failed := false
 
 func setup(owner: Node, saved: Variant = null) -> void:
  farm=owner
@@ -26,14 +28,33 @@ func setup(owner: Node, saved: Variant = null) -> void:
    for kind: String in KINDS:
     var flag: Variant=rows[key].get(kind,false)
     if flag is bool and flag: _rows.get_or_add(key,{})[kind]=true
+ _manual_holds.clear()
+ _resume_delays.clear()
+ _failed_jobs.clear()
  _clock=0.
  _kind_cursor=0
  _plot_cursors=[0,0,0]
  _working=false
- _last_write_failed=false
 
 func settings() -> Dictionary:
  return {"rows":_rows.duplicate(true)}
+
+func manual_hold(section: int) -> bool:
+ return _manual_holds.has(section)
+
+func set_manual_hold(section: int, held: bool) -> bool:
+ if farm==null or not farm.fields.is_open(section) or _working:return false
+ if manual_hold(section)==held:return true
+ if held:
+  _manual_holds[section]=true
+  _resume_delays.erase(section)
+ else:
+  _manual_holds.erase(section)
+  # Respect the normal cadence after handing the field back. Never wake it on
+  # another field's nearly elapsed tick or rewind another field's progress.
+  if _rows.has(str(section)):_resume_delays[section]=INTERVAL
+ farm.changed.emit()
+ return true
 
 func set_option(section: int, kind: String, enabled: bool) -> bool:
  if farm==null or kind not in KINDS or not farm.fields.is_open(section) or farm.save_blocked() or _working:return false
@@ -50,62 +71,121 @@ func set_option(section: int, kind: String, enabled: bool) -> bool:
  var success: bool=farm._write_automation_settings({"rows":draft})
  if success:
   _rows=draft
-  _last_write_failed=false
+  _failed_jobs.erase(_job_key(section,kind))
+  if not _rows.has(key):_resume_delays.erase(section)
   if _rows.is_empty():_clock=0.
  _working=false
  farm.save_status_changed.emit()
  if success:farm.changed.emit()
  return success
 
-func status(section: int) -> Dictionary:
- var open: bool=farm!=null and farm.fields.is_open(section)
- var out:={"open":open}
- var chosen: Dictionary=_rows.get(str(section),{})
- for kind: String in KINDS:
-  out[kind]=open and bool(chosen.get(kind,false))
-  out[kind+"_count"]=0
-  out[kind+"_reason"]="未开垦"
- if not open:return out
+func _section_block(section: int) -> String:
+ if farm==null or not farm.fields.is_open(section):return "locked"
+ if manual_hold(section):return "manual_hold"
+ if farm.save_blocked():return "save_blocked"
+ if farm.paused:return "paused"
+ if _resume_delays.has(section):return "resume_wait"
+ return ""
 
- var empties:=0
+func _job_key(section: int, kind: String) -> String:
+ return "%d/%s"%[section,kind]
+
+func _record_code(seen: Dictionary, code: String) -> void:
+ seen[code]=int(seen.get(code,0))+1
+
+func _first_code(seen: Dictionary, kinds: Array) -> String:
+ for code: String in kinds:
+  if seen.has(code):return code
+ return str(kinds[-1])
+
+func status(section: int) -> Dictionary:
+ var block:=_section_block(section)
+ var open:=block!="locked"
+ var out:={"open":open,"manual_hold":open and manual_hold(section)}
+ var chosen: Dictionary=_rows.get(str(section),{})
+ var seen:={"water":{},"harvest":{},"sow":{}}
  var least_seeds:=0
- var recipe_locked:=false
- for index in Layout.field_plots(section):
-  if not _open_bed(index):continue
-  var plot: Dictionary=farm.plots[index]
-  if water_ready(index):out.water_count+=1
-  if harvest_ready(index):out.harvest_count+=1
-  if plot.crop!="":continue
-  empties+=1
-  var plan:=_sow_recipe(index)
-  if not plan.is_empty():
-   if not plan.lock.is_empty():recipe_locked=true
-   elif farm.seeds>=int(plan.cost):out.sow_count+=1
-   elif least_seeds==0 or int(plan.cost)<least_seeds:least_seeds=int(plan.cost)
- out.water_reason="雨天无需浇灌" if farm.weather=="rain" else ("待浇 %d 畦"%out.water_count if out.water_count>0 else "等待土壤变干")
- out.harvest_reason="待收 %d 畦 · 入库存"%out.harvest_count if out.harvest_count>0 else "等待作物成熟"
- if out.sow_count>0:out.sow_reason="可补种 %d 畦 · 消耗种子"%out.sow_count
- elif empties==0:out.sow_reason="等待空畦"
- elif least_seeds>0:out.sow_reason="种子不足 · 最少需要 %d 颗"%least_seeds
- elif recipe_locked:out.sow_reason="上茬作物尚未解锁"
- else:out.sow_reason="先手动种一次，记录上茬"
+ var crop_lock:=""
+ if open:
+  for index in Layout.field_plots(section):
+   if not _open_bed(index):continue
+   _record_code(seen.water,_water_code(index))
+   _record_code(seen.harvest,_harvest_code(index))
+   var recipe:=_sow_recipe(index)
+   var sow_state:=_sow_code(index,recipe)
+   _record_code(seen.sow,sow_state)
+   if sow_state=="seed_shortage" and (least_seeds==0 or int(recipe.cost)<least_seeds):
+    least_seeds=int(recipe.cost)
+   elif sow_state=="crop_locked" and crop_lock.is_empty():crop_lock=recipe.lock
+ var intrinsic:={"water":_first_code(seen.water,["ready","rain","reservoir_wait","adequate","no_growing"]),
+  "harvest":_first_code(seen.harvest,["ready","growing","no_crop"]),
+  "sow":_first_code(seen.sow,["ready","seed_shortage","crop_locked","no_history","occupied"])}
  for kind: String in KINDS:
-  if out[kind] and (farm.paused or farm.save_blocked() or _last_write_failed):
-   out[kind+"_reason"]="已暂停" if farm.paused else ("存档不可写 · 停工" if farm.save_blocked() else "上次未保存 · 未执行")
+  var count: int=seen[kind].get("ready",0)
+  var enabled:=open and bool(chosen.get(kind,false))
+  var code: String=block if not block.is_empty() else intrinsic[kind]
+  var available:=enabled and block.is_empty() and count>0
+  if available and _failed_jobs.has(_job_key(section,kind)):code="write_retry"
+  out[kind]=enabled
+  # Count is intrinsic plot readiness. The separate available flag includes
+  # live dispatch conditions and opt-in, so held work is never described as running.
+  out[kind+"_count"]=count
+  out[kind+"_available"]=available
+  out[kind+"_code"]=code
+  var copy:=_status_copy(kind,code,count,least_seeds,crop_lock,enabled)
+  out[kind+"_reason"]=copy[0]
+  out[kind+"_hint"]=copy[1]
  return out
+
+func _status_copy(kind: String,code: String,count: int,least_seeds: int,crop_lock: String,enabled: bool) -> Array[String]:
+ match code:
+  "locked":return ["未开垦","先开垦这块田区。"]
+  "manual_hold":return ["手动接管中","手动照料不受限制，恢复后沿用原有开关。"]
+  "save_blocked":return ["存档不可写 · 停工","先排除存档问题，恢复可写后才能继续。"]
+  "paused":return ["已暂停","解除全局暂停后继续。"]
+  "resume_wait":return ["已恢复 · 等待下一次检查","不会补做接管期间错过的工作。"]
+  "write_retry":return ["上次写入失败 · 没有执行","下个正常间隔再检查，不会重复扣种或入库。"]
+  "rain":return ["雨天无需浇灌","雨水会润湿作物，不会启动灌溉设备。"]
+  "reservoir_wait":return ["蓄水设施等待补浇","让已有的蓄水先补浇，不会抢先重复浇。"]
+  "adequate":return ["水分足 · 等待土壤变干","水分降到 %d%% 或以下才会灌溉。"%int(DRY_THRESHOLD)]
+  "no_growing":return ["没有生长中的作物","空畦和成熟作物不浇；先播种或收获。"]
+  "growing":return ["等待作物成熟","未成熟不会收取；你也可以手动照料。"]
+  "no_crop":return ["当前没有作物","先播种，成熟后再收获。"]
+  "occupied":return ["等待空畦","不会替换还在田里的作物。"]
+  "no_history":return ["先手动种一次，记录上茬","空畦有上茬记录后才会按原品种和种植档补种。"]
+  "seed_shortage":return ["种子不足 · 最少需要 %d 颗"%least_seeds,"去小商店补充种子；不会自动购买。"]
+  "crop_locked":return ["上茬作物尚未解锁",crop_lock]
+  "ready":
+   var next := "按正常间隔处理。" if enabled else "启用这一项后才会自动处理。"
+   match kind:
+    "water":return ["待浇 %d 畦"%count,next+" 每次最多浇同排三畦。"]
+    "harvest":return ["待收 %d 畦 · 入库存"%count,next+" 不会自动出售。"]
+    "sow":return ["可补种 %d 畦 · 消耗种子"%count,next+" 按上茬的实际种子成本补种。"]
+ return ["等待检查",""]
 
 func _open_bed(index: int) -> bool:
  return index>=0 and index<farm.plots.size() and farm.construction.plot_open(index)
 
-func water_ready(index: int) -> bool:
- if not _open_bed(index) or farm.weather=="rain":return false
+func _water_code(index: int) -> String:
+ if not _open_bed(index):return "locked"
+ if farm.weather=="rain":return "rain"
  var p: Dictionary=farm.plots[index]
- return p.crop!="" and float(p.progress)<1.0 and float(p.get("moisture",0.))<=DRY_THRESHOLD and int(p.get("reserve",0))!=farm.cultivation.RESERVE_READY
+ if p.crop=="" or float(p.progress)>=1.0:return "no_growing"
+ if int(p.get("reserve",0))==farm.cultivation.RESERVE_READY:return "reservoir_wait"
+ if float(p.get("moisture",0.))>DRY_THRESHOLD:return "adequate"
+ return "ready"
+
+func water_ready(index: int) -> bool:
+ return _water_code(index)=="ready"
+
+func _harvest_code(index: int) -> String:
+ if not _open_bed(index):return "locked"
+ var p: Dictionary=farm.plots[index]
+ if p.crop=="":return "no_crop"
+ return "ready" if float(p.progress)>=1.0 else "growing"
 
 func harvest_ready(index: int) -> bool:
- if not _open_bed(index):return false
- var p: Dictionary=farm.plots[index]
- return p.crop!="" and float(p.progress)>=1.0
+ return _harvest_code(index)=="ready"
 
 func _sow_recipe(index: int) -> Dictionary:
  if not _open_bed(index):return {}
@@ -115,13 +195,20 @@ func _sow_recipe(index: int) -> Dictionary:
  var mode: int=farm.cultivation.seed_mode(crop,int(p.get("last_style",0)))
  return {"crop":crop,"mode":mode,"cost":farm.cultivation.seed_cost(crop,mode),"lock":farm.crop_lock_reason(crop)}
 
+func _sow_code(index: int, recipe: Dictionary) -> String:
+ if not _open_bed(index):return "locked"
+ if farm.plots[index].crop!="":return "occupied"
+ if recipe.is_empty():return "no_history"
+ if not recipe.lock.is_empty():return "crop_locked"
+ return "ready" if farm.seeds>=int(recipe.cost) else "seed_shortage"
+
 func sow_plan(index: int) -> Dictionary:
  var plan:=_sow_recipe(index)
- return plan if not plan.is_empty() and plan.lock.is_empty() and farm.seeds>=int(plan.cost) else {}
+ return plan if _sow_code(index,plan)=="ready" else {}
 
 func _enabled(kind: String,index: int) -> bool:
  var section:=Layout.field_for_plot(index)
- return farm.fields.is_open(section) and bool(_rows.get(str(section),{}).get(kind,false))
+ return _section_block(section).is_empty() and bool(_rows.get(str(section),{}).get(kind,false))
 
 func _ready_for(kind: String,index: int) -> bool:
  if not _enabled(kind,index):return false
@@ -143,8 +230,14 @@ func job_indices(kind: String,index: int) -> Array[int]:
  return indices
 
 func tick(delta: float) -> void:
- if _rows.is_empty() or farm.paused or farm.save_blocked() or _working or delta<=0. or not is_finite(delta):return
- _clock+=minf(delta,INTERVAL)
+ if farm==null or farm.paused or farm.save_blocked() or _working or delta<=0. or not is_finite(delta):return
+ var step:=minf(delta,INTERVAL)
+ for section: int in _resume_delays.keys():
+  var left:=float(_resume_delays[section])-step
+  if left<=0.000001:_resume_delays.erase(section)
+  else:_resume_delays[section]=left
+ if _rows.is_empty():return
+ _clock+=step
  if _clock<INTERVAL:return
  # Discard overshoot so reopening or a long frame never queues missed orders.
  _clock=0.
@@ -160,7 +253,9 @@ func tick(delta: float) -> void:
    if indices.is_empty():continue
    _kind_cursor=(mode+1)%KINDS.size()
    _plot_cursors[mode]=indices[-1]+1
-   _last_write_failed=not farm._commit_automation_job(kind,indices)
+   var key:=_job_key(Layout.field_for_plot(index),kind)
+   if farm._commit_automation_job(kind,indices):_failed_jobs.erase(key)
+   else:_failed_jobs[key]=true
    _working=false
    return
  _working=false
