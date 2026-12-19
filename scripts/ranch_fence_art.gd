@@ -9,10 +9,12 @@ const CREAM := Color("deb789")
 const SAGE := Color("667967")
 const PEG := Color("896845")
 const CEDAR := Color("b7865b")
+const BRASS := Color("cc9f59")
 const RING_SIDES := 10
 
 static var _round_post: ArrayMesh
 static var _pin_rail: ArrayMesh
+static var _stake_mesh: ArrayMesh
 static var _panels: Dictionary = {}
 
 ## Upward unit meshes. Both stay inside the authored 1x radial envelope.
@@ -134,3 +136,82 @@ static func net_diamonds(kit:RefCounted,left:float,right:float,low:float,high:fl
 			var stop:=clampf(maxf((left-a)/(b-a),(right-a)/(b-a)),0.,1.)
 			if stop-start<.002:continue
 			kit.rod(Vector3(lerpf(a,b,start),low+start*climb,side*.003),Vector3(lerpf(a,b,stop),low+stop*climb,side*.003),.0045,"DiamondWillowWire",SAGE,.0045,5)
+
+# Display-only grade attachment. The guard posts are at the surveyed gate
+# ends, strictly outside the working aperture / hinge's pickable corridor.
+static func gate_posts(parent:Node3D,zone:String,width:float,height:float,ends:Array[Vector3],grade:int) -> void:
+	if grade<1 or ends.size()!=2:return
+	var c:=Craft.new()
+	var farm:=zone=="farm" or zone.begins_with("field_")
+	var bridge:=zone=="field_link" and grade==3
+	for i in 2:
+		var sign_z:float=-1. if i==0 else 1.
+		var joint:=ends[i]
+		var inside_y:=.037
+		var post_radius:=.063 if farm else .064
+		var cap:=joint+Vector3.UP*(height-.027)
+		c.rod(cap,cap+Vector3.UP*.034,post_radius,"WeatherCap",CREAM,post_radius*.61,8)
+		if grade>=2:
+			# A flared shoe follows the stationary gate jamb, not the rotating
+			# leaf. Offset towards fence, never towards the opening.
+			var boot:=joint+Vector3(0,inside_y,sign_z*.062)
+			if zone=="poultry" or zone=="rabbits":
+				c.rod(boot-Vector3.UP*.021,boot+Vector3.UP*.117,.074,"WoodFoot",CEDAR,.066,8)
+				c.rod(boot+Vector3.UP*.093,boot+Vector3.UP*.112,.073,"MetalBand",SAGE,.073,8)
+			else:
+				c.rod(boot-Vector3.UP*.035,boot+Vector3.UP*.122,.087,"StoneSocket",Color("938776"),.067,8)
+				c.rod(boot+Vector3.UP*.105,boot+Vector3.UP*.134,.071,"StoneShoulder",Color("baac93"),.060,8)
+			c.rod(boot+Vector3.UP*(height*.56),boot+Vector3.UP*(height*.63),.064,"ForgedCollar",SAGE,.063,8)
+		if grade>=3 and not farm:
+			var arm:=joint+Vector3(0,height*.48,sign_z*.010)
+			var end:=joint+Vector3(0,height*.18,sign_z*minf(.32,width*.19))
+			c.rod(arm,end,.031,"BracedHeel",PEG,.025,8)
+			c.rod(end-Vector3.BACK*.012,end+Vector3.BACK*.012,.034,"BronzeThroughPin",BRASS,.025,7)
+		if bridge:
+			# Retain the gate-side edges of the original short bridge over
+			# GardenIrrigation. No fake new decking or barrier between jambs.
+			var heel:=joint+Vector3(.105,.035,sign_z*.111)
+			var high:=joint+Vector3(.152,.196,sign_z*.115)
+			c.rod(heel,high,.053,"RecessedBridgeCheek",SAGE,.048,8)
+			c.rod(high+Vector3.LEFT*.28,high+Vector3.RIGHT*.19,.046,"CurvedBridgeBinding",Color("739487"),.037,8)
+			c.rod(high+Vector3.UP*.033,high+Vector3.UP*.081,.031,"CastBridgePeg",BRASS,.025,8)
+	Trim._mount(parent,c,"JoinedBoundary")
+
+## Original split stakes, with an angular profile. Neither asset
+## import nor shared fence shader needs modifications for this phase.
+static func rough_stake() -> ArrayMesh:
+	if _stake_mesh!=null:return _stake_mesh
+	var bottom:=PackedVector3Array()
+	var rim:=PackedVector3Array()
+	var tip:=PackedVector3Array()
+	var cuts:=[.83,.69,.92,.81,.72]
+	var heights:=[.82,.87,.89,.91,.86]
+	for i in cuts.size():
+		var angle:float=TAU*i/5.
+		var r:float=cuts[i]
+		var x:=cos(angle)*r
+		var z:=sin(angle)*r
+		bottom.append(Vector3(x*.88,0,z*.88))
+		rim.append(Vector3(x,heights[i]-.10,z))
+		tip.append(Vector3(x*.63+.11,heights[i],z*.63))
+	var st:=SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in bottom.size():
+		var j:=(i+1)%bottom.size()
+		_stake_triangle(st,bottom[i],bottom[j],rim[j],false)
+		_stake_triangle(st,bottom[i],rim[j],rim[i],false)
+		_stake_triangle(st,rim[i],rim[j],tip[j],false)
+		_stake_triangle(st,rim[i],tip[j],tip[i],false)
+	for i in range(1,cuts.size()-1):
+		_stake_triangle(st,bottom[0],bottom[i+1],bottom[i],true)
+		_stake_triangle(st,tip[0],tip[i],tip[i+1],true)
+	st.index()
+	_stake_mesh=st.commit()
+	return _stake_mesh
+
+static func _stake_triangle(st:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,end:bool) -> void:
+	var normal:Vector3=(c-a).cross(b-a).normalized()
+	for p:Vector3 in [a,b,c]:
+		st.set_uv(Vector2(p.x*.5+.5,p.z*.5+.5) if end else Vector2(atan2(p.z,p.x)/TAU+.5,p.y))
+		st.set_normal(normal)
+		st.add_vertex(p)

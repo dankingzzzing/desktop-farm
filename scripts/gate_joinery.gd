@@ -12,25 +12,27 @@ const OAK:=Color("936440")
 const BIRCH:=Color("d2ab78")
 var _leaves: Dictionary={}
 
-func mount(zone: String,hinge: Node3D,length: float,height: float,slope: float,paired: bool) -> MeshInstance3D:
- var kind:="farm" if zone.begins_with("field_") else zone
- var key:=[kind,length,height,paired]
- var leaf: MeshInstance3D
- if _leaves.has(key):
-  leaf=MeshInstance3D.new()
-  leaf.name="GateJoinery"
-  leaf.mesh=_leaves[key]
-  hinge.add_child(leaf)
- else:
-  var c:=Craft.new()
-  _build(c,kind,length,height,paired)
-  Trim._mount(hinge,c,"GateJoinery")
-  leaf=hinge.get_node("GateJoinery")
-  _leaves[key]=leaf.mesh
+func mount(zone: String,hinge: Node3D,length: float,height: float,slope: float,paired: bool,grade:int=1) -> MeshInstance3D:
+ var leaf:=MeshInstance3D.new()
+ leaf.name="GateJoinery"
+ leaf.mesh=profile(zone,length,height,paired,grade)
+ hinge.add_child(leaf)
  leaf.basis=Basis(Vector3(1.,slope,0.),Vector3.UP,Vector3.BACK)
  return leaf
 
-func _build(c: Craft,kind: String,length: float,height: float,paired: bool) -> void:
+func profile(zone:String,length:float,height:float,paired:bool,grade:int) -> Mesh:
+ var kind:="farm" if zone.begins_with("field_") else zone
+ var key:=[kind,length,height,paired,grade]
+ if not _leaves.has(key):
+  var c:=Craft.new()
+  _build(c,kind,length,height,paired,grade)
+  var temp:=Node3D.new()
+  Trim._mount(temp,c,"GateJoinery")
+  _leaves[key]=(temp.get_child(0) as MeshInstance3D).mesh
+  temp.free()
+ return _leaves[key]
+
+func _build(c: Craft,kind: String,length: float,height: float,paired: bool,grade:int) -> void:
  var mesh_pen:=kind in ["rabbits","poultry"]
  var pickets:=kind in ["sheep","pigs"]
  # Leave space for the existing stationary posts and for the opposite leaf.
@@ -42,6 +44,16 @@ func _build(c: Craft,kind: String,length: float,height: float,paired: bool) -> v
  if kind=="rabbits":low=.214
  var high:=height*(.82 if mesh_pen else .76 if pickets else .78)
  var width:=.095 if kind=="cattle" else .068
+ if kind=="farm" and grade==0:
+  # Tied temporary hurdle, visibly lighter than the later mortised frame.
+  for x:float in [left,right]:
+   Art.timber_span(c,Vector3(x,.026,0),Vector3(x,height*.89,0),.023,.022,false,OAK)
+  _plank(c,Vector3(left-.015,height*.49,0),Vector3(right+.015,height*.54,0),.048,.041,CEDAR)
+  _plank(c,Vector3(left+.014,height*.29,0),Vector3(right-.014,height*.73,0),.023,.023,OAK)
+  for x:float in [left,right]:
+   for y:float in [height*.50,height*.53,.60*height]:
+    c.rod(Vector3(x,y-.008,-.022),Vector3(x,y+.008,.022),.009,"RopeLash",BIRCH,.007,7)
+  return
  for x in [left,right]:
   Art.timber_span(c,Vector3(x,.027,0.),Vector3(x,height-.010,0.),.038,.032,false,OAK)
  if pickets:
@@ -59,6 +71,19 @@ func _build(c: Craft,kind: String,length: float,height: float,paired: bool) -> v
    Art.timber_span(c,Vector3(left-.008,y,0),Vector3(right+.008,y,0),width*.48,.026,true,CEDAR)
   _strap(c,left,y)
  _pull(c,right,high)
+ if grade>=2:
+  # These are physically visible fittings on the moving leaf, not a paint
+  # switch. Stay inside the original .068 m half-depth pick rectangle.
+  for side:float in [-1.,1.]:
+   var y:=lerpf(low,high,.29)
+   c.box(Vector3(left+.022,y,side*.037),Vector3(.087,.090,.017),"MortisedLatchSeat",IRON)
+   for h:float in [-.028,.028]:
+    _pin(c,Vector3(left+.022,y+h,side*.047),Vector3(left+.022,y+h,side*.056),.012,.009)
+ if grade>=3:
+  for side:float in [-1.,1.]:
+   var low_attach:=Vector3(left+.104,low+.033,side*.032)
+   var high_attach:=Vector3(left+.215,lerpf(low,high,.53),side*.033)
+   _plank(c,low_attach,high_attach,.033,.018,BIRCH,.008)
 
 func _pickets(c: Craft,kind: String,start: float,finish: float,height: float) -> void:
  var sheep:=kind=="sheep"
