@@ -329,6 +329,7 @@ const WATER_CAPACITY: Dictionary={"rabbits":10.,"cattle":34.,"sheep":20.,"pigs":
 var pen_supplies: Dictionary={}
 var _supply_sync:=false
 var _harvesting: Dictionary={}
+var _publishing_automation_job:=false
 
 func _ready() -> void:
  var options:=OS.get_cmdline_user_args()
@@ -746,6 +747,12 @@ func automation_settings() -> Dictionary:
 func automation_status(section: int) -> Dictionary:
  return automation.status(section)
 
+func automation_upgrade_status(section: int) -> Dictionary:
+ return automation.upgrade_status(section)
+
+func upgrade_automation(section: int) -> bool:
+ return automation.upgrade(section)
+
 func automation_receipt(section: int,kind: String) -> Dictionary:
  return _automation_receipts.latest(section,kind)
 
@@ -753,16 +760,17 @@ func set_automation_option(section: int,kind: String,enabled: bool) -> bool:
  return automation.set_option(section,kind,enabled)
 
 # Write the new plan first; callers publish live settings only after success.
-func _write_automation_settings(next: Dictionary) -> bool:
- if save_blocked():return false
+func _write_automation_settings(next: Dictionary,next_coins: int=-1) -> bool:
+ if save_blocked() or next_coins < -1:return false
  var draft:=_save_data()
  draft["automation"]=next
+ if next_coins>=0:draft["coins"]=next_coins
  return _save_slot.write(save_dir,draft,SaveSlot.MAIN,true,_saved_data_valid)
 
 # Synchronous snapshot + mutation + durable write. The transaction never calls
 # signal-bearing manual actions; all automatic events describe committed state.
 func _commit_automation_job(kind: String,indices: Array[int]) -> bool:
- if paused or save_blocked() or indices.is_empty():return false
+ if _publishing_automation_job or paused or save_blocked() or indices.is_empty():return false
  # Direct work requests must pass the same installed-valve gate as the scheduler.
  if kind=="water" and irrigation.blocks_auto_water(Layout.field_for_plot(indices[0])):return false
  var verified: Array[int]=automation.job_indices(kind,indices[0])
@@ -781,9 +789,10 @@ func _commit_automation_job(kind: String,indices: Array[int]) -> bool:
    "records":harvest_records.duplicate(),"quality_harvests":fields.state().quality_harvests,
    "quality_crops":fields.state().quality_crops.duplicate(),"xp":progress_data["xp"],
    "harvests":progress_data["harvests"],"cared_harvests":progress_data["cared_harvests"]}
- var item: Dictionary={}
+ var items:Array[Dictionary]=[]
  var completed: Array[int]=[]
- var sow_product: String=""
+ var product: String=""
+ var amount:=0
  match kind:
   "water":
    for index in indices:
@@ -791,20 +800,33 @@ func _commit_automation_job(kind: String,indices: Array[int]) -> bool:
    tasks["water"]=true
    _task_reward(false)
   "harvest":
-   item=_harvest_plot_item(indices[0],false)
-   if not item.is_empty():completed.append(indices[0])
+   for index in indices:
+    var item:=_harvest_plot_item(index,false)
+    if item.is_empty():continue
+    items.append(item)
+    product=item.product
+    amount+=int(item.amount)
+    completed.append(index)
    tasks["harvest"]=true
    _task_reward(false)
   "sow":
-   var plan: Dictionary=automation.sow_plan(indices[0])
-   if plan.is_empty():return false
-   # Uses real seed cost and the last sowing mode; no auto-purchases or
-   # automatic planting XP/level-up seed awards.
-   _seed_plot(indices[0],plan.crop,int(plan.mode))
-   sow_product=plots[indices[0]].crop
-   completed.append(indices[0])
+   var plans:Array[Dictionary]=[]
+   var total_cost:=0
+   # Validate every actual sowing plan before changing the first plot.
+   for index in indices:
+    var plan:Dictionary=automation.sow_plan(index)
+    if plan.is_empty():return false
+    plans.append(plan)
+    total_cost+=int(plan.cost)
+   if total_cost>seeds:return false
+   # The ordinary planting routine charges each variant's real cost,
+   # without the manual action's XP or level-up seed award.
+   for i in indices.size():
+    _seed_plot(indices[i],plans[i].crop,int(plans[i].mode))
+    product=plans[i].crop
+    completed.append(indices[i])
   _:return false
- var ok:=_save_slot.write(save_dir,_save_data(),SaveSlot.MAIN,true,_saved_data_valid)
+ var ok:=completed.size()==indices.size() and _save_slot.write(save_dir,_save_data(),SaveSlot.MAIN,true,_saved_data_valid)
  if not ok:
   for index in before_plots:
    plots[index].clear()
@@ -826,13 +848,15 @@ func _commit_automation_job(kind: String,indices: Array[int]) -> bool:
   _save_timer=0.
   # Publish before external observers run; a failed write never changes the
   # last completed work, and no animation can fabricate a receipt.
-  _automation_receipts.publish(kind,completed,day,minute,
-   sow_product if kind=="sow" else str(item.get("product","")),
-   int(item.get("amount",0)),was_seeds-seeds if kind=="sow" else 0)
+  _automation_receipts.publish(kind,completed,day,minute,product,amount,was_seeds-seeds if kind=="sow" else 0)
+ # Observers of the first bed must see the same receipt as observers of
+ # the second; a callback cannot publish a nested batch between notices.
+ _publishing_automation_job=true
  save_status_changed.emit()
  if ok:
-  if not item.is_empty():harvested.emit(item)
+  for item in items:harvested.emit(item)
   for index in completed:automation_action.emit(kind,index)
+ _publishing_automation_job=false
  return ok
 
 func harvest_plot(i: int) -> bool:

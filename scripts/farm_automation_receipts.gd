@@ -3,6 +3,8 @@ extends RefCounted
 ## worker kind in this session. Not part of the save or scheduling model.
 const Layout := preload("res://scripts/ranch_layout.gd")
 const KINDS := ["water","harvest","sow"]
+const BEDS_PER_ROW := 3
+const MAX_PICK_BATCH := 2
 
 var _by_section: Dictionary = {}
 var _sequence := 0
@@ -24,14 +26,15 @@ func publish(kind: String, plots: Array[int], day: int, minute: float,
 	var unique: Dictionary = {}
 	for index: int in plots:
 		if Layout.field_for_plot(index)!=section or unique.has(index):return
+		if kind!="water" and floori(float(index)/BEDS_PER_ROW)!=floori(float(plots[0])/BEDS_PER_ROW):return
 		unique[index] = true
 	match kind:
 		"water":
 			if not product.is_empty() or amount!=0 or seeds_spent!=0:return
 		"harvest":
-			if plots.size()!=1 or product.is_empty() or amount<=0 or seeds_spent!=0:return
+			if plots.size()>MAX_PICK_BATCH or product.is_empty() or amount<=0 or seeds_spent!=0:return
 		"sow":
-			if plots.size()!=1 or product.is_empty() or amount!=0 or seeds_spent<=0:return
+			if plots.size()>MAX_PICK_BATCH or product.is_empty() or amount!=0 or seeds_spent<=0:return
 	_sequence += 1
 	var section_receipts: Dictionary = _by_section.get_or_add(section,{})
 	section_receipts[kind] = {"section":section,"kind":kind,"plots":plots.duplicate(),

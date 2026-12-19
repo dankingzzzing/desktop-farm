@@ -1,14 +1,17 @@
 extends RefCounted
-## Online crop helpers. One durable work order per interval; irrigation can
-## cover three beds on the same physical row. No offline or catch-up jobs.
+## Online crop helpers. One durable work order per interval. A paid workbench
+## increases batch breadth, never cadence, output per bed or offline work.
 const Layout := preload("res://scripts/ranch_layout.gd")
 const KINDS := ["water","harvest","sow"]
 const INTERVAL := 8.0
 const DRY_THRESHOLD := 25.0
 const ROW_BEDS := 3
+const COOP_LEVEL := 2
+const UPGRADE_COST := 120
 
 var farm: Node
 var _rows: Dictionary = {}
+var _levels: Dictionary = {}
 var _manual_holds: Dictionary = {}
 var _resume_delays: Dictionary = {}
 var _failed_jobs: Dictionary = {}
@@ -20,6 +23,7 @@ var _working := false
 func setup(owner: Node, saved: Variant = null) -> void:
  farm=owner
  _rows.clear()
+ _levels.clear()
  var rows: Variant=saved.get("rows") if saved is Dictionary else null
  if rows is Dictionary:
   for section in Layout.FIELD_SECTIONS.size():
@@ -28,6 +32,14 @@ func setup(owner: Node, saved: Variant = null) -> void:
    for kind: String in KINDS:
     var flag: Variant=rows[key].get(kind,false)
     if flag is bool and flag: _rows.get_or_add(key,{})[kind]=true
+ # JSON may decode numbers as float. Accept exactly level 2, not truthy
+ # strings/bools or out-of-range and unopened field entries.
+ var levels:Variant=saved.get("levels") if saved is Dictionary else null
+ if levels is Dictionary:
+  for section in Layout.FIELD_SECTIONS.size():
+   if not farm.fields.is_open(section):continue
+   var lvl:Variant=levels.get(str(section))
+   if (lvl is int or lvl is float) and lvl==COOP_LEVEL:_levels[str(section)]=COOP_LEVEL
  _manual_holds.clear()
  _resume_delays.clear()
  _failed_jobs.clear()
@@ -36,8 +48,58 @@ func setup(owner: Node, saved: Variant = null) -> void:
  _plot_cursors=[0,0,0]
  _working=false
 
+func _settings_for(rows: Dictionary,levels: Dictionary) -> Dictionary:
+ var data:Dictionary={"rows":rows.duplicate(true)}
+ if not levels.is_empty():data.levels=levels.duplicate()
+ return data
+
 func settings() -> Dictionary:
- return {"rows":_rows.duplicate(true)}
+ return _settings_for(_rows,_levels)
+
+func level(section: int) -> int:
+ if farm==null or not farm.fields.is_open(section):return 0
+ return COOP_LEVEL if _levels.has(str(section)) else 1
+
+func _water_cap(section: int,lvl: int) -> int:
+ return Layout.PLOTS_PER_FIELD if lvl==COOP_LEVEL and farm.irrigation.status(section).installed else ROW_BEDS
+
+func upgrade_status(section: int) -> Dictionary:
+ var lvl:=level(section)
+ var code:="available"
+ if lvl==0:code="locked"
+ elif lvl==COOP_LEVEL:code="max_level"
+ elif farm.paused:code="paused"
+ elif farm.save_blocked():code="save_blocked"
+ elif _working:code="busy"
+ elif farm.coins<UPGRADE_COST:code="afford"
+ var reason:String={
+  "locked":"先开垦这块田区。",
+  "max_level":"已安装协作工位。",
+  "paused":"解除暂停后可以安装。",
+  "save_blocked":"存档不可写，未安装或扣费。",
+  "busy":"有自动作业正在保存，请稍候。",
+  "afford":"安装协作工位需要 %d 金币。"%UPGRADE_COST,
+  "available":"一次购买，扩大同一工单覆盖；不会开启自动照料。",
+ }.get(code,"")
+ return {"level":lvl,"cost":UPGRADE_COST,"can_upgrade":code=="available","reason":reason,"code":code,
+  "water_cap":_water_cap(section,lvl) if lvl>0 else 0,
+  "harvest_cap":2 if lvl==COOP_LEVEL else lvl,"sow_cap":2 if lvl==COOP_LEVEL else lvl}
+
+func upgrade(section: int) -> bool:
+ if not upgrade_status(section).can_upgrade:return false
+ var next:=_levels.duplicate()
+ next[str(section)]=COOP_LEVEL
+ var next_coins:int=farm.coins-UPGRADE_COST
+ _working=true
+ var saved:bool=farm._write_automation_settings(_settings_for(_rows,next),next_coins)
+ if saved:
+  _levels=next
+  farm.coins=next_coins
+ _working=false
+ farm.save_status_changed.emit()
+ if saved:farm.changed.emit()
+ return saved
+
 
 func manual_hold(section: int) -> bool:
  return _manual_holds.has(section)
@@ -68,7 +130,7 @@ func set_option(section: int, kind: String, enabled: bool) -> bool:
  if proposed.is_empty(): draft.erase(key)
  else:draft[key]=proposed
  _working=true
- var success: bool=farm._write_automation_settings({"rows":draft})
+ var success: bool=farm._write_automation_settings(_settings_for(draft,_levels))
  if success:
   _rows=draft
   _failed_jobs.erase(_job_key(section,kind))
@@ -132,12 +194,12 @@ func status(section: int) -> Dictionary:
   out[kind+"_count"]=count
   out[kind+"_available"]=available
   out[kind+"_code"]=code
-  var copy:=_status_copy(kind,code,count,least_seeds,crop_lock,enabled)
+  var copy:=_status_copy(kind,code,count,least_seeds,crop_lock,enabled,section)
   out[kind+"_reason"]=copy[0]
   out[kind+"_hint"]=copy[1]
  return out
 
-func _status_copy(kind: String,code: String,count: int,least_seeds: int,crop_lock: String,enabled: bool) -> Array[String]:
+func _status_copy(kind: String,code: String,count: int,least_seeds: int,crop_lock: String,enabled: bool,section:int) -> Array[String]:
  match code:
   "locked":return ["未开垦","先开垦这块田区。"]
   "manual_hold":return ["手动接管中","手动照料不受限制，恢复后沿用原有开关。"]
@@ -160,9 +222,16 @@ func _status_copy(kind: String,code: String,count: int,least_seeds: int,crop_loc
   "ready":
    var next := "按正常间隔处理。" if enabled else "启用这一项后才会自动处理。"
    match kind:
-    "water":return ["待浇 %d 畦"%count,next+" 每次最多浇同排三畦。"]
-    "harvest":return ["待收 %d 畦 · 入库存"%count,next+" 不会自动出售。"]
-    "sow":return ["可补种 %d 畦 · 消耗种子"%count,next+" 按上茬的实际种子成本补种。"]
+    "water":
+     var cap:=_water_cap(section,level(section))
+     var scope:=" 只浇管线可达的待浇田畦；可贯通两排，每次最多六畦。" if cap>ROW_BEDS else " 每次最多浇同排三畦。"
+     return ["待浇 %d 畦"%count,next+scope]
+    "harvest":
+     var scope:=" 同排同作物最多两畦，不自动出售。" if level(section)==COOP_LEVEL else " 不会自动出售。"
+     return ["待收 %d 畦 · 入库存"%count,next+scope]
+    "sow":
+     var scope:=" 同排同作物同种植档最多两畦，按实际种子成本补种。" if level(section)==COOP_LEVEL else " 按上茬的实际种子成本补种。"
+     return ["可补种 %d 畦 · 消耗种子"%count,next+scope]
  return ["等待检查",""]
 
 func _open_bed(index: int) -> bool:
@@ -225,12 +294,32 @@ func _ready_for(kind: String,index: int) -> bool:
 func job_indices(kind: String,index: int) -> Array[int]:
  var indices: Array[int]=[]
  if not _ready_for(kind,index):return indices
- if kind!="water":
-  indices.append(index)
+ var section:=Layout.field_for_plot(index)
+ var lvl:=level(section)
+ var row_start:=index-posmod(index,ROW_BEDS)
+ if kind=="water":
+  var cap:=_water_cap(section,lvl)
+  var start:=section*Layout.PLOTS_PER_FIELD if cap>ROW_BEDS else row_start
+  for i in range(start,start+cap):
+   if _ready_for(kind,i):indices.append(i)
   return indices
- var start:=index-posmod(index,ROW_BEDS)
- for i in range(start,start+ROW_BEDS):
-  if _ready_for(kind,i):indices.append(i)
+ indices.append(index)
+ if lvl!=COOP_LEVEL:return indices
+ # Keep the anchor first, so the transaction can reproduce the exact choice.
+ # Pick at most one other ready plot in the same physical row. Never mix crops
+ # or sowing modes; if only one bed is affordable it still gets seeded.
+ var primary:=sow_plan(index) if kind=="sow" else {}
+ for offset in range(1,ROW_BEDS):
+  var other:=row_start+posmod(index-row_start+offset,ROW_BEDS)
+  if farm._harvesting.has(other) or not _ready_for(kind,other):continue
+  if kind=="harvest":
+   if farm.plots[other].crop!=farm.plots[index].crop:continue
+  else:
+   var companion:=sow_plan(other)
+   if companion.crop!=primary.crop or companion.mode!=primary.mode:continue
+   if farm.seeds<int(primary.cost)+int(companion.cost):continue
+  indices.append(other)
+  break
  return indices
 
 func tick(delta: float) -> void:
