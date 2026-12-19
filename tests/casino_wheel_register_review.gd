@@ -19,3 +19,12 @@ func assert_record(values:Array) -> bool:
 		if child.name.begins_with("IvoryEdge"):panels.append(child as MeshInstance3D)
 	if not verify(index.is_visible_in_tree() and panels.size()==2,"physical settled slot has a two-arm reading notch"):return false
 	return await visible_pixels(panels,"actual raised roulette slot index under standing eye",visit.view,visit.room)
+
+func picture(suffix:String) -> void:
+	# The mounted labels must read from the normal entry framing, not a close-up.
+	if suffix=="01_standing" and DisplayServer.get_name()!="headless":
+		for path:String in ["Telegraph/MarketGroupStamp","Telegraph/NumberDialLegend"]:
+			var stamp:=control.get_node(path) as Label3D
+			if verify(not_hidden_by_hint(stamp.global_position),"mounted first-use marking is above the existing hint: "+stamp.name):
+				await legible_world_label(stamp)
+	await super.picture(suffix)

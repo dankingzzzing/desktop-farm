@@ -32,6 +32,12 @@ func build() -> Node3D:
 		plate(_console,"RailReturn",Vector3(x*.997,.039,0),Vector3(.022,.012,.398),BRASS)
 		for z: float in [-.186,.186]:
 			turned(_console,"Screw",Vector3(x*.962,.042,z),.012,.014,.008,BRASS,8)
+	# Stamped brass badge on the left rail sits behind the group keys.
+	# Segments are deliberately not pick bodies; the controls below are.
+	plate(_console,"MarketGroupBadge",Vector3(-.514,.041,-.194),Vector3(.291,.012,.037),BRASS)
+	caption(_console,"MarketGroupStamp",Vector3(-.514,.048,-.194),"组选",.036,INK)
+	for side:float in [-1.,1.]:
+		plate(_console,"GroupScoreL" if side<0. else "GroupScoreR",Vector3(-.514+side*.254,.038,-.194),Vector3(.175,.006,.007),BRASS)
 	for i in 8:
 		var action: String=ACTIONS[i]
 		var x: float=[-.84,-.62,-.40,-.18,-.18,-.84,-.62,-.40][i]
@@ -55,7 +61,7 @@ func build() -> Node3D:
 	plate(_console,"RegisterRim",Vector3(.144,.053,-.104),Vector3(.386,.047,.139),BRASS)
 	plate(_console,"RegisterWell",Vector3(.144,.080,-.104),Vector3(.367,.015,.123),NAVY)
 	_legend=caption(_console,"ChosenMarket",Vector3(.144,.091,-.104),"未选",.066)
-	caption(_console,"NumberDialLegend",Vector3(.144,.042,-.001),"号码",.031)
+	caption(_console,"NumberDialLegend",Vector3(.144,.045,-.001),"单号微调",.037)
 	_build_quick_stops()
 	# The coin cap and brass pivot are independent of the selection bank.
 	var stake:=key(_console,META,"stake",Vector3(.504,.076,0),Vector3(.239,.085,.234))
@@ -72,7 +78,7 @@ func build() -> Node3D:
 		plate(_lever,"PivotArm",Vector3(x,.042,.043),Vector3(.026,.059,.12),BRASS).rotation.x=-.29
 	var grip:=turned(_lever,"BoxwoodGrip",Vector3(0,.083,.092),.034,.034,.227,WALNUT)
 	grip.rotation.z=PI*.5
-	_inscriptions["spin"]=caption(spin,"LaunchLegend",Vector3(0,-.025,.083),"启轮",.051)
+	_inscriptions["spin"]=caption(spin,"LaunchLegend",Vector3(0,-.025,.083),"启轮",.046)
 	_redraw()
 	return self
 
@@ -110,7 +116,7 @@ func _redraw() -> void:
 	_legend.text=("直押 "+_draft.get_slice(":",1)) if is_number else str(LEGEND.get(_draft,"未选"))
 	_dial.rotation.y= -TAU*float(_draft.get_slice(":",1).to_int())/37.0 if is_number else 0.
 	_inscriptions["stake"].text="筹码\n%d"%_stake_value if _stake_value>0 else "筹码\n—"
-	_inscriptions["spin"].text="转动中" if _running else "启轮"
+	_inscriptions["spin"].text="转动中" if _running else ("确认启轮" if _ready_to_start else "启轮")
 	for a: String in _targets:
 		var selected:=a==_draft or (is_number and a in NUM)
 		var enabled:=not _running and (_ready_to_start if a=="spin" else _available)

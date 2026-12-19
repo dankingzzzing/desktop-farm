@@ -1,8 +1,10 @@
 extends SceneTree
 ## Free-standing ray and selection checks, independent of production save data.
 const ART:=preload("res://scripts/casino_wheel_controls.gd")
+const HINT:=preload("res://scripts/casino_hint_wheel.gd")
 var failures:=0
 func _initialize()->void:
+	create_timer(35.).timeout.connect(func():quit(90))
 	call_deferred("_run")
 func expect(ok:bool,why:String)->void:
 	if not ok:
@@ -15,6 +17,9 @@ func _run()->void:
 	root.add_child(room)
 	architect.free()
 	var mount:=room.get_node("CasinoLiveTable") as Node3D
+	if not mount:
+		quit(4)
+		return
 	var model:=mount.get_node_or_null("WheelControls") as ART
 	if not model:
 		model=ART.new()
@@ -36,6 +41,15 @@ func _run()->void:
 			var hit:=mount.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(eye,target,1|64))
 			expect(not hit.is_empty() and hit.collider.get_meta(ART.META,"")==a,"touch %s from %s"%[a,eye])
 	expect(model._legend.text=="未选","never preselect a wager")
+	var group:=model.get_node("Telegraph/MarketGroupStamp") as Label3D
+	var number:=model.get_node("Telegraph/NumberDialLegend") as Label3D
+	expect(group.text=="组选" and number.text=="单号微调" and group.position.x<number.position.x,"separate left group and right exact-number legends")
+	expect(model._inscriptions["spin"].text=="启轮","unarmed release lever labels purpose without saying ready")
+	model.set_state("green",60,true)
+	expect(model._inscriptions["spin"].text=="确认启轮","ready release lever is distinct from selection")
+	model.set_state("number:0",60,false,true)
+	expect(model._inscriptions["spin"].text=="转动中","busy lever does not ask to launch")
+	_check_hint()
 	for i in 37:
 		model.set_state("number:%d"%i,60,true)
 		expect(model._legend.text=="直押 %d"%i,"precise register %d"%i)
@@ -99,3 +113,22 @@ func _run()->void:
 	expect(not ball.visible and not tag.visible and not marker.visible,"invalid pocket cannot appear")
 	print("WHEEL_INSTRUMENT checks ended: ",failures," failure(s)")
 	quit(1 if failures else 0)
+
+func _check_hint() -> void:
+	var state:={"phase":"idle","qualified":true,"enough":true,"can_commit":false,"choice":"","stake":60}
+	var idle:=HINT.next(state)
+	expect(idle.contains("组选") and idle.contains("单号") and idle.contains("不扣筹码"),"first-use footer names both independent choice categories")
+	state.merge({"can_commit":true,"choice":"number:0"},true)
+	expect(HINT.next(state).contains("单号 0") and HINT.next(state).contains("±"),"number-zero guide reports exact zero rather than green market")
+	state["choice"]="green"
+	expect(HINT.next(state).contains("已选组选") and not HINT.next(state).contains("单号 0"),"green market remains a separate option")
+	state["can_commit"]=false
+	expect(HINT.next(state).contains("筹码钮") and not HINT.next(state).contains("启轮"),"unavailable stake guide never asks for commit")
+	for phase:String in ["observing","running","revealing","settled"]:
+		state["phase"]=phase
+		expect(HINT.next(state).is_empty()==(phase!="settled"),"live replay/interaction messaging is not overridden: "+phase)
+	state["enough"]=false
+	expect(HINT.next(state).is_empty(),"shared funds warning remains primary")
+	state["enough"]=true
+	state["qualified"]=false
+	expect(HINT.next(state).is_empty(),"shared floor eligibility warning remains primary")
