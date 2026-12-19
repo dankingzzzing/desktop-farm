@@ -36,7 +36,8 @@ func _run() -> void:
 			verify(own._surface_is_near,"work surface is within the actual station and in front")
 			var eye:=worker.global_position+Vector3.UP*1.45
 			var task_top:=desk.global_position+Vector3.UP*.22
-			var ray:=PhysicsRayQueryParameters3D.create(eye,task_top)
+			# Layer 7 is a pick target, not a wall that blocks the worker's view.
+			var ray:=PhysicsRayQueryParameters3D.create(eye,task_top,1)
 			var own_body:=worker.get_node("StaffFootprint") as StaticBody3D
 			ray.exclude=[own_body.get_rid()]
 			var hit:=worker.get_world_3d().direct_space_state.intersect_ray(ray)

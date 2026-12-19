@@ -7,6 +7,7 @@ const Economy := preload("res://scripts/casino_economy.gd")
 const Side := preload("res://scripts/casino_side.gd")
 const SECONDARY := Vector3(6.5,0,-3.0)
 const Screen := preload("res://scripts/casino_hud.gd")
+const TableAtmosphere := preload("res://scripts/casino_table_atmosphere.gd")
 const Pickup := preload("res://scripts/pickup_visual.gd")
 const ENTRY := Vector3(0,0,6)
 const PARK := Vector3(0,0,13)
@@ -222,6 +223,9 @@ func _switch_room(index:int, from_lift:=false) -> void:
  set_piece=art.build_exterior() if index==0 else art.build_floor(index)
  art.add_child(set_piece)
  soundscape.bind_staff_room(set_piece,view,screen.is_open)
+ for actor_name in TableAtmosphere.ACTORS:
+  var actor:=set_piece.get_node_or_null(NodePath(actor_name)) as Node3D
+  if actor!=null:TableAtmosphere.install(actor,view)
  var lift_arrival:=from_lift and index>0
  body.position=LIFT_LANDING if lift_arrival else PARK + Vector3(0,.02,1.3 if index==0 else 0.)
  body.velocity=Vector3.ZERO
@@ -860,6 +864,16 @@ func _table(target: String, keep_aim:=false) -> void:
  _refresh_spatial_controls(0.)
 
 
+func _table_atmosphere() -> Node:
+ return _world_actor.get_node_or_null("TableAtmosphere") if is_instance_valid(_world_actor) else null
+
+func _arm_atmosphere(mode:String) -> void:
+ var effect:=_table_atmosphere()
+ if effect!=null:
+  # Even two identical direct results belong to separate replays.
+  _last_world_frame=[]
+  effect.arm(mode)
+
 func _sync_world_frame() -> void:
  if not is_instance_valid(_world_actor):return
  var frame: Array = screen.world_replay_frame()
@@ -868,10 +882,14 @@ func _sync_world_frame() -> void:
  _world_actor.set_meta("replay_progress",frame[2])
  _world_actor.set_meta("recorded_play",not frame[1].is_empty() and frame[0]!="observe")
  _last_world_frame=frame
+ var effect:=_table_atmosphere()
+ if effect!=null:effect.advance("observe" if frame[0]=="observe" else "recorded",float(frame[2]))
 
 
 func _finish_world_table() -> void:
  if not _table_view_active:return
+ var effect:=_table_atmosphere()
+ if effect!=null:effect.reset()
  var frame: Array = screen.world_replay_frame()
  if is_instance_valid(_world_actor) and frame.size()==3:
   # A saved round may finish visually off-screen; a free observation is discarded.
@@ -895,10 +913,11 @@ func _finish_world_table() -> void:
  _table_view_active=false
 
 func _table_sound(kind:String, phase:String) -> void:
+ if phase=="reveal":_sync_world_frame()
+ # Registered World3D contacts replace legacy flat cues, not layer on top.
+ if _table_atmosphere()!=null:return
  if phase=="start":soundscape.play_table(kind)
- elif phase=="reveal":
-  _sync_world_frame()
-  soundscape.play_reveal(kind)
+ elif phase=="reveal":soundscape.play_reveal(kind)
 
 func _close_panel() -> void:
  _finish_world_table()
@@ -974,6 +993,7 @@ func _start_cup_observation() -> bool:
  _spatial_choice=""
  _spatial_receipt_left=0.
  _cup=Side.cup_challenge(_rng)
+ _arm_atmosphere("observe")
  screen.observe_cups(_cup)
  _sync_world_frame()
  return true
@@ -1001,6 +1021,7 @@ func _settle_bet(payload:Dictionary) -> bool:
   return false
  _cup={}
  screen.set_table_allowed(_qualified(floor_index))
+ _arm_atmosphere("recorded")
  screen.show_result(result)
  if _spatial_table_open():
   var payout:int=int(result.delta)
@@ -1020,6 +1041,7 @@ func _leave() -> void:
   if not has_meta("cashout_failed"):
    set_meta("cashout_failed",true)
    return
+ _finish_world_table()
  _ended=true
  active=false
  _capture(false)
