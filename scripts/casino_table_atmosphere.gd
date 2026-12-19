@@ -5,6 +5,7 @@ const ALLOWLIST := {
 	"dice":"res://scripts/casino_atmo_dice.gd",
 	"peg":"res://scripts/casino_atmo_peg.gd",
 	"cards":"res://scripts/casino_atmo_cards.gd",
+	"cup":"res://scripts/casino_atmo_cup.gd",
 }
 const ACTORS := [&"CasinoLiveTable",&"CasinoLiveSecondary"]
 const EAR_LIMIT := 4.50
