@@ -2,6 +2,7 @@ extends "res://tests/casino_staff_lift.gd"
 ## Real peg-machine inputs and replay; Native observes the active camera and
 ## current visible machine, while headless covers route, range, and collisions.
 const SIDE:=preload("res://scripts/casino_side.gd")
+const PEG_GUIDE:=preload("res://scripts/casino_hint_peg.gd")
 const BUTTONS:=["left","middle","right","stake","launch"]
 const LANES:=["left","middle","right"]
 var controls: Node3D
@@ -40,6 +41,42 @@ func trigger(use_mouse:=false) -> bool:
 	release.pressed=false
 	visit.handle_input(release)
 	return accepted
+
+func verify_first_use() -> bool:
+	var prompt:Dictionary={"choice":"","stake":5,"qualified":true,"enough":true,"can_commit":false,"phase":"idle"}
+	if not verify(PEG_GUIDE.next(prompt).contains("选口不扣筹码"),"first-use guidance starts with a free selector"):return false
+	prompt["choice"]="right"
+	if not verify(PEG_GUIDE.next(prompt).is_empty(),"unconfirmable stake cannot be presented as ready"):return false
+	prompt["stake"]=10
+	prompt["can_commit"]=true
+	if not verify(PEG_GUIDE.next(prompt).contains("右投口") and PEG_GUIDE.next(prompt).contains("10 筹码"),
+		"ready guidance names the selected inlet and explicit stake"):return false
+	for state:Dictionary in [{"phase":"replaying"},{"qualified":false},{"enough":false},{"choice":"unknown"}]:
+		var blocked:=prompt.duplicate()
+		blocked.merge(state,true)
+		if not verify(PEG_GUIDE.next(blocked).is_empty(),"station guidance defers to higher-priority state: "+str(state)):return false
+	var panel:=controls.get_node("CabinetApron") as Node3D
+	var choose:=panel.get_node("InletGuide/ChooseStamp") as Label3D
+	var draw:=panel.get_node("ReleaseGuide/PressStamp") as Label3D
+	var bracket:=panel.get_node("InletGuide/SelectorGroupingBar") as MeshInstance3D
+	var press_plate:=panel.get_node("ReleaseGuide/ReleasePlate") as MeshInstance3D
+	var view:=visit.view as Camera3D
+	for stamp:Label3D in [choose,draw]:
+		var at:=view.unproject_position(stamp.global_position)*root.get_visible_rect().size/Vector2(visit.room.size)
+		var hud:=visit.screen._hint_card as Control
+		var hud_rect:=hud.get_global_transform_with_canvas()*Rect2(Vector2.ZERO,hud.size)
+		if not verify(stamp.is_visible_in_tree() and not view.is_position_behind(stamp.global_position) and root.get_visible_rect().grow(-7.).has_point(at)
+			and (not hud.is_visible_in_tree() or not hud_rect.grow(6.).has_point(at)),stamp.text+" is physically visible and clear of the HUD"):return false
+	var region:=bracket.get_aabb()
+	for action:String in LANES:
+		var local:=bracket.to_local(controls.control_target(action))
+		if not verify(local.x>region.position.x and local.x<region.end.x,"the wide guide covers the "+action+" inlet"):return false
+	var stake_pos:=bracket.to_local(controls.control_target("stake"))
+	var release_pos:=press_plate.to_local(controls.control_target("launch"))
+	if not verify(stake_pos.x>region.end.x and absf(release_pos.x)<.002 and choose.text.begins_with("1") and draw.text.begins_with("2"),
+		"stake remains optional between the wide selector and the separate plunger guide"):return false
+	if not await visible_pixels([bracket],"grouped brass inlet guide",view,visit.room):return false
+	return await visible_pixels([press_plate],"separate plunger guide",view,visit.room)
 
 func verify_ports() -> bool:
 	var view:=visit.view as Camera3D
@@ -114,6 +151,7 @@ func test_tour() -> bool:
 		and visit._spatial_choice.is_empty() and not marble.visible and not gate.visible and picked_inlet(""),
 		"opening plunger view leaves no side panel, ball, gate selection or payout marker"):return false
 	if not verify_ports():return false
+	if not await verify_first_use():return false
 	await record_frame("05_peg_overview",true)
 	for act: String in BUTTONS:
 		if not verify(await aim(act),"real view ray hits assigned "+act):return false

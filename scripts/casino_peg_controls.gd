@@ -105,11 +105,35 @@ func build() -> Node3D:
 	_launch_face = _mat("956448",.13)
 	_round(_plunger,"RoundedCap",Vector3(0,0,.083),.073,.027,_launch_face,16)
 	_launch_label = _caption(_plunger,"ReleaseStamp","投珠",Vector3(0,0,.099),.040)
+	_build_operation_engraving()
 	_build_pocket_register()
 	_build_landing_readout()
 	_sync(true)
 	_sync_landing()
 	return self
+
+# The labels are diegetic, with a single connected brass cap over the
+# three inlet keys and a separate stamp over the only release actuator.
+# The stake ratchet sits in the gap: setting it is optional, not step 2.
+func _build_operation_engraving() -> void:
+	var selector := Node3D.new()
+	selector.name = "InletGuide"
+	selector.position = Vector3(DETENTS[1],.099,.066)
+	_panel.add_child(selector)
+	var brass := _mat("bf9b61",.35)
+	var enamel := _mat("354641",.17)
+	_box(selector,"SelectorGroupingBar",Vector3.ZERO,Vector3(.701,.011,.012),brass)
+	for side:float in [-1.,1.]:
+		_box(selector,"BentGuideEnd",Vector3(side*.343,-.014,0),Vector3(.016,.034,.012),brass)
+	_box(selector,"ChoosePlate",Vector3(0,.006,.009),Vector3(.229,.040,.011),enamel)
+	_caption(selector,"ChooseStamp","1  选投口",Vector3(0,.005,.017),.029)
+	var release := Node3D.new()
+	release.name = "ReleaseGuide"
+	release.position = Vector3(.491,.110,.069)
+	_panel.add_child(release)
+	_box(release,"ReleasePlate",Vector3.ZERO,Vector3(.224,.044,.014),brass)
+	_box(release,"ReleaseInset",Vector3(0,0,.009),Vector3(.207,.034,.007),_mat("533c33",.2))
+	_caption(release,"PressStamp","2  按压杆",Vector3(0,0,.014),.031)
 
 # The cross-feed is part of this specific three-inlet bagatelle. A clear span
 # below the guide and between its two tines keeps the actual marble in view.
