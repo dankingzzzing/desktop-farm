@@ -78,6 +78,8 @@ func checks_for(id:String) -> bool:
 	var stake:int=visit._spatial_rules.min_bet
 	var quote:={"wager":stake,"choice":chosen}
 	var records:int=visit.screen._history.size()
+	var limit:int=visit.screen.get_script().get_script_constant_map()["HISTORY_LIMIT"]
+	var expected_history:=mini(records+1,limit)
 	var save:String=farm.save_dir.path_join("farm.json")
 	var disk:=FileAccess.get_file_as_string(save)
 	var rng_before:int=visit._rng.state
@@ -91,12 +93,19 @@ func checks_for(id:String) -> bool:
 	var failed:=snap()
 	if not verify(DirAccess.remove_absolute(pending)==OK and rejected and failed.mode!="recorded" and not foley.playing and FileAccess.get_file_as_string(save)==disk and visit._rng.state==rng_before and visit.screen._history.size()==records,
 		id+" failed save cannot arm a recorded cue or spend synthetic funds"):return false
-	if not verify(visit._settle_bet(quote) and snap().mode=="recorded" and visit.screen._history.size()==records+1,
+	if not verify(visit._settle_bet(quote) and snap().mode=="recorded" and visit.screen._history.size()==expected_history,
 		id+" successful atomic receipt alone arms recorded-mode feedback"):return false
+	var saved_history:Array=visit.screen._history.duplicate(true)
+	var saved_record:Dictionary=visit.screen._record.duplicate(true)
+	var recent:Dictionary=saved_history[0]
+	if not verify(saved_record.choice==chosen and int(saved_record.wager)==stake and int(saved_record.chips)==farm.casino_chips
+		and str(recent.outcome)==str(saved_record.outcome) and int(recent.wager)==stake and int(recent.end)==farm.casino_chips
+		and int(recent.net)==int(saved_record.delta) and int(recent.gross)==int(saved_record.payout),
+		id+" newest receipt matches exact committed choice, amounts, and resulting wallet"):return false
 	var board:Control=visit.screen._tableau
 	board.set_process(false)
 	var idle_energy:float=lamp.light_energy
-	if not verify(not visit._settle_bet(quote) and visit.screen._history.size()==records+1,
+	if not verify(not visit._settle_bet(quote) and visit.screen._history==saved_history and visit.screen._record==saved_record,
 		id+" repeated confirmation during replay cannot add charges or restart its envelope"):return false
 	var maximum:=idle_energy
 	var prior_hits:=0
@@ -122,7 +131,7 @@ func checks_for(id:String) -> bool:
 		maximum=maxf(maximum,lamp.light_energy)
 		if not verify_graph_bounds(frame):return false
 	farm.muted=was_muted
-	if not verify(all_forward and prior_hits>0 and prior_hits<=12 and maximum>idle_energy+.01 and snap().played==0 and not foley.playing and visit._rng.state==recorded_state and visit.screen._history.size()==records+1,
+	if not verify(all_forward and prior_hits>0 and prior_hits<=12 and maximum>idle_energy+.01 and snap().played==0 and not foley.playing and visit._rng.state==recorded_state and visit.screen._history==saved_history,
 		id+" progress triggers bounded local light/eligible cues once while mute and focus reject audio"):return false
 	print("ATMOS_NUMERICS ",id," eligible=",prior_hits," base=",idle_energy," peak=",maximum)
 	# Complete once, then refresh the same phase and request completion again.
@@ -131,7 +140,7 @@ func checks_for(id:String) -> bool:
 	var done:=snap()
 	board.complete_replay()
 	visit._sync_world_frame()
-	if not verify(snap().eligible==done.eligible and snap().played==done.played and not foley.playing and visit.screen._history.size()==records+1 and visit._rng.state==recorded_state,
+	if not verify(snap().eligible==done.eligible and snap().played==done.played and not foley.playing and visit.screen._history==saved_history and visit._rng.state==recorded_state,
 		id+" repeated end frames do not replay sounds or settlement"):return false
 	visit.handle_input(key_down(KEY_ESCAPE))
 	await settle()
