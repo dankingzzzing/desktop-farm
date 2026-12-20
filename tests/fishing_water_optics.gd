@@ -102,6 +102,14 @@ func cast_test(kind:String)->void:
   var readback:Variant=candidate_material(kind).get_shader_parameter("fishing_contact")
   check(readback is Vector4 and readback.w==0.,"no residual active material "+kind)
  await settled(kind,"settled")
+ if kind=="creek":
+  for i in 1200:
+   if rod.stage!=rod.Stage.WAIT:break
+   rod._step_line(DT)
+  check(rod.stage==rod.Stage.BITE,"real seeded bite without a forced wait")
+  if rod.stage==rod.Stage.BITE:
+   for i in 7:rod._step_line(DT)
+   await settled(kind,"bite")
  key(KEY_ESCAPE)
  check(rod.stage==rod.Stage.IDLE,"leave without fish result "+kind)
 

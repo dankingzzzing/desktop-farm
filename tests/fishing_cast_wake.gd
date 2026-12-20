@@ -78,15 +78,27 @@ func run() -> void:
   check(rod.stage==rod.Stage.WAIT and not rod.cast_wake.visible,"single pass settles")
   check(rod.rng.state==state and rod.bobber.visible,"no wake RNG or hidden bait")
   if method=="float":await capture("02-quiet-float")
+  # A float high/low in its bob and a lure briefly lifted into the surface
+  # band must follow real position, not a blanket per-method assumption.
+  var source:Vector3=rod.bobber.global_position
+  var xz:=Vector2(source.x,source.z)
+  var eligible:bool=method!="bottom" and absf(source.y-(rod._water_height(shore.kind,xz)-.006))<=.065
   rod.nudge_bait()
   rod._step_line(.01)
-  var on_surface:bool=method=="float"
-  check(rod.cast_wake.visible==on_surface,"surface receiver matches nudge; no bottom/lure phantom")
-  if on_surface:check(is_equal_approx(float(body.get_shader_parameter("fishing_strength")),.4),"actual nudge weaker than cast")
-  rod.elapsed=rod.wait_time-.01
-  rod._step_line(.011);rod._step_line(.01)
-  check(rod.stage==rod.Stage.BITE and rod.cast_wake.visible==on_surface,"submerged bite remains a bite, not a surface mark")
-  if on_surface:check(is_equal_approx(float(body.get_shader_parameter("fishing_strength")),.7),"surface bite reads stronger than nudge")
+  check(rod.cast_wake.visible==eligible,method+" nudge requires an actual surface rig")
+  if eligible:check(is_equal_approx(float(body.get_shader_parameter("fishing_strength")),.4),method+" real nudge strength")
+  rod.elapsed=rod.wait_time-.03
+  rod._step_line(.015)
+  source=rod.bobber.global_position;xz=Vector2(source.x,source.z)
+  eligible=method!="bottom" and absf(source.y-(rod._water_height(shore.kind,xz)-.006))<=.065
+  # Inspect the actual pre-bite transform, then test exactly that stage entry:
+  # an older nudge is allowed to decay even if this discrete bite is submerged.
+  var prev:bool=rod.cast_wake.visible
+  var prev_age:float=rod.cast_wake.age
+  rod._advance(rod.Stage.BITE)
+  check(rod.stage==rod.Stage.BITE and rod.cast_wake.visible==(eligible or prev),method+" real bite does not invent a halo")
+  if eligible:check(is_equal_approx(float(body.get_shader_parameter("fishing_strength")),.7) and rod.cast_wake.age==0.,method+" surface bite at true submergence")
+  else:check(rod.cast_wake.age==prev_age,method+" submerged bite does not restart a wake")
   rod.stop()
   check(not rod.cast_wake.visible and rod.stage==rod.Stage.IDLE,"cleanup")
  # Surface height is sampled separately by creek / pond / lake. Exercise the
