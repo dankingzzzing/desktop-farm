@@ -60,6 +60,9 @@ func setup(land: Node3D) -> void:
  _workface.setup()
  _hardware()
  _contents()
+ # Maturing a batch commits without Farm.changed. Reflect the actual receipt even
+ # while the world is paused; failed writes leave the committed readings intact.
+ Farm.save_status_changed.connect(update_from_farm)
  update_from_farm()
 
 func _import_shell() -> Node3D:
