@@ -11,6 +11,7 @@ const LaidPipe := preload("res://scripts/farm_pipe_network_scene.gd")
 const PipeGrid := preload("res://scripts/farm_pipe_grid.gd")
 const VALVE_REACH := 2.2
 const CareStand := preload("res://scripts/farm_care_stand.gd")
+const CareBee := preload("res://scripts/farm_field_care_bee.gd")
 const KINDS := ["water","harvest","sow","care"]
 const NAMES := {"water":"RowIrrigator","harvest":"RowHarvester","sow":"SowingBee","care":"FieldCareStand"}
 const MODEL_KINDS := {"water":"irrigation","harvest":"harvest"}
@@ -19,6 +20,7 @@ var _garden: Node3D
 var _farm: Node
 var _world: Node3D
 var _workers: Dictionary = {}
+var _care_bees: Dictionary = {}
 var _pipes: Dictionary = {}
 var _parking: Dictionary = {}
 var _pending: Dictionary = {}
@@ -56,6 +58,9 @@ func _show_standby(key:Vector2i,actor:Node3D,blocked:bool) -> void:
  _standby[key]=blocked
  # Cosmetic only. Workers defer the latch until any committed cue finishes.
  actor.set_standby_blocked(blocked)
+ if KINDS[key.y]=="care":
+  var bee:=care_bee(key.x)
+  if is_instance_valid(bee):bee.set_standby_blocked(blocked)
 
 func _refresh_standby() -> void:
  for key:Vector2i in _workers:
@@ -96,6 +101,9 @@ func _key(section:int,kind:String) -> Vector2i:
 
 func worker(section:int,kind:String) -> Node3D:
  return _workers.get(_key(section,kind)) as Node3D
+
+func care_bee(section:int) -> Node3D:
+ return _care_bees.get(section) as Node3D
 
 func irrigation_pipe(section:int) -> Node3D:
  return _pipes.get(section,{}).get("actor") as Node3D
@@ -242,6 +250,12 @@ func sync() -> void:
     if is_instance_valid(actor):
      remove_child(actor)
      actor.queue_free()
+    if kind=="care":
+     var retired:=care_bee(section)
+     if is_instance_valid(retired):
+      remove_child(retired)
+      retired.queue_free()
+     _care_bees.erase(section)
     _workers.erase(key)
     _parking.erase(key)
     _standby.erase(key)
@@ -261,8 +275,20 @@ func sync() -> void:
     _workers[key]=actor
     _parking.erase(key)
     _standby.erase(key)
+   var bee:Node3D
    if kind!="care":actor.set_automation_level(level)
-   elif _farm.automation_receipt(section,"care").is_empty():actor.clear_receipt()
+   else:
+    bee=care_bee(section)
+    if not is_instance_valid(bee):
+     bee=CareBee.new()
+     bee.name="FieldCareBee"+str(section)
+     bee.set_meta("farm_field",section)
+     add_child(bee)
+     _care_bees[section]=bee
+     _standby.erase(key)
+    if _farm.automation_receipt(section,"care").is_empty():
+     actor.clear_receipt()
+     bee.clear_receipt()
    _show_standby(key,actor,blocked)
    var p:Vector2=berth(section,kind)
    var shift:Vector3=_world.buildings.displacement(Layout.field_building(section))
@@ -273,6 +299,7 @@ func sync() -> void:
     else:
      actor.stop()
      actor.global_position=at
+   if is_instance_valid(bee):bee.park(at)
  set_process(not _workers.is_empty())
 
 func _queue_action(kind:String,index:int) -> void:
@@ -362,7 +389,10 @@ func _flush_actions() -> void:
    # matching latest committed receipt, not the union or predicted hazards.
    var receipt:Dictionary=_farm.automation_receipt(key.x,"care")
    for index:int in indices:
-    if actor.play_receipt(receipt,index):break
+    if actor.play_receipt(receipt,index):
+     var bee:=care_bee(key.x)
+     if is_instance_valid(bee):bee.play_receipt(receipt,index,_soil_point(index))
+     break
    continue
   actor.set_meta("last_work_indices",PackedInt32Array(indices))
   var targets:Array[Vector3]=[]
