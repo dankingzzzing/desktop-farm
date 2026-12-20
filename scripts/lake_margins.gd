@@ -11,7 +11,9 @@ const BEDS := [
  Vector3(4.43,.146,16), Vector3(4.98,.087,-4), Vector3(5.28,.104,8),
  Vector3(5.72,.060,9), Vector3(6.01,.055,-3)
 ]
+const NORTH_SHELF:=4.43
 var _rng:=RandomNumberGenerator.new()
+var _write_faces:=true
 var _tool:=SurfaceTool.new()
 var _centre: Vector2
 var _rim: PackedVector2Array
@@ -28,7 +30,19 @@ func _init(shore: Callable,water: float,centre: Vector2,rim: PackedVector2Array,
  _rng.seed=708241
  _tool.begin(Mesh.PRIMITIVE_TRIANGLES)
  for bed in BEDS:
+  if not is_equal_approx(bed.x,NORTH_SHELF):
+   _pocket(bed.x,bed.y,int(bed.z))
+   continue
+  # Consume the old pocket's placement draws but not its triangles. Other
+  # coves and sockets keep exactly their original deterministic positions.
+  _write_faces=false
   _pocket(bed.x,bed.y,int(bed.z))
+  _write_faces=true
+  var shoreline_rng:=_rng
+  _rng=RandomNumberGenerator.new()
+  _rng.seed=850173
+  _quiet_north_shelf()
+  _rng=shoreline_rng
 
 func mount(lake: MeshInstance3D) -> void:
  _tool.index()
@@ -107,6 +121,42 @@ func _pocket(angle: float,span: float,count: int) -> void:
   var tip:=bend+(end-bend)*.26+Vector3.UP*.32
   _stem(bend,tip,.071,.038,Color("93643c"),6)
   _stem(tip,tip+Vector3.UP*.034,.038,.021,Color("f4c889"),6,true)
+
+func _quiet_north_shelf()->void:
+ # Two unequal reed wings, a low fan of shoreline stones, one clear view
+ # into the lake. Neither the boat nor the two swimming lanes are near here.
+ var wings:=[Vector3(-.129,.047,.94),Vector3(.116,.053,.72)]
+ for wing:Vector3 in wings:
+  var count:=5 if wing.x<0. else 4
+  for i in count:
+   var angle:=NORTH_SHELF+wing.x+wing.y*(float(i)/maxi(1,count-1)-.50)*1.66
+   var root:=_foot(_shore.call(angle,.23+float(i%3)*.13))
+   var tangent:Vector2=_shore.call(angle+.002,0.)-_shore.call(angle-.002,0.)
+   if root.y>_water+.46:continue
+   var along:=Vector3(tangent.x,0.,tangent.y).normalized()
+   _tuft(root,along,wing.z*(.74+.26*sin(PI*float(i+1)/(count+1))),i%2==0)
+ # Sort the gravel by water distance: inner line of small washed stones,
+ # a displaced middle line, two heavier shoulders that frame the low gap.
+ for lane in 3:
+  for i in range(5-lane):
+   var arc:=float(i)*.024-(4.-lane)*.012+_rng.randf_range(-.008,.008)+lane*.010
+   var angle:=NORTH_SHELF+arc
+   var root:=_foot(_shore.call(angle,.27+lane*.17+_rng.randf_range(-.045,.045)))
+   var tangent:Vector2=_shore.call(angle+.002,0.)-_shore.call(angle-.002,0.)
+   var along:=Vector3(tangent.x,0.,tangent.y).normalized()
+   if root.y<=_water+.53:_shingle(root,along,_rng.randf_range(.080,.165)+lane*.019)
+ for shoulder:float in [-.071,.084]:
+  var angle:=NORTH_SHELF+shoulder
+  var root:=_foot(_shore.call(angle,.61 if shoulder<0. else .49))
+  var tangent:Vector2=_shore.call(angle+.002,0.)-_shore.call(angle-.002,0.)
+  var along:=Vector3(tangent.x,0.,tangent.y).normalized()
+  if root.y<=_water+.57:_shingle(root,along,.225 if shoulder<0. else .267)
+ var twig0:=_foot(_shore.call(NORTH_SHELF+.081,.52))
+ var twig1:=_foot(_shore.call(NORTH_SHELF+.111,.57))
+ if maxf(twig0.y,twig1.y)<=_water+.59:
+  var drift:=twig0.lerp(twig1,.48)+Vector3.UP*.064
+  _stem(drift,twig0,.047,.064,Color("8a7053"),6,true)
+  _stem(drift,twig1,.047,.021,Color("987757"),6,true)
 
 func _tuft(p: Vector3,along: Vector3,h: float,head: bool) -> void:
  var dry:=Vector3.UP.cross(along)
@@ -191,6 +241,7 @@ func _stem(a: Vector3,b: Vector3,base: float,tip: float,tint: Color,n: int,cap: 
   prev=next
 
 func _face(a: Vector3,b: Vector3,c: Vector3,tint: Color,mid: Color=Color.TRANSPARENT,end: Color=Color.TRANSPARENT) -> void:
+ if not _write_faces:return
  _tool.set_normal((c-a).cross(b-a).normalized())
  _tool.set_color(tint)
  _tool.add_vertex(a)
