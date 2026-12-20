@@ -14,6 +14,7 @@ const SOIL := Color("594431")
 const HINGE := Vector3(0,.7568,-.44)
 const HALF_FILL := .387
 
+var _workface:=preload("res://scripts/compost_workface.gd").new()
 var visual_stage := ""
 var _lid: Node3D
 var _raw: Node3D
@@ -55,6 +56,8 @@ func setup(land: Node3D) -> void:
  if not is_instance_valid(_lid):
   _build_fallback()
   set_meta("uses_cc0_shell",false)
+ add_child(_workface)
+ _workface.setup()
  _hardware()
  _contents()
  update_from_farm()
@@ -229,7 +232,9 @@ func _contents() -> void:
 
 func update_from_farm() -> void:
  if not Farm.has_method("compost_status"):return
- var stage:=str(Farm.compost_status().get("stage","idle"))
+ var state:Dictionary=Farm.compost_status()
+ _workface.apply_stock(int(state.manure),int(state.fertilizer))
+ var stage:=str(state.get("stage","idle"))
  if stage not in ["idle","processing","ready"]:stage="idle"
  if stage==visual_stage:return
  visual_stage=stage
