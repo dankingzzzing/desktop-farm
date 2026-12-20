@@ -81,7 +81,6 @@ var school_center:=Vector3.ZERO
 var school_hit:=false
 var catch_model: Node3D
 var cast_wake:=preload("res://scripts/fishing_cast_wake.gd").new()
-var ripple: MeshInstance3D
 var line: ImmediateMesh
 var rng:=RandomNumberGenerator.new()
 var fish: String
@@ -95,6 +94,10 @@ var _hook_audio: AudioStreamPlayer
 var framing=preload("res://scripts/fishing_camera.gd").new()
 var _base_yaw:=0.
 var _splash: Array[MeshInstance3D]=[]
+var _splash_age:=1.
+var _splash_at:=Vector3.ZERO
+var _splash_tangent:=Vector2.RIGHT
+var _fish_was_clear:=false
 var breach:=0.
 var hook_pull:=Vector3.ZERO
 var strain:=0.
@@ -143,11 +146,8 @@ func setup(host: Node3D) -> void:
    if material and material.resource_name.contains("Grey"):
     _lure_finish=material.duplicate() as StandardMaterial3D
     shell.set_surface_override_material(index,_lure_finish)
- ripple=MeshInstance3D.new()
+ # Explicit aiming/feeding indicators only. Physical contact is rendered by the water.
  var ring:=TorusMesh.new();ring.inner_radius=.22;ring.outer_radius=.238;ring.rings=36;ring.ring_segments=6
- ripple.mesh=ring;ripple.material_override=_paint(Color(.91,.97,.84,.54),true)
- ripple.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
- add_child(ripple)
  add_child(cast_wake);cast_wake.setup()
  aim_ring=MeshInstance3D.new()
  aim_ring.mesh=ring
@@ -178,20 +178,48 @@ func _bank_camera(water_weight: float,lift: float,extent: float,pitch: float,res
  var water: Vector3=spot["water"]
  _shot(farmer.position.lerp(water,water_weight)+Vector3.UP*lift,extent,pitch,reserve_ui)
 
-func _spray(surface: Vector3,power: float) -> void:
+# Brief ballistic spray from a real re-entry, anchored to the water the fish
+# crossed. Never attach a moving fountain to submerged fish or waiting tackle.
+func _fish_reentry(before: Vector3,after: Vector3,kind: String) -> void:
+ var xz:=Vector2(after.x,after.z)
+ var y:=_water_height(kind,xz)-.006
+ if after.y>y+.035:
+  _fish_was_clear=true
+  return
+ if not _fish_was_clear or after.y>y:return
+ _fish_was_clear=false
+ var old_xz:=Vector2(before.x,before.z)
+ var old_depth:=before.y-(_water_height(kind,old_xz)-.006)
+ var depth:=after.y-y
+ var fraction:=clampf(old_depth/maxf(.0001,old_depth-depth),0.,1.)
+ var hit:=old_xz.lerp(xz,fraction)
+ if _shore(kind,hit)>=0.:return
+ _splash_at=Vector3(hit.x,_water_height(kind,hit)-.006,hit.y)
+ var travel:=xz-old_xz
+ _splash_tangent=travel.normalized() if travel.length_squared()>.000001 else Vector2.RIGHT
+ _splash_age=0.
+ _tackle_contact(_splash_at,.82,true)
  if _splash.is_empty():
-  for i in 12:
-   var bead:=_sphere(self,Vector3.ZERO,.028,Color("d3efed"))
+  for i in 5:
+   var bead:=_sphere(self,Vector3.ZERO,.011,Color("91b9ba"))
    bead.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+   bead.hide()
    _splash.append(bead)
+
+func _step_drops(seconds: float) -> void:
+ if _splash_age>=.34:return
+ _splash_age+=maxf(0.,seconds)
  for i in _splash.size():
   var drop:=_splash[i]
-  drop.visible=power>.35
+  var t:=_splash_age-.009*float(i%3)
+  var vy:=.78+.10*float((i*3)%5)
+  var h:=vy*t-4.9*t*t
+  drop.visible=t>0. and h>.003
   if not drop.visible:continue
-  var phase:=fposmod(elapsed*1.95+float(i)*.135,1.)
-  var direction:=Vector2.from_angle(float(i)*2.399)
-  drop.position=surface+Vector3(direction.x*phase*.54,sin(phase*PI)*power*.52,direction.y*phase*.54)
-  drop.scale=Vector3.ONE*((1.-phase)*1.3+.15)
+  var lateral:=_splash_tangent.rotated(float(i-2)*.91)*(.22+.095*float((i*2)%5))
+  drop.global_position=_splash_at+Vector3(lateral.x*t,h,lateral.y*t)
+  var width:=clampf(h/.035,.32,1.)
+  drop.scale=Vector3(width,width*1.35,width)
 
 func _find_spots() -> void:
  var samples: Array=Stream.data()["samples"]
@@ -439,6 +467,8 @@ func _cast_to(destination: Dictionary) -> void:
  for ring in school_rings:ring.hide()
  _bait=bait_choice
  aim_ring.hide()
+ cast_wake.clear()
+ _float_body.rotation=Vector3.ZERO
  _float_body.visible=method=="float"
  _sinker.visible=method=="bottom"
  _lure_body.visible=method=="lure"
@@ -488,20 +518,19 @@ func _advance(next: Stage) -> void:
   var out:=water-farmer.position
   out.y=0.
   hook_pull=out.normalized()*.74+game.world.camera.global_basis.x*.29
+  # The rod/audio/UI still signal every bite. Only submerging tackle already
+  # near the surface can disturb it; a bottom rig does not mark a hidden fish.
+  if method!="bottom":_tackle_contact(bobber.global_position,.70,true)
   bobber.position.y=water.y-.09
   if spot["kind"]!="lake":_bank_camera(.55,.40,5.04,19.)
   if not Farm.muted:_hook_audio.play()
  if next==Stage.WAIT:
   cast_origin=bobber.position
-  if arrived:
-   var at:=Vector2(cast_origin.x,cast_origin.z)
-   var kind:=String(spot["kind"])
-   var d:=.10
-   var slope:=Vector2(_water_height(kind,at+Vector2(d,0.))-_water_height(kind,at-Vector2(d,0.)),_water_height(kind,at+Vector2(0.,d))-_water_height(kind,at-Vector2(0.,d)))/(2.*d)
-   cast_wake.touch(Vector3(at.x,_water_height(kind,at)-.006,at.y),-_shore(kind,at),slope)
+  if arrived:_tackle_contact(bobber.global_position,1.)
   if spot["kind"]=="lake":_lake_camera(.51,maxf(5.75,farmer.position.distance_to(spot["water"])*.85+2.))
   else:_bank_camera(.53,.40,5.12,24.)
  if next==Stage.FIGHT:
+  _fish_was_clear=false
   pull_direction=Vector2.ZERO
   pull_offset=Vector2.ZERO
   countering=false
@@ -580,6 +609,7 @@ func nudge_bait() -> void:
   if bait_nudged:return
   wait_time=maxf(elapsed+.48,wait_time-1.23)
  bait_nudged=true
+ _tackle_contact(bobber.global_position,.40,true)
  nudge_feedback=.61
  ui.show_stage(Stage.WAIT)
 
@@ -730,6 +760,42 @@ func _water_height(kind: String,point: Vector2) -> float:
   "pond":return Layout.POND_WATER_Y+.022
   _:return Stream.sample(point).y+.026
 
+# A one-shot contact, never a per-frame ring. Samples the actual landing / tug
+# in world space and only affects that body's existing water material.
+func _tackle_contact(source: Vector3,strength: float,surface_only: bool=false) -> void:
+ var kind:=String(spot["kind"])
+ var at:=Vector2(source.x,source.z)
+ var waterline:=_water_height(kind,at)-.006
+ if surface_only and absf(source.y-waterline)>.065:return
+ var inside:=-_shore(kind,at)
+ if inside<=0.:return
+ var d:=.10
+ var slope:=Vector2(_water_height(kind,at+Vector2(d,0.))-_water_height(kind,at-Vector2(d,0.)),_water_height(kind,at+Vector2(0.,d))-_water_height(kind,at-Vector2(0.,d)))/(2.*d)
+ var flow:=_creek_contact_flow(at) if kind=="creek" else Vector2.ZERO
+ cast_wake.bind_surface(game.world.lake_water_material if kind=="lake" else game.world.water_material)
+ cast_wake.touch(Vector3(at.x,waterline,at.y),inside,slope,flow,strength)
+
+# Authored stream samples run from the hills to the pond. Halfway down a bend,
+# the nearest local tangent matters more than a constant world-axis drift.
+static func _creek_contact_flow(at: Vector2) -> Vector2:
+ var rows: Array=Stream.data()["samples"]
+ if rows.size()<2:return Vector2.ZERO
+ var closest:=0
+ var gap:=INF
+ for i in rows.size():
+  var row: Dictionary=rows[i]
+  var squared:=at.distance_squared_to(Vector2(row.x,row.z))
+  if squared<gap:gap=squared;closest=i
+ var a: Dictionary=rows[maxi(0,closest-1)]
+ var b: Dictionary=rows[mini(rows.size()-1,closest+1)]
+ return Vector2(a.x,a.z).direction_to(Vector2(b.x,b.z))*.065
+
+# Centimetre-scale entry dip and rebound of the physical float, not a cue
+# for a hidden bite. Analytic active-time evaluation is frame-rate independent.
+static func _float_entry_dip(seconds: float,power: float) -> float:
+ if seconds<0. or seconds>=.72:return 0.
+ return -lerpf(.042,.063,clampf(power,0.,1.))*sin(seconds*17.)*exp(-seconds*6.5)*(1.-smoothstep(.50,.72,seconds))
+
 func _water_clamped(water: Vector3,offset: Vector3) -> Vector3:
  for multiplier in [1.,.68,.36,0.]:
   var point:=Vector2(water.x+offset.x*multiplier,water.z+offset.z*multiplier)
@@ -764,19 +830,20 @@ func step(delta: float) -> void:
 # Focus/paused guards stay in step(); the active line uses only the elapsed simulation time.
 func _step_line(delta: float) -> void:
  cast_wake.step(delta)
+ _step_drops(delta)
  elapsed+=delta
  var water: Vector3=spot["water"]
  var gesture:="fish_wait"
  var pose:=.08
- var ring:=true
  match stage:
   Stage.CAST:
    gesture="fish_cast"
    pose=lerpf(.20+.27*cast_power,1.,clampf(elapsed/1.03,0.,1.))
-   var flight:=smoothstep(.49,1.03,elapsed)
-   ring=false
+   # A landing must still carry downward speed at the waterline. Easing both
+   # ends of the flight previously made the float hover before contact.
+   var flight:=clampf((elapsed-.49)/.54,0.,1.)
    bobber.visible=elapsed>.49
-   bobber.position=farmer.avatar.rod_tip.global_position.lerp(water,flight)+Vector3.UP*sin(flight*PI)*(.58+.74*cast_power)
+   bobber.position=farmer.avatar.rod_tip.global_position.lerp(water,flight)+Vector3.UP*(4.*flight*(1.-flight))*(.58+.74*cast_power)
    if elapsed>=1.03:_advance(Stage.WAIT)
   Stage.WAIT:
    nudge_feedback=maxf(0.,nudge_feedback-delta)
@@ -784,14 +851,17 @@ func _step_line(delta: float) -> void:
    var offset:=Vector3(sin(elapsed*1.54)*.08,sin(elapsed*4.1)*.019+nudge_feedback*.16*sin(elapsed*22.),sin(elapsed*1.23)*.11)
    if method=="bottom":
     offset.y=-smoothstep(0.,1.12,elapsed)*.35
-    ring=elapsed<.6
    elif method=="lure":
-    offset.y-=.09
+    offset.y-=.09*smoothstep(0.,.20,elapsed)
     offset+=(-cast_origin+farmer.position).normalized()*nudge_feedback*.36
     _lure_body.rotation.x=sin(elapsed*4.)*.15+nudge_feedback*.65
     _lure_body.rotation.y=sin(elapsed*5.)*.28
-    ring=elapsed<.6 or nudge_feedback>.06
-   else:offset.y-=nibble*.049
+   else:
+    var dip:=_float_entry_dip(elapsed,cast_power)
+    offset.y+=dip-nibble*.049
+    # Tiny tilt in the plane of travel; it returns exactly upright at rest.
+    var incoming:=Vector2(water.x-farmer.position.x,water.z-farmer.position.z).normalized()
+    _float_body.rotation=Vector3(-dip*incoming.y*3.8,0.,dip*incoming.x*3.8)
    bobber.position=_water_clamped(water,offset)
    farmer.avatar.rod_load=.28*nudge_feedback+absf(nibble)*(.34 if method=="bottom" else .13)
    if elapsed>=wait_time:_advance(Stage.BITE)
@@ -802,7 +872,7 @@ func _step_line(delta: float) -> void:
    farmer.avatar.rod_load=lerpf(farmer.avatar.rod_load,.45+lunge*.44,1.-exp(-delta*15.))
    gesture="fish_bite"
    pose=.12+lunge*.19
-   _spray(Vector3(bobber.position.x,water.y+.03,bobber.position.z),.53*(1.-smoothstep(.43,1.1,elapsed)))
+   # The bite is visible in the float/line. No floating spray at submerged tackle.
    if hook_left()<=0.:
     stop("鱼脱钩了。看到感叹号时，马上左键提竿。")
     return
@@ -861,10 +931,11 @@ func _step_line(delta: float) -> void:
    var leap:=pow(wave,1.50 if lake else 2.15)*jump_power*(.84 if lake else .62)
    if _profile==Catalog.PROFILES["dive"]:leap*=.47
    breach=leap
+   var previous_fish:=catch_model.global_position
    catch_model.position=bobber.position+Vector3.UP*(leap-.084)
    catch_model.move(leap>.18,1.+burst*.87)
    if leap>.12:catch_model.rotation.x-=wave*.72
-   _spray(Vector3(bobber.position.x,water.y+.02,bobber.position.z),maxf(burst*.65,leap*2.))
+   _fish_reentry(previous_fish,catch_model.global_position,String(spot["kind"]))
    var brace: Vector2=-pull_direction if countering else pull_direction*.44
    farmer.avatar.reel_brace=farmer.avatar.reel_brace.lerp(brace,1.-exp(-delta*10.))
    var lift:=.33 if countering else .23*jump_power
@@ -887,7 +958,6 @@ func _step_line(delta: float) -> void:
    catch_model.position=cast_origin.lerp(hand+Vector3(0,-.16,0),t)+Vector3.UP*sin(t*PI)*.68
    catch_model.rotation=Vector3(sin(elapsed*24.)*.35,farmer.heading+elapsed*5.,sin(elapsed*19.)*.26)
    bobber.position=catch_model.position+Vector3.UP*.21
-   ring=false
    if elapsed>=1.14:
     catch_data=Creel.landed(fish,length_cm)
     _advance(Stage.RESULT)
@@ -904,13 +974,6 @@ func _step_line(delta: float) -> void:
  var winding:=gesture=="fish_reel" and stage==Stage.FIGHT and holding and pump_feedback<=0. and _release_cd<=1.08
  farmer.avatar.set_retrieve_input(delta,winding,tension)
  farmer.avatar.animate(delta,Vector3.ZERO,false,gesture,pose,game.world)
- # Quiet waiting has no repeating target ring. Preserve the old response to
- # an actual float/lure nudge, and the existing bite/fight cues.
- ring=ring and (stage!=Stage.WAIT or (method!="bottom" and nudge_feedback>.06))
- ripple.visible=ring
- if ring:
-  ripple.position=Vector3(bobber.position.x,water.y-.006,bobber.position.z)
-  ripple.scale=Vector3.ONE*(.40+fposmod(elapsed,1.0)*(.93 if stage==Stage.WAIT else 1.35))
  _draw_line()
  if stage==Stage.WAIT or stage==Stage.BITE:ui.update_signal()
  ui.queue_redraw()
@@ -968,9 +1031,11 @@ func stop(message: String="") -> void:
 
 func _hide_tackle(show_catch: bool=false) -> void:
  line.clear_surfaces()
- bobber.hide();ripple.hide();aim_ring.hide();cast_wake.clear()
+ bobber.hide();aim_ring.hide();cast_wake.clear()
  for ring in school_rings:ring.hide()
  breach=0.
+ _splash_age=1.
+ _fish_was_clear=false
  for drop in _splash:drop.hide()
  farmer.avatar.reel_brace=Vector2.ZERO
  farmer.avatar.reel_effort=0.
