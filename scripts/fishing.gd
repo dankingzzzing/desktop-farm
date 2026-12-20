@@ -772,11 +772,9 @@ func _tackle_contact(source: Vector3,strength: float,surface_only: bool=false) -
  if surface_only and absf(source.y-waterline)>.065:return
  var inside:=-_shore(kind,at)
  if inside<=0.:return
- var d:=.10
- var slope:=Vector2(_water_height(kind,at+Vector2(d,0.))-_water_height(kind,at-Vector2(d,0.)),_water_height(kind,at+Vector2(0.,d))-_water_height(kind,at-Vector2(0.,d)))/(2.*d)
  var flow:=_creek_contact_flow(at) if kind=="creek" else Vector2.ZERO
  cast_wake.bind_surface(game.world.lake_water_material if kind=="lake" else game.world.water_material)
- cast_wake.touch(Vector3(at.x,waterline,at.y),inside,slope,flow,strength)
+ cast_wake.touch(Vector3(at.x,waterline,at.y),inside,Vector2.ZERO,flow,strength)
 
 # Authored stream samples run from the hills to the pond. Halfway down a bend,
 # the nearest local tangent matters more than a constant world-axis drift.
