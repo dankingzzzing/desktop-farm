@@ -64,6 +64,8 @@ func _ready() -> void:
  worktop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
  worktop.camera.keep_aspect=Camera3D.KEEP_WIDTH
  worktop.camera.size=9.26
+ # A deep mortar hides flat portions behind the near rim at the general stove angle.
+ if method=="mortar":worktop.camera.look_at_from_position(Vector3(0,7.35,2.08),Vector3(0,.24,.12))
  tools=Tools.new(worktop,method,recipe,contents.keys(),false,prepared)
  var sidebar:=hud.panel(station_row,Vector2(254,0)) as PanelContainer
  var controls:=VBoxContainer.new()
