@@ -35,6 +35,7 @@ var building_editor: CanvasLayer
 var pipe_editor: Node3D
 var order_field_locator: Node3D
 var action_feedback: Node3D
+var farmhouse_visit: CanvasLayer
 var harvest_fx: Control
 var recipe_discovery: Control
 var field_control: Node3D
@@ -135,6 +136,7 @@ func _ready() -> void:
  hud.journal_ui.placement_requested.connect(building_editor.open_decor)
  action_feedback=preload("res://scripts/farm_action_feedback.gd").new();add_child(action_feedback);action_feedback.setup(self)
  Farm.farm_action.connect(action_feedback.launch)
+ farmhouse_visit=preload("res://scripts/farmhouse_visit.gd").new();add_child(farmhouse_visit);farmhouse_visit.setup(self)
  Farm.changed.connect(_state_changed)
  music = preload("res://scripts/meadow_music.gd").new()
  add_child(music)
@@ -424,10 +426,10 @@ func _process(delta: float) -> void:
  _apply_frame_limit()
  if not _world_ready:return
  if is_instance_valid(casino_visit):return
- if not order_field_locator.active and field_control.first_person.active and not field_control.first_person.can_walk():
+ if not farmhouse_visit.active and not order_field_locator.active and field_control.first_person.active and not field_control.first_person.can_walk():
   field_control.first_person.leave()
  if (intro and intro.active) or forge_station.active:return
- if pipe_editor.active or order_field_locator.active:
+ if farmhouse_visit.active or pipe_editor.active or order_field_locator.active:
   pass # Keep time, weather and automation running, but never move/aim the player.
  elif field_control.active:
   var axis:=Vector2.ZERO
@@ -437,7 +439,7 @@ func _process(delta: float) -> void:
   field_control.step(axis,delta if not Farm.paused else 0.,Input.is_physical_key_pressed(KEY_SHIFT))
  elif not building_editor.active:_move_view(delta)
  fishing.ui.update_goal(delta)
- if _camera_dirty and not pipe_editor.active and not order_field_locator.active:_ease_camera(delta)
+ if _camera_dirty and not farmhouse_visit.active and not pipe_editor.active and not order_field_locator.active:_ease_camera(delta)
  fishing.update_framing()
  var want_ssil: int = 1 if (Farm.quality == 1 and world.camera.size < 38.) else 0
  if want_ssil != _ssil_on:
@@ -475,7 +477,8 @@ func _exit_tree() -> void:
 
 func _notification(what: int) -> void:
  if what in [NOTIFICATION_WM_WINDOW_FOCUS_OUT,NOTIFICATION_APPLICATION_FOCUS_OUT]:
-  if _world_ready and is_instance_valid(field_control) and not order_field_locator.active:field_control.first_person.leave()
+  if _world_ready and is_instance_valid(farmhouse_visit) and farmhouse_visit.active:farmhouse_visit.focus_lost()
+  elif _world_ready and is_instance_valid(field_control) and not order_field_locator.active:field_control.first_person.leave()
  if what == NOTIFICATION_WM_CLOSE_REQUEST:
   Farm.save_game()
   get_tree().quit()
@@ -493,6 +496,9 @@ func reload_after_creator() -> void:
 
 func _input(event: InputEvent) -> void:
  if not _world_ready:return
+ if farmhouse_visit.active:
+  if farmhouse_visit.handle_input(event):get_viewport().set_input_as_handled()
+  return
  if order_field_locator.active:
   if order_field_locator.handle_input(event):get_viewport().set_input_as_handled()
   return

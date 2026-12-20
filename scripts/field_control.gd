@@ -637,7 +637,7 @@ func interact(pet_only: bool=false) -> void:
    else:rest.begin(item)
    return
   if pet_only:item.kind="pet"
-  if item.kind not in ["gate","irrigation_valve","plot","animal","pet","nest","care","hive","boat","boat_fish","fish"]:first_person.leave()
+  if item.kind not in ["gate","irrigation_valve","plot","animal","pet","nest","care","hive","boat","boat_fish","fish","farmhouse"]:first_person.leave()
  _face(item["point"])
  match item["kind"]:
   "gate":
@@ -658,6 +658,7 @@ func interact(pet_only: bool=false) -> void:
   "flowers":game.building_editor.open_yard(4)
   "outpost_sign":game.hud.outpost_ui.open(item["id"])
   "construction":game.hud.buildings.open(item["id"])
+  "farmhouse":game.farmhouse_visit.enter()
   "material":_gather_material(item["id"])
   "farm_work":_do_farm_work(item["id"])
   "plot":tend(item["id"],"auto")
@@ -758,6 +759,8 @@ func click(screen: Vector2,alternate: bool=false,inspect: bool=false) -> void:
    "material":_gather_material(work["id"])
    "farm_work":_do_farm_work(work["id"])
    "construction":game.hud.buildings.open(work["id"])
+   "farmhouse":
+    if not alternate and not inspect:game.farmhouse_visit.enter()
   return
  if animal:
   if not can_reach(animal.position):_far();return

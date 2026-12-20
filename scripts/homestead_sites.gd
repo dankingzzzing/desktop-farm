@@ -51,6 +51,7 @@ var world: Node3D
 var sites: Dictionary={}
 var gather_sites: Dictionary={}
 var workstations: Node3D
+var farmhouse_door: Node3D
 var compost_yard: Node3D
 var trades:=preload("res://scripts/homestead_trades.gd").new()
 var interaction_ids: Array=[]
@@ -145,7 +146,7 @@ func setup() -> void:
  compost_yard=CompostYard.new()
  add_child(compost_yard)
  compost_yard.setup(world)
- interaction_ids=MARKS.keys()+Rules.GATHER_NODES.keys()+Workstations.STATIONS.keys()
+ interaction_ids=MARKS.keys()+Rules.GATHER_NODES.keys()+Workstations.STATIONS.keys()+["farmhouse_entry"]
  refresh()
 
 func try_finish(id: String="",tier: int=0,color: String="sage") -> void:
@@ -899,11 +900,18 @@ func plot_visible(index: int) -> bool:
  return rules.plot_open(index) or (job.get("id","")=="fields" and rules.progress()>=.66 and index<Rules.FIELD_COUNTS[int(job["target"])])
 
 func point(id: String) -> Vector3:
+ if id=="farmhouse_entry":return farmhouse_door.point() if is_instance_valid(farmhouse_door) and Farm.construction.built("house") else Vector3.INF
  if Workstations.STATIONS.has(id):return workstations.models[id].position
  if gather_sites.has(id):return gather_sites[id]["node"].position
  return sites[id].marker.position if sites.has(id) else Vector3.INF
 
 func interaction(id: String) -> Dictionary:
+ if id=="farmhouse_entry":
+  var entry:=point(id)
+  if not entry.is_finite():return {}
+  var actor: Node3D=world.get_parent().get("field_control")
+  if not is_instance_valid(actor) or not farmhouse_door.approach(actor.global_position):return {}
+  return {"kind":"farmhouse","id":id,"point":entry,"half":Vector3(.45,.60,.105),"reach":1.47,"label":"推门进农舍"}
  if Workstations.STATIONS.has(id):return workstations.interaction(id)
  if gather_sites.has(id):
   var spec: Dictionary=Rules.GATHER_NODES[id]
