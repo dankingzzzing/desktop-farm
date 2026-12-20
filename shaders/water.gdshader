@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode blend_mix,depth_draw_never,cull_disabled,diffuse_burley,specular_disabled;
+#include "res://shaders/fishing_contact.gdshaderinc"
 uniform float breeze_time=0.0;
 uniform float wind_strength=1.0;
 uniform float daylight=1.0;
@@ -71,6 +72,27 @@ void fragment(){
    slope+=relative/max(r,.03)*ring*.025;
   }
  }
+ // Advect the finer wind facets on the curved channel, not bright isolines
+ // in the paint colour. Recover dh/d(world x,z) from a 7 mm height signal;
+ // the bounded footprint fades at distance rather than turning into glitter.
+ vec2 facet_uv=vec2(UV.x*1.62+(flow_a.g-.5)*.024,current*.115-t*.047);
+ vec2 facet_dx=dFdx(facet_uv), facet_dy=dFdy(facet_uv);
+ vec2 wx=dFdx(world.xz), wy=dFdy(world.xz);
+ float footprint=max(length(wx),length(wy));
+ float keep=1.-smoothstep(.025,.10,max(length(facet_dx),length(facet_dy)));
+ // Derivatives below are evaluated on a complete pixel quad (outside any
+ // divergent shoreline branch); only their contribution is masked.
+ float height=.0035;
+ if(reach>.001){height=textureGrad(water_flow,facet_uv,facet_dx,facet_dy).b*.007;}
+ vec2 dh=vec2(dFdx(height),dFdy(height));
+ float det=wx.x*wy.y-wx.y*wy.x;
+ vec2 facet=vec2(dh.x*wy.y-dh.y*wx.y,wx.x*dh.y-wy.x*dh.x);
+ if(abs(det)>.00000001){
+  slope+=clamp(facet/det,vec2(-.092),vec2(.092))*reach*keep;
+ }
+ vec3 base_n=normalize(vec3(-slope.x,1.0,-slope.y));
+ vec2 touch=fishing_contact_slope(world.xz,footprint)*(1.-container_mode);
+ slope+=touch;
  vec3 normal_world=normalize(vec3(-slope.x,1.0,-slope.y));
  NORMAL=normalize((VIEW_MATRIX*vec4(normal_world,0.0)).xyz);
  float h=clamp(.5+.5*(river_shore-pond_shore)/.45,0.,1.);
@@ -101,34 +123,8 @@ void fragment(){
  // Rapids occur at a few existing gradient changes, with independently advected foam.
  float shoal=exp(-pow((world.z+19.3)/.55,2.0))+exp(-pow((world.z+14.1)/.40,2.0))+exp(-pow((world.z+9.7)/.36,2.0));
  float foam=clamp(shoal,0.,1.)*smoothstep(.56,.80,flow_a.b*.57+flow_b.a*.43);
- // A broken, curling glint follows one side of a wave. Soften tiny strokes
- // before they reach a pixel, leaving only the broad wash in the aerial view.
- float line=flow_a.b-.554;
- float aa=fwidth(line);
- float resolved=1.-smoothstep(.06,.19,aa);
- float brush_crest=(1.-smoothstep(.006,.026+aa*.54,abs(line)))*smoothstep(.52,.73,flow_b.a)*resolved;
- // Only the active creek gets a longer paint mark. The transverse coordinate
- // repeats more often than the longitudinal metre coordinate, so narrow
- // marks lie along the bend instead of rotating with the camera. The U warp
- // and V clock come from the same positive downstream layer as flow_a.
- vec2 brush_uv=vec2(UV.x*1.62+(flow_a.g-.5)*.024,current*.115-t*.047);
- vec2 brush_dx=dFdx(brush_uv);
- vec2 brush_dy=dFdy(brush_uv);
- float stroke=brush_crest;
- if(reach>.001){
-  vec4 vein=textureGrad(water_flow,brush_uv,brush_dx,brush_dy);
-  float projected=max(length(brush_dx),length(brush_dy));
-  float retained=1.-smoothstep(.028,.104,projected);
-  float brush=(1.-smoothstep(.010,.052,abs(vein.b-.54)))*smoothstep(.29,.71,vein.a);
-  float centre_lane=smoothstep(.09,.24,UV.x)*(1.-smoothstep(.76,.91,UV.x));
-  stroke=mix(brush_crest,brush*retained,.72*centre_lane);
- }
- float rim=(1.-smoothstep(.004,.024,abs(column-.053)))*smoothstep(.38,.74,flow_b.b);
- // Riffles are cross-channel bursts, broken both across the shoulders and
- // in the longitudinal direction. Below them a wider, quieter pool is deep
- // and readable. The pond and its inlet retain their existing blend.
- float seam=1.-smoothstep(.006,.043+fwidth(flow_b.r),abs(flow_b.r-.58));
- float thread=seam*smoothstep(.45,.75,flow_a.a)*smoothstep(.11,.27,UV.x)*(1.-smoothstep(.74,.94,UV.x));
+ // Aerated water belongs to the fast, shallow shelves, not the whole wet
+ // channel. No fixed-intensity outlines are baked into the calmer reaches.
  float mid_shelf=smoothstep(.05,.16,column)*(1.-smoothstep(.33,.53,column));
  // The east shoulder of the surveyed r111–118 pocket already has shallow
  // water. Reveal it without enlarging the mesh, shoreline, or walkable bed.
@@ -139,7 +135,7 @@ void fragment(){
  float shallow_bench=smoothstep(.014,.043,column)*(1.-smoothstep(.123,.187,column));
  float reveal_bench=reach*reach_pocket*east_bench*wet_bench*shallow_bench;
  float burst=clamp(shoal,0.,1.);
- float whitewater=reach*smoothstep(.015,.18,-shore)*clamp(stroke*(.30+.35*burst)+rim*.20+foam*.44+thread*mid_shelf*burst*.58,0.,.82);
+ float whitewater=reach*smoothstep(.025,.19,-shore)*foam*(.16+.36*mid_shelf);
  float pool=reach*smoothstep(.10,.52,column);
  vec3 stream_body=mix(vec3(.052,.30,.32),vec3(.011,.193,.28),depth)*(.86+.29*flow_a.b);
  stream_body=mix(stream_body,vec3(.17,.345,.306),mid_shelf*burst*(.12+.22*flow_a.a));
@@ -151,6 +147,13 @@ void fragment(){
  vec3 reflected=sky_colour;
  if(has_scene_reflection){vec3 scene=texture(surface_reflection,clamp(SCREEN_UV+slope*.065,vec2(.002),vec2(.998))).rgb;reflected=mix(scene,sky_colour,smoothstep(.02,1.1,pond_shore));}
  body=mix(body,reflected,mix(.14,.065,running)+fresnel*.23);
+ // A tilted facet samples a higher or lower part of the soft sky/valley
+ // reflection. Compute the signed difference only; no additive painted crest.
+ if(dot(touch,touch)>.00000001){
+  float a0=reflect(-view_world,base_n).y,a1=reflect(-view_world,normal_world).y;
+  float response=smoothstep(-.18,.92,a1)-smoothstep(-.18,.92,a0);
+  body+=response*vec3(.24,.32,.34)*(.50+.50*fresnel)*(.50+.50*daylight);
+ }
  // Clear water reads brighter and bluer at the surface, quieter underneath.
  body=mix(body,vec3(.34,.60,.66),lake_mode*fresnel*.18);
  ALBEDO=body+vec3(.13,.20,.21)*fresnel*.40+vec3(.18,.24,.23)*spark*mix(.28,.48,container_mode)+vec3(.055,.075,.061)*shore_sheen+vec3(.12,.20,.21)*rain_crest;
