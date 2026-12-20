@@ -569,8 +569,10 @@ func _input(event: InputEvent) -> void:
     KEY_Q:fishing.nudge_bait()
     KEY_SPACE:fishing.pump_rod()
    get_viewport().set_input_as_handled()
+  elif event is InputEventMouseMotion and fishing.rod_motion(event):
+   get_viewport().set_input_as_handled()
   elif event is InputEventMouseButton and fishing.stage not in [fishing.Stage.PREP,fishing.Stage.RESULT]:
-   if event.button_index==MOUSE_BUTTON_LEFT:fishing.handle_mouse(event.pressed)
+   if event.button_index==MOUSE_BUTTON_LEFT:fishing.handle_mouse(event.pressed,event.position)
    elif event.button_index==MOUSE_BUTTON_RIGHT and event.pressed:fishing.stop()
    get_viewport().set_input_as_handled()
   return

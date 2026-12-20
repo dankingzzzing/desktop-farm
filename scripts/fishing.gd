@@ -48,6 +48,14 @@ var _steady_for:=0.
 var _interrupted_for:=0.
 var _can_struggle:=false
 var _counter_for:=0.
+# Short sideways rod gesture while a fish runs across the angler's view.
+# The gesture supplies a direction only; fatigue, gains and receipt stay in _step_pull.
+var _brace_travel:=0.
+var _brace_last_motion:=-1.
+var _brace_axis:=Vector2.ZERO
+var _brace_until:=-1.
+var _brace_from_mouse:=false
+var _brace_hud_press:=false
 var _pull_until:=0.
 var _pull_grace_until:=0.
 var _release_cd:=0.
@@ -157,6 +165,7 @@ func setup(host: Node3D) -> void:
   school_rings.append(wake)
  _hook_audio=AudioStreamPlayer.new();_hook_audio.stream=preload("res://assets/audio/water_soft.wav");_hook_audio.volume_db=-13
  add_child(_hook_audio)
+ game.get_window().focus_exited.connect(_clear_mouse_brace)
  framing.setup(game.world)
  _find_spots()
  _hide_tackle()
@@ -253,6 +262,7 @@ func start(entry: Dictionary,repeat_cast: bool=false,repeat_view: bool=false) ->
 
 func toggle_view() -> void:
  if stage in [Stage.IDLE,Stage.RESULT]:return
+ _clear_mouse_brace()
  first_person=not first_person
  framing.set_angler(farmer.avatar,first_person)
  ui.view_button.text="C · 全景" if first_person else "C · 第一人称"
@@ -470,6 +480,7 @@ func _cast_to(destination: Dictionary) -> void:
 
 func _advance(next: Stage) -> void:
  var arrived:=stage==Stage.CAST and next==Stage.WAIT
+ _clear_mouse_brace()
  stage=next;elapsed=0.
  ui.show_stage(next)
  if next==Stage.BITE:
@@ -544,7 +555,12 @@ func update_framing() -> void:
  if stage==Stage.FIGHT:aim=bobber.position+Vector3.UP*.15
  framing.reveal(game.world.camera.global_position,aim,farmer.position+Vector3.UP*.94)
 
-func handle_mouse(down: bool) -> void:
+func handle_mouse(down: bool,viewport_at: Variant=null) -> void:
+ _brace_hud_press=false
+ if down and first_person and stage==Stage.FIGHT and viewport_at is Vector2:
+  var local: Vector2=ui.get_global_transform_with_canvas().affine_inverse()*viewport_at
+  _brace_hud_press=local.y<94. or ui.fight_bounds().has_point(local) or game.hud.modal_open()
+  if _brace_hud_press:_clear_mouse_brace()
  if Farm.paused or not down:
   holding=false
   return
@@ -596,12 +612,65 @@ func pay_out() -> void:
  progress=maxf(0.,progress-.018)
  _release_cd=1.30
 
+func _clear_mouse_brace() -> void:
+ if _brace_from_mouse:
+  _counter_for=0.
+  countering=false
+ _brace_from_mouse=false
+ _brace_axis=Vector2.ZERO
+ _brace_until=-1.
+ _brace_last_motion=-1.
+ _brace_travel=0.
+
+func rod_motion(event: InputEventMouseMotion) -> bool:
+ # No pointer capture, camera pan or click emulation. Keys remain the only
+ # vertical counter; all four original key directions still take precedence.
+ if stage!=Stage.FIGHT or not first_person or is_zero_approx(pull_direction.x) or Farm.paused:
+  return false
+ if not (event.button_mask & MOUSE_BUTTON_MASK_LEFT):_brace_hud_press=false
+ if _brace_hud_press:
+  _clear_mouse_brace()
+  return false
+ var viewport_size: Vector2=ui.size
+ var inv: Transform2D=ui.get_global_transform_with_canvas().affine_inverse()
+ var at: Vector2=inv*event.position
+ var movement: Vector2=at-inv*(event.position-event.relative)
+ var play_area:=Rect2(Vector2(0.,94.),Vector2(viewport_size.x,maxf(0.,viewport_size.y-94.)))
+ var blocked: Rect2=ui.fight_bounds()
+ if game.hud.modal_open() or not play_area.has_point(at) or not play_area.has_point(at-movement) or blocked.has_point(at) or blocked.has_point(at-movement):
+  _clear_mouse_brace()
+  return false
+ # Ignore cursor warps/re-entry jumps and vertical motion; a stationary mouse
+ # cannot counter the next run even when it goes in exactly the same direction.
+ var short_edge:=minf(viewport_size.x,viewport_size.y)
+ if movement.length()>short_edge*.29:
+  _clear_mouse_brace()
+  return false
+ if absf(movement.x)<=absf(movement.y)*1.25:return false
+ if _brace_last_motion<0. or elapsed-_brace_last_motion>.24:_brace_travel=0.
+ _brace_last_motion=elapsed
+ _brace_travel+=movement.x
+ if absf(_brace_travel)>=clampf(short_edge*.034,18.,38.):
+  _brace_axis=Vector2(signf(_brace_travel),0.)
+  _brace_until=elapsed+COUNTER_TIME+.13
+  _brace_travel=0.
+ return true
+
 func _steering() -> Vector2:
  var right:=Input.is_physical_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT)
  var left:=Input.is_physical_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT)
  var down:=Input.is_physical_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN)
  var up:=Input.is_physical_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP)
- return Vector2(int(right)-int(left),int(down)-int(up))
+ var keys:=Vector2(int(right)-int(left),int(down)-int(up))
+ _brace_from_mouse=false
+ if left or right or up or down:return keys
+ if first_person and not is_zero_approx(pull_direction.x) and _brace_until>elapsed:
+  if game.hud.modal_open():
+   _clear_mouse_brace()
+   return Vector2.ZERO
+  _brace_from_mouse=true
+  return _brace_axis
+ return Vector2.ZERO
 
 func _step_pull(delta: float,steering: Vector2,steady: bool) -> void:
  if pull_direction==Vector2.ZERO:
@@ -615,6 +684,7 @@ func _step_pull(delta: float,steering: Vector2,steady: bool) -> void:
  var difficulty:=clampf((_fight_power-.85)/1.5,0.,1.)
  var interrupted:=_can_struggle and _interrupted_for>=lerpf(1.15,.72,difficulty)
  if pull_direction==Vector2.ZERO and interrupted and elapsed>=_next_pull:
+  _clear_mouse_brace()
   _can_struggle=false
   _interrupted_for=0.
   _counter_for=0.
@@ -626,7 +696,9 @@ func _step_pull(delta: float,steering: Vector2,steady: bool) -> void:
   _pull_grace_until=elapsed+lerpf(1.10,.78,difficulty)+minf(_stability*.12,.18)
   _pull_until=elapsed+lerpf(2.7,2.1,difficulty)
   _next_pull=_pull_until+1.3
- if elapsed>=_pull_until or _counter_for>=COUNTER_TIME:pull_direction=Vector2.ZERO
+ if pull_direction!=Vector2.ZERO and (elapsed>=_pull_until or _counter_for>=COUNTER_TIME):
+  _clear_mouse_brace()
+  pull_direction=Vector2.ZERO
  countering=pull_direction!=Vector2.ZERO and steering==-pull_direction
  _counter_for=_counter_for+delta if countering else 0.
  var desired:=Vector2.ZERO if countering else pull_direction*(.47+_fight_power*.31)
@@ -679,8 +751,12 @@ func step(delta: float) -> void:
    farmer.avatar.rod.hide()
   ui.update_cast_strength()
   return
- if stage in [Stage.IDLE,Stage.RESULT] or Farm.paused:return
+ if stage in [Stage.IDLE,Stage.RESULT]:return
+ if Farm.paused:
+  _clear_mouse_brace()
+  return
  if not game.get_window().has_focus():
+  _clear_mouse_brace()
   holding=false
   return
  _step_line(delta)
@@ -874,6 +950,7 @@ func recast() -> void:
 func stop(message: String="") -> void:
  if stage==Stage.IDLE:return
  if stage==Stage.RESULT and not decide(true):return
+ _clear_mouse_brace()
  stage=Stage.IDLE;holding=false
  casting=false
  if first_person:

@@ -540,7 +540,10 @@ func tension_advice() -> String:
 func pump_advice() -> String:
  if fishing.pump_feedback>0.:return "提竿成功 · 收线加速"
  if fishing.ready_to_pump():return "空格　借力提竿"
- if fishing.pull_direction!=Vector2.ZERO:return "稳住方向，等鱼停止挣扎" if fishing.countering else "先按住反方向，稳住鱼势"
+ if fishing.pull_direction!=Vector2.ZERO:
+  if fishing.countering:return "稳住方向，等鱼停止挣扎"
+  if fishing.first_person and fishing.pull_direction.x!=0.:return "鼠标反向带竿，也可用方向键"
+  return "先按住反方向，稳住鱼势"
  if fishing._pump_cd>0.:return "提竿歇力中　%.1f 秒"%(ceilf(fishing._pump_cd*10.)*.1)
  if fishing.target>=.55:return "等绿带降到下半段附近"
  return "保持在绿带内，蓄力提竿"
@@ -575,7 +578,8 @@ func _fight_card() -> void:
   _panel(Rect2(21,294,314,120),Color("edf1df"),13.)
   draw_string(FONT,Vector2(37,326),"左键按住加力，松开减力",HORIZONTAL_ALIGNMENT_LEFT,-1,20,DEEP)
   draw_string(FONT,Vector2(37,355),"让浮漂留在绿色带内",HORIZONTAL_ALIGNMENT_LEFT,-1,18,INK)
-  draw_string(FONT,Vector2(37,389),"鱼一挣扎，按反方向键拉回",HORIZONTAL_ALIGNMENT_LEFT,-1,17,INK)
+  var brace_hint: String="鱼往两侧冲，可反向横移鼠标" if fishing.first_person else "鱼一挣扎，按反方向键拉回"
+  draw_string(FONT,Vector2(37,389),brace_hint,HORIZONTAL_ALIGNMENT_LEFT,-1,17,INK)
  var ready: bool=fishing.ready_to_pump() or fishing.pump_feedback>0.
  _panel(Rect2(21,432,314,43),DEEP if ready else Color("ede8d4"),11.)
  draw_string(FONT,Vector2(21,460),pump_advice(),HORIZONTAL_ALIGNMENT_CENTER,314,18,PAPER if ready else INK)
@@ -623,7 +627,9 @@ func _draw_steering(origin: Vector2) -> void:
  if index<0:return
  var opposite: int=(index+2)%4
  var heading: String="鱼往%s游 · 按住 %s %s"%[["上","右","下","左"][index],keys[opposite],glyphs[opposite]]
- if fishing.countering:heading="拉回中 · 继续按住 "+keys[opposite]
+ if fishing.first_person and active.x!=0.:
+  heading="鱼往%s游 · 鼠标向%s或按 %s"%[["上","右","下","左"][index],["上","右","下","左"][opposite],keys[opposite]]
+ if fishing.countering:heading="拉回中 · 稳住竿" if fishing._brace_from_mouse else "拉回中 · 继续按住 "+keys[opposite]
  draw_string(FONT,origin+Vector2(0,8),heading,HORIZONTAL_ALIGNMENT_LEFT,-1,22,DEEP)
  for i in 4:
   var p:=origin+Vector2(i*80,24)
