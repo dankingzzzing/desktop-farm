@@ -26,6 +26,8 @@ func find() -> Dictionary:
  _animals()
  _plots()
  _work()
+ var seat:Dictionary=field.rest.trace(_eye,_ray)
+ if not seat.is_empty():_offer(seat,seat.distance)
  if _choice.is_empty() or not reachable(_choice):return {}
  return _choice
 

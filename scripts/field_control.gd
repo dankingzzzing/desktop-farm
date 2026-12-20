@@ -51,12 +51,14 @@ var _pending: Callable
 var _follow_y := 0.
 var resource_work:=preload("res://scripts/homestead_gathering.gd").new()
 var encounter:=preload("res://scripts/field_encounter.gd").new()
+var rest:=preload("res://scripts/yard_rest.gd").new()
 
 func setup(host: Node3D) -> void:
  game=host;world=game.world
  name="FieldFarmer"
  riding.field=self
  shore.field=self
+ rest.field=self
  avatar=Avatar.new()
  add_child(avatar);avatar.build()
  position=world.ground_position(SPAWN)
@@ -283,7 +285,7 @@ func _support_height(point: Vector2,terrain_y: float,feet_y: float) -> float:
 
 func _can_accept_jump() -> bool:
  return (
-  active and not shore.wet() and not Farm.paused and not riding.busy() and world.lake_harbor.field!=self
+  active and not shore.wet() and not rest.active() and not Farm.paused and not riding.busy() and world.lake_harbor.field!=self
   and game.fishing.stage==game.fishing.Stage.IDLE and not game.hud.modal_open()
   and not game.decorating.active and not _pending.is_valid()
  )
@@ -375,6 +377,7 @@ func step(axis: Vector2,delta: float,sprint: bool=false) -> void:
   return
  if _pending.is_valid():axis=Vector2.ZERO;velocity=Vector2.ZERO
  shore.update_contact()
+ if rest.step(delta,axis):return
  var old:=Vector2(position.x,position.z)
  # Walking translates the camera; only a camera control changes its compass.
  var direction:=Vector2(axis.x,-axis.y).rotated(-deg_to_rad(game._camera_yaw))
@@ -438,7 +441,7 @@ func _nearest_interaction() -> Dictionary:
  if harbor.field==self:
   var spot: Dictionary=harbor.fishing_spot() if velocity==Vector2.ZERO else {}
   return {"kind":"boat_fish" if not spot.is_empty() else "boat_hint","id":"rowboat","enabled":not spot.is_empty(),"point":position+Vector3.UP*.59,"label":"选钓点   ·   F 回港" if not spot.is_empty() else ("划向湖心   ·   F 回港" if not harbor.returning else "正在回港")}
- if first_person.active:return first_person.target.find()
+ if first_person.active:return rest.cue() if rest.active() else first_person.target.find()
  var jetty: Vector3=harbor.board_point()
  if can_reach(jetty,1.28) and position.y>jetty.y-.44:
   return {"kind":"boat","point":jetty+Vector3.UP*.42,"label":"登上划艇"}
@@ -626,6 +629,13 @@ func interact(pet_only: bool=false) -> void:
   if not first_person.can_walk() or not prompt.is_visible_in_tree():return
   if not first_person.target.same(item,_interactable):return
   if pet_only and item.kind not in ["animal","pet"]:return
+  if item.kind=="yard_rest":
+   if rest.active():
+    rest.stop()
+    first_person.sync_camera()
+    _update_prompt()
+   else:rest.begin(item)
+   return
   if pet_only:item.kind="pet"
   if item.kind not in ["gate","irrigation_valve","plot","animal","pet","nest","care","hive","boat","boat_fish","fish"]:first_person.leave()
  _face(item["point"])

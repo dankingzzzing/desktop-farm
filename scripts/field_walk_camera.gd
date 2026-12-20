@@ -82,6 +82,7 @@ func toggle() -> void:
 
 func leave() -> void:
  if not active:return
+ field.rest.stop(false)
  active=false
  if field.world.lake_harbor.field==field:field.world.lake_harbor.hide_row_gloves()
  release_mouse()
@@ -111,14 +112,16 @@ func enter_boat() -> void:
 func sync_camera() -> void:
  game._camera_dirty=false
  var seated: bool=field.world.lake_harbor.field==field
- _reticle.visible=not seated
+ _reticle.visible=not seated and not field.rest.active()
  if seated:
   field.world.lake_harbor.sync_row_camera(self)
   return
- camera.global_transform=Transform3D(Basis(Vector3.UP,deg_to_rad(game._camera_yaw))*Basis(Vector3.RIGHT,-deg_to_rad(pitch)),field.global_position+Vector3.UP*EYE_HEIGHT)
+ var standing_eye:=field.global_position+Vector3.UP*EYE_HEIGHT
+ camera.global_transform=Transform3D(Basis(Vector3.UP,deg_to_rad(game._camera_yaw))*Basis(Vector3.RIGHT,-deg_to_rad(pitch)),field.rest.eye(standing_eye))
 
 func mouse(event: InputEventMouse) -> void:
  if event is InputEventMouseMotion:
+  if field.rest.active():field.rest.let_mouse_look()
   var look: Vector2=event.screen_relative
   game._camera_yaw=wrapf(game._camera_yaw-look.x*SENSITIVITY,-180.,180.)
   pitch=clampf(pitch+look.y*SENSITIVITY,-84.,84.)
