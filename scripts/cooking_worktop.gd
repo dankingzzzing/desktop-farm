@@ -142,6 +142,7 @@ func _counter() -> void:
  # The game maps pointer coordinates to TABLE_Y. Only replace the substrate;
  # the cloth, board, pot, seasoning and food all keep their original anchors.
  var tier: int=Farm.construction.level("kitchen")
+ preload("res://scripts/cooking_worktop_rail.gd").fit(world,tier,decorate_counter)
  if tier>=2:
   _masonry_counter(tier)
  else:
