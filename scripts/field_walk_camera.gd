@@ -190,14 +190,15 @@ func _dress_plot()->bool:
 func prompt(item: Dictionary) -> void:
  var found:=not item.is_empty()
  var usable: bool=found and item.get("enabled",true)
- if _reticle.ready_to_use!=usable:
-  _reticle.ready_to_use=usable
+ var dress:bool=found and item.kind=="plot" and field.encounter.can_offer() and Farm.compost.can_dress_plot(int(item.id))
+ if _reticle.ready_to_use!=(usable or dress):
+  _reticle.ready_to_use=usable or dress
   _reticle.queue_redraw()
  if not found:
   field.prompt.hide()
   return
  var caption: String=("E   " if usable else "")+item.label
- if item.kind=="plot" and Farm.compost.can_dress_plot(int(item.id)):caption+="   ·   右键施肥"
+ if dress:caption+="   ·   右键施肥"
  if item.kind=="animal":caption+="    ·    右键摸摸"
  if item.kind in ["animal","pet"] and field.encounter.can_offer():
   var actor:Node3D=game.residents.get_node_or_null("Animal_%d"%item.id)
