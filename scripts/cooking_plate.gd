@@ -3,6 +3,7 @@ extends Control
 signal finished(score: int)
 signal ready_to_confirm(ready: bool)
 
+const MortarArt:=preload("res://scripts/cooking_mortar_art.gd")
 const ServingArt := preload("res://scripts/cooking_serving_art.gd")
 const Worktop := preload("res://scripts/cooking_worktop.gd")
 const Tools := preload("res://scripts/cooking_tools.gd")
@@ -68,7 +69,9 @@ func _ready() -> void:
  for i in items.size():
   var model: Node3D
   var finish: Dictionary=visual_finish.get(items[i],{})
-  if sliced.has(i):
+  var grind:=MortarArt.stage(float(finish.get("mash",0.)))
+  if method=="mortar" and grind and MortarArt.COLORS.has(items[i]):model=MortarArt.make(worktop,items[i],grind)
+  elif sliced.has(i):
    model=Slice.serve(worktop,sliced[i],items[i],browning)
   elif cooked_eggs.has(items[i]):
    model=Egg.serve(worktop,items[i],cooked_eggs[items[i]],method in ["pan","griddle","wok","fry","oven"])
@@ -81,7 +84,6 @@ func _ready() -> void:
    steak.scale=Vector3.ONE*.82
    steak.position.y=.102
   elif items[i]=="fish" and method in ["steam","fry"]:model=Tools.fish_piece(worktop,method,true)
-  elif recipe=="mortar_jam" and items[i]=="strawberry":model=worktop.garnish("berry_puree",i)
   elif recipe=="griddle_corn_cake" and items[i] in ["corn","flour"]:model=worktop.garnish("corn_cake",i)
   elif recipe in ["honey_pancake","corn_pancake"] and items[i]=="wheat":model=worktop.garnish("pancake",i)
   elif items[i]=="tomato":
