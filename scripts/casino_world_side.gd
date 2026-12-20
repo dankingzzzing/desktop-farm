@@ -69,18 +69,23 @@ func _piece(label: String, mesh: ArrayMesh) -> MeshInstance3D:
 func present(data: Dictionary, progress: float) -> void:
 	var p := clampf(progress,0.0,1.0)
 	match _kind:
-		"peg": _peg(data.get("values",[]) if data.get("ok",true) else [],p)
+		"peg":
+			var drill:bool=data.get("practice",false)==true
+			var compatible:bool=drill==_peg_controls.call("practice_readout_active") and (not drill or data.get("id")=="peg")
+			_peg(data.get("values",[]) if compatible and data.get("ok",true) else [],p,drill)
 		"cup": _cups(data,p)
 		"race": _derby(data.get("values",[]) if data.get("ok",true) and data.get("id","race")=="race" else [],p,str(data.get("choice","")))
 
-func _peg(path: Variant, p: float) -> void:
+func _peg(path: Variant, p: float, drill:=false) -> void:
 	if not path is Array or path.size()!=5 or not path[0] is int or path[0]<0 or path[0]>2:
 		_hide_peg_result()
 		return
+	var turns:=0
 	for i in range(1,5):
 		if not path[i] is int or (path[i]!=path[i-1] and path[i]!=path[i-1]+1):
 			_hide_peg_result()
 			return
+		if drill:turns=(turns<<1)|int(path[i]>path[i-1])
 	_ball.visible=true
 	var t := clampf(p*1.5/.33,0.0,4.0)
 	var i := mini(int(t),3)
@@ -98,7 +103,9 @@ func _peg(path: Variant, p: float) -> void:
 	pose.x=lerpf(point.x,next.x,side)
 	_ball.position=pose+(Basis(Vector3.RIGHT,.46)*Vector3.UP)*sin(PI*f)*.018
 	_ball.rotation.x=t*TAU*.26
-	if p>=1.0:
+	if drill:
+		_peg_controls.call("set_practice_witness",path[0] if p>=1.0 else -1,path[4]+1 if p>=1.0 else -1,turns if p>=1.0 else -1)
+	elif p>=1.0:
 		var slot:int=path[4]
 		_peg_controls.call("set_landing",slot,SIDE.MULTIPLIERS[slot])
 	else:_peg_controls.call("set_landing",-1,-1)
@@ -107,6 +114,7 @@ func _hide_peg_result() -> void:
 	# Do not plant a token in the left release slot before a player chooses
 	# a release lane or commits the round. The ready machine has no ball.
 	_ball.visible=false
+	_peg_controls.call("set_practice_witness",-1,-1)
 	_peg_controls.call("set_landing",-1,-1)
 
 func _peg_seat(c: int, r: int) -> Vector3:

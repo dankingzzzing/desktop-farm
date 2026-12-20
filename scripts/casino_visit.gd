@@ -90,6 +90,7 @@ var _world_actor: Node3D
 var _pre_table_view := Transform3D.IDENTITY
 var _table_view_active := false
 var _last_world_frame: Array = []
+var _peg_practice := preload("res://scripts/casino_peg_practice.gd").new()
 var _spatial_mode := false
 var _spatial_input_suspended := false
 var _spatial_choice := ""
@@ -417,6 +418,9 @@ func handle_input(event:InputEvent) -> bool:
   if _pending_floor>0:return true
   var command_chord:bool=event.alt_pressed or event.ctrl_pressed or event.meta_pressed
   if _spatial_table_open():
+   if not command_chord and key==KEY_P and _is_peg_spatial():
+    if _can_point_at_control():_toggle_peg_practice()
+    return true
    if not command_chord and (key==KEY_F1 or (key==KEY_TAB and _spatial_mode)):
     _set_spatial_mode(not _spatial_mode)
     return true
@@ -784,6 +788,7 @@ func _looked_spatial_action(station:String) -> String:
  var aimed:=_looked_station_control(controls,config.tag,STATION_PICK_LAYER,STATION_CONTROL_REACH)
  var rules:Dictionary=Side.TABLES[floor_index] if station=="secondary" else Economy.FLOORS[floor_index]
  if config.get("wheel",false) and (aimed in ["number_down","number_up"] or Economy.wheel_market(aimed)!=Vector2i.ZERO):return aimed
+ if aimed=="practice" and floor_index==1 and station=="secondary":return aimed
  if aimed=="observe" and config.get("free_observe",false):return aimed
  return aimed if aimed in rules.choices or aimed in ["stake",config.commit] else ""
 
@@ -803,6 +808,7 @@ func _enter_aimed_station() -> bool:
 
 func _set_spatial_mode(spatial:bool) -> void:
  if not _spatial_table_open() or _spatial_mode==spatial:return
+ if _peg_practice.phase!="off":_stop_peg_practice()
  if spatial:
   var draft:Dictionary=screen.dice_values()
   _spatial_choice=str(draft.get("choice",""))
@@ -844,6 +850,9 @@ func _refresh_spatial_controls(delta:float) -> void:
  var enough:=Farm.casino_chips>=int(_spatial_rules.min_bet)
  var pointing:=_spatial_mode and _can_point_at_control()
  var aimed:=_looked_spatial_action(_table_target) if pointing else ""
+ if _peg_practice.phase!="off":
+  _refresh_peg_practice(controls,delta,pointing,aimed)
+  return
  var phase:String=screen.cup_phase() if config.get("free_observe",false) else ""
  var busy:=phase in ["observing","revealing"] if not phase.is_empty() else not ready
  controls.set_focus(aimed)
@@ -884,7 +893,81 @@ func _refresh_spatial_controls(delta:float) -> void:
   else:
    var guidance:=_spatial_next_step(config,phase,ready,enough,true)
    if not guidance.is_empty():copy=guidance+" · Tab 键盘面板"
+ if _is_peg_spatial() and ready and pointing:
+  if aimed=="practice":copy="E / 左键 · 免费走线练习 · 不扣筹码"
+  elif aimed.is_empty() or not enough:copy+=" · P 免费练习"
  screen.set_dice_hud(copy)
+
+func _is_peg_spatial() -> bool:
+ return active and not _ended and stage=="walk" and _pending_floor==0 and floor_index==1 and _table_target=="secondary" and _spatial_mode and _spatial_table_open() and _target()==_table_target
+
+func _clear_peg_draft() -> void:
+ _spatial_choice=""
+ _spatial_stake=int(_spatial_rules.min_bet)
+ _spatial_receipt=""
+ _spatial_receipt_left=0.
+ screen.set_dice_values("",_spatial_stake)
+
+func _stop_peg_practice() -> void:
+ if _peg_practice.phase=="off":return
+ _peg_practice.stop()
+ var controls:=_spatial_controls_for(_table_target)
+ if controls!=null:controls.set_practice_state(false,-1,"","","off",-1,false)
+ if is_instance_valid(_world_actor):
+  _world_actor.call("present",{},0.)
+  _world_actor.set_meta("recorded_play",false)
+  _world_actor.set_meta("replay_progress",0.)
+ _last_world_frame=screen.world_replay_frame().duplicate(true)
+ _clear_peg_draft()
+
+func _toggle_peg_practice() -> bool:
+ if not _is_peg_spatial():return false
+ if _peg_practice.phase!="off":_stop_peg_practice()
+ else:
+  if not screen.can_confirm_round():return false
+  _clear_peg_draft()
+  var effect:=_table_atmosphere()
+  if effect!=null:effect.reset()
+  _peg_practice.start()
+ _refresh_spatial_controls(0.)
+ return true
+
+func _practice_action(action:String) -> bool:
+ if not _is_peg_spatial() or _peg_practice.phase=="off":return false
+ if action=="practice":return _toggle_peg_practice()
+ if not _peg_practice.available(action):return false
+ var changed:=false
+ var next_card:=action=="launch" and _peg_practice.phase=="result"
+ if next_card:changed=_peg_practice.next()
+ elif action=="launch":changed=_peg_practice.launch()
+ else:changed=_peg_practice.select(action)
+ if changed:
+  if not next_card:_spatial_controls_for(_table_target).press(action)
+  _refresh_spatial_controls(0.)
+ return changed
+
+func _refresh_peg_practice(controls:Node3D,delta:float,pointing:bool,aimed:String) -> void:
+ if pointing:_peg_practice.advance(delta)
+ var p:=_peg_practice
+ controls.set_focus(aimed)
+ controls.set_state(p.selected,0,p.available("launch"),p.phase=="rolling",true)
+ controls.set_practice_state(true,p.target(),p.route(),p.selected,p.phase,p.landed(),p.matched)
+ _world_actor.call("present",{"id":"peg","practice":true,"ok":true,"values":p.values},p.progress())
+ _world_actor.set_meta("replay_progress",p.progress())
+ _world_actor.set_meta("recorded_play",false)
+ var aim_mode:="paused" if not pointing else "idle"
+ if pointing and not aimed.is_empty():aim_mode="ready" if p.available(aimed) else "blocked"
+ screen.set_station_aim(aim_mode)
+ var copy:="练习 %d/3 · %s → %d 号槽"%[p.index+1,p.route(),p.target()]
+ if not pointing:copy="练习已暂停 · E / 左键 恢复瞄准"
+ elif aimed=="practice":copy="E / 左键 · 结束免费练习"
+ elif p.phase=="rolling":copy="走线中 · %s · 观察弹珠落点"%p.route()
+ elif p.phase=="complete":copy="三题已完成 · 落入 %d 号槽 · P 结束练习"%p.landed()
+ elif p.phase=="result":
+  copy="已入 %d 号槽 · 与目标相符 · 按压杆翻到下一题"%p.landed() if p.matched else "已入 %d 号槽 · 目标 %d · 可另选入口或离开"%[p.landed(),p.target()]
+ elif p.selected!="":copy+=" · 已选%s · 按压杆走线"%_choice_label(p.selected)
+ else:copy+=" · 选择入口"
+ screen.set_dice_hud(copy+" · 不扣筹码；正式投珠为随机弹跳 · Esc 离桌")
 
 func _dial_number(action:String) -> String:
  # Entering exact-number mode is explicit. There is no implied bet on zero.
@@ -903,6 +986,7 @@ func _spatial_can_commit() -> bool:
 # Query the same guards for the aim feedback and activation.
 func _spatial_action_available(aimed:String, ready:bool, enough:bool, commit:String) -> bool:
  if aimed.is_empty():return false
+ if aimed=="practice":return _is_peg_spatial() and ready
  if aimed=="observe":return _can_start_cup_observation()
  if not ready or not enough:return false
  return aimed!=commit or _spatial_can_commit()
@@ -914,6 +998,12 @@ func _activate_spatial_control() -> void:
   _capture(true)
   return
  var aimed:=_looked_spatial_action(_table_target)
+ if aimed=="practice":
+  if _toggle_peg_practice():_spatial_controls_for(_table_target).press("practice")
+  return
+ if _peg_practice.phase!="off":
+  _practice_action(aimed)
+  return
  if not _spatial_action_available(aimed,screen.can_confirm_round(),Farm.casino_chips>=int(_spatial_rules.min_bet),_station_config(_table_target).commit):
   _refresh_spatial_controls(0.)
   return
@@ -986,6 +1076,7 @@ func _arm_atmosphere(mode:String) -> void:
   effect.arm(mode)
 
 func _sync_world_frame() -> void:
+ if _peg_practice.phase!="off":return
  if not is_instance_valid(_world_actor):return
  var frame: Array = screen.world_replay_frame()
  if frame.size()!=3 or frame==_last_world_frame:return
@@ -999,10 +1090,12 @@ func _sync_world_frame() -> void:
 
 func _finish_world_table() -> void:
  if not _table_view_active:return
+ var was_practice:=_peg_practice.phase!="off"
+ if was_practice:_stop_peg_practice()
  var effect:=_table_atmosphere()
  if effect!=null:effect.reset()
  var frame: Array = screen.world_replay_frame()
- if is_instance_valid(_world_actor) and frame.size()==3:
+ if not was_practice and is_instance_valid(_world_actor) and frame.size()==3:
   # A saved round may finish visually off-screen; a free observation is discarded.
   if frame[0]=="observe":_world_actor.call("present",{},1.)
   elif not frame[1].is_empty():_world_actor.call("present",frame[1],1.)
@@ -1113,6 +1206,7 @@ func _start_cup_observation() -> bool:
  return true
 
 func _settle_bet(payload:Dictionary) -> bool:
+ if _peg_practice.phase!="off":return false
  if not active or _ended or stage!="walk" or floor_index==0 or not screen.is_open() or _table_target not in ["table","secondary"] or _target()!=_table_target:return false
  if not screen.can_confirm_round():return false
  if not _qualified(floor_index):

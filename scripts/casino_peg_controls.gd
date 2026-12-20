@@ -42,6 +42,8 @@ var _stake_label: Label3D
 var _launch_label: Label3D
 var _launch_face: StandardMaterial3D
 var _stake_face: StandardMaterial3D
+var _landing_header: Label3D
+var _drill_register := preload("res://scripts/casino_peg_practice_readout.gd").new()
 var _pocket_text: Label3D
 var _landing_tick: MeshInstance3D
 var _pocket_tabs: Array[Node3D] = []
@@ -58,6 +60,14 @@ var _can_launch := false
 var _moving := false
 var _available := true
 var _focus := ""
+# This key is a mode selector, not a release, and is usable without chips.
+var _practice_key: Node3D
+var _practice_face: StandardMaterial3D
+var _practice_stamp: Label3D
+var _practice_active := false
+var _practice_lane := ""
+var _practice_phase := ""
+var _practice_matched := false
 
 func build() -> Node3D:
 	if is_instance_valid(_panel):return self
@@ -109,12 +119,32 @@ func build() -> Node3D:
 	_launch_face = _mat("956448",.13)
 	_round(_plunger,"RoundedCap",Vector3(0,0,.083),.073,.027,_launch_face,16)
 	_launch_label = _caption(_plunger,"ReleaseStamp","投珠",Vector3(0,0,.099),.040)
+	_build_practice_switch()
 	_build_operation_engraving()
 	_build_pocket_register()
 	_build_landing_readout()
 	_sync(true)
 	_sync_landing()
 	return self
+
+# A separately bolted side ear wraps around the original apron. The upper
+# press pad is one rocker; neither the stake ratchet nor the inlet keys open it.
+func _build_practice_switch() -> void:
+	var at := Vector3(.812,.029,.034)
+	var switch := _pick("practice",at,Vector3(.326,.195,.098))
+	var brass := _mat("9e8051",.36)
+	_box(_panel,"PracticeMount",Vector3(.712,.020,.002),Vector3(.292,.168,.053),_mat("775436"))
+	_box(switch,"Escutcheon",Vector3.ZERO,Vector3(.340,.201,.045),brass)
+	_box(switch,"Seat",Vector3(0,0,.025),Vector3(.317,.182,.012),_mat("193e3b"))
+	_practice_key = Node3D.new()
+	_practice_key.name = "ModeRocker"
+	_practice_key.position = Vector3(0,.027,.039)
+	switch.add_child(_practice_key)
+	_practice_face = _mat("275653",.12)
+	_box(_practice_key,"PivotFace",Vector3.ZERO,Vector3(.276,.101,.025),_practice_face)
+	_box(_practice_key,"ThumbRidge",Vector3(-.111,0,.016),Vector3(.010,.071,.012),brass)
+	_practice_stamp = _caption(_practice_key,"ModeStamp","练习",Vector3(.011,0,.018),.052)
+	_caption(switch,"FreeStamp","不扣筹码",Vector3(0,-.055,.035),.037)
 
 # The labels are diegetic, with a single connected brass cap over the
 # three inlet keys and a separate stamp over the only release actuator.
@@ -247,7 +277,7 @@ func _build_landing_readout() -> void:
 	var at := Vector3(-.485,.725,-.468)-MOUNT_AT
 	_box(self,"PocketReadoutCase",at,Vector3(.635,.161,.040),_mat("af905e",.34))
 	_box(self,"PocketReadoutEnamel",at+Vector3.BACK*.022,Vector3(.607,.136,.013),_mat("243733"))
-	_caption(self,"GrossReturnStamp","落点记录  /  返还含本金",at+Vector3(0,.043,.031),.027)
+	_landing_header = _caption(self,"GrossReturnStamp","落点记录  /  返还含本金",at+Vector3(0,.043,.031),.027)
 	_pocket_text = _caption(self,"RecordedPocket","落点  —",at+Vector3(0,-.023,.031),.063)
 	_landing_tick = _box(self,"PocketWitness",Vector3.ZERO,Vector3(.108,.011,.028),_mat("e9cf9a"))
 	_landing_tick.rotation.x = .46
@@ -255,22 +285,44 @@ func _build_landing_readout() -> void:
 ## Optional world receipt uses only the machine's accepted replay data.
 ## This records no state itself; it can be cleared as soon as a new roll starts.
 func set_landing(slot: int, multiplier: int) -> void:
+	if _drill_register.active:return
 	if slot == _landing_slot and multiplier == _landing_multiplier:return
 	_landing_slot = slot
 	_landing_multiplier = multiplier
 	if is_instance_valid(_pocket_text):_sync_landing()
 
+# The receipt engravings are shared, not duplicated. The wager label and
+# signed multiplier may only return when the cabinet has explicitly left
+# the zero-stakes exercise. Changing charts clears the old witness.
+func set_practice_readout(on:bool,target_pocket:int,route:String,phase:String,landed_pocket:int,matched:bool,selected:String="") -> void:
+	if not _drill_register.update(on,target_pocket,route,selected,phase,landed_pocket,matched):return
+	_landing_slot=-1
+	_landing_multiplier=-1
+	if is_instance_valid(_pocket_text):_sync_landing()
+
+func practice_readout_active() -> bool:
+	return _drill_register.active
+
+func set_practice_witness(inlet:int,pocket:int,turns:=-1) -> void:
+	if _drill_register.witness(inlet,pocket,turns) and is_instance_valid(_pocket_text):_sync_landing()
+
 func _sync_landing() -> void:
-	var valid: bool = (_landing_slot >= 0 and _landing_slot < POCKET_COUNT
-		and _landing_multiplier == Side.MULTIPLIERS[_landing_slot])
-	for i in _pocket_tabs.size():
-		_pocket_tabs[i].rotation.x = TAB_RAISED if valid and i == _landing_slot else TAB_FLAT
-	_landing_tick.visible = valid
-	if valid:
-		_landing_tick.position = BOARD_ORIGIN+Basis(Vector3.RIGHT,BOARD_PITCH)*Vector3((_landing_slot-3)*LANE_PITCH,.189,.685)-MOUNT_AT
-		_pocket_text.text = "第 %d 格  ·  ×%d" % [_landing_slot+1,_landing_multiplier]
+	var slot:int=_landing_slot
+	if _drill_register.active:
+		slot=_drill_register.terminal_slot()
+		_landing_header.text=_drill_register.header()
+		_pocket_text.text=_drill_register.body()
+		_pocket_text.pixel_size=.049/52.
 	else:
-		_pocket_text.text = "落点  —"
+		_landing_header.text="落点记录  /  返还含本金"
+		if slot<0 or slot>=POCKET_COUNT or _landing_multiplier!=Side.MULTIPLIERS[slot]:slot=-1
+		_pocket_text.text="第 %d 格  ·  ×%d"%[slot+1,_landing_multiplier] if slot>=0 else "落点  —"
+		_pocket_text.pixel_size=.063/52.
+	for i in _pocket_tabs.size():
+		_pocket_tabs[i].rotation.x=TAB_RAISED if i==slot else TAB_FLAT
+	_landing_tick.visible=slot>=0
+	if slot>=0:
+		_landing_tick.position=BOARD_ORIGIN+Basis(Vector3.RIGHT,BOARD_PITCH)*Vector3((slot-3)*LANE_PITCH,.189,.685)-MOUNT_AT
 
 func _pick(action: String, at: Vector3, size: Vector3) -> StaticBody3D:
 	var target := StaticBody3D.new()
@@ -299,32 +351,60 @@ func set_state(choice: String, stake: int, can_launch: bool, moving := false, av
 	_available = available
 	if is_instance_valid(_panel):_sync(selection_moved)
 
+## Practice is an opt-in, zero-cost drill; this display cannot mutate a round.
+func set_practice_state(active: bool, target_pocket: int, route: String, selected: String, phase: String, landed_pocket: int, matched: bool) -> void:
+	var next_lane := selected if selected in LANES else ""
+	var moved := _practice_active != active or _practice_lane != next_lane
+	var redraw := moved or _practice_phase != phase or _practice_matched != matched
+	_practice_active = active
+	_practice_lane = next_lane
+	_practice_phase = phase
+	_practice_matched = matched
+	if is_instance_valid(_panel):
+		if redraw:_sync(moved)
+		set_practice_readout(active,target_pocket,route,phase,landed_pocket,matched,selected)
+
 func set_focus(action: String) -> void:
 	if action == _focus:return
 	_focus = action if _targets.has(action) else ""
 	if is_instance_valid(_panel):_sync(false)
 
 func _sync(selection_moved: bool) -> void:
-	var i := LANES.find(_choice)
+	var lane_display := _practice_lane if _practice_active else _choice
+	var moving := (_practice_phase == "rolling") if _practice_active else _moving
+	var input_open := (_practice_phase == "choose" or (_practice_phase == "result" and not _practice_matched)) if _practice_active else _available
+	var next_card := _practice_active and _practice_phase == "result" and _practice_matched
+	var launchable := _can_launch # Supplied by the active mode; a missed drill requires a new lane press.
+	var i := LANES.find(lane_display)
 	_gate.visible = i >= 0
-	if selection_moved and (i >= 0 or not _moving):
+	if selection_moved and (i >= 0 or not moving):
 		var to := float(i-1)*LANE_PITCH if i>=0 else PARK_X
 		_tween_axis("feed",_fork,"position:x",to,0.,.13)
 	if i >= 0 and selection_moved:
 		_tween_axis("gate",_gate,"position:x",float(DETENTS[i]),0.,.13)
 	for lane: String in LANES:
-		var picked := lane == _choice
+		var picked := lane == lane_display
 		var mat: StandardMaterial3D = _detents[lane]
-		mat.albedo_color = Color("657863") if picked else Color("52625a") if _available and not _moving else Color("494b42")
-		_highlight(mat,_focus==lane and _available and not _moving)
+		mat.albedo_color = Color("657863") if picked else Color("52625a") if input_open and not moving else Color("494b42")
+		_highlight(mat,_focus==lane and input_open and not moving)
 		_inlets[lane].visible = picked
-	_stake_label.text = "筹码 %d" % _stake if _stake > 0 else "筹码 —"
-	_stake_label.modulate = ENAMEL if _available and not _moving else MUTED
-	_highlight(_stake_face,_focus=="stake" and _available and not _moving)
-	_launch_label.text = "滚动" if _moving else "投珠"
-	_launch_label.modulate = INK if _can_launch and not _moving else MUTED
-	_launch_face.albedo_color = Color("dabb7d") if _can_launch and not _moving else Color("665746")
-	_highlight(_launch_face,_can_launch and not _moving and _focus=="launch")
+	_stake_label.text = "免费" if _practice_active else ("筹码 %d" % _stake if _stake > 0 else "筹码 —")
+	_stake_label.modulate = MUTED if _practice_active else (ENAMEL if input_open and not moving else MUTED)
+	_highlight(_stake_face,not _practice_active and _focus=="stake" and input_open and not moving)
+	_launch_label.text = "滚动" if moving else "投珠"
+	if _practice_active and not moving:
+		if _practice_phase=="complete":_launch_label.text = "已完成"
+		elif next_card:_launch_label.text = "下一题"
+		elif _practice_phase=="result":_launch_label.text = "选入口"
+		else:_launch_label.text = "试投"
+	_launch_label.modulate = INK if launchable and not moving else MUTED
+	_launch_face.albedo_color = Color("dabb7d") if launchable and not moving else Color("665746")
+	_highlight(_launch_face,launchable and not moving and _focus=="launch")
+	_practice_stamp.text = "退出练习" if _practice_active else "练习"
+	_practice_stamp.pixel_size = (.040 if _practice_active else .052)/float(_practice_stamp.font_size)
+	_practice_key.rotation.x = -.16 if _practice_active else .16
+	_practice_face.albedo_color = Color("45746c") if _practice_active else Color("275653")
+	_highlight(_practice_face,_focus=="practice" and (_practice_active or not moving))
 
 func control_target(action: String) -> Vector3:
 	var target := _targets.get(action) as StaticBody3D
@@ -338,7 +418,7 @@ func press(action: String) -> void:
 			add_child(_key_foley)
 		_key_foley.strike(_targets.get(action) as Node3D, action == "launch")
 	if action == "launch":
-		var lane := LANES.find(_choice)
+		var lane := LANES.find(_practice_lane if _practice_active else _choice)
 		if lane>=0:
 			var feed_motion := _motion.get("feed") as Tween
 			if feed_motion and feed_motion.is_valid():feed_motion.kill()
