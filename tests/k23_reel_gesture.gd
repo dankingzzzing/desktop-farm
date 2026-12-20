@@ -23,6 +23,12 @@ func advance(frames: int) -> void:
  for i in frames:fish._step_line(1./60.)
  fish.update_framing()
 
+func picture(tag: String) -> void:
+ if "--k23-reel-stills" not in OS.get_cmdline_user_args() or DisplayServer.get_name()=="headless":return
+ await RenderingServer.frame_post_draw
+ var image:=root.get_texture().get_image()
+ check(image!=null and image.save_jpg(farm.save_dir.path_join(tag+".jpg"),.92)==OK,"capture "+tag)
+
 func run() -> void:
  farm=root.get_node("Farm")
  if not farm.test_mode or not Array(OS.get_cmdline_user_args()).any(func(x):return x.begins_with("--save-dir=")) or not DirAccess.get_files_at(farm.save_dir).is_empty():
@@ -36,6 +42,11 @@ func run() -> void:
  while not game._world_ready:await process_frame
  game.set_process(false)
  game.set_process_input(false)
+ if "--k23-reel-stills" in OS.get_cmdline_user_args() and DisplayServer.get_name()!="headless":
+  root.mode=Window.MODE_WINDOWED
+  root.size=Vector2i(1440,900)
+  for frame in 4:await process_frame
+ game.hud._process(7.)
  game.hud._fit_layout()
  field=game.field_control
  fish=game.fishing
@@ -65,8 +76,10 @@ func run() -> void:
   advance(12)
   check(fish.stage==fish.Stage.FIGHT and fish.holding,"real hooked fight")
   var from: Vector3=avatar.rod.to_local(avatar.hands[0].global_position)
+  if style in ["reed","willow"]:await picture(style+"_early")
   var angle: float=avatar._retrieve_angle
   advance(14)
+  if style in ["reed","willow"]:await picture(style+"_late")
   var to: Vector3=avatar.rod.to_local(avatar.hands[0].global_position)
   var camera: Camera3D=game.world.camera
   var lens:=camera.get_viewport().get_visible_rect()
@@ -98,6 +111,11 @@ func run() -> void:
   check(fish.pump_feedback>0. and is_equal_approx(angle,avatar._retrieve_angle),"accepted lift braces instead of continuing to crank")
   fish.stop()
   check(fish.stage==fish.Stage.IDLE and not avatar.rod.visible,"quit hides rod")
+ # Let the renderer finish the stop/hide frame before freeing the lit
+ # world. Freeing it while its previous visibility list is live can race
+ # Vulkan instance/light unpairing during this accelerated test.
+ if DisplayServer.get_name()!="headless":
+  for frame in 3:await RenderingServer.frame_post_draw
  game.queue_free()
  for i in 4:await process_frame
  print("K23_REEL ",checks-failures,"/",checks)

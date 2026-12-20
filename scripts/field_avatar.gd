@@ -154,18 +154,29 @@ func build() -> void:
   var trim:=MeshInstance3D.new()
   trim.mesh=band;trim.material_override=_rod_trim_material;rod.add_child(trim)
   trim.position.z=z;trim.rotation.x=PI*.5
- rod_reel=_pivot(rod,Vector3(.009,-.067,.12))
- _segment(rod_reel,Vector3(0,.001,0),Vector3(0,.065,0),.019,_rod_grip_material)
+ # Leave a little daylight between the line drum and the oversized field
+ # mittens. Forward of the grip, its profile stays readable from eye level.
+ rod_reel=_pivot(rod,Vector3(-.034,-.135,.217))
+ _segment(rod_reel,Vector3(.034,.135,0),Vector3(.020,.085,-.015),.017,_rod_trim_material)
+ _segment(rod_reel,Vector3(.020,.085,-.015),Vector3(0,.038,0),.017,_rod_grip_material)
  var spool:=CylinderMesh.new()
  spool.radial_segments=12;spool.height=.072;spool.top_radius=.048;spool.bottom_radius=.048
  var reel_spool:=MeshInstance3D.new();reel_spool.mesh=spool;reel_spool.material_override=_rod_trim_material
  rod_reel.add_child(reel_spool);reel_spool.rotation.z=PI*.5
+ # Two flanges bound the line pack: the near lip and its inset dark winding
+ # remain visible as the glove moves past, even with the HUD hidden.
+ var lip:=CylinderMesh.new()
+ lip.radial_segments=16;lip.height=.009;lip.top_radius=.061;lip.bottom_radius=.061
+ for side in [-1.,1.]:
+  var edge:=MeshInstance3D.new();edge.mesh=lip;edge.material_override=_rod_trim_material;rod_reel.add_child(edge)
+  edge.rotation.z=PI*.5;edge.position.x=float(side)*.037
+ reel_spool.material_override=_mat("526a63")
  # Cross-axis reel: the axle is fixed to the foot. Only the curved arm and
  # its handle turn, on the support-hand side rather than through the rod.
  reel_crank=_pivot(rod_reel,Vector3(-.039,0,0))
- _segment(reel_crank,Vector3.ZERO,Vector3(-.018,-.036,.008),.009,_rod_trim_material)
- _segment(reel_crank,Vector3(-.018,-.036,.008),Vector3(-.036,-.063,.014),.008,_rod_trim_material)
- reel_knob=_ball(reel_crank,Vector3(-.052,-.063,.014),Vector3(.055,.028,.029),_rod_grip_material)
+ _segment(reel_crank,Vector3.ZERO,Vector3(-.026,-.043,.010),.009,_rod_trim_material)
+ _segment(reel_crank,Vector3(-.026,-.043,.010),Vector3(-.056,-.079,.017),.008,_rod_trim_material)
+ reel_knob=_ball(reel_crank,Vector3(-.076,-.079,.017),Vector3(.055,.028,.029),_rod_grip_material)
  for i in 4:
   var shaft:=CylinderMesh.new()
   shaft.radial_segments=8
