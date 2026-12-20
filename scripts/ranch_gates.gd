@@ -86,6 +86,13 @@ func _gate(zone: String,point: Vector2,width: float,height: float,inward: float,
  var ends:Array[Vector3]=[]
  for s:float in [-1.,1.]:
   ends.append(world.ground_position(point+Vector2(0,s*width*.5))-foundation.position)
+ # Stationary, movable with this enclosure; never rebuild it in the grade
+ # pass, which replaces threshold joinery only.
+ var crest:=preload("res://scripts/pasture_gate_crest.gd").mount(zone)
+ if crest!=null:
+  add_child(crest)
+  crest.position=foundation.position+ends[0]+Vector3(0,height+.004,0)
+  world.buildings.track(id,crest)
  entry["terminals"]=foundation
  entry["ends"]=ends
  var grade:=finished_tier(zone)
