@@ -36,6 +36,7 @@ var _cycle_pedals: Array[Node3D]=[]
 var _cycle_grips: Array[Node3D]=[]
 var _cycle_crank: Node3D
 var _cycle_steering: Node3D
+var _cycle_stand: Node3D
 
 func _ready() -> void:
  _pickup=Node3D.new()
@@ -201,7 +202,16 @@ func _cycle(paint: Color,lining: Color,trike: bool) -> void:
    var hub:=rear+Vector3(x,0,0)
    c.rod(hub,joint,.021,"PaintedFrame",paint,.025)
    c.rod(hub,seat,.019,"PaintedFrame",paint,.023)
-  c.rod(rear+Vector3(-.057,0,0),Vector3(-.16,.017,-.71),.015,"Ironwork",IRON)
+  var heel:=rear+Vector3(-.057,0,0)
+  var tip:=Vector3(-.16,.017,-.71)
+  if rigged:
+   _cycle_stand=_cycle_pivot(_other,heel,"FoldingStand")
+   var stand:=Craft.new()
+   stand.rod(Vector3.ZERO,tip-heel,.015,"StandRod",IRON)
+   stand.egg(tip-heel,Vector3(.038,.031,.054),"StandFoot",IRON,Basis.IDENTITY,8)
+   stand.mount(_cycle_stand)
+   _cycle_stand.rotation.x=1.42
+  else:c.rod(heel,tip,.015,"Ironwork",IRON)
  for pair in [[joint,seat],[seat,neck],[joint,neck]]:
   c.rod(pair[0],pair[1],.036 if trike else .028,"PaintedFrame",paint,.028,10)
  var bars:=neck+Vector3(0,.217,-.03)
@@ -273,13 +283,14 @@ func cycle_grip(index:int)->Vector3:
 func cycle_pedal(index:int)->Vector3:
  return _cycle_pedals[index].global_position
 
-func pose_cinematic_cycle(metres:float,steer:float,lean:float)->void:
+func pose_cinematic_cycle(metres:float,steer:float,lean:float,parked:=0.)->void:
  if not is_instance_valid(_cycle_crank):return
  var turn:=metres/.326
  for wheel:Node3D in _cycle_wheels:wheel.rotation.x=fposmod(turn,TAU)
  _cycle_crank.rotation.x=fposmod(turn*.52,TAU)
  for pad:Node3D in _cycle_pedals:pad.rotation.x=-_cycle_crank.rotation.x
  _cycle_steering.rotation.y=steer
+ _cycle_stand.rotation.x=lerpf(1.42,0.,clampf(parked,0.,1.))
  _other.rotation.z=lean
 
 func _cargo_rack(c: RefCounted,rear: Vector3,trike: bool,paint: Color,lining: Color) -> void:

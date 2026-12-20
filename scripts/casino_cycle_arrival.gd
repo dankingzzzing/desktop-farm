@@ -55,7 +55,7 @@ func drive_camera(t:float)->Vector3:
 func stop(blend:float)->void:
  bike.position=BERTH
  bike.rotation.y=PI
- bike.pose_cinematic_cycle(_distance,0.,-.055*blend)
+ bike.pose_cinematic_cycle(_distance,0.,-.055*blend,smoothstep(.34,.85,blend))
  rider.pose_trip(bike,blend)
 
 func settle()->void:

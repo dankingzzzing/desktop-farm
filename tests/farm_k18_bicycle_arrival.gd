@@ -38,6 +38,14 @@ func start(how:String)->bool:
  if button==null:return false
  if how=="CycleToCasino" and shots and casino==null and checks<8:
   check(game.hud.root.get_global_rect().encloses(button.get_global_rect()),"native garage width contains cycle button")
+  for i in 14:await process_frame
+  await RenderingServer.frame_post_draw
+  var preview:Image=game.hud.garage.viewport.get_texture().get_image()
+  var brightness:=0.
+  if preview!=null and not preview.is_empty():
+   for loc:Vector2 in [Vector2(.18,.22),Vector2(.65,.31),Vector2(.75,.66)]:
+    brightness+=preview.get_pixelv(Vector2i(Vector2(preview.get_size())*loc)).get_luminance()
+  check(brightness>.22,"first open shows the real garage preview, not a black target")
   await picture("k18-cycle-01-garage")
  button.pressed.emit()
  await process_frame
@@ -109,6 +117,9 @@ func run()->void:
  var crank:=bike.find_child("CrankAxle",true,false) as Node3D
  var pedal:=bike.find_child("Pedal0",true,false) as Node3D
  var fork:=bike.find_child("SteeringStem",true,false) as Node3D
+ var kickstand:=bike.find_child("FoldingStand",true,false) as Node3D
+ check(kickstand!=null and kickstand.rotation.x>1.3,"stand is folded away during pedalling")
+ if kickstand==null:quit(1);return
  check(front!=null and rear!=null and crank!=null and pedal!=null and fork!=null and front!=rear,"both real axles, crank, pedal and steering pivot")
  if front==null or rear==null or crank==null or pedal==null or fork==null:quit(1);return
  var start_at:=bike.position
@@ -136,6 +147,7 @@ func run()->void:
  await picture("k18-cycle-04-dismount")
  _step(.6)
  check(casino.stage=="walk" and not rider.visible and bike.has_node("ParkedCycleCollision"),"seated copy removed and parked bicycle is solid")
+ check(is_zero_approx(kickstand.rotation.x),"stand touches down only after parking")
  check(casino.body.position.distance_to(scene.WALK)<.10 and casino.view.current,"handoff to original first-person visitor")
  await picture("k18-cycle-05-on-foot")
  casino.body.position=casino.ENTRY

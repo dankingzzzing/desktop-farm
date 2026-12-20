@@ -83,6 +83,7 @@ func build(owner: CanvasLayer) -> void:
  viewport_host.custom_minimum_size=Vector2(454,296)
  viewport_host.size_flags_vertical=Control.SIZE_EXPAND_FILL
  viewport_host.gui_input.connect(_look_input)
+ viewport_host.resized.connect(_redraw_preview)
  viewport_host.mouse_default_cursor_shape=Control.CURSOR_DRAG
  left.add_child(viewport_host)
  var stats:=HBoxContainer.new()
@@ -178,6 +179,7 @@ func open() -> void:
  _feedback=""
  panel.show()
  if not viewport:_setup_preview()
+ _redraw_preview()
  _dragging=false
  hud._modal_backdrop.show()
  hud.present_panel(panel)
@@ -249,6 +251,13 @@ func refresh() -> void:
   sample.configure(selected,current["engine"],current["rack"],active)
   preview_camera.size=[2.65,2.82,3.50,4.42][active]
   preview_camera.look_at_from_position(Vector3(4.5,3.10,5.12),Vector3(0,[.43,.48,.68,1.02][active],0))
+  viewport.render_target_update_mode=SubViewport.UPDATE_ONCE
+
+# UPDATE_ONCE may otherwise fire before a newly shown container reaches
+# its final size, leaving the first visible texture black until re-paint.
+func _redraw_preview() -> void:
+ await get_tree().process_frame
+ if is_instance_valid(viewport) and panel.is_visible_in_tree():
   viewport.render_target_update_mode=SubViewport.UPDATE_ONCE
 
 func _setup_preview() -> void:
