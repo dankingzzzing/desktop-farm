@@ -22,7 +22,7 @@
 
 [新界面导览：HUD、设置、图鉴和经营窗口](docs/experiments/farm-ui-hierarchy-2026-12-16.md)
 
-[从田埂到湖心：新版第一人称与农场互动](docs/experiments/farm-on-foot-and-afloat-2026-12-16.md)
+[从田埂到湖心：新版第一人称与农场互动](docs/experiments/farm-on-foot-and-afloat-2026-12-16.md) · [第一人称与动物互动：抱起、轻放、让路和圈门实拍](docs/farm-animal-encounters-k21.md)
 
 [有层次的农场：场景丰富度与流畅度复测](docs/experiments/layered-meadow-and-frame-time-2026-12-16.md)
 

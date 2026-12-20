@@ -22,7 +22,7 @@ static func wriggle(age:float)->Vector3:
  var side:=sin(TAU*t)
  return Vector3(.027*side,.014*envelope,.104*side)*envelope*weight
 
-# Sample a few authored gait channels on the *real* rig. Quaternius poultry
+# Sample a few authored gait channels on the *real* rig. The project's existing poultry
 # have no wing bones and the rabbit has no ear bones; don't invent them.
 class TuckedPaws extends SkeletonModifier3D:
  var channels:Array[Dictionary]=[]
