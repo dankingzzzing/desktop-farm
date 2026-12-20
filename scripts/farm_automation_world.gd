@@ -12,6 +12,7 @@ const PipeGrid := preload("res://scripts/farm_pipe_grid.gd")
 const VALVE_REACH := 2.2
 const CareStand := preload("res://scripts/farm_care_stand.gd")
 const CareBee := preload("res://scripts/farm_field_care_bee.gd")
+const HarvestBee := preload("res://scripts/farm_field_harvest_bee.gd")
 const KINDS := ["water","harvest","sow","care"]
 const NAMES := {"water":"RowIrrigator","harvest":"RowHarvester","sow":"SowingBee","care":"FieldCareStand"}
 const MODEL_KINDS := {"water":"irrigation","harvest":"harvest"}
@@ -58,9 +59,13 @@ func _show_standby(key:Vector2i,actor:Node3D,blocked:bool) -> void:
  _standby[key]=blocked
  # Cosmetic only. Workers defer the latch until any committed cue finishes.
  actor.set_standby_blocked(blocked)
- if KINDS[key.y]=="care":
-  var bee:=care_bee(key.x)
-  if is_instance_valid(bee):bee.set_standby_blocked(blocked)
+ match KINDS[key.y]:
+  "care":
+   var bee:=care_bee(key.x)
+   if is_instance_valid(bee):bee.set_standby_blocked(blocked)
+  "harvest":
+   var bee:=harvest_bee(key.x)
+   if is_instance_valid(bee):bee.set_standby_blocked(blocked)
 
 func _refresh_standby() -> void:
  for key:Vector2i in _workers:
@@ -104,6 +109,10 @@ func worker(section:int,kind:String) -> Node3D:
 
 func care_bee(section:int) -> Node3D:
  return _care_bees.get(section) as Node3D
+
+func harvest_bee(section:int) -> Node3D:
+ var machine:=worker(section,"harvest")
+ return machine.get_node_or_null("MachineryBody/FieldHarvestBee") as Node3D if is_instance_valid(machine) else null
 
 func irrigation_pipe(section:int) -> Node3D:
  return _pipes.get(section,{}).get("actor") as Node3D
@@ -275,8 +284,22 @@ func sync() -> void:
     _workers[key]=actor
     _parking.erase(key)
     _standby.erase(key)
+    if kind=="harvest":
+     var mount:=actor.get_node("MachineryBody") as Node3D
+     var courier:=HarvestBee.new()
+     courier.name="FieldHarvestBee"
+     courier.set_meta("farm_field",section)
+     courier.position=Vector3(-.19,1.07,.25)
+     courier.scale=Vector3.ONE/.62 # maintain same scale as the other worker bees
+     mount.add_child(courier)
    var bee:Node3D
-   if kind!="care":actor.set_automation_level(level)
+   if kind!="care":
+    actor.set_automation_level(level)
+    if kind=="harvest" and _farm.automation_receipt(section,"harvest").is_empty():
+     var courier:=harvest_bee(section)
+     if is_instance_valid(courier) and courier.clear_receipt():
+      actor.stop()
+      if actor.has_meta("last_work_indices"):actor.remove_meta("last_work_indices")
    else:
     bee=care_bee(section)
     if not is_instance_valid(bee):
@@ -394,6 +417,27 @@ func _flush_actions() -> void:
      if is_instance_valid(bee):bee.play_receipt(receipt,index,_soil_point(index))
      break
    continue
+  if KINDS[key.y]=="harvest":
+   # One and the same persisted batch for the chassis and its courier.
+   # If two updates share this deferred flush, the latest whole order wins.
+   var receipt:Dictionary=_farm.automation_receipt(key.x,"harvest")
+   var committed:Array[int]=[]
+   for i:int in receipt.get("plots",[]):
+    if indices.has(i):committed.append(i)
+   if committed.is_empty() or committed.size()!=int(receipt.get("count",0)):continue
+   committed.sort()
+   actor.set_meta("last_work_indices",PackedInt32Array(committed))
+   var bed_points:Array[Vector3]=[]
+   var chassis_points:Array[Vector3]=[]
+   for i:int in committed:
+    var point:=_soil_point(i)
+    bed_points.append(point)
+    chassis_points.append(actor.to_local(point))
+   actor.play(chassis_points,_tractor_aisle(actor,key.x))
+   var courier:=harvest_bee(key.x)
+   if is_instance_valid(courier):
+    courier.play_receipt(receipt,committed,bed_points,_farm.automation.level(key.x))
+   continue
   actor.set_meta("last_work_indices",PackedInt32Array(indices))
   var targets:Array[Vector3]=[]
   if KINDS[key.y]=="sow":
@@ -403,5 +447,4 @@ func _flush_actions() -> void:
    actor.show_sow_batch(targets)
   else:
    for i:int in indices:targets.append(actor.to_local(_soil_point(i)))
-   if KINDS[key.y]=="harvest":actor.play(targets,_tractor_aisle(actor,key.x))
-   else:actor.play(targets)
+   actor.play(targets)
