@@ -29,11 +29,17 @@ func worktops(tier:int) -> void:
 			a.keycode=KEY_A
 			a.pressed=true
 			steps.handle_key(a)
-			for j in 10:await process_frame
-			check(steps.game.tools.installed.size()>0,"real kitchen input put food in the pot")
+			var load_deadline:=Time.get_ticks_msec()+2000
+			while steps.game._loading_food and Time.get_ticks_msec()<load_deadline:await process_frame
+			check(not steps.game._loading_food and steps.game.tools.installed.size()==steps.game.tools.ingredients.size() and steps.game.tools.installed.size()>0,"real kitchen input finished seating every food item in the pot")
 			if "--kitchen-worktop-photos" in OS.get_cmdline_user_args() and DisplayServer.get_name()!="headless":
 				var dir:=OS.get_environment("FARM_QA_IMAGE_DIR")
 				if check(DirAccess.dir_exists_absolute(dir),"isolated image directory"):
+					# The actual previous recipe's first-discovery banner dismisses itself.
+					# Do not hide it or manipulate the UI for evidence.
+					var banner_deadline:=Time.get_ticks_msec()+5000
+					while game.recipe_discovery.is_visible_in_tree() and Time.get_ticks_msec()<banner_deadline:await process_frame
+					check(not game.recipe_discovery.is_visible_in_tree(),"real discovery banner has finished before proof")
 					await RenderingServer.frame_post_draw
 					var frame:=root.get_texture().get_image()
 					check(frame!=null and not frame.is_empty() and frame.save_jpg(dir.path_join("kitchen-worktop-%d.jpg"%tier),.94)==OK,"real same-stage kitchen "+str(tier))
