@@ -458,7 +458,7 @@ func _show_recipe(busy: bool) -> void:
    var b:=_skin(hud.button(flavors,("✓ " if recorded else "+ ")+str(Farm.PRODUCTS[id]["name"]),_plan_accent.bind(key,id),id,Vector2(0,35)),"quiet",16)
    b.name="TryAccent_"+str(id)
    b.disabled=busy
-   b.tooltip_text="将原方和一份配料放入待选清单，不会自动开火。"
+   b.tooltip_text="%s风味 · 将原方和%s × %d 加入待选，尚不扣料。"%[Farm.kitchen.Accents.note(key,id),Farm.PRODUCTS[id].name,batch]
  var materials:=VBoxContainer.new()
  materials.size_flags_vertical=Control.SIZE_EXPAND_FILL
  book_detail.add_child(materials)
@@ -474,7 +474,7 @@ func _show_recipe(busy: bool) -> void:
   _flex(row)
   hud.text(row,"库存 %d"%have if have>=want else "还缺 %d"%(want-have),17,NOTE if have>=want else RUST)
  var estimate: Dictionary=Farm.market.cooking_preview(key,batch)
- var value_label: Label=hud.text(book_detail,"普通品质 · %d 份  /  加工收益 +%d 金币\n原料可卖 %d  ·  菜品预计 %d\n自动烹饪约 %.1f 秒"%[
+ var value_label: Label=hud.text(book_detail,"原方普通品质 · %d 份  /  加工收益 +%d 金币\n原料可卖 %d  ·  菜品预计 %d\n自动烹饪约 %.1f 秒"%[
   batch,estimate["profit"],estimate["ingredients"],estimate["sale"],estimate["seconds"]],17,LEAF)
  value_label.name="CookingEstimate_"+key
  value_label.tooltip_text="按今日普通品质卖价估算。行情随日期变化，装车时锁价。星级、异色与巨型批次按现有规则另计。"
@@ -713,7 +713,10 @@ func _refresh_pantry(busy: bool) -> void:
   var key:String=Farm.kitchen.match_recipe(selected,method)
   var add:String=Farm.kitchen.accent_for(key,selected)
   if not add.is_empty():
-   pot_hint.text="风味试做 · "+Farm.kitchen.Accents.note(key,add)+"，用到一份"+str(Farm.PRODUCTS[add]["name"])
+   var flavor:String=Farm.kitchen.Accents.note(key,add)
+   var ingredient:String=Farm.PRODUCTS[add].name
+   if practice:pot_hint.text="%s风味 · 试配%s，不扣库存。"%[flavor,ingredient]
+   else:pot_hint.text="%s风味 · 本锅额外用%s × %d（普通卖价 %d 金币）；成品按原菜出售。"%[flavor,ingredient,batch,Farm.market.price(add)*batch]
   elif Farm.kitchen.Accents.NOTES.has(key):
    var names:=PackedStringArray()
    for id in Farm.kitchen.Accents.NOTES[key]:names.append(Farm.PRODUCTS[id]["name"])
