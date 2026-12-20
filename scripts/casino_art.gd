@@ -456,6 +456,60 @@ func _lift_door(n: int, accent: String) -> void:
 	_box(Vector3(10.92,.15,7.92),Vector3(.80,.25,.55),"limestone_b")
 	_box(Vector3(10.92,3.14,7.92),Vector3(.80,.21,.55),"limestone_b")
 
+	_landing_relief(n)
+
+func _landing_relief(n: int) -> void:
+	# Shallow fittings backed by the actual lift core. Leave the door, controls,
+	# guard silhouette and the cross-foyer free; decorations never own a hit.
+	var x := 13.05
+	match n:
+		1:
+			# A folded steel exhaust hood over five pitched louvers. From the
+			# aisle there is a dark reveal between slats instead of painted stripes.
+			var c := Vector3(x,3.13,7.72)
+			_box(c,Vector3(2.57,1.19,.13),"utility_trim")
+			_box(c+Vector3(0,-.01,.075),Vector3(2.38,1.00,.065),"ink")
+			for j in 5:
+				_draw("box","block_b",c+Vector3(0,-.39+.195*j,.15),
+					Vector3(2.24,.119,.135),Basis(Vector3.RIGHT,-.37))
+			for side: float in [-1.,1.]:
+				_box(c+Vector3(1.22*side,.008,.120),Vector3(.085,1.09,.14),"utility_trim")
+			_draw("box","block_mortar",c+Vector3(0,.608,.112),
+				Vector3(2.69,.085,.258),Basis(Vector3.RIGHT,.12))
+		2:
+			# A joiner's fanlight: the radial timber muntins spring from one
+			# carved boss. The deeper sill and compound arch catch different edges.
+			var c := Vector3(x,2.40,7.735)
+			var segments := 12
+			for j in segments:
+				var a := PI*float(j)/segments
+				var b := PI*float(j+1)/segments
+				var v := Vector3(cos(a),sin(a),0)
+				var w := Vector3(cos(b),sin(b),0)
+				_beam(c+v*1.265,c+w*1.265,.137,"oak_dark","box")
+				if j%2==0 and j>0:
+					_beam(c+v*.19,c+v*1.24,.060,"oak_mid","box")
+			_box(c+Vector3(0,-.038,.025),Vector3(2.70,.14,.22),"oak_dark")
+			_box(c+Vector3(0,-.142,.02),Vector3(2.56,.069,.196),"oak_mid")
+			_draw("disc","copper",c+Vector3(0,.035,.069),Vector3(.38,.091,.31),Basis(Vector3.RIGHT,PI*.5))
+		3:
+			# Celestial lunette: an elliptical bronze armillary cuts across a
+			# dark enamel disc. It is architecture, not a clock or status display.
+			var c := Vector3(x,3.16,7.78)
+			var face := Basis(Vector3.RIGHT,PI*.5)
+			_draw("disc","stone_border",c+Vector3(0,0,-.036),Vector3(2.08,.242,2.08),face)
+			_draw("disc","copper",c+Vector3(0,0,.080),Vector3(1.94,.043,1.94),face)
+			_draw("disc","night",c+Vector3(0,0,.107),Vector3(1.83,.037,1.83),face)
+			var oblique := Basis(Vector3.BACK,-.42)
+			for j in 16:
+				var a := TAU*float(j)/16.
+				var b := TAU*float(j+1)/16.
+				var v := oblique*Vector3(cos(a)*1.15,sin(a)*.42,.148)
+				var w := oblique*Vector3(cos(b)*1.15,sin(b)*.42,.148)
+				_beam(c+v,c+w,.064,"gold","box")
+			_draw("disc","limestone_b",c+Vector3(.02,0,.138),Vector3(.51,.026,.51),face)
+			_draw("disc","gilt",c+oblique*Vector3(1.15,0,.155),Vector3(.155,.037,.155),face)
+
 func _lift_wayfinding(n: int) -> void:
 	# The portal is outside the straight-ahead entry camera; a suspended plate
 	# is visible from the landing without putting a freestanding prop in the route.

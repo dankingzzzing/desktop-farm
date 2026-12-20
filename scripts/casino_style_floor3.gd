@@ -23,6 +23,7 @@ static func build(root: Node3D) -> void:
 	_roulette_apron(wing)
 	_derby_lantern(wing, pieces)
 	_build_west_banquette(wing, pieces)
+	_front_curio(wing, pieces)
 	_private_race_box(pieces)
 	_build_east_listening_nook(wing, pieces)
 	_viewing_furniture(wing, pieces)
@@ -33,6 +34,117 @@ static func build(root: Node3D) -> void:
 	# recede. Two shadowless lounge washes; the derby lamp has its own tightly bounded pool.
 	_light(wing, "SkyLoungeWestCove", Vector3(-10.20, 3.57, -12.60), Color("f1ba8f"), 0.83, 5.90)
 	_light(wing, "SkyLoungeEastCove", Vector3(11.25, 4.14, -13.10), Color("ddc1db"), 0.44, 5.35)
+
+static func _front_curio(wing: Node3D, parts: Dictionary) -> void:
+	# The transverse lift landing faces this previously unfurnished west pocket.
+	# One two-sided piece of joinery: a low resting end and a higher exhibition
+	# end. The centre aisle, exterior panorama and table views stay open.
+	var pose := Transform3D(Basis(Vector3.UP, .88), Vector3(-6.25,0,4.90))
+	var local := {}
+	var exhibit := Vector3(.40,0,-.03)
+	for tier: Vector3 in [Vector3(.11,2.36,.95), Vector3(.27,2.50,1.01), Vector3(1.00,2.63,1.06)]:
+		_piece(local,"p","wood",exhibit+Vector3.UP*tier.x,Basis.IDENTITY.scaled_local(Vector3(tier.y,.16,tier.z)))
+	_box(local,"wood",exhibit+Vector3.UP*.62,Vector3(2.36,.65,.91))
+	_box(local,"bronze",exhibit+Vector3.UP*.947,Vector3(2.54,.042,1.02))
+	for s: float in [-1.,1.]:
+		# Slender ribs (front and reverse), not an unmodelled blank backside.
+		for j in 4:
+			var x := (j-1.5)*.55
+			_box(local,"frame",exhibit+Vector3(x,.61,s*.466),Vector3(.49,.43,.037))
+			_box(local,"bronze",exhibit+Vector3(x,.815,s*.490),Vector3(.17,.022,.021))
+	_box(local,"velvet",exhibit+Vector3(0,1.095,.095),Vector3(1.97,.047,.67))
+	# Seven overlapping bevelled leaves form a scalloped, freestanding canopy.
+	# A solid back on the low cabinet keeps the high crown from reading as a HUD sign.
+	var fan := exhibit+Vector3(0,1.08,-.35)
+	for i in 7:
+		var ang := (float(i)-3.)*.296
+		var reach := 1.29-.042*absf(float(i)-3.)
+		var basis := Basis(Vector3.BACK,-ang)
+		var along := basis*Vector3.UP
+		var tip := fan+along*reach
+		var c := fan+along*reach*.49+Vector3(0,0,-.016*absf(float(i)-3.))
+		_piece(local,"p","frame",c,basis.scaled_local(Vector3(.355,reach,.112)))
+		_bar(local,"bronze",c-along*reach*.33+Vector3.BACK*.068,tip-along*.076+Vector3.BACK*.057,.025,.032)
+	# The crescent is an object with a reverse, silver rim and real thickness,
+	# on an actual jewellery mount. No transparent panes or live lights.
+	var moon := exhibit+Vector3(0,1.59,.085)
+	_cylinder(local,"bronze",exhibit+Vector3(0,1.143,.085),Vector3(.61,.052,.32))
+	_bar(local,"bronze",moon+Vector3(-.07,-.38,0),moon+Vector3(-.12,-.25,0),.043,.052)
+	var sculpt := SurfaceTool.new()
+	sculpt.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in 18:
+		var a := -PI*.5+PI*float(i)/18.
+		var b := -PI*.5+PI*float(i+1)/18.
+		var ao := moon+Vector3(.145-.418*cos(a),.374*sin(a),.042)
+		var ai := moon+Vector3(.145-.237*cos(a),.374*sin(a),.042)
+		var bo := moon+Vector3(.145-.418*cos(b),.374*sin(b),.042)
+		var bi := moon+Vector3(.145-.237*cos(b),.374*sin(b),.042)
+		var ar := (ao+ai)*.5+Vector3.BACK*.044*cos(a)
+		var br := (bo+bi)*.5+Vector3.BACK*.044*cos(b)
+		# At the two tips one triangle tapers to zero. Emit only the nonzero half.
+		for strip in [[ao,bo,br,ar,Color("c8c7c6")],[ar,br,bi,ai,Color("eee0b8")]]:
+			if i != 17:
+				_vista_tri(sculpt,strip[0],strip[1],strip[2],strip[4],Vector3.BACK)
+			if i != 0:
+				_vista_tri(sculpt,strip[0],strip[2],strip[3],strip[4],Vector3.BACK)
+		var thick := Vector3.FORWARD*.080
+		_vista_quad(sculpt,ao,bo,bo+thick,ao+thick,Color("ac8b63"),Vector3(-cos((a+b)*.5),sin((a+b)*.5),0))
+		_vista_quad(sculpt,ai,bi,bi+thick,ai+thick,Color("ad977b"),Vector3(cos((a+b)*.5),-sin((a+b)*.5),0))
+		if i != 17:
+			_vista_tri(sculpt,ao+thick,bo+thick,bi+thick,Color("c2ae8c"),Vector3.FORWARD)
+		if i != 0:
+			_vista_tri(sculpt,ao+thick,bi+thick,ai+thick,Color("c2ae8c"),Vector3.FORWARD)
+	var finish := StandardMaterial3D.new()
+	finish.vertex_color_use_as_albedo = true
+	finish.roughness = .34
+	finish.metallic = .29
+	sculpt.set_material(finish)
+	sculpt.index()
+	var carving := MeshInstance3D.new()
+	carving.name = "MoonCabinetSilverCrescent"
+	carving.mesh = sculpt.commit()
+	carving.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	carving.transform = pose
+	wing.add_child(carving)
+	# Low asymmetrical waiting seat is attached to the cabinet, not a second
+	# identical pedestal. Its upholstery rolls over the wooden shell.
+	var seat := Vector3(-1.49,0,.07)
+	_box(local,"wood",seat+Vector3.UP*.208,Vector3(1.16,.31,.71))
+	_piece(local,"p","bronze",seat+Vector3.UP*.383,Basis.IDENTITY.scaled_local(Vector3(1.22,.076,.81)))
+	_piece(local,"p","velvet",seat+Vector3.UP*.482,Basis.IDENTITY.scaled_local(Vector3(1.20,.169,.81)))
+	_piece(local,"p","linen",seat+Vector3(-.52,.665,-.012),Basis.IDENTITY.scaled_local(Vector3(.18,.35,.79)))
+	_piece(local,"p","velvet",seat+Vector3(.006,.676,-.295),Basis.IDENTITY.scaled_local(Vector3(1.02,.34,.20)))
+	for key: String in local:
+		if not parts.has(key):
+			parts[key] = []
+		for xform: Transform3D in local[key]:
+			parts[key].append(pose*xform)
+	var body_center := exhibit+Vector3.UP*.55
+	var cabinet := _solid(wing,"CurioCabinet",pose*body_center,Vector3(2.60,1.10,1.04),.88)
+	# If the player hops from the low end onto the cabinet, the upright fan
+	# still has thickness: no full-height invisible box in front of the exhibit.
+	var guard_points := PackedVector3Array()
+	for z: float in [-.113,.073]:
+		guard_points.append(fan+Vector3(-.20,0,z)-body_center)
+		guard_points.append(fan+Vector3(.20,0,z)-body_center)
+		for i in 7:
+			var ang := (float(i)-3.)*.296
+			var reach := 1.29-.042*absf(float(i)-3.)
+			guard_points.append(fan+Vector3(sin(ang)*reach,cos(ang)*reach,z)-body_center)
+	var hull := ConvexPolygonShape3D.new()
+	hull.points = guard_points
+	var upright := CollisionShape3D.new()
+	upright.shape = hull
+	cabinet.add_child(upright)
+	var bench := _solid(wing,"CurioRestingSeat",pose*(seat+Vector3.UP*.28),Vector3(1.21,.56,.80),.88)
+	for detail: Vector3 in [Vector3(-.52,.65,-.012),Vector3(.006,.675,-.295)]:
+		var padding := BoxShape3D.new()
+		padding.size = Vector3(.17,.32,.78) if detail.x < -.1 else Vector3(1.00,.32,.19)
+		var rim := CollisionShape3D.new()
+		rim.shape = padding
+		rim.position = detail-Vector3.UP*.28
+		bench.add_child(rim)
+
 
 static func _build_rear_cove(parts: Dictionary) -> void:
 	# A deep, faceted bronze-and-plaster arch actually projects from the
@@ -563,7 +675,7 @@ static func _light(wing: Node3D, light_name: String, at: Vector3, color: Color, 
 	light.shadow_enabled = false
 	wing.add_child(light)
 
-static func _solid(parent: Node3D, body_name: String, p: Vector3, size: Vector3, yaw := 0.0) -> void:
+static func _solid(parent: Node3D, body_name: String, p: Vector3, size: Vector3, yaw := 0.0) -> StaticBody3D:
 	var body := StaticBody3D.new()
 	body.name = body_name
 	body.position = p
@@ -574,6 +686,7 @@ static func _solid(parent: Node3D, body_name: String, p: Vector3, size: Vector3,
 	shape.shape = box
 	body.add_child(shape)
 	parent.add_child(body, true)
+	return body
 
 static func _box(parts: Dictionary, group: String, p: Vector3, size: Vector3, yaw := 0.0) -> void:
 	_piece(parts, "b", group, p, Basis(Vector3.UP, yaw).scaled_local(size))

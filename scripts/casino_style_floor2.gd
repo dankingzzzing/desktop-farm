@@ -177,6 +177,7 @@ static func _fitout(root: Node3D) -> void:
 	var metal := _surface(0.52, 0.48)
 	var porcelain := _surface(0.37, 0.0)
 	_wingback(cloth, wood, metal)
+	_listening_loge(suite, cloth, wood, metal)
 	_shoe(wood, metal, porcelain)
 	_players_rail(cloth, metal)
 	_dealers_lamp(suite, metal, porcelain)
@@ -197,6 +198,88 @@ static func _fitout(root: Node3D) -> void:
 	collider.shape = shape
 	body.add_child(collider)
 	suite.add_child(body)
+
+# A small loge for the existing west cushions. Its front faces the piano
+# (negative Z), opposite the east settee; the surrounding aisle stays open.
+static func _listening_loge(parent: Node3D, cloth: SurfaceTool, walnut: SurfaceTool, brass: SurfaceTool) -> void:
+	var p := Vector3(-10.8, 0.0, 4.26)
+	var body := StaticBody3D.new()
+	body.name = "WestListeningLoge"
+	body.position = p
+	body.collision_mask = 0
+	parent.add_child(body)
+
+	# The inherited cushions bottom out at .754 m; seat deck and arm risers
+	# meet their upholstery, instead of adding a second set of cushions.
+	_cuboid(walnut,p+Vector3(0,.133,.05),Vector3(2.86,.266,.90),WALNUT)
+	_cuboid(walnut,p+Vector3(0,.45,.05),Vector3(3.02,.43,1.00),POLISHED)
+	_cuboid(cloth,p+Vector3(0,.708,.03),Vector3(3.02,.094,1.00),VELVET_EDGE)
+	_loge_stop(body,Vector3(0,.428,.045),Vector3(3.01,.856,.99))
+	for side: float in [-1.0,1.0]:
+		_cuboid(walnut,p+Vector3(side*1.46,.775,-.02),Vector3(.183,.286,.97),WALNUT)
+		_cuboid(walnut,p+Vector3(side*1.73,1.30,.76),Vector3(.17,2.60,.19),POLISHED)
+		_loge_stop(body, Vector3(side*1.73,1.30,.76), Vector3(.17,2.60,.19))
+		# The paired rear uprights carry the canopy. Front corners remain
+		# unsupported at eye level; the short knee braces carry its overhang.
+		_beam(walnut,p+Vector3(side*1.73,1.99,.75),p+Vector3(side*1.73,2.63,-.32),.11,POLISHED)
+	for j in 3:
+		var x := (j-1)*.966
+		var forward_tilt := Basis(Vector3.RIGHT,.105)
+		_cuboid(cloth,p+Vector3(x,1.097,.565),Vector3(.924,.592,.157),Color("95646a"),forward_tilt)
+	_cuboid(walnut,p+Vector3(0,.79,.70),Vector3(3.54,1.42,.15),WALNUT)
+	_cuboid(walnut,p+Vector3(0,1.50,.70),Vector3(3.57,.088,.23),POLISHED)
+	_loge_stop(body, Vector3(0,.774,.70), Vector3(3.53,1.548,.19))
+
+	# An OPEN fan transom rather than another blank wall: the hinge grows
+	# from the back rail; the slats follow an elliptical top rail on both sides.
+	var hinge := p+Vector3(0,1.56,.71)
+	var arch_start := p+Vector3(-1.64,1.61,.71)
+	for i in range(1,17):
+		var phi := PI*float(i)/16.0
+		var edge := p+Vector3(-1.64*cos(phi),1.61+.859*sin(phi),.71)
+		_beam(walnut,arch_start,edge,.091,POLISHED)
+		if i%2!=0:
+			_beam(walnut,hinge,edge,.044,Color("805b53"))
+		arch_start=edge
+	_lathe(brass,hinge+Vector3(0,0,-.035),[Vector2(.092,-.04),Vector2(.094,0),Vector2(.061,.019),Vector2(.004,.022)],BRASS,Basis(Vector3.RIGHT,-PI/2.))
+
+	# One low return protects the outer end. The end toward the main room
+	# is intentionally open to the piano: no bottleneck or duplicate bench.
+	var return_x := -1.73
+	for j in 7:
+		var z := lerpf(-.61,.68,float(j)/6.)
+		var h := lerpf(.99,1.52,float(j)/6.)
+		_beam(walnut,p+Vector3(return_x,.38,z),p+Vector3(return_x,h,z),.080,POLISHED)
+	_loge_stop(body,Vector3(return_x,.69,.03),Vector3(.125,1.38,1.28))
+	_beam(walnut,p+Vector3(return_x,.38,-.61),p+Vector3(return_x,.38,.68),.121,WALNUT)
+	_beam(walnut,p+Vector3(return_x,.99,-.61),p+Vector3(return_x,1.52,.68),.128,POLISHED)
+
+	# Three pitched, fabric-lined sections meet above the original seating;
+	# each box follows its real pitch, including a matching overhead collider.
+	# Z- ends are free, so the edge and underside can be read from the aisle.
+	var profile := PackedVector2Array([Vector2(-2.01,2.57),Vector2(-1.23,2.90),
+			Vector2(1.23,2.90),Vector2(2.01,2.57)])
+	for i in range(profile.size()-1):
+		var left := profile[i]
+		var right := profile[i+1]
+		var delta := right-left
+		var roof_basis := Basis(Vector3.BACK,delta.angle())
+		var at := Vector3((left.x+right.x)*.5,(left.y+right.y)*.5,-.02)
+		var thickness := Vector3(delta.length(),.118,1.99)
+		_cuboid(walnut,p+at,thickness,POLISHED,roof_basis)
+		_loge_stop(body,at,thickness,roof_basis)
+		_cuboid(cloth,p+at-roof_basis.y*.067,Vector3(delta.length()-.07,.021,1.85),Color("80535b"),roof_basis)
+		_beam(walnut,p+Vector3(left.x,left.y-.06,-1.02),p+Vector3(right.x,right.y-.06,-1.02),.109,WALNUT)
+		_beam(brass,p+Vector3(left.x,left.y-.083,-1.08),p+Vector3(right.x,right.y-.083,-1.08),.020,BRASS)
+
+static func _loge_stop(body: StaticBody3D, center: Vector3, size: Vector3, axes := Basis.IDENTITY) -> void:
+	var collision := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = size
+	collision.shape = shape
+	collision.transform = Transform3D(axes,center)
+	body.add_child(collision)
+
 
 static func _wingback(cloth: SurfaceTool, wood: SurfaceTool, metal: SurfaceTool) -> void:
 	# New material wraps the existing east bench instead of installing another

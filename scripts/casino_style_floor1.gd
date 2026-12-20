@@ -30,6 +30,7 @@ static func build(stage: Node3D) -> void:
 	kit._play_pockets()
 	kit._equipment()
 	kit._service_bank()
+	kit._parcel_bench()
 	kit._flush()
 
 func _box(at: Vector3, size: Vector3, tint: String, rotation := Basis.IDENTITY) -> void:
@@ -516,3 +517,67 @@ func _service_bank() -> void:
 			_box(item,Vector3(.23,.18,.34),"putty")
 			_box(item+Vector3(0,.018,.177),Vector3(.12,.042,.014),"linen")
 	_key("ServiceBankKey",Vector3(x+.2,2.7,z+1.62),Vector3(x,1.16,z),Color("eaca89"),.74,4.2,46.)
+
+# The original solid bench and its two visitors are the anchor. All fittings
+# stay within the plan of its 2.45 x .81 m base: the view from the entrance
+# to the peg machine stays open and the lift aisle keeps its original width.
+func _parcel_bench() -> void:
+	var p := Vector3(4.55,0,6.80)
+	var top := 1.88
+	# Uprights are let into the existing seat, not planted in the footpath.
+	for s: float in [-1.,1.]:
+		var post := p+Vector3(s*1.105,1.243,-.302)
+		_box(post,Vector3(.114,1.473,.12),"walnut")
+		_solid_box("ParcelBenchPostL" if s<0. else "ParcelBenchPostR",post,Vector3(.114,1.473,.12))
+		_box(post+Vector3(0,-.549,.005),Vector3(.134,.155,.136),"painted")
+		_box(post+Vector3(0,.683,.060),Vector3(.14,.044,.018),"edge")
+		# Under-shelf triangle fastens the cantilever to the post; it does
+		# not project beyond the shelf lip or stand between the two guests.
+		var low := p+Vector3(s*1.105,1.53,-.239)
+		_rod(low,p+Vector3(s*1.105,top-.066,.270),.045,"steel")
+		_box(p+Vector3(s*1.105,top-.071,-.015),Vector3(.100,.081,.618),"walnut")
+	# Earlier slatted backboard survives on one end. The rest of the bench
+	# is open to the room; this reads as a station bench rather than a kiosk.
+	var panel := p+Vector3(-.66,1.444,-.319)
+	for dx: float in [-.418,.418]:
+		_box(panel+Vector3(dx,0,-.029),Vector3(.058,.816,.056),"tar")
+	for i in 6:
+		_box(panel+Vector3(0,-.32+i*.128,0),Vector3(.841,.094,.052),"putty" if i==1 else "walnut",Basis(Vector3.RIGHT,.17))
+	_solid_box("ParcelBenchSlattedReturn",panel,Vector3(.865,.782,.088))
+	# This luggage rack is built of spaced corded battens; the front edge
+	# is a bent tubular retaining rail, not another drawer or control.
+	for j in 4:
+		_box(p+Vector3(0,top,-.27+j*.165),Vector3(2.365,.063,.119),"walnut")
+	var bar_start := p+Vector3(-1.142,top+.141,.279)
+	var bar_end := p+Vector3(1.142,top+.141,.279)
+	_rod(bar_start,bar_end,.047,"edge")
+	for s: float in [-1.,1.]:
+		var head := p+Vector3(s*1.142,top+.141,.279)
+		_rod(head,head+Vector3(0,-.061,-.078),.047,"edge")
+		_rod(head+Vector3(0,-.061,-.078),head+Vector3(0,-.129,-.078),.047,"edge")
+	_solid_box("ParcelBenchShelf",p+Vector3(0,top,-.014),Vector3(2.365,.074,.62))
+	# A single squat riveted overnight case. Cut corners, external straps,
+	# and the lifted handle read from the approach; the center stays empty.
+	var c := p+Vector3(-.571,top+.235,-.042)
+	_plate("ParcelBenchFibreCase",c,.824,.400,.070,.396,"oxide")
+	_solid_box("ParcelBenchCaseBody",c,Vector3(.80,.395,.385))
+	for sx: float in [-.247,.247]:
+		_box(c+Vector3(sx,0,.202),Vector3(.056,.385,.014),"tar")
+		_box(c+Vector3(sx,0,-.202),Vector3(.056,.385,.014),"tar")
+		_box(c+Vector3(sx,.202,0),Vector3(.056,.010,.395),"tar")
+		_box(c+Vector3(sx,.036,.214),Vector3(.088,.070,.017),"edge")
+		_box(c+Vector3(sx,.036,.226),Vector3(.047,.032,.008),"walnut")
+	for s: float in [-1.,1.]:
+		var foot := c+Vector3(s*.117,.202,0)
+		_rod(foot,foot+Vector3(-s*.032,.081,0),.029,"rubber")
+	_rod(c+Vector3(-.085,.283,0),c+Vector3(.085,.283,0),.040,"rubber")
+	# One folded railway blanket, not a repeated pile of suitcases. Its two
+	# bands and off-centre exposed fold distinguish soft cloth from wood.
+	var roll := p+Vector3(.665,top+.167,-.064)
+	_rod(roll-Vector3.RIGHT*.335,roll+Vector3.RIGHT*.335,.270,"linen")
+	for dx: float in [-.187,.182]:
+		_rod(roll+Vector3.RIGHT*(dx-.018),roll+Vector3.RIGHT*(dx+.018),.279,"painted")
+	var fold := roll-Vector3.RIGHT*.337
+	_rod(fold-Vector3.RIGHT*.006,fold,.158,"putty")
+	_rod(fold-Vector3.RIGHT*.013+Vector3(0,-.007,.009),fold-Vector3.RIGHT*.007+Vector3(0,-.007,.009),.076,"linen")
+	_solid_box("ParcelBenchBlanket",roll,Vector3(.670,.263,.263))
