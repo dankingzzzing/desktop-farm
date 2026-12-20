@@ -1,44 +1,61 @@
-extends MeshInstance3D
+extends Node3D
 
-# One world-space contact for a real cast landing. No Timer/TIME/wall clock,
-# RNG, collision or game signals: unfocused/paused frames cannot age this effect.
+# A cast is a short-lived disturbance on the REAL water material. This node
+# only owns its clock and location: it has no mesh, decal, timer or RNG.
 const LIFETIME := 1.05
 const MAX_RADIUS := .52
+const MAX_DRIFT := .15
+const CONTACT := &"fishing_contact"
+const DRIFT := &"fishing_drift"
+
 var age := LIFETIME
 var surface_radius := 0.
-var _ink := ShaderMaterial.new()
+var _surface: ShaderMaterial
+var _origin := Vector2.ZERO
 
 func setup() -> void:
  name="CastContactWake"
- var sheet:=PlaneMesh.new()
- sheet.size=Vector2(2.,2.)
- mesh=sheet
- _ink.shader=preload("res://scripts/fishing_cast_wake.gdshader")
- material_override=_ink
- cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
  clear()
 
-func touch(at: Vector3,clearance: float,gradient: Vector2) -> void:
- # The footprint stays inside the wet patch; its plane follows creek descent.
- surface_radius=clampf(clearance*.68,0.,MAX_RADIUS)
- if surface_radius<.035:
+func bind_surface(material: ShaderMaterial) -> void:
+ if _surface==material:return
+ clear()
+ _surface=material
+
+func touch(at: Vector3,clearance: float,_gradient: Vector2,flow: Vector2=Vector2.ZERO) -> void:
+ # clearance bounds the entire disturbance, including the advected portion;
+ # slopes and heights come from the receiving mesh, never a second plane.
+ var radius:=clampf(clearance*.68,0.,MAX_RADIUS)
+ if radius<.035 or not is_instance_valid(_surface) or not at.is_finite() or not is_finite(radius):
   clear()
   return
- var dx:=Vector3(1.,gradient.x,0.)*surface_radius
- var dz:=Vector3(0.,gradient.y,1.)*surface_radius
- transform=Transform3D(Basis(dx,dz.cross(dx).normalized(),dz),at)
+ if is_inside_tree():global_position=at
+ else:position=at
+ _origin=Vector2(at.x,at.z)
+ surface_radius=radius
  age=0.
- _ink.set_shader_parameter("life",0.)
+ _surface.set_shader_parameter(DRIFT,flow.limit_length(MAX_DRIFT) if flow.is_finite() else Vector2.ZERO)
+ _publish()
  show()
 
 func step(seconds: float) -> void:
- if not visible:return
- age=minf(LIFETIME,age+maxf(seconds,0.))
+ if not visible or seconds<=0. or not is_finite(seconds):return
+ age=minf(LIFETIME,age+seconds)
  if age>=LIFETIME:
   clear()
-  return
- _ink.set_shader_parameter("life",age/LIFETIME)
+ else:
+  _publish()
+
+func _publish() -> void:
+ _surface.set_shader_parameter(CONTACT,Vector4(_origin.x,_origin.y,age/LIFETIME,surface_radius))
 
 func clear() -> void:
+ if surface_radius>0. and is_instance_valid(_surface):
+  _surface.set_shader_parameter(CONTACT,Vector4.ZERO)
+  _surface.set_shader_parameter(DRIFT,Vector2.ZERO)
  age=LIFETIME
+ surface_radius=0.
  hide()
+
+func _exit_tree() -> void:
+ clear()
