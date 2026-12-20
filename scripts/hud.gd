@@ -11,6 +11,7 @@ signal pet_requested(id: int)
 signal companion_requested(id: int)
 signal collect_requested(id: int)
 signal casino_requested
+signal casino_cycle_requested
 
 const Cartoon=preload("res://scripts/cartoon_art.gd")
 const Creator=preload("res://scripts/creator_mode.gd")

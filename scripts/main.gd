@@ -121,6 +121,7 @@ func _ready() -> void:
  hud.companion_requested.connect(_companion_action)
  hud.collect_requested.connect(_collect)
  hud.casino_requested.connect(_visit_casino)
+ hud.casino_cycle_requested.connect(_visit_casino.bind(true))
  harvest_fx=preload("res://scripts/harvest_fx.gd").new();hud.root.add_child(harvest_fx);harvest_fx.setup(self)
  Farm.harvested.connect(harvest_fx.launch)
  recipe_discovery=preload("res://scripts/recipe_discovery.gd").new()
@@ -152,15 +153,19 @@ func _ready() -> void:
   intro.completed.connect(_show_farm_arrival.bind(creator_reload),CONNECT_ONE_SHOT)
  else:_show_farm_arrival(creator_reload)
 
-func _visit_casino() -> void:
+func _visit_casino(cycle:=false) -> void:
  if not _world_ready or is_instance_valid(casino_visit) or desktop_mode:return
  if (intro and intro.active) or forge_station.active or fishing.stage!=fishing.Stage.IDLE or building_editor.active or decorating.active:return
+ if cycle and (Farm.paused or pipe_editor.active or order_field_locator.active or field_control.airborne or field_control.shore.wet() or field_control.riding.busy() or is_instance_valid(field_control.held)):
+  hud.show_toast("先结束手边动作，回到干地后再骑车。")
+  return
  field_control.first_person.leave()
  hud.close_modals()
  hud.hide()
  world.hide()
  residents.hide()
  casino_visit=load("res://scripts/casino_visit.gd").new()
+ casino_visit.use_cycle=cycle
  casino_visit.name="CasinoVisit"
  casino_visit.returned.connect(_return_from_casino)
  add_child(casino_visit)

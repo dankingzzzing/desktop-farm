@@ -69,6 +69,7 @@ var _arrival: Control
 var _arrival_title: Label
 var _arrival_subtitle: Label
 var _arrival_skip: Button
+var _arrival_cancel: Button
 var _veil: ColorRect
 var _card: PanelContainer
 var _eyebrow: Label
@@ -168,10 +169,11 @@ func set_hud(floor: int, coins: int, chips: int, hint: String) -> void:
 		_hint_card.visible = not hint.is_empty() and not _modal_open and not _arrival.visible
 
 
-func show_arrival(title: String, subtitle: String, skip_allowed: bool) -> void:
+func show_arrival(title: String, subtitle: String, skip_allowed: bool, cancel_allowed:=false) -> void:
 	_arrival_title.text = title
 	_arrival_subtitle.text = subtitle
 	_arrival_skip.visible = skip_allowed
+	_arrival_cancel.visible = cancel_allowed
 	_arrival.show()
 	_refresh_chrome()
 
@@ -874,6 +876,10 @@ func _build_arrival() -> void:
 	_arrival_skip = _button(_arrival, "跳过过场")
 	_edges(_arrival_skip, 1, 1, 1, 1, -142, -78, -22, -31)
 	_arrival_skip.pressed.connect(func() -> void: action.emit("skip", null))
+	_arrival_cancel = _button(_arrival, "取消行程")
+	_arrival_cancel.name = "CancelBikeArrival"
+	_edges(_arrival_cancel, 1, 1, 1, 1, -272, -78, -152, -31)
+	_arrival_cancel.pressed.connect(func() -> void: action.emit("cancel_cycle", null))
 	_arrival.hide()
 
 

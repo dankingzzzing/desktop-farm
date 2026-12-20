@@ -9,6 +9,7 @@ const SECONDARY := Vector3(6.5,0,-3.0)
 const Screen := preload("res://scripts/casino_hud.gd")
 const TableAtmosphere := preload("res://scripts/casino_table_atmosphere.gd")
 const Pickup := preload("res://scripts/pickup_visual.gd")
+const CycleTrip := preload("res://scripts/casino_cycle_arrival.gd")
 const ENTRY := Vector3(0,0,6)
 const PARK := Vector3(0,0,13)
 const EXIT := Vector3(-9,0,9)
@@ -114,6 +115,8 @@ var screen: CanvasLayer
 var body: CharacterBody3D
 var view: Camera3D
 var vehicle: Node3D
+var use_cycle:=false
+var _cycle: Node3D
 var _ride := 0.0
 var _steer := 0.0
 var _ended := false
@@ -187,6 +190,17 @@ func _ready() -> void:
  _switch_room(0)
  active=true
  stage="drive"
+ if use_cycle:
+  _cycle=CycleTrip.new()
+  _cycle.name="CycleArrival"
+  set_piece.add_child(_cycle)
+  _cycle.setup(Farm.pickup.appearance())
+  vehicle=_cycle.bike
+  body.position=_cycle.drive_camera(0.)
+  view.look_at(vehicle.position+Vector3(0,1.13,-1.8))
+  _capture(false)
+  screen.show_arrival("金穗会馆","骑单车 · W 加快踏频 · A/D 轻转车把",true,true)
+  return
  vehicle=Pickup.new()
  vehicle.name="ArrivalCar"
  set_piece.add_child(vehicle)
@@ -271,7 +285,9 @@ func _finish_arrival() -> void:
  if stage not in ["drive","exit_car"]:return
  soundscape.set_arrival_motion(0.)
  stage="walk"
- if is_instance_valid(vehicle):
+ if is_instance_valid(_cycle):
+  _cycle.settle()
+ elif is_instance_valid(vehicle):
   vehicle.position=Vector3(0,0,13)
   vehicle.rotation.y=PI
  body.position=Vector3(1.85,.025,12.5)
@@ -287,6 +303,9 @@ func _process(delta:float) -> void:
  if _table_view_active:
   _sync_world_frame()
   _refresh_spatial_controls(delta)
+ if use_cycle and is_instance_valid(_cycle) and stage in ["drive","exit_car"]:
+  _ride_cycle(delta)
+  return
  if stage=="drive":
   _ride+=delta*(1.65 if get_window().has_focus() and Input.is_physical_key_pressed(KEY_W) else 1.)
   var t:=clampf(_ride/3.8,0.,1.)
@@ -315,6 +334,40 @@ func _process(delta:float) -> void:
   body.position=Vector3(lerpf(2.1,1.85,t),lerpf(.15,.025,t),lerpf(14.35,12.5,t))
   view.look_at(Vector3(0,1.6,6.))
   if _ride>=.85:_finish_arrival()
+
+func _ride_cycle(delta:float) -> void:
+ if stage=="drive":
+  var focus:=get_window().has_focus()
+  var faster:=focus and Input.is_physical_key_pressed(KEY_W)
+  _ride+=delta*(1.40 if faster else 1.)
+  var t:=clampf(_ride/CycleTrip.LEN,0.,1.)
+  var steering:=float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)) if focus else 0.
+  _steer=move_toward(_steer,steering*.68,delta*1.6)
+  _cycle.roll(t,_steer,steering,delta)
+  body.position=_cycle.drive_camera(t)
+  view.look_at(vehicle.position+Vector3(0,1.13,lerpf(-1.8,-2.9,t)))
+  if t>=1.:
+   stage="exit_car"
+   _ride=0.
+   screen.show_arrival("已抵达金穗会馆","靠边停车 · 下车后步行进入",true,true)
+ elif stage=="exit_car":
+  _ride+=delta
+  var u:=clampf(_ride/CycleTrip.DISMOUNT,0.,1.)
+  _cycle.stop(smoothstep(0.,1.,u))
+  body.position=_cycle.drive_camera(1.).lerp(CycleTrip.WALK,smoothstep(.28,1.,u))
+  var gaze:=vehicle.position+Vector3(0,1.13,-2.9)
+  view.look_at(gaze.lerp(CycleTrip.WALK+Vector3(0,1.33,-5.),smoothstep(.48,1.,u)))
+  if u>=1.:_finish_arrival()
+
+func _cancel_cycle() -> void:
+ if not use_cycle or stage not in ["drive","exit_car"] or _ended:return
+ # This is retreat before entering, not the normal in-room exit/cashout.
+ soundscape.set_arrival_motion(0.)
+ _ended=true
+ active=false
+ _capture(false)
+ returned.emit()
+ queue_free()
 
 func _physics_process(delta:float) -> void:
  if not active or stage!="walk":return
@@ -977,6 +1030,7 @@ func _close_panel() -> void:
 func _action(kind:String,payload:Variant) -> void:
  if not active or _ended:return
  if kind=="skip":_finish_arrival();return
+ if kind=="cancel_cycle":_cancel_cycle();return
  if kind=="leave":_leave();return
  if stage!="walk":return
  match kind:

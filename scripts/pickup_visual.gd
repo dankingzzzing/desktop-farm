@@ -30,6 +30,12 @@ var _other: Node3D
 var _type:=2
 var contact:=preload("res://scripts/pickup_contact.gd").new(self)
 var _visual_stamp: String=""
+var cinematic_cycle:=false
+var _cycle_wheels: Array[Node3D]=[]
+var _cycle_pedals: Array[Node3D]=[]
+var _cycle_grips: Array[Node3D]=[]
+var _cycle_crank: Node3D
+var _cycle_steering: Node3D
 
 func _ready() -> void:
  _pickup=Node3D.new()
@@ -166,8 +172,18 @@ func _cycle(paint: Color,lining: Color,trike: bool) -> void:
  var joint:=Vector3(0,.36,-.10)
  var seat:=Vector3(0,.82,-.205)
  var neck:=Vector3(0,.77,.39)
- _wheel(c,front,.32)
- _fender(c,front,paint)
+ var rigged:=cinematic_cycle and not trike
+ var front_parts:=Craft.new() if rigged else c
+ var front_parent:=_other
+ if rigged:
+  _cycle_wheels.clear()
+  _cycle_pedals.clear()
+  _cycle_grips.clear()
+  _cycle_steering=_cycle_pivot(_other,neck,"SteeringStem")
+  front_parent=_cycle_pivot(_cycle_steering,-neck,"SteeredFork")
+  _spin_cycle_wheel(front_parent,front,"FrontWheelAxle")
+ else:_wheel(c,front,.32)
+ _fender(front_parts,front,paint)
  if trike:
   for side in [-1.,1.]:
    var hub:=rear+Vector3(side*.51,0,0)
@@ -178,7 +194,8 @@ func _cycle(paint: Color,lining: Color,trike: bool) -> void:
   c.rod(seat,Vector3(0,.47,-.32),.025,"PaintedFrame",paint)
   c.rounded_box(Vector3(0,.36,-.446),Vector3(.38,.204,.385),.036,"Ironwork",IRON)
  else:
-  _wheel(c,rear,.32)
+  if rigged:_spin_cycle_wheel(_other,rear,"RearWheelAxle")
+  else:_wheel(c,rear,.32)
   # Rear stays straddle the tyre instead of cutting through it.
   for x in [-.057,.057]:
    var hub:=rear+Vector3(x,0,0)
@@ -188,18 +205,31 @@ func _cycle(paint: Color,lining: Color,trike: bool) -> void:
  for pair in [[joint,seat],[seat,neck],[joint,neck]]:
   c.rod(pair[0],pair[1],.036 if trike else .028,"PaintedFrame",paint,.028,10)
  var bars:=neck+Vector3(0,.217,-.03)
- c.rod(neck,bars,.024,"Ironwork",IRON)
+ front_parts.rod(neck,bars,.024,"Ironwork",IRON)
+ if rigged:_cycle_crank=_cycle_pivot(_other,joint,"CrankAxle")
  for side in [-1.,1.]:
   var x: float=side*.066
   var crown:=neck+Vector3(x,-.042,.024)
-  c.rod(front+Vector3(x,0,0),crown,.024,"PaintedFrame",paint,.022)
-  c.rod(crown,neck,.023,"PaintedFrame",paint)
+  front_parts.rod(front+Vector3(x,0,0),crown,.024,"PaintedFrame",paint,.022)
+  front_parts.rod(crown,neck,.023,"PaintedFrame",paint)
   var grip:=bars+Vector3(side*.196,.024,-.024)
-  c.rod(bars,grip,.021,"Ironwork",IRON)
-  c.rod(grip,grip+Vector3(side*.13,0,-.065),.031,"Leather",SADDLE,.034,10)
+  front_parts.rod(bars,grip,.021,"Ironwork",IRON)
+  front_parts.rod(grip,grip+Vector3(side*.13,0,-.065),.031,"Leather",SADDLE,.034,10)
   var pedal:=joint+Vector3(side*.113,side*.091,side*.091)
-  c.rod(joint+Vector3(side*.113,0,0),pedal,.016,"Ironwork",IRON)
-  c.box(pedal+Vector3(side*.053,0,0),Vector3(.108,.04,.086),"Ironwork",IRON)
+  if rigged:
+   _cycle_grips.append(_cycle_pivot(front_parent,grip+Vector3(side*.065,.012,-.032),"Grip"+str(_cycle_grips.size())))
+   var arm:=Craft.new()
+   var local_arm:=pedal-joint
+   arm.rod(Vector3(side*.113,0,0),local_arm,.017,"CrankArm",IRON)
+   arm.mount(_cycle_crank)
+   var pad:=_cycle_pivot(_cycle_crank,local_arm+Vector3(side*.053,0,0),"Pedal"+str(_cycle_pedals.size()))
+   var tread:=Craft.new()
+   tread.rounded_box(Vector3.ZERO,Vector3(.108,.040,.086),.008,"PedalGrip",IRON)
+   tread.mount(pad)
+   _cycle_pedals.append(pad)
+  else:
+   c.rod(joint+Vector3(side*.113,0,0),pedal,.016,"Ironwork",IRON)
+   c.box(pedal+Vector3(side*.053,0,0),Vector3(.108,.04,.086),"Ironwork",IRON)
  c.rod(joint-Vector3.RIGHT*.12,joint+Vector3.RIGHT*.12,.033,"Ironwork",IRON)
  c.rod(joint+Vector3.RIGHT*.064,joint+Vector3.RIGHT*.093,.092,"WheelRims",RAIL,.092,16)
  if not trike:
@@ -208,15 +238,49 @@ func _cycle(paint: Color,lining: Color,trike: bool) -> void:
   c.rod(rear+Vector3.RIGHT*.058,rear+Vector3.RIGHT*.091,.04,"WheelRims",RAIL)
  c.egg(seat+Vector3(0,.048,-.032),Vector3(.248,.113,.269),"Leather",SADDLE)
  c.egg(seat+Vector3(0,.053,.057),Vector3(.155,.091,.22),"Leather",SADDLE)
- c.egg(bars+Vector3(.145,.048,-.018),Vector3(.08,.072,.08),"Bell",BRASS)
+ front_parts.egg(bars+Vector3(.145,.048,-.018),Vector3(.08,.072,.08),"Bell",BRASS)
  var lamp:=neck+Vector3(0,.10,.043)
- c.rod(lamp-Vector3.BACK*.046,lamp+Vector3.BACK*.079,.043,"Ironwork",IRON,.087,16)
- c.rod(lamp+Vector3.BACK*.078,lamp+Vector3.BACK*.105,.086,"Bell",BRASS,.077,16)
- c.egg(lamp+Vector3.BACK*.107,Vector3(.132,.132,.058),"HeadLamp",LENS)
+ front_parts.rod(lamp-Vector3.BACK*.046,lamp+Vector3.BACK*.079,.043,"Ironwork",IRON,.087,16)
+ front_parts.rod(lamp+Vector3.BACK*.078,lamp+Vector3.BACK*.105,.086,"Bell",BRASS,.077,16)
+ front_parts.egg(lamp+Vector3.BACK*.107,Vector3(.132,.132,.058),"HeadLamp",LENS)
  _cargo_rack(c,rear,trike,paint,lining)
- for part in c.mount(_other):
+ var painted:=c.mount(_other)
+ if rigged:painted.append_array(front_parts.mount(front_parent))
+ for part in painted:
   if part.name=="EnamelFenders":
    part.material_override.cull_mode=BaseMaterial3D.CULL_DISABLED
+
+func cycle_shell()->Node3D:
+ return _other
+
+func _cycle_pivot(parent:Node3D,at:Vector3,tag:String)->Node3D:
+ var pivot:=Node3D.new()
+ pivot.name=tag
+ parent.add_child(pivot)
+ pivot.position=at
+ return pivot
+
+func _spin_cycle_wheel(parent:Node3D,at:Vector3,tag:String)->void:
+ var pivot:=_cycle_pivot(parent,at,tag)
+ var wheel:=Craft.new()
+ _wheel(wheel,Vector3.ZERO,.32)
+ wheel.mount(pivot)
+ _cycle_wheels.append(pivot)
+
+func cycle_grip(index:int)->Vector3:
+ return _cycle_grips[index].global_position
+
+func cycle_pedal(index:int)->Vector3:
+ return _cycle_pedals[index].global_position
+
+func pose_cinematic_cycle(metres:float,steer:float,lean:float)->void:
+ if not is_instance_valid(_cycle_crank):return
+ var turn:=metres/.326
+ for wheel:Node3D in _cycle_wheels:wheel.rotation.x=fposmod(turn,TAU)
+ _cycle_crank.rotation.x=fposmod(turn*.52,TAU)
+ for pad:Node3D in _cycle_pedals:pad.rotation.x=-_cycle_crank.rotation.x
+ _cycle_steering.rotation.y=steer
+ _other.rotation.z=lean
 
 func _cargo_rack(c: RefCounted,rear: Vector3,trike: bool,paint: Color,lining: Color) -> void:
  var half_width:=.42 if trike else .207
