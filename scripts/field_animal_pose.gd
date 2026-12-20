@@ -190,8 +190,9 @@ func update(camera:Camera3D,avatar:Node3D,held:Node3D,kick_phase:float,held_age:
   var heel:=sin(PI*clampf(t/.273,0.,1.)) if t<.273 else 0.
   var depth:=maxf(camera.near*4.,.40)+.16*stroke
   var unit:=depth*tan(deg_to_rad(camera.fov*.5))
-  var up:=Vector3(.38,-.86,.33).normalized()
-  var forward:=(Vector3.FORWARD-up*Vector3.FORWARD.dot(up)).normalized()
+  var up:=Vector3(.21,.15,.966).normalized()
+  var toe:=Vector3(-.64,.46,-.61).normalized()
+  var forward:=(toe-up*toe.dot(up)).normalized()
   var basis:=Basis(up.cross(forward),up,forward)
   _boot.transform=Transform3D(basis.rotated(Vector3.BACK,-.10*stroke+.14*heel),
    Vector3(lerpf(.65,.28,stroke)*unit,(-1.71+1.10*stroke-.11*heel)*unit,-depth))

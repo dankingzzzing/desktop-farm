@@ -60,6 +60,7 @@ func _run()->void:
   var count:=0
   var camera_stable:=true
   var sources:=true
+  var instep:=true
   for n in range(1,hz+1):
    var t:float=float(n)/float(hz)
    pose.update(cam,avatar,null,t,-1.)
@@ -67,12 +68,14 @@ func _run()->void:
    if t<.15 and start==Vector3.ZERO:start=b.position
    if t>=.273 and contact==Vector3.ZERO:contact=b.position
    var shoe:=b.get_node("AcornBoot") as MeshInstance3D
+   if t>=.24 and t<=.36:instep=instep and b.basis.y.z>.85 and b.basis.z.y>.50 and b.basis.z.x<-.45
    if b.visible and pose._root.visible:
     count+=1
     camera_stable=camera_stable and cam.global_transform==start_position
     sources=sources and shoe.mesh==foot.get_node("AcornBoot").mesh
    sources=sources and (not pose._palms[0].visible) and (not pose._palms[1].visible)
   check(count>hz*.65 and count<hz*.90,"only briefly visible %d"%hz)
+  check(instep,"toe leads and instep faces player rather than upside-down sole %d"%hz)
   check(sources and camera_stable,"real boot and camera not displaced %d"%hz)
   check(contact.z<start.z-.10 and contact.y>start.y+.12,"foot travels out / up then retracts %d"%hz)
  for p in [-72.,0.,72.]:
