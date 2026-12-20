@@ -156,7 +156,7 @@ func _ready() -> void:
  else:_show_farm_arrival(creator_reload)
 
 func _visit_casino(cycle:=false) -> void:
- if not _world_ready or is_instance_valid(casino_visit) or desktop_mode:return
+ if not _world_ready or is_instance_valid(casino_visit) or farmhouse_visit.active or desktop_mode:return
  if (intro and intro.active) or forge_station.active or fishing.stage!=fishing.Stage.IDLE or building_editor.active or decorating.active:return
  if cycle and (Farm.paused or pipe_editor.active or order_field_locator.active or field_control.airborne or field_control.shore.wet() or field_control.riding.busy() or is_instance_valid(field_control.held)):
   hud.show_toast("先结束手边动作，回到干地后再骑车。")
@@ -691,7 +691,7 @@ func _input(event: InputEvent) -> void:
   get_window().position = _window_origin+DisplayServer.mouse_get_position()-_drag_origin
 
 func _unhandled_input(event: InputEvent) -> void:
- if not _world_ready or pipe_editor.active or order_field_locator.active or is_instance_valid(casino_visit) or field_control.first_person.active:return
+ if not _world_ready or farmhouse_visit.active or pipe_editor.active or order_field_locator.active or is_instance_valid(casino_visit) or field_control.first_person.active:return
  if forge_station.active:
   forge_station.click_bench(event)
   return
