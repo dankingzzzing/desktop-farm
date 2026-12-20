@@ -449,6 +449,16 @@ func _show_recipe(busy: bool) -> void:
  hud.text(title,Farm.PRODUCTS[key]["name"],24,INK)
  hud.text(title,"最佳  "+"★".repeat(int(Farm.recipe_book[key].get("best_stars",1))),17,Color("8e5a23"))
  _batch_row(book_detail,true)
+ if Farm.kitchen.Accents.NOTES.has(key):
+  var flavors:=HBoxContainer.new()
+  book_detail.add_child(flavors)
+  hud.text(flavors,"风味手记",17,NOTE)
+  for id in Farm.kitchen.Accents.NOTES[key]:
+   var recorded:bool=Farm.kitchen.recorded_accents(Farm,key).has(id)
+   var b:=_skin(hud.button(flavors,("✓ " if recorded else "+ ")+str(Farm.PRODUCTS[id]["name"]),_plan_accent.bind(key,id),id,Vector2(0,35)),"quiet",16)
+   b.name="TryAccent_"+str(id)
+   b.disabled=busy
+   b.tooltip_text="将原方和一份配料放入待选清单，不会自动开火。"
  var materials:=VBoxContainer.new()
  materials.size_flags_vertical=Control.SIZE_EXPAND_FILL
  book_detail.add_child(materials)
@@ -486,6 +496,15 @@ func _show_recipe(busy: bool) -> void:
  var automatic:=_skin(hud.button(book_detail,auto_title,func():Farm.kitchen.start(Farm,key,batch);refresh(true),"",Vector2(0,42)))
  automatic.disabled=not available or not unlocked
  automatic.name="Cook_"+key
+
+func _plan_accent(key: String,id: String) -> void:
+ if steps.visible or not Farm.kitchen_data.is_empty() or not Farm.recipe_book.has(key) or Farm.kitchen.Accents.note(key,id).is_empty():return
+ selected=Farm.kitchen.RECIPES[key].ingredients.duplicate()
+ selected[id]=1
+ method=Methods.preferred(key)
+ practice=false
+ pinned_clue=""
+ _page(0)
 
 func _page(index: int):
  for i in pages.size():pages[i].visible=i==index
@@ -616,7 +635,7 @@ func refresh(force: bool=false):
    for key in Methods.POINTS:
     if analysis.has(key):details.append("%s %s"%[Methods.LABELS[key],int(analysis[key])])
   var review: String="   ".join(details) if not details.is_empty() and last["result"]!="hodgepodge" else last["hint"]
-  result_text.text=("发现新食谱 · " if last["new"] else "最近试做 · ")+Farm.PRODUCTS[last["result"]]["name"]+" · "+"★".repeat(int(last.get("stars",1)))+"\n"+review
+  result_text.text=("新风味 · " if last.get("new_accent",false) else ("发现新食谱 · " if last["new"] else "最近试做 · "))+Farm.kitchen.dish_name(Farm,last["result"],last.get("accent",""))+" · "+"★".repeat(int(last.get("stars",1)))+"\n"+review
  call_deferred("_center_panel")
 
 
@@ -690,6 +709,15 @@ func _refresh_pantry(busy: bool) -> void:
   mode.visible=not busy and not method.is_empty() and Methods.rack_key(id)==Methods.rack_key(method)
   mode.set_pressed_no_signal(id==method)
  pot_hint.text="点食材旁的 + 备料，− 放回仓库。" if method.is_empty() else "%s · %s"%[Methods.TOOLS[method]["tool"],Methods.TOOLS[method]["hint"]]
+ if not method.is_empty() and not selected.is_empty():
+  var key:String=Farm.kitchen.match_recipe(selected,method)
+  var add:String=Farm.kitchen.accent_for(key,selected)
+  if not add.is_empty():
+   pot_hint.text="风味试做 · "+Farm.kitchen.Accents.note(key,add)+"，用到一份"+str(Farm.PRODUCTS[add]["name"])
+  elif Farm.kitchen.Accents.NOTES.has(key):
+   var names:=PackedStringArray()
+   for id in Farm.kitchen.Accents.NOTES[key]:names.append(Farm.PRODUCTS[id]["name"])
+   pot_hint.text="可照原方，也可任选加一份："+" / ".join(names)
  var missing:=PackedStringArray()
  for key in selected:
   var need: int=int(selected[key])*batch-int(Farm.inventory.get(key,0))
