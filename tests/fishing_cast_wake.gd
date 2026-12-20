@@ -55,6 +55,10 @@ func run() -> void:
   check(rod.stage==rod.Stage.WAIT and rod.cast_wake.visible and rod.cast_wake.age<.04,"real water contact")
   check(Vector2(at.x,at.z).distance_to(Vector2(rod.cast_origin.x,rod.cast_origin.z))<.0001,"actual landing not aim or bait")
   check(is_equal_approx(at.y,rod._water_height(shore.kind,Vector2(at.x,at.z))-.006),"local water height")
+  check(not rod.cast_wake is MeshInstance3D and rod.get("ripple")==null,"no additional painted sheet or tackle torus")
+  var body:ShaderMaterial=game.world.water_material
+  var readback:Vector4=body.get_shader_parameter("fishing_contact")
+  check(readback.w>0. and is_equal_approx(readback.w,rod.cast_wake.surface_radius),"committed surface receives actual radius")
   var radius: float=rod.cast_wake.surface_radius
   check(radius>0. and radius<=rod.cast_wake.MAX_RADIUS,"bounded reach")
   for radial in 12:
@@ -62,7 +66,7 @@ func run() -> void:
    check(rod._shore(shore.kind,edge)<0.,"ring footprint inside water")
   var state: int=rod.rng.state
   for frame in 21:rod._step_line(1./60.)
-  check(rod.cast_wake.visible and rod.cast_wake.position==at and not rod.ripple.visible,"crest anchored; no moving target halo")
+  check(rod.cast_wake.visible and rod.cast_wake.position==at,"crest anchored; no moving target halo")
   check(rod.bobber.position.distance_to(at)>.016,"tackle moves but drawn contact does not")
   var age: float=rod.cast_wake.age
   farm.paused=true
@@ -71,17 +75,20 @@ func run() -> void:
   check(age==rod.cast_wake.age,"pause freezes response")
   if method=="float":await capture("01-cast-contact")
   for frame in 48:rod._step_line(1./60.)
-  check(rod.stage==rod.Stage.WAIT and not rod.cast_wake.visible and not rod.ripple.visible,"single pass settles")
+  check(rod.stage==rod.Stage.WAIT and not rod.cast_wake.visible,"single pass settles")
   check(rod.rng.state==state and rod.bobber.visible,"no wake RNG or hidden bait")
   if method=="float":await capture("02-quiet-float")
   rod.nudge_bait()
   rod._step_line(.01)
-  check(not rod.cast_wake.visible and (rod.ripple.visible==(method!="bottom")),"only real nudge can disturb the rig")
+  var on_surface:bool=method=="float"
+  check(rod.cast_wake.visible==on_surface,"surface receiver matches nudge; no bottom/lure phantom")
+  if on_surface:check(is_equal_approx(float(body.get_shader_parameter("fishing_strength")),.4),"actual nudge weaker than cast")
   rod.elapsed=rod.wait_time-.01
   rod._step_line(.011);rod._step_line(.01)
-  check(rod.stage==rod.Stage.BITE and not rod.cast_wake.visible and rod.ripple.visible,"actual bite still distinct")
+  check(rod.stage==rod.Stage.BITE and rod.cast_wake.visible==on_surface,"submerged bite remains a bite, not a surface mark")
+  if on_surface:check(is_equal_approx(float(body.get_shader_parameter("fishing_strength")),.7),"surface bite reads stronger than nudge")
   rod.stop()
-  check(not rod.cast_wake.visible and not rod.ripple.visible and rod.stage==rod.Stage.IDLE,"cleanup")
+  check(not rod.cast_wake.visible and rod.stage==rod.Stage.IDLE,"cleanup")
  # Surface height is sampled separately by creek / pond / lake. Exercise the
  # normal pond entry and the real boat interaction, without faking a catch.
  var ponds: Array=rod.spots.filter(func(p):return p.kind=="pond")
@@ -101,7 +108,7 @@ func run() -> void:
  game.queue_free()
  await process_frame
  await process_frame
- print("K23_CAST_WAKE ",passed,"/",total," PID ",OS.get_process_id())
+ print("CAST_WAKE ",passed,"/",total," PID ",OS.get_process_id())
  quit(int(passed!=total))
 
 func waterbody_contact(kind: String) -> void:
