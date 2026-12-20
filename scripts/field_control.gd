@@ -992,7 +992,7 @@ func release(immediate: bool=false) -> bool:
  if immediate or not can_reach(at,1.7):
   actor.end_field_action(at)
  else:
-  arcs.append({"node":actor,"start":actor.position,"end":at,"age":0.,"hop":.28,"kind":"animal"})
+  arcs.append({"node":actor,"start":actor.position,"end":at,"age":0.,"hop":0. if first_person.active else .28,"kind":"animal"})
  game.hud.show_toast("已经放下 %s"%actor.data["name"])
  return true
 

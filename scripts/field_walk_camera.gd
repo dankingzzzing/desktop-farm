@@ -134,11 +134,11 @@ func sync_camera() -> void:
 
 # Never let a stale reticle pick a newly-nearer animal or fire through a gate.
 func animal_action(verb:String)->bool:
- if not active or not can_walk(true) or not field.game.hud.root.is_visible_in_tree() or field.shore.wet() or field.rest.active():return false
+ if not active or not can_walk(true) or field.shore.wet() or field.rest.active():return false
  if is_instance_valid(field.held):
   if verb=="lift":return field.release()
   return false
- if not field.encounter.can_offer() or not field.prompt.is_visible_in_tree():return false
+ if not field.game.hud.root.is_visible_in_tree() or not field.encounter.can_offer() or not field.prompt.is_visible_in_tree():return false
  var item:Dictionary=target.find()
  if item.get("kind") not in ["animal","pet"] or not target.same(item,field._interactable):return false
  var actor:Node3D=game.residents.get_node_or_null("Animal_%d"%item.id)
