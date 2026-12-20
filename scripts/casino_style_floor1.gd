@@ -195,7 +195,29 @@ func _canopy() -> void:
 	# Soft relight from the actual diffuser; the production TableKey remains
 	# the sole shadow-casting light. The rest of the room keeps its ambient fill.
 	_key("DiceCounterKey",Vector3(.0,2.834,.36),Vector3(.0,1.14,.04),Color("ffdda3"),1.38,3.95,54.)
-	_key("CabinetKey",Vector3(7.57,3.13,-2.88),Vector3(6.5,1.08,-3.64),Color("b6f3c6"),1.08,6.40,53.)
+	_cashier_reading_lamp()
+
+# The peg machine already has a focused canopy and a local wash; use the
+# third lamp for a real working person instead. Short-throw cross-light
+# catches the clerk's hands and the opening ledger without washing the hall.
+func _cashier_reading_lamp() -> void:
+	var source := Vector3(-9.47,2.235,1.945)
+	var target := Vector3(-8.79,1.44,1.355)
+	var shade := Basis.looking_at(target-source,Vector3.UP)
+	var mount := Vector3(-9.66,2.416,1.84)
+	var elbow := Vector3(-9.66,2.265,1.84)
+	_box(mount,Vector3(.145,.030,.113),"painted",Basis(Vector3.RIGHT,.11))
+	_rod(mount,elbow,.027,"brass")
+	_rod(elbow,source+shade.z*.090,.026,"brass")
+	# A bent green-enamel shade: a back, rolled lips and an inset warm
+	# diffuser. All use existing batches, with no new collision or material.
+	_box(source+shade.z*.066,Vector3(.35,.088,.034),"ceramic",shade)
+	for side: float in [-1.,1.]:
+		var fold := shade * Basis(Vector3.RIGHT,side*.53)
+		_box(source+shade*Vector3(0,side*.055,.044),Vector3(.39,.069,.022),"ceramic",fold)
+		_box(source+shade*Vector3(0,side*.081,.026),Vector3(.392,.010,.014),"brass",shade)
+	_box(source+shade.z*.035,Vector3(.299,.059,.014),"amber",shade)
+	_key("CashierReadingKey",source,target,Color("ffdcaa"),1.05,2.55,35.)
 
 # A salvaged twin-tube shade rather than two luminous tiles. Each side is
 # folded sheet with a distinct painted reflector and a rolled lower edge.

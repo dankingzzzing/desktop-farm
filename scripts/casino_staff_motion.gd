@@ -37,6 +37,10 @@ var _service_kind := ""
 var _dice_cup: Node3D
 var _cup_rest_basis := Basis.IDENTITY
 var _dice_phase := 1.0
+# A single fan of patterned card backs is fixed to the right-hand socket.
+# Articulating it here does not animate the playable cards or reveal their rank.
+var _card_fan: Node3D
+var _fan_rest_basis := Basis.IDENTITY
 
 func setup(actor: Node3D, role: String, seed_value: int=0) -> void:
 	_actor=actor
@@ -52,6 +56,12 @@ func setup(actor: Node3D, role: String, seed_value: int=0) -> void:
 				_rest[marker]=pivot.transform
 	_dice_cup=null
 	_dice_phase=1.0
+	_card_fan=null
+	if _role=="card_dealer" and is_instance_valid(_actor):
+		var cast:=_actor.get_parent()
+		if cast!=null:process_priority=cast.process_priority-1
+		_card_fan=_actor.get_node_or_null("WorkProp_card_dealer") as Node3D
+		if _card_fan!=null:_fan_rest_basis=_card_fan.basis
 	if _role=="dice_dealer" and is_instance_valid(_actor):
 		var cast:=_actor.get_parent()
 		# Smaller priorities run first: animate the grip after the visit
@@ -180,6 +190,7 @@ func _rotate(marker: StringName, angles: Vector3) -> void:
 func _apply(still: bool=false) -> void:
 	if still:
 		if is_instance_valid(_dice_cup):_dice_cup.basis=_cup_rest_basis
+		if is_instance_valid(_card_fan):_card_fan.basis=_fan_rest_basis
 		for marker: StringName in _markers:
 			var pivot:=_markers[marker] as Node3D
 			if is_instance_valid(pivot):pivot.transform=_rest[marker]
@@ -197,6 +208,7 @@ func _apply(still: bool=false) -> void:
 	var crown:=Vector3(.34*breathe,.42*breathe,0.)
 	var body:=Vector3(.22*breathe,0.,.32*breathe)
 	var cup_angles:=Vector3.ZERO
+	var fan_angles:=Vector3.ZERO
 	# Local +Z extends towards the workstation: pitch lowers the tip, yaw
 	# sweeps sideways. Use deliberate holds between distinct short gestures.
 	match _role:
@@ -238,10 +250,18 @@ func _apply(still: bool=false) -> void:
 			body.z+=.85*reach
 			crown.x+=2.4*tap
 		"card_dealer":
-			left+=Vector3(-4.*reach,-3.*recover,0.)
-			right+=Vector3(6.*reach-5.*pass_work,14.*pass_work-5.*recover,-4.*pass_work)
-			body.y+=1.25*pass_work
-			crown.y+=2.25*pass_work
+			# Turn the sleeve to show the patterned backs, hold, then tuck
+			# the fan in. The supporting wrist and gaze lead the motion;
+			# a greeting presents once without drawing or dealing anything.
+			var turn:=_beat(t,.12,.32,.51,.75)
+			var present:=lerpf(turn,1.,ack)
+			var lift:=_beat(t,.08,.28,.54,.78)
+			var hand:=lerpf(lift,1.,ack)
+			fan_angles=Vector3(12.+42.*present+4.*ack,-4.+10.*present,4.-8.*present)
+			right+=Vector3(-11.,8.,-2.)*hand
+			left+=Vector3(-6.,-7.,4.)*present
+			crown+=Vector3(2.4,3.0,-.7)*hand
+			body.y+=1.3*hand
 		"tea_server":
 			# Keep the tray's attached tendril horizontal; present with the free tip.
 			left=Vector3(0.,1.40*reach,0.)
@@ -309,7 +329,11 @@ func _apply(still: bool=false) -> void:
 				watch_left=Vector3(-8.,14.+6.*clear,-6.)
 				var show:=Vector3(18.+36.*release,-5.-11.*clear,-16.-12.*release)
 				cup_angles=cup_angles.lerp(show,ease)
-			"card_dealer":watch_right=Vector3(-5.,9.,-1.) # hand returns to deck
+			"card_dealer":
+				watch_right=Vector3(-5.,9.,-1.)
+				# While the actual table is moving, keep decorative faces
+				# parked; a patron should be watching the playable cards.
+				fan_angles=fan_angles.lerp(Vector3(12.,-4.,4.),ease)
 			"croupier":watch_right=Vector3(-3.,-7.,1.) # park rake to one side
 			"tea_server":
 				watch_left=Vector3(0.,1.1,0.) # leave porcelain level
@@ -322,6 +346,8 @@ func _apply(still: bool=false) -> void:
 		body=body.lerp(Vector3(.85,_work_yaw*.18,.35*breathe),ease)
 	if is_instance_valid(_dice_cup):
 		_dice_cup.basis=Basis.from_euler(cup_angles*(PI/180.))*_cup_rest_basis
+	if is_instance_valid(_card_fan):
+		_card_fan.basis=Basis.from_euler(fan_angles*(PI/180.))*_fan_rest_basis
 	_rotate(&"MotionBody",body)
 	_rotate(&"MotionCrown",crown)
 	_rotate(&"MotionLeft",left)

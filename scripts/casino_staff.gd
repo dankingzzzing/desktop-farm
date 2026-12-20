@@ -3,6 +3,7 @@ extends Node3D
 ## Appearance and gesture are presentation only; the floor owns station events.
 
 const MOTION := "res://scripts/casino_staff_motion.gd"
+const Palms := preload("res://scripts/casino_staff_palms.gd")
 const SHELF_CAP := "res://assets/casino_staff/shelf_cap.tscn"
 const PETAL_BLOOM := "res://assets/casino_staff/petal_bloom.tscn"
 
@@ -303,26 +304,39 @@ func _limb(actor: Node3D, label: StringName, side: float, floor_number: int,
 	# The actual counter is 1.10 m high and the grille starts at 1.78 m.
 	# Keep the clerk's working wrists in that public handover window.
 	if role=="cashier":y+=.305 if working else .35
+	# At the secondary counters a tray or ledger below the tabletop
+	# disappeared together with its owner's hands in ordinary first person.
+	if role=="tea_server":y+=.29 if working else .18
+	elif role=="steward":y+=.26 if working else .17
+	elif role=="curator" and not working:y+=.16
 	root.position = Vector3(side*.165*breadth,y,.043)
 	actor.add_child(root)
 	var reach := [.33,.389,.355][floor_number-1] as float
 	var tip := Vector3(side*(.087 if working else .13),.105 if working else -.28,reach if working else .19)
 	if role=="cashier":
-		tip=Vector3(side*(.105 if working else .15),.195 if working else .095,.475 if working else .367)
+		tip=Vector3(side*(.192 if working else .15),.173 if working else .095,.475 if working else .367)
 	if working and role == "croupier":tip += Vector3(side*.104,.072,0)
 	if working and role in ["dice_dealer","card_dealer"]:
 		# Lift one tool-bearing tendril above the table, sideways from the props.
 		# Its anchored base, actor collision and interaction station stay fixed.
 		tip += Vector3(side*.137,.091,0)
+	if not working and role in ["tea_server","steward","curator"]:
+		tip = Vector3(side*.257,.20,.35)
+	elif not working and role=="mechanic":
+		# Relax against the cabinet flank; do not raise a hand through its face.
+		tip = Vector3(side*.225,-.045,.23)
+	if not working and role in ["dice_dealer", "card_dealer", "croupier"]:
+		# The visitor stands on the far side of an opaque table. The resting
+		# hand, not just the tool, needs a place above the felt and off the bet.
+		tip = Vector3(side*.267, [.17,.24,.19][floor_number-1], .34)
 	var points: Array[Vector3] = [
 		Vector3(-side*.053,0,-.082),Vector3(side*.094,.005,.03),Vector3(side*.146,-.08,.13),
 		tip+Vector3(side*.054,-.059,-.084),tip]
-	_pipe(root,"CreasedTendril",points,[.112,.109,.079,.045,.023],dark,mid,.86)
+	_pipe(root,"CreasedTendril",points,[.112,.109,.079,.052,.029],dark,mid,.86)
+	var palm := Palms.build(floor_number, side, working, dark, mid, light, role)
+	palm.position = tip
+	root.add_child(palm)
 	if working:
-		# A small recurved hook wraps under the tool; no fingers or hinged claws.
-		_pipe(root,"RootFork",[tip+Vector3(0,-.015,-.044),
-			tip+Vector3(-side*.041,.006,-.003),tip+Vector3(-side*.049,.04,.008)],
-			[.035,.031,.007],dark,light,.88)
 		var grip := Node3D.new()
 		grip.name = &"WorkGripSocket"
 		grip.position = tip
@@ -596,7 +610,8 @@ func _equip(actor: Node3D, role: String, socket: Node3D) -> void:
 	# Grab pose is already present in the detached scene, then follows the
 	# tendon each frame: artifacts remain level even under an easing gesture.
 	working.position = socket.get_parent().transform * socket.position + offset
-	_held.append({"actor":actor,"socket":socket,"prop":working,"offset":offset})
+	_held.append({"actor":actor,"socket":socket,"prop":working,"offset":offset,
+		"ledger_support":socket.get_parent().get_node("TaskPalm") if role=="cashier" else null})
 
 func _process(_delta: float) -> void:
 	if not is_visible_in_tree():
@@ -606,6 +621,12 @@ func _process(_delta: float) -> void:
 		var hand: Node3D = link.socket
 		var object: MeshInstance3D = link.prop
 		object.position = actor.to_local(hand.global_position)+Vector3(link.offset)
+		# The clerk keeps the open book level. Its lower wrist compensates
+		# for the forearm swing like a waiter balancing a tray; the hand heel
+		# stays at the joint and the fingertips stay UNDER the printed page.
+		var support := link.ledger_support as MeshInstance3D
+		if support != null:
+			support.basis = (hand.get_parent() as Node3D).basis.inverse()
 
 class PropKit:
 	static var _unit_bead:SphereMesh
