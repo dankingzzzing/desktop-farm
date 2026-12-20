@@ -869,13 +869,23 @@ func pickup(actor: Node3D) -> bool:
  game.hud.show_toast("抱起了 %s · 右键轻放"%actor.data["name"])
  return true
 
+func clear_carry() -> void:
+ held=null
+ held_age=-1.
+ first_person.animal_pose.clear()
+
+func _sync_carry_habitat(actor:Node3D)->void:
+ var shift:Vector3=world.buildings.displacement(world.animal_zone(actor.habitat_key))
+ _held_last_ground+=shift-_held_building_offset
+ held_origin+=shift-_held_building_offset
+ _held_building_offset=shift
+
 func _update_held() -> void:
- if not is_instance_valid(held):held=null;return
+ if not is_instance_valid(held) or not held.is_inside_tree() or held.is_queued_for_deletion():
+  clear_carry()
+  return
  if first_person.active:
-  var house_offset:Vector3=world.buildings.displacement(world.animal_zone(held.habitat_key))
-  _held_last_ground+=house_offset-_held_building_offset
-  held_origin+=house_offset-_held_building_offset
-  _held_building_offset=house_offset
+  _sync_carry_habitat(held)
   # If a gate was opened the farmer may walk out, but the resident must not
   # end up across the pen. Leave it at its last clear, ground-level position.
   var zone:Rect2=world.animal_bounds(held.habitat_key,held.radius)
@@ -884,7 +894,10 @@ func _update_held() -> void:
    return
   var frame:Transform3D=world.camera.global_transform
   var wiggle:Vector3=first_person.animal_pose.wriggle(held_age)
-  var anchor:=Vector3(wiggle.x,-.29-held.height*.42+wiggle.y,-.65)
+  # Looking steeply down brings the upright head towards the lens. Move the
+  # real animal back just enough to keep the face clear without tilting it.
+  var clearance:float=maxf(0.,frame.basis.z.y)*held.height*.62
+  var anchor:=Vector3(wiggle.x,-.29-held.height*.42+wiggle.y,-.65-clearance)
   # The animal itself stays in the original world, not a miniature preview.
   held.global_position=frame*anchor
   held.visual.rotation=Vector3(_held_visual_rest.x,deg_to_rad(game._camera_yaw)+.28,_held_visual_rest.z+wiggle.z)
@@ -926,10 +939,11 @@ func _carry_landing(actor: Node3D,fan: bool) -> Vector3:
  return Vector3.INF
 
 # Test the yaw that will be restored, not the presentation yaw of the cuddle.
-func _drop_ground(actor:Node3D,p:Vector2)->Vector3:
+func _drop_ground(actor:Node3D,p:Vector2,require_route:bool=true)->Vector3:
  var last:=Vector2(_held_last_ground.x,_held_last_ground.z)
  var bounds:Rect2=world.animal_bounds(actor.habitat_key,actor.radius)
- if not bounds.has_point(p) or not world.animal_segment_clear(actor.habitat_key,last,p,actor.radius):return Vector3.INF
+ if not bounds.has_point(p) or not world.animal_point_clear(actor.habitat_key,p,actor.radius):return Vector3.INF
+ if require_route and not world.animal_segment_clear(actor.habitat_key,last,p,actor.radius):return Vector3.INF
  var at:=Vector3(p.x,world.animal_floor_height(actor.habitat_key,p.x,p.y,actor.life_scale)+.025,p.y)
  var player:=Vector2(position.x,position.z)
  if absf(at.y-position.y)<1.15 and actor.spacing.point_gap(player,actor.spacing.polygon(at,_held_visual_rest.y))<RADIUS+.035:return Vector3.INF
@@ -944,15 +958,28 @@ func _forced_ground(actor:Node3D)->Vector3:
   for i in (1 if radius==0. else 12):
    var at:=_drop_ground(actor,last+Vector2.from_angle(i*TAU/12.)*radius)
    if at.is_finite():return at
- return _held_last_ground
+ # An edited shelter can invalidate the cached source itself. No valid route
+ # can begin inside a new wall: only on forced cancellation recover within
+ # the same habitat, checking the final body, terrain and player from scratch.
+ var pasture:Rect2=world.animal_bounds(actor.habitat_key,actor.radius)
+ for xi in 10:
+  for zi in 10:
+   var p:=pasture.position+pasture.size*Vector2((xi+.5)/10.,(zi+.5)/10.)
+   var recovery:=_drop_ground(actor,p,false)
+   if recovery.is_finite():return recovery
+ # No peer-separated slot exists. Prefer a traversable home point to losing
+ # the resident or restoring its transient camera pose.
+ var p:Vector2=world.animal_free_point(actor.habitat_key,last,actor.radius)
+ return Vector3(p.x,world.animal_floor_height(actor.habitat_key,p.x,p.y,actor.life_scale)+.025,p.y)
 
 func release(immediate: bool=false) -> bool:
- if not is_instance_valid(held):held=null;return false
+ if not is_instance_valid(held):clear_carry();return false
  if airborne and not immediate:return false
  var actor:=held
  var desired:=position+Vector3(sin(heading)*.78,0,cos(heading)*.78)
  var at:Vector3
  if first_person.active:
+  _sync_carry_habitat(actor)
   at=_carry_landing(actor,true)
   if not at.is_finite():
    if not immediate:
@@ -961,8 +988,7 @@ func release(immediate: bool=false) -> bool:
    at=_forced_ground(actor)
   actor.visual.rotation=_held_visual_rest
  else:at=_safe_landing(actor,desired,held_origin)
- held=null
- held_age=-1.
+ clear_carry()
  if immediate or not can_reach(at,1.7):
   actor.end_field_action(at)
  else:

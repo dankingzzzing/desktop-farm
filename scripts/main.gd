@@ -263,6 +263,7 @@ func _sync_animals() -> void:
   if not live_ids.has(old.animal_id):
    roster_changed=true
    if selected==old:_select(null)
+   if is_instance_valid(field_control) and field_control.held==old:field_control.clear_carry()
    residents.remove_child(old);old.queue_free()
  for i in Farm.animals.size():
   var record: Dictionary=Farm.animals[i]
@@ -277,8 +278,10 @@ func _sync_animals() -> void:
   if old and old.visual_key==key and old.habitat_key==habitat:
    old.zone_ordinal=ordinal;continue
   if old:
-   previous=old.position;previous_yaw=old.visual.rotation.y
+   # If a held resident matures, carry has a camera-local presentation pose.
+   # Only pass the validated, grounded pose to its replacement.
    if is_instance_valid(field_control) and field_control.held==old:field_control.release(true)
+   previous=old.position;previous_yaw=old.visual.rotation.y
    if selected==old:_select(null)
    residents.remove_child(old);old.queue_free()
   roster_changed=true

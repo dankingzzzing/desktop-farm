@@ -34,7 +34,7 @@ func find() -> Dictionary:
 # A moving animal or a newly-ready harvest must not silently replace the
 # last prompt between rendering that frame and receiving the button press.
 func same(a: Dictionary,b: Dictionary) -> bool:
- return not a.is_empty() and not b.is_empty() and a.kind==b.kind and a.id==b.id and a.label==b.label and a.get("slot")==b.get("slot")
+ return not a.is_empty() and not b.is_empty() and a.kind==b.kind and a.id==b.id and a.label==b.label and a.get("slot")==b.get("slot") and a.get("resident_instance")==b.get("resident_instance")
 
 func _hit(item: Dictionary,half: Vector3,offset:=Vector3.ZERO) -> void:
  var center: Vector3=item.point+offset
@@ -67,7 +67,7 @@ func _animals() -> void:
   var collect: bool=int(data.get("ready",0))>0 and not Farm.is_baby(data) and product in ["milk","goat_milk","egg","duck_egg","wool"]
   var radius:=maxf(.15,actor.radius)
   var label: String="收取 "+Farm.PRODUCTS[product].name if collect else "摸摸 "+str(data.name)
-  _hit({"kind":"animal" if collect else "pet","id":actor.animal_id,
+  _hit({"kind":"animal" if collect else "pet","id":actor.animal_id,"resident_instance":actor.get_instance_id(),
    "point":actor.position+Vector3.UP*actor.height*.50,"label":label,"reach":1.64},
    Vector3(radius,maxf(.12,actor.height*.50),radius))
 
