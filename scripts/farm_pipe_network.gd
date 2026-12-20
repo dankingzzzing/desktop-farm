@@ -93,7 +93,8 @@ static func diagnose_edit(network: Dictionary,cell: Vector2i,action: String,sect
  var stranded:=_unreached_heads(section,nozzles,paths)
  var report:Dictionary={"preview":false,"custom_before":custom,"custom_after":custom,
   "valve_open_before":opened,"valve_open_after":opened,"before":before,"after":before.duplicate(),
-  "gained":[],"lost":[],"rerouted":[],"disconnected_before":stranded,"disconnected_after":stranded.duplicate()}
+  "gained":[],"lost":[],"rerouted":[],"disconnected_before":stranded,"disconnected_after":stranded.duplicate(),
+  "paths_before":paths.duplicate(true),"paths_after":paths.duplicate(true)}
  var key:="%d:%d"%[cell.x,cell.y]
  if not quote.get("ok",false) or not network.get("editable",false) or not buildable(key):return report
  if section<0 or section>=Layout.FIELD_SECTIONS.size():return report
@@ -115,6 +116,7 @@ static func diagnose_edit(network: Dictionary,cell: Vector2i,action: String,sect
  report.custom_after=true
  report.valve_open_after=opened if custom else false
  report.after=planned.wet
+ report.paths_after=planned.paths.duplicate(true)
  report.disconnected_after=_unreached_heads(section,nozzles,planned.paths)
  for index:int in before:
   if not planned.paths.has(index):report.lost.append(index)

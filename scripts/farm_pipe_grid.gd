@@ -164,6 +164,7 @@ var _material:StandardMaterial3D
 var _last_cells:Array=[]
 var _last_section:=-1
 var _last_valid:=false
+var _last_tool:=""
 var _last_anchor:=Vector3.INF
 
 func clear_preview() -> void:
@@ -171,7 +172,7 @@ func clear_preview() -> void:
 	_last_cells.clear()
 	_last_anchor=Vector3.INF
 
-func set_preview(world:Node3D,section:int,cells:Array,valid:bool=true) -> void:
+func set_preview(world:Node3D,section:int,cells:Array,valid:bool=true,tool:String="pipe") -> void:
 	if not is_inside_tree() or cells.is_empty() or not _section_ok(section):
 		clear_preview()
 		return
@@ -179,7 +180,7 @@ func set_preview(world:Node3D,section:int,cells:Array,valid:bool=true) -> void:
 	if not anchor.is_finite():
 		clear_preview()
 		return
-	if cells==_last_cells and section==_last_section and valid==_last_valid and anchor==_last_anchor:return
+	if cells==_last_cells and section==_last_section and valid==_last_valid and anchor==_last_anchor and tool==_last_tool:return
 	if not is_instance_valid(_ghost):
 		_ghost=MeshInstance3D.new()
 		_ghost.name="PipeConstructionGhost"
@@ -195,8 +196,11 @@ func set_preview(world:Node3D,section:int,cells:Array,valid:bool=true) -> void:
 	_last_cells=cells.duplicate()
 	_last_section=section
 	_last_valid=valid
+	_last_tool=tool
+	_ghost.set_meta("proposal_tool",tool)
+	_ghost.set_meta("proposal_legal",valid)
 	_last_anchor=anchor
-	_material.albedo_color=Color("8bf4cf") if valid else Color("ff9e69")
+	_material.albedo_color=(Color("ffe0a6") if tool=="remove" else Color("bbf2d5") if tool=="nozzle" else Color("8bf4cf")) if valid else Color("ff9e69")
 	var verts:=PackedVector3Array()
 	var previous:=Vector3.INF
 	for c:Variant in cells:
@@ -204,15 +208,16 @@ func set_preview(world:Node3D,section:int,cells:Array,valid:bool=true) -> void:
 			previous=Vector3.INF
 			continue
 		var p:=_ghost.to_local(point(world,section,c)+Vector3.UP*.205)
-		var r:=.17
-		for segment in 16:
-			var a:=Vector2.from_angle(TAU*segment/16.)*r
-			var b:=Vector2.from_angle(TAU*(segment+1)/16.)*r
-			_stroke(verts,p+Vector3(a.x,0,a.y),p+Vector3(b.x,0,b.y),.021)
-		if previous.is_finite():_stroke(verts,previous,p,.024)
+		if not valid:
+			_denied_profile(verts,p)
+		elif tool=="nozzle":
+			_head_profile(verts,p)
+		elif tool=="remove":
+			_removal_profile(verts,p)
+		else:
+			_coupling_profile(verts,p)
+			if previous.is_finite():_stroke(verts,previous,p,.028)
 		previous=p
-	if not valid and previous.is_finite():
-		for dz:float in [-.12,.12]:_stroke(verts,previous+Vector3(-.12,.002,dz),previous+Vector3(.12,.002,-dz),.025)
 	if verts.is_empty():
 		clear_preview()
 		return
@@ -224,6 +229,54 @@ func set_preview(world:Node3D,section:int,cells:Array,valid:bool=true) -> void:
 	_ghost.mesh=mesh
 	_ghost.material_override=_material
 	_ghost.visible=true
+
+## Snap previews use different silhouettes before any colour is read. The
+## empty collar is a pipe, the raised hexagon with a short mouth is a nozzle,
+## and interrupted brackets enclose the crossed segment to remove.
+static func _coupling_profile(verts:PackedVector3Array,p:Vector3)->void:
+	_rim(verts,p,.173,.021,12)
+	for sign_z:float in [-1.,1.]:
+		var seam:=Vector3(0,0,sign_z*.151)
+		_stroke(verts,p+seam-Vector3.RIGHT*.062,p+seam+Vector3.RIGHT*.062,.023)
+
+static func _head_profile(verts:PackedVector3Array,p:Vector3)->void:
+	_rim(verts,p,.189,.024,4,PI*.25)
+	var head:=p+Vector3.UP*.125
+	_rim(verts,head,.099,.028,6)
+	# A solid port plate/short spigot; not an animated spray cone.
+	for i in 6:
+		var a:=Vector2.from_angle(TAU*i/6.)*.098
+		var b:=Vector2.from_angle(TAU*(i+1)/6.)*.098
+		verts.append_array(PackedVector3Array([head,head+Vector3(a.x,0,a.y),head+Vector3(b.x,0,b.y)]))
+	_stroke(verts,head+Vector3.RIGHT*.059,head+Vector3.RIGHT*.223,.042)
+
+static func _removal_profile(verts:PackedVector3Array,p:Vector3)->void:
+	for x:float in [-1.,1.]:
+		for z:float in [-1.,1.]:
+			var at:=p+Vector3(.189*x,0,.189*z)
+			_stroke(verts,at,at+Vector3(-.082*x,0,0),.025)
+			_stroke(verts,at,at+Vector3(0,0,-.082*z),.025)
+	_cross(verts,p,.116,.029)
+
+static func _denied_profile(verts:PackedVector3Array,p:Vector3)->void:
+	# An error differs from the legal remove tool: four short curved arcs
+	# instead of right angle corners. It never reports affected routes.
+	for i in 4:
+		var a:=Vector2.from_angle(TAU*i/4.+.14)*.187
+		var o:=Vector2.from_angle(TAU*i/4.+.41)*.187
+		var b:=Vector2.from_angle(TAU*i/4.+.68)*.187
+		_stroke(verts,p+Vector3(a.x,0,a.y),p+Vector3(o.x,0,o.y),.022)
+		_stroke(verts,p+Vector3(o.x,0,o.y),p+Vector3(b.x,0,b.y),.022)
+	_cross(verts,p,.13,.024)
+
+static func _cross(verts:PackedVector3Array,p:Vector3,r:float,w:float)->void:
+	for z:float in [-1.,1.]:_stroke(verts,p+Vector3(-r,0,z*r),p+Vector3(r,0,-z*r),w)
+
+static func _rim(verts:PackedVector3Array,p:Vector3,r:float,w:float,sides:int,shift:=0.)->void:
+	for i in sides:
+		var a:=Vector2.from_angle(shift+TAU*i/sides)*r
+		var b:=Vector2.from_angle(shift+TAU*(i+1)/sides)*r
+		_stroke(verts,p+Vector3(a.x,0,a.y),p+Vector3(b.x,0,b.y),w)
 
 static func _stroke(verts:PackedVector3Array,a:Vector3,b:Vector3,half_width:float) -> void:
 	var crossbar:=(b-a).cross(Vector3.UP).normalized()*half_width

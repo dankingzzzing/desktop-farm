@@ -4,6 +4,7 @@ extends Node3D
 const Grid := preload("res://scripts/farm_pipe_grid.gd")
 const Graph := preload("res://scripts/farm_pipe_network.gd")
 const Toolbar := preload("res://scripts/farm_pipe_toolbar.gd")
+const RouteArt := preload("res://scripts/farm_pipe_route_preview.gd")
 const NONE := Vector2i(-1,-1)
 const ACTIONS := ["pipe","nozzle","remove"]
 
@@ -17,6 +18,7 @@ var toolbar: PanelContainer
 var survey: MeshInstance3D
 var preview: Node3D
 var coverage_marks: MeshInstance3D
+var route_art:MeshInstance3D
 var _coverage_ink: StandardMaterial3D
 var _diagnostic: Dictionary={}
 var _diagnostic_key: Array=[]
@@ -50,6 +52,10 @@ func open(field:int) -> bool:
  if active:return section==field
  if not game._world_ready or game.desktop_mode or is_instance_valid(game.casino_visit):return false
  if (game.intro and game.intro.active) or game.forge_station.active or game.building_editor.active or game.decorating.active or game.fishing.stage!=game.fishing.Stage.IDLE:return false
+ var walker:Node3D=game.field_control
+ if walker.shore.wet() or game.world.lake_harbor.field==walker:
+  game.hud.show_toast("先回到干岸或走上码头，再进入铺管。")
+  return false
  if not Farm.fields.is_open(field):return false
  if not Grid.point(game.world,field,Vector2i.ZERO).is_finite():return false
  game.hud.close_modals()
@@ -71,12 +77,16 @@ func open(field:int) -> bool:
  camera=Camera3D.new()
  camera.name="PipeSurveyCamera"
  camera.projection=Camera3D.PROJECTION_ORTHOGONAL
+ # The main camera excludes reflection-only proxy geometry.
+ camera.cull_mask=_original_camera.cull_mask
  camera.keep_aspect=Camera3D.KEEP_HEIGHT
  camera.near=.05;camera.far=90.
  add_child(camera)
  camera.make_current()
  survey=_build_survey()
  add_child(survey)
+ route_art=RouteArt.new()
+ add_child(route_art)
  coverage_marks=MeshInstance3D.new()
  coverage_marks.name="PipeCoverageMarks"
  coverage_marks.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -103,11 +113,11 @@ func close() -> void:
  # Select the old lens before removing the temporary one: Godot may otherwise
  # auto-select an unrelated gameplay camera, especially after a window resize.
  if is_instance_valid(_original_camera):_original_camera.make_current()
- for child:Node in [preview,survey,coverage_marks,camera]:
+ for child:Node in [preview,survey,coverage_marks,route_art,camera]:
   if is_instance_valid(child):
    remove_child(child)
    child.queue_free()
- camera=null;preview=null;survey=null;coverage_marks=null;_coverage_ink=null;section=-1;cell=NONE
+ camera=null;preview=null;survey=null;coverage_marks=null;route_art=null;_coverage_ink=null;section=-1;cell=NONE
  _diagnostic.clear();_diagnostic_key.clear();_mark_key.clear()
  if not _had_first_person or game.field_control.first_person.active:
   if _original_mouse!=Input.MOUSE_MODE_CAPTURED or game.get_window().has_focus():Input.mouse_mode=_original_mouse
@@ -182,10 +192,11 @@ func _refresh() -> void:
  if snapshot!=_diagnostic_key:
   _diagnostic_key=snapshot
   _diagnostic=Graph.diagnose_edit(net,cell,action,section,quote)
+ if is_instance_valid(route_art):route_art.refresh(game.world,section,id,_diagnostic,net)
  _paint_coverage(_diagnostic)
  if is_instance_valid(preview):
   if cell==NONE:preview.clear_preview()
-  else:preview.set_preview(game.world,section,_survey_route(quote,net),bool(quote.get("ok",false)))
+  else:preview.set_preview(game.world,section,_survey_route(quote,net),bool(quote.get("ok",false)),action)
  toolbar.refresh(section,action,id,quote,_notice,_diagnostic,net)
 
 # Ghost the exact adjoining couplings before purchase, without authoring a route
@@ -303,21 +314,21 @@ func _build_survey() -> MeshInstance3D:
    var at:=Vector2i(x,y)
    var p:=to_local(Grid.point(game.world,section,at))+Vector3.UP*.028
    var id:=_key_id(at)
-   var base:=Color("e3dcbb")
+   var base:=Color("b9b6a0")
    var is_source:=id==Graph.SOURCE
    var is_pad:=Graph.outlet_plot(section,id)>=0
    var span:=.095
    if not Graph.buildable(id) and not is_source:
-    _stroke(geo,p+Vector3(-.08,0,-.08),p+Vector3(.08,0,.08),.018,Color("b4a58d"))
-    _stroke(geo,p+Vector3(-.08,0,.08),p+Vector3(.08,0,-.08),.018,Color("b4a58d"))
+    _stroke(geo,p+Vector3(-.08,0,-.08),p+Vector3(.08,0,.08),.012,Color("a59d87"))
+    _stroke(geo,p+Vector3(-.08,0,.08),p+Vector3(.08,0,-.08),.012,Color("a59d87"))
    else:
     var count:=16 if is_source else 4
     if is_source:base=Color("44d9e6");span=.24
-    elif is_pad:base=Color("ffcf79");span=.16
+    elif is_pad:base=Color("b5ad7e");span=.122
     for i in count:
      var a:=Vector2.from_angle(TAU*i/count)
      var b:=Vector2.from_angle(TAU*(i+1)/count)
-     _stroke(geo,p+Vector3(a.x,0,a.y)*span,p+Vector3(b.x,0,b.y)*span,.025 if is_source else .016,base)
+     _stroke(geo,p+Vector3(a.x,0,a.y)*span,p+Vector3(b.x,0,b.y)*span,.025 if is_source else .012,base)
     if is_source:
      _stroke(geo,p+Vector3(-span*.45,0,0),p+Vector3(span*.45,0,0),.028,base)
      _stroke(geo,p+Vector3(0,0,-span*.45),p+Vector3(0,0,span*.45),.028,base)
