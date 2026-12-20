@@ -198,7 +198,20 @@ func dish(ui:Node,accent:String)->bool:
  kitchen_key(steps,KEY_ENTER)
  if not ck(steps.waiting and steps.marks.get("done")==100,"real mixing reaches 100%"):return false
  kitchen_key(steps,KEY_ENTER);await frames()
- kitchen_key(steps,KEY_SPACE);kitchen_key(steps,KEY_SPACE);kitchen_key(steps,KEY_ENTER)
+ var plate:Control=steps.game
+ var layout:=[Vector2i(-3,-2),Vector2i(2,-2),Vector2i(-3,1),Vector2i(3,1),Vector2i(0,2),Vector2i(0,0)]
+ for p in plate.items.size():
+  kitchen_key(steps,KEY_TAB);kitchen_key(steps,KEY_SPACE)
+  var position:Vector2i=layout[p%layout.size()]
+  for i in absi(position.x):kitchen_key(steps,KEY_LEFT if position.x<0 else KEY_RIGHT)
+  for i in absi(position.y):kitchen_key(steps,KEY_UP if position.y<0 else KEY_DOWN)
+  if not plate.aimed.is_finite():
+   for i in absi(position.y):kitchen_key(steps,KEY_DOWN if position.y<0 else KEY_UP)
+   for i in absi(position.x):kitchen_key(steps,KEY_RIGHT if position.x<0 else KEY_LEFT)
+  kitchen_key(steps,KEY_SPACE)
+  if not ck(plate.landed.has(p),"manual portion on dish "+str(plate.items[p])):return false
+ if not ck(plate.items.has(accent) and plate.landed.size()==plate.items.size(),"complete serving includes selected accent "+accent):return false
+ kitchen_key(steps,KEY_ENTER)
  await create_timer(1.10).timeout
  if not ck(steps.waiting and farm.inventory==before and farm.cooking_trials.size()==trials,"plate ready; stock not prematurely charged or discovered"):return false
  await snap("06_salad_"+accent)
