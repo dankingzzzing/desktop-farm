@@ -108,11 +108,12 @@ func bump(actor: Node3D,action: String) -> void:
  var kick:=action=="kick" or aside
  var toss:=action in CROPS
  var duration:=.32 if toss else (.15 if kick else .12)
- var at:=_landing(actor,(1.28 if light else .78) if kick else (.56 if light else .36))
- var hop: float=(.62 if light else .28) if kick else (.29 if light else .15)
+ var distance:float=(1.28 if light else .78) if kick else (.56 if light else .36)
+ var hop:float=(.62 if light else .28) if kick else (.29 if light else .15)
  if aside:
-  at=_landing(actor,.81 if light else .45,true)
+  distance=.81 if light else .45
   hop=.18 if light else .09
+ var at:=_landing(actor,distance,aside)
  field.game._select(null)
  actor.begin_field_action()
  field.avatar.knife_drawn=false
