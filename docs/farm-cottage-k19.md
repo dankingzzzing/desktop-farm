@@ -17,3 +17,14 @@
 ## 验收
 
 `tests/farm_k19_cottage.gd` 从正式游戏场景进入，用新的隔离空档。真实输入包括 C、望向门把、E、室内 E 和 Esc；以生产移动规则核对走过新增房间、墙和家具阻挡、灯与施工簿、移动并重新载入的农舍、外部碰撞和存档不变。可在不切换 Windows 当前桌面的私有验证环境增加 `--cottage-photos` 获取实景。
+
+## Windows 实景
+
+| 位置 | 实拍 |
+| --- | --- |
+| 原农舍门扇与把手 | [合门](screenshots/farm-k19-01-door-closed.jpg) · [从正门推开](screenshots/farm-k19-02-door-opening.jpg) |
+| I · 杉木小屋 | [床、地毯和暖灯](screenshots/farm-k19-03-cottage-I.jpg) · [亲手关灯后](screenshots/farm-k19-04-cottage-I-lamp-off.jpg) |
+| II · 暖灯农舍 | [从新增门廊跨向主屋](screenshots/farm-k19-05-cottage-II-porch.jpg) |
+| III · 晴窗农舍 | [走到窗边操作施工簿](screenshots/farm-k19-06-cottage-III-workroom.jpg) · [回到搬迁后的门外，面朝农场](screenshots/farm-k19-07-cottage-III-moved-door-return.jpg) |
+
+Godot 4.7.2：无窗 56/56，既有第一人称回归 35/35；RTX 4060 Vulkan Forward+ 上正式入口 63/63。屋内只绘制室内，户外模拟仍继续；离开后恢复户外绘制。截图来自隔离存档上的实机，不是概念图。

@@ -75,6 +75,7 @@ func room_tests(grade:int) -> void:
  if grade==1:await shoot("02-door-opening")
  room_ui._process(.15);room_ui._process(.23)
  if not check(room_ui.stage=="walk" and room_ui.room!=null and room_ui.camera.current and room_ui.viewport.own_world_3d,"native door leads to a distinct walkable 3D room"):return
+ check(not game.world.visible and not game.residents.visible,"draw only the room, not the concealed farm scenery")
  check(room_ui.room.tier==grade and room_ui.room.floors.size()==grade and room_ui.room.can_stand(room_ui.pos),"actual build level determines the room count and safe arrival")
  game._visit_casino(true)
  check(not is_instance_valid(game.casino_visit) and room_ui.active,"an indoor player cannot start the separate town trip")
@@ -108,7 +109,7 @@ func room_tests(grade:int) -> void:
  else:reply(KEY_ESCAPE)
  check(room_ui.stage=="closing","room exits are consumed by room rather than outside action")
  room_ui._process(.21)
- check(not room_ui.active and field.first_person.active and game.hud.visible and room_ui.viewport==null,"returns to previous first-person mode and releases room render target")
+ check(not room_ui.active and field.first_person.active and game.hud.visible and game.world.visible and game.residents.visible and room_ui.viewport==null,"returns to previous first-person mode and releases room render target")
  var landing:Vector3=door.landing()
  check(Vector2(field.position.x,field.position.z).distance_to(Vector2(landing.x,landing.z))<.022 and is_zero_approx(door.amount)
   and (door.house.global_basis.z.normalized()).dot(-game.world.camera.global_basis.z)>.94,"returns outside current door, facing the farm rather than the wall")

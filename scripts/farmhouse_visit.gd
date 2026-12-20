@@ -28,6 +28,8 @@ var yaw:=0.
 var pitch:=.14
 var _tier:=0
 var _farm_hud:=true
+var _farm_world:=true
+var _farm_residents:=true
 var _was_first:=false
 var _prior_mouse:Input.MouseMode
 var _captured:=false
@@ -89,6 +91,7 @@ func enter() -> bool:
  var field:Node3D=game.field_control
  active=true;stage="opening";elapsed=0.;_tier=Farm.construction.level("house")
  _farm_hud=game.hud.visible;_was_first=field.first_person.active;_prior_mouse=Input.mouse_mode
+ _farm_world=game.world.visible;_farm_residents=game.residents.visible
  field.velocity=Vector2.ZERO
  marker.hide();hint.hide();title.hide();note.hide();image.hide()
  veil.color.a=0.;show()
@@ -119,6 +122,8 @@ func _create_room() -> void:
  _update_eye();_fit()
  image.texture=viewport.get_texture();image.show()
  game.hud.hide()
+ # The exterior continues its simulation without drawing an expensive second world.
+ game.world.hide();game.residents.hide()
  marker.show();hint.show();title.text=Farm.construction.stage_name("house",_tier);title.show()
  _update_hint()
 
@@ -145,6 +150,7 @@ func _restore() -> void:
   Input.mouse_mode=_prior_mouse if game.get_window().has_focus() else Input.MOUSE_MODE_VISIBLE
  _captured=false
  game.hud.visible=_farm_hud
+ game.world.visible=_farm_world;game.residents.visible=_farm_residents;door.sync()
  if is_instance_valid(viewport):
   viewport.render_target_update_mode=SubViewport.UPDATE_DISABLED
   image.texture=null
