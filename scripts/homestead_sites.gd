@@ -53,6 +53,7 @@ var gather_sites: Dictionary={}
 var workstations: Node3D
 var farmhouse_door: Node3D
 var compost_yard: Node3D
+var pen_litter:Node3D
 var trades:=preload("res://scripts/homestead_trades.gd").new()
 var interaction_ids: Array=[]
 var obstacles: Array[Dictionary]=[]
@@ -146,6 +147,9 @@ func setup() -> void:
  compost_yard=CompostYard.new()
  add_child(compost_yard)
  compost_yard.setup(world)
+ pen_litter=preload("res://scripts/field_pen_litter.gd").new()
+ add_child(pen_litter)
+ pen_litter.setup(world)
  interaction_ids=MARKS.keys()+Rules.GATHER_NODES.keys()+Workstations.STATIONS.keys()+["farmhouse_entry"]
  refresh()
 

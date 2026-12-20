@@ -170,7 +170,22 @@ func mouse(event: InputEventMouse) -> void:
   elif event.button_index==MOUSE_BUTTON_LEFT:
    if event.shift_pressed:animal_action("step_aside")
    else:field.interact()
-  elif event.button_index==MOUSE_BUTTON_RIGHT:field.interact(true)
+  elif event.button_index==MOUSE_BUTTON_RIGHT:
+   if not _dress_plot():field.interact(true)
+
+# A dedicated alternative on plots. Watering/harvesting keep E/left click,
+# and right-click still pets animals or lowers a carried resident.
+func _dress_plot()->bool:
+ if not active or not can_walk() or not field.encounter.can_offer() or not field.prompt.is_visible_in_tree():return false
+ var shown:Dictionary=field._interactable
+ if shown.get("kind")!="plot":return false
+ var item:Dictionary=target.find()
+ if not target.same(shown,item) or not Farm.compost.can_dress_plot(int(item.id)):return false
+ if Farm.fertilize_plot(int(item.id)):
+  field._play("work")
+  field.avatar.farm_gesture("gather",item.point)
+  field._update_prompt()
+ return true
 
 func prompt(item: Dictionary) -> void:
  var found:=not item.is_empty()
@@ -182,6 +197,7 @@ func prompt(item: Dictionary) -> void:
   field.prompt.hide()
   return
  var caption: String=("E   " if usable else "")+item.label
+ if item.kind=="plot" and Farm.compost.can_dress_plot(int(item.id)):caption+="   ·   右键施肥"
  if item.kind=="animal":caption+="    ·    右键摸摸"
  if item.kind in ["animal","pet"] and field.encounter.can_offer():
   var actor:Node3D=game.residents.get_node_or_null("Animal_%d"%item.id)

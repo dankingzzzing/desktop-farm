@@ -649,9 +649,18 @@ func interact(pet_only: bool=false) -> void:
    else:rest.begin(item)
    return
   if pet_only:item.kind="pet"
-  if item.kind not in ["gate","irrigation_valve","plot","animal","pet","nest","care","hive","boat","boat_fish","fish","farmhouse"]:first_person.leave()
+  if item.kind not in ["gate","irrigation_valve","plot","animal","pet","nest","care","hive","boat","boat_fish","fish","farmhouse","pen_litter","compost_yard"]:first_person.leave()
  _face(item["point"])
  match item["kind"]:
+  "pen_litter","compost_yard":
+   var ok:bool=false
+   if item.kind=="pen_litter":ok=Farm.collect_manure(item.id)
+   elif item.id=="ready":ok=Farm.collect_compost()
+   elif item.id=="idle":ok=Farm.start_compost()
+   if ok:
+    _play("work")
+    avatar.farm_gesture("gather",item.point)
+    _update_prompt()
   "gate":
    var gate: Dictionary=item.gate
    var previous: bool=Farm.gates.get(gate.zone,false)

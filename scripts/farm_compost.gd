@@ -43,6 +43,18 @@ func ready_in_pen(pen:String)->int:
 func bucket_room()->int:
  return MANURE_CAP-int(_data.get("manure",0))
 
+# Narrow, allocation-light lookup for the one close-up bin, unlike the
+# management report which also counts every eligible resident.
+func world_bin()->Dictionary:
+ var st:float=_data.get("remaining",-1.)
+ var why:String=_block()
+ if st>0.:return {"stage":"processing","label":"发酵中 · 还需 %d 秒"%ceili(st),"enabled":false}
+ if st==0.:
+  why=_collect_reason(why)
+  return {"stage":"ready","label":"取出熟肥 ×%d"%BATCH if why.is_empty() else why,"enabled":why.is_empty()}
+ why=_start_reason(why)
+ return {"stage":"idle","label":"投入 %d 份粪料"%COST if why.is_empty() else why,"enabled":why.is_empty()}
+
 func can_dress_plot(index:int)->bool:
  return _fertilize_reason(index,_block()).is_empty()
 

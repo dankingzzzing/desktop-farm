@@ -26,6 +26,7 @@ func find() -> Dictionary:
  _animals()
  _plots()
  _work()
+ _bedding()
  var seat:Dictionary=field.rest.trace(_eye,_ray)
  if not seat.is_empty():_offer(seat,seat.distance)
  if _choice.is_empty() or not reachable(_choice):return {}
@@ -100,6 +101,22 @@ func _plots() -> void:
    if _choice.get("kind")=="plot" and _choice.id==index:depth=minf(depth,_closest-.0001)
    _offer({"kind":"care","id":index,"slot":slot.slot,"hazard":slot.kind,"point":box.get_center(),
     "label":"拔草" if slot.kind=="weed" else "捉虫","reach":2.65},depth)
+
+func _bedding()->void:
+ var pen_yard:Node3D=world.homestead.pen_litter
+ for pen:String in pen_yard.piles:
+  var patch:Node3D=pen_yard.piles[pen]
+  if not patch.is_visible_in_tree() or not field.can_reach(patch.global_position,1.56):continue
+  var count:=mini(int(Farm.compost.ready_in_pen(pen)),int(Farm.compost.bucket_room()))
+  var pnt:=patch.global_position+Vector3.UP*.088
+  _hit({"kind":"pen_litter","id":pen,"point":pnt,"reach":1.56,"enabled":count>0,
+   "label":"铲起粪料 ×%d"%count if count>0 else "粪料桶已满 · 先去投料"},Vector3(.245,.10,.205))
+ var bin:Node3D=world.homestead.compost_yard
+ if not bin.is_visible_in_tree():return
+ var pnt:=bin.to_global(Vector3(0.,.45,.28))
+ if not field.can_reach(pnt,1.62):return
+ var state:Dictionary=Farm.compost.world_bin()
+ _hit({"kind":"compost_yard","id":state.stage,"point":pnt,"reach":1.62,"enabled":state.enabled,"label":state.label},Vector3(.44,.42,.40))
 
 func _work() -> void:
  var field_game: Node3D=field.game
@@ -190,7 +207,7 @@ func reachable(item: Dictionary) -> bool:
   var rect: Rect2=Rect2(solid.rect).grow(-field.RADIUS)
   if not path.intersects(rect):continue
   # A terminal such as the mailbox occupies its own blocking footprint.
-  if item.kind not in ["plot","care","gate","animal","pet","ground_drop"] and rect.has_point(finish):continue
+  if item.kind not in ["plot","care","gate","animal","pet","ground_drop","pen_litter"] and rect.has_point(finish):continue
   if _blocks(origin,point,rect,solid.top_y):return false
  for x in range(floori(path.position.x/2.),floori(path.end.x/2.)+1):
   for z in range(floori(path.position.y/2.),floori(path.end.y/2.)+1):
