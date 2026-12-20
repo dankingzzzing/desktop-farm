@@ -57,6 +57,7 @@ func begin(item:Dictionary)->bool:
  _yaw_to=rad_to_deg(atan2(-outward.x,-outward.z))
  field.velocity=Vector2.ZERO
  field.avatar.clear_farm_gesture()
+ field.game.hud.set_field_mode(true,true)
  field._update_prompt()
  return true
 
@@ -66,9 +67,11 @@ func cue()->Dictionary:
 func stop(restore_look:bool=true)->void:
  if not active() and not _where.is_finite():return
  _seat=null;_where=Vector3.INF
- if restore_look and field.first_person.active:
-  field.game._camera_yaw=_exit_yaw
-  field.first_person.pitch=_exit_pitch
+ if field.first_person.active:
+  if restore_look:
+   field.game._camera_yaw=_exit_yaw
+   field.first_person.pitch=_exit_pitch
+  field.game.hud.set_field_mode(field.active,true)
 
 func step(delta:float,axis:Vector2)->bool:
  if not active():

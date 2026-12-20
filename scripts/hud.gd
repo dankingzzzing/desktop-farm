@@ -1396,6 +1396,13 @@ func set_field_mode(active: bool, first_person: bool=false) -> void:
   control_hint.text="WASD 划船 · 鼠标环顾 · C / Esc 返回" if field_walk_active else "WASD 划船 · E 选钓点 · F 回港 · C 船上视角"
  elif active and player and player.shore.wet():
   control_hint.text="WASD 移动 · 鼠标环顾 · C 切换视角" if field_walk_active else "WASD 移动 · C 切换视角"
+ elif field_walk_active and player and player.rest.active():
+  control_hint.text="庭院休憩 · 鼠标环顾 · E / 移动起身"
+  # The mode-entry shortcut hint is obsolete once seated. Do not discard
+  # any real sale, construction, or saving notice that may replace it.
+  if toast_label.text.begins_with("实地操作 · WASD 移动 · 空格跳跃"):
+   toast_timer=0.
+   toast.hide()
  elif field_walk_active:
   control_hint.text="芽芽漫步 · 鼠标环顾 · E / 左键互动 · C / Esc 返回"
  elif active:
