@@ -3,6 +3,8 @@ extends Node3D
 ## The Visit supplies draft/round state. This never selects a result, drives
 ## PegMarble, touches money or starts a round.
 const Side := preload("res://scripts/casino_side.gd")
+const ContactFoley := preload("res://scripts/casino_peg_contact.gd")
+var _key_foley: ContactFoley
 const PICK_LAYER := 1 << 6
 const PICK_META := &"casino_peg_action"
 const MOUNT_AT := Vector3(0,-.208,.910) # In the existing CasinoLiveSecondary frame.
@@ -23,6 +25,7 @@ const PARK_X := -.515
 const LANE_PITCH := .243
 const SPRING_LENGTH := .061
 const STROKE := .029
+const INLET_STROKE := .011
 const BOARD_ORIGIN := Vector3(0,0,-.05)
 const BOARD_PITCH := .46
 const POCKET_COUNT := 7
@@ -46,6 +49,7 @@ var _landing_slot := -1
 var _landing_multiplier := -1
 var _detents: Dictionary[String, StandardMaterial3D] = {}
 var _inlets: Dictionary[String, MeshInstance3D] = {}
+var _keycaps: Dictionary[String, Node3D] = {}
 var _targets: Dictionary[String, StaticBody3D] = {}
 var _motion: Dictionary[String, Tween] = {}
 var _choice := ""
@@ -188,8 +192,17 @@ func _mount_detent(i: int) -> void:
 	var target := _pick(lane,Vector3(DETENTS[i],.012,.078),Vector3(.206,.174,.085))
 	_detents[lane] = _mat("51665a",.13)
 	_round(target,"BrassDetent",Vector3(0,.044,-.006),.033,.014,_mat("927c55",.34))
-	_box(target,"DetentKey",Vector3(0,-.037,.009),Vector3(.170,.075,.032),_detents[lane])
-	_caption(target,"LaneStamp",CAPTIONS[i],Vector3(0,-.037,.027),.050)
+	# The brass socket and pick shape stay fixed. Only the cap, its stamped
+	# letter and its narrow raked edge move together, perpendicular to the apron.
+	_box(target,"FixedKeySocket",Vector3(0,-.037,-.008),Vector3(.183,.088,.011),_mat("716854",.20))
+	var cap := Node3D.new()
+	cap.name = "InletKeycap"
+	target.add_child(cap)
+	_keycaps[lane] = cap
+	_box(cap,"DetentKey",Vector3(0,-.037,.009),Vector3(.170,.075,.032),_detents[lane])
+	var bevel := _box(cap,"PolishedShoulder",Vector3(0,-.003,.024),Vector3(.155,.007,.006),_mat("bab798",.28))
+	bevel.rotation.x = -.45
+	_caption(cap,"LaneStamp",CAPTIONS[i],Vector3(0,-.037,.027),.050)
 	# A fixed, low-profile signal at the corresponding actual feed port.
 	# Not a projectile or a future payout preview. First frame remains idle.
 	var port := Node3D.new()
@@ -319,6 +332,11 @@ func control_target(action: String) -> Vector3:
 
 ## Optional tactile travel, driven only after Visit accepts the button.
 func press(action: String) -> void:
+	if action == "launch" or action in LANES:
+		if not is_instance_valid(_key_foley):
+			_key_foley = ContactFoley.new()
+			add_child(_key_foley)
+		_key_foley.strike(_targets.get(action) as Node3D, action == "launch")
 	if action == "launch":
 		var lane := LANES.find(_choice)
 		if lane>=0:
@@ -330,6 +348,10 @@ func press(action: String) -> void:
 	elif action == "stake":
 		_stake_key.position.z = -.015
 		_tween_axis("stake",_stake_key,"position:z",0.,.032,.09)
+	elif _keycaps.has(action):
+		var cap := _keycaps[action]
+		cap.position.z = -INLET_STROKE
+		_tween_axis("inlet_"+action,cap,"position:z",0.,.048,.10)
 
 func _tween_axis(id: String, node: Node3D, property: String, goal: float, hold: float, seconds: float) -> void:
 	var old := _motion.get(id) as Tween

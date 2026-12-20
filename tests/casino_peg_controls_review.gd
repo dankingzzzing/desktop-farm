@@ -100,6 +100,24 @@ func verify_ports() -> bool:
 			action+" physical caption is clear of the help hint"):return false
 	return true
 
+func keycap_positions(wanted: String) -> bool:
+	for lane: String in LANES:
+		var cap := controls.get_node_or_null("CabinetApron/PegPick_"+lane+"/InletKeycap") as Node3D
+		var expected := -.011 if lane == wanted else 0.
+		if cap == null or not is_equal_approx(cap.position.z,expected):return false
+	return true
+
+# Photograph the real accepted pose with the production camera. Only this
+# optional proof capture holds its own visual tween for one drawn frame.
+func keycap_photo(id: String, held: Tween = null) -> bool:
+	if not "--shots" in OS.get_cmdline_user_args() or DisplayServer.get_name()=="headless":return true
+	if held != null:held.pause()
+	await RenderingServer.frame_post_draw
+	var image: Image = root.get_texture().get_image()
+	if held != null:held.play()
+	var valid := image != null and not image.is_empty() and image.get_width()>=400 and image.get_height()>=240
+	return verify(valid and image.save_png(farm.save_dir.path_join(id+".png"))==OK,"same-camera physical key pose "+id)
+
 func picked_inlet(wanted:String) -> bool:
 	for lane: String in LANES:
 		var marker:=controls.get_node_or_null("Inlet_"+lane+"/InletTick") as MeshInstance3D
@@ -174,6 +192,7 @@ func test_tour() -> bool:
 	await physics_frame
 	if not verify(farm.casino_chips==60 and visit._rng.state==rng_before and visit.screen._history.is_empty(),
 		"blocked input never starts a round"):return false
+	if not verify(keycap_positions(""),"aiming and blocked inputs leave every inlet keycap at rest"):return false
 	if DisplayServer.get_name()=="headless":
 		return verify(visit._spatial_mode and not marble.visible,"headless geometry stops before captured native input")
 	if not verify(await aim("launch") and trigger(true) and visit.screen._history.is_empty() and not marble.visible,
@@ -187,10 +206,16 @@ func test_tour() -> bool:
 		"return from fallback without selection still cannot launch"):return false
 	var gate_x: Array[float]=[]
 	for lane: String in LANES:
+		var fixed_anchor: Vector3 = controls.control_target(lane)
 		if not verify(await aim(lane) and trigger(lane!="left") and visit._spatial_choice==lane and picked_inlet(lane)
 			and gate.visible and not marble.visible and not tick.visible and farm.casino_chips==60
 			and visit._rng.state==rng_before,"only %s inlet lights; gate selection does not show ball or consume funds"%lane):return false
+		if not verify(keycap_positions(lane) and controls.control_target(lane).is_equal_approx(fixed_anchor),
+			"accepted "+lane+" depresses only its own cap without moving the pick target"):return false
+		if lane=="right" and not await keycap_photo("k28-right-key-down",controls._motion.get("inlet_right") as Tween):return false
 		await create_timer(.2).timeout
+		if not verify(keycap_positions("") and picked_inlet(lane),"cap springs back while the actual selection persists"):return false
+		if lane=="right" and not await keycap_photo("k28-right-key-released"):return false
 		gate_x.append(gate.position.x)
 		var inlet:=controls.get_node("Inlet_"+lane) as Node3D
 		if not verify(absf(fork.position.x-inlet.position.x)<.002,"physical fork aligned over real "+lane+" inlet"):return false

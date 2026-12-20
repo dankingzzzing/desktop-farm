@@ -836,7 +836,22 @@ func _secondary_bay(n: int) -> void:
 	_box(Vector3(6.48,3.30,-3.36),Vector3(4.77,.078,4.96),pier)
 	for x: float in [5.37,7.59]:
 		_box(Vector3(x,3.21,-3.04),Vector3(.79,.10,.29),"lamp")
-	_wash(Vector3(6.47,3.13,-2.47),Color("ffe4bf"),.82,4.1)
+	if n==1:
+		# Reuse the arcade bay canopy to light the machine and its controls.
+		var task:=SpotLight3D.new()
+		task.name="PegCanopyTaskLight"
+		task.light_color=Color("ffe6c4")
+		task.light_energy=1.42
+		task.spot_angle=36.
+		task.spot_range=4.10
+		task.spot_attenuation=1.25
+		task.shadow_enabled=false
+		var source:=Vector3(6.47,3.13,-2.82)
+		var target:=Vector3(6.49,1.22,-2.42)
+		task.transform=Transform3D(Basis.looking_at(target-source,Vector3.UP),source)
+		_stage.add_child(task)
+	else:
+		_wash(Vector3(6.47,3.13,-2.47),Color("ffe4bf"),.82,4.1)
 	# The long transverse wall returns to the actual east perimeter. Rooms
 	# are zones of one building, not separate booths scattered over the floor.
 	var west: float=4.30 if n==1 else 4.65 if n==2 else 8.23

@@ -9,18 +9,19 @@ const LOOKS := [
 	[Vector3(-.23,1.40,.02),Vector3(6.50,1.36,-2.96)],
 ]
 const LOOK_EYE_HEIGHT := [
-	[1.60,1.56],
-	[1.60,1.67],
-	[1.75,1.66],
+	[1.83,1.78], # dice / inclined pegboard
+	[1.83,1.81], # card register / teacups
+	[1.86,1.80], # roulette rim / stepped race lanes
 ]
-const MAX_EYE_LIFT := .42
+const MAX_EYE_LIFT := .55
 const SOLID_MASK := 1
 
 ## Returns {transform, focus, eye_lift} or {} if there is no safe view from here.
 ## `composition_uv` is in fractions of the visible viewport (not HUD coordinates).
-## Leave `stand_tall` false unless the player explicitly asks for a closer look.
+## A cold click can pin the original world-space contact under the reticle.
+## No camera motion or snap occurs unless the caller accepts this proposal.
 static func plan(view: Camera3D, floor_id: int, station: String,
-	composition_uv := Vector2(.50,.50), stand_tall := false) -> Dictionary:
+	composition_uv := Vector2(.50,.50), stand_tall := false, contact := Vector3.INF) -> Dictionary:
 	if view == null or not view.is_inside_tree() or view.projection != Camera3D.PROJECTION_PERSPECTIVE:
 		return {}
 	if floor_id < 1 or floor_id > LOOKS.size() or station not in ["table","secondary"]:
@@ -48,6 +49,8 @@ static func plan(view: Camera3D, floor_id: int, station: String,
 		if lift > .002 and not _clear_eye_lift(view, space, eye, lift, excluded):
 			lift = 0.
 	eye.y += lift
+	if contact.is_finite():
+		focus = contact
 	var occlusion := PhysicsRayQueryParameters3D.create(eye,focus,SOLID_MASK,excluded)
 	occlusion.hit_from_inside = true
 	if not space.intersect_ray(occlusion).is_empty():

@@ -375,8 +375,12 @@ func _physics_process(delta:float) -> void:
  if not active or stage!="walk":return
  _advance_doorman(delta)
  _apply_doorman_nudge()
- if not body.is_on_floor():body.velocity.y-=19.*delta
- else:body.velocity.y=-.2
+ if not body.is_on_floor():
+  body.velocity.y-=19.*delta
+ elif body.velocity.y<=0. or not _walking_input():
+  # is_on_floor reports the previous slide. Keep a fresh upward impulse
+  # until move_and_slide lifts the capsule, unless a modal claimed input.
+  body.velocity.y=-.2
  var direction:=Vector2.ZERO
  if _walking_input():
   direction=Vector2(float(Input.is_physical_key_pressed(KEY_D))-float(Input.is_physical_key_pressed(KEY_A)),
@@ -431,7 +435,7 @@ func handle_input(event:InputEvent) -> bool:
     elif not _enter_aimed_station() and not _talk_to_looked_actor():_interact(_target())
    return true
   if _walking_input() and key==KEY_SPACE:
-   if body.is_on_floor():body.velocity.y=5.1
+   if not command_chord and body.is_on_floor():body.velocity.y=5.1
    return true
  if event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT and stage=="walk" and _spatial_mode and _spatial_table_open():
   if not event.alt_pressed and not event.ctrl_pressed and not event.meta_pressed:_activate_spatial_control()
@@ -464,6 +468,9 @@ func _turn_table_view(motion:Vector2) -> void:
  view.rotation=angle
 
 func _capture(want:bool) -> void:
+ # Losing capture cancels an unspent jump, not momentum already in air.
+ if not want and is_instance_valid(body) and body.is_on_floor() and body.velocity.y>0.:
+  body.velocity.y=0.
  if DisplayServer.get_name()!="headless":
   Input.mouse_mode=Input.MOUSE_MODE_CAPTURED if want else Input.MOUSE_MODE_VISIBLE
 
@@ -756,14 +763,18 @@ func _can_point_at_control() -> bool:
  return not _spatial_input_suspended and get_window().has_focus() and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED
 
 func _looked_station_control(controls:Node3D,tag:StringName,pick_layer:int,reach:float) -> String:
- # One ray, first collision wins. A wall/solid furniture can hide buttons.
+ var hit:=_station_control_hit(controls,tag,pick_layer,reach)
+ return "" if hit.is_empty() else str(hit.collider.get_meta(tag,""))
+
+func _station_control_hit(controls:Node3D,tag:StringName,pick_layer:int,reach:float) -> Dictionary:
+ # One ray, first collision wins. Preserve its exact contact when standing up.
  var eye:=view.global_position
  var ray:=PhysicsRayQueryParameters3D.create(eye,eye-view.global_basis.z*reach,1|pick_layer,[body.get_rid()])
  ray.hit_from_inside=true
  var hit:=view.get_world_3d().direct_space_state.intersect_ray(ray)
  var collider:=hit.get("collider") as StaticBody3D
- if collider==null or not controls.is_ancestor_of(collider):return ""
- return str(collider.get_meta(tag,""))
+ if collider==null or not controls.is_ancestor_of(collider) or not collider.has_meta(tag):return {}
+ return hit
 
 func _looked_spatial_action(station:String) -> String:
  if stage!="walk" or _target()!=station or _pending_floor>0:return ""
@@ -781,8 +792,11 @@ func _enter_aimed_station() -> bool:
  var station:=_target()
  var aimed:=_looked_spatial_action(station)
  if aimed.is_empty():return false
+ var config:=_station_config(station)
+ var contact:=_station_control_hit(_spatial_controls_for(station),config.tag,STATION_PICK_LAYER,STATION_CONTROL_REACH)
+ if contact.is_empty():return false
  _dismiss_dialogue()
- _table(station,true)
+ _table(station,contact)
  # The click that enters the station never settles a round.
  if aimed!=_station_config(station).commit:_activate_spatial_control()
  return true
@@ -922,7 +936,7 @@ func _activate_spatial_control() -> void:
  controls.press(aimed)
  _refresh_spatial_controls(0.)
 
-func _table(target: String, keep_aim:=false) -> void:
+func _table(target: String, contact:Dictionary={}) -> void:
  if screen.is_open():return
  _world_actor=set_piece.get_node_or_null("CasinoLiveSecondary" if target=="secondary" else "CasinoLiveTable") as Node3D
  if not is_instance_valid(_world_actor):
@@ -944,15 +958,17 @@ func _table(target: String, keep_aim:=false) -> void:
  _spatial_receipt=""
  _spatial_receipt_left=0.
  _capture(_spatial_mode)
- # E takes the first-person standing pose without walking the body.
- # An already-aimed physical click deliberately keeps the same sightline.
- if not keep_aim:
-  # The lower peg controls must clear the bottom prompt on compact
-  # windows. Keep both the board and all keys in the safe opening frame.
-  var uv:=Vector2(.42,.48)
-  if _spatial_mode:uv=_station_config(target).get("frame_uv",Vector2(.50,.46))
-  var framing:=WorldCamera.plan(view,floor_index,target,uv,true)
-  if not framing.is_empty():view.transform=framing.transform
+ # Walking eye and body never move. For a cold click re-aim the raised eye
+ # at the original surface point, not the button center or a new action.
+ var config:=_station_config(target)
+ var uv:Vector2=config.get("frame_uv",Vector2(.50,.46)) if _spatial_mode else Vector2(.42,.48)
+ var framing:=WorldCamera.plan(view,floor_index,target,Vector2(.5,.5) if not contact.is_empty() else uv,
+  true,contact.get("position",Vector3.INF))
+ if not framing.is_empty():
+  view.transform=framing.transform
+  if not contact.is_empty():
+   var check:=_station_control_hit(_spatial_controls_for(target),config.tag,STATION_PICK_LAYER,STATION_CONTROL_REACH)
+   if check.is_empty() or check.collider!=contact.collider:view.transform=_pre_table_view
  screen.show_table(floor_index,rules,Farm.casino_chips,
   _qualified(floor_index),true,_spatial_mode)
  _sync_world_frame()
