@@ -637,7 +637,7 @@ func _toolbar() -> void:
  var row:=HBoxContainer.new()
  row.add_theme_constant_override("separation",5)
  care_dock.add_child(row)
- var specs := [["摸摸","paw","点击小动物，看看它的心情"],["添粮","hay","按各圈食槽的缺口补充牧草；饲养越多，消耗越快"],["加水","water","补满各圈清水，也浇好菜园"],["播种","seed","打开田区管理 · 选种、补种、扩建与升级"],["收获","basket","成熟产出先入仓库，再到小商店的仓库与出售页换金币"],["小商店","shop","领养朋友、补给与装饰；仓库与出售页可卖出收获"]]
+ var specs := [["摸摸","paw","点击小动物，看看它的心情"],["添粮","hay","按各圈食槽的缺口补充牧草；饲养越多，消耗越快"],["加水","water","补满各圈清水，也浇好菜园"],["播种","seed","打开田区管理 · 选种、补种、扩建与升级"],["收获","basket","一起收取成熟作物、动物产品和两座蜂箱的蜂蜜"],["小商店","shop","领养朋友、补给与装饰；仓库与出售页可卖出收获"]]
  for i in specs.size():
   var s: Array = specs[i]
   var action: Callable
@@ -1300,7 +1300,8 @@ func refresh() -> void:
  task_detail.text = "%s 添粮   %s 加水   %s 收获" % ["●" if Farm.tasks["feed"] else "○","●" if Farm.tasks["water"] else "○","●" if Farm.tasks["harvest"] else "○"]
  task_detail.visible=not Farm.tasks["reward"]
  task_label.visible=task_detail.visible
- ready_label.text = "%d 份小确幸可以收获" % Farm.ready_count() if Farm.ready_count() > 0 else "食槽 %d%%  ·  清水 %d%%" % [Farm.food,Farm.water]
+ var available:=Farm.ready_count()
+ ready_label.text = "%d 份小确幸可以收获" % available if available > 0 else "食槽 %d%%  ·  清水 %d%%" % [Farm.food,Farm.water]
  var warning:=Farm.supply_warning()
  if warning!="":ready_label.text=warning
  elif Farm.yard.nursery.phase()==3:ready_label.text="花房已开花  ·  按 G 收花"

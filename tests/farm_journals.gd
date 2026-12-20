@@ -62,6 +62,16 @@ func run() -> void:
  await frame("orders")
  check(root.get_visible_rect().encloses(rect(daybook.panel)) and rect(daybook.scroll).grow(1.).encloses(rect(control("Order_2"))),"three orders fit without scrolling")
  check(not hud.toast.visible and control("OrderState_1").text.contains("还差"),"missing stock, no overlapping toast")
+ var supplies: int=farm.seeds
+ var requested: String=farm.progress_data.orders[2].cargo.keys()[0]
+ click(control("PlantForOrder_2"))
+ await frame()
+ var planner: RefCounted=hud.field_ui.planner
+ check(planner.page.is_visible_in_tree() and planner.crop==requested and planner.mode==0,"jump to requested crop")
+ check(planner.draft.is_empty() and farm.seeds==supplies,"order link only previews")
+ hud.close_modals()
+ daybook.open_orders()
+ await frame()
  click(control("RanchPage_1"))
  await frame("growth")
  check(daybook.tab==1 and daybook.scroll.get_v_scroll_bar().max_value<=daybook.scroll.size.y+1,"growth notes fit")

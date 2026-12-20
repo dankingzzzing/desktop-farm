@@ -5,6 +5,7 @@ var plot_panel: PanelContainer
 var book_panel: PanelContainer
 var field_panel: PanelContainer
 var field_scroll: ScrollContainer
+var planner:=preload("res://scripts/field_planner.gd").new()
 var field_index:=0
 var field_tabs: Array[Button]=[]
 var field_plots: Array[Button]=[]
@@ -271,7 +272,7 @@ func _build_field_panel() -> void:
  var title: Label=hud.text(heading,"田区管理",26)
  title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  field_total=hud.text(heading,"",17,BOOK_MUTED)
- _guide_button(heading,"",hud.close_modals,"close",40).tooltip_text="关闭田区 · Esc"
+
  var spread:=HBoxContainer.new()
  spread.add_theme_constant_override("separation",20)
  spread.size_flags_vertical=Control.SIZE_EXPAND_FILL
@@ -295,6 +296,8 @@ func _build_field_panel() -> void:
  details.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  details.add_theme_constant_override("separation",14)
  field_scroll.add_child(details)
+ planner.build(self,heading,details)
+ _guide_button(heading,"",hud.close_modals,"close",40).tooltip_text="关闭田区 · Esc"
  var summary:=HBoxContainer.new()
  summary.add_theme_constant_override("separation",20)
  details.add_child(summary)
@@ -403,8 +406,18 @@ func _refresh_field_panel() -> void:
  var level: int=Farm.fields.level(field_index)
  var field_name: String=Layout.FIELD_SECTIONS[field_index].name
  field_total.text="已开垦 %d / %d 畦"%[Farm.construction.field_count()+Farm.plots.size()-Layout.STARTING_PLOTS,Layout.MAX_PLOTS]
+ if planner.page.visible:
+  planner.refresh()
+  return
  for i in field_tabs.size():
-  field_tabs[i].text="%s\n%s"%[Layout.FIELD_SECTIONS[i].name,"Lv.%d"%Farm.fields.level(i) if Farm.fields.is_open(i) else "待解锁"]
+  var tag:="待解锁"
+  if Farm.fields.is_open(i):
+   var state:=Farm.fields.status(i)
+   tag="Lv.%d"%Farm.fields.level(i)
+   if state.ripe>0:tag+=" · 成熟 %d"%state.ripe
+   elif state.dry>0:tag+=" · 补水 %d"%state.dry
+   elif state.empty>0:tag+=" · 空 %d"%state.empty
+  field_tabs[i].text="%s\n%s"%[Layout.FIELD_SECTIONS[i].name,tag]
  field_title.text=field_name+(" · Lv.%d"%level if unlocked else " · 新增 %d 畦"%Layout.PLOTS_PER_FIELD)
  field_actions["unlock"].get_parent().visible=not unlocked
  field_actions["unlock"].visible=not unlocked
@@ -424,22 +437,23 @@ func _refresh_field_panel() -> void:
   return
  field_compost.refresh()
  var status: Dictionary=Farm.fields.status(field_index)
- field_detail.text="成熟 %d 畦 · 空闲 %d 畦 · 生长 %d 畦"%[status.ripe,status.empty,mini(Layout.PLOTS_PER_FIELD,Farm.construction.field_count())-int(status.ripe)-int(status.empty)]
+ field_detail.text="成熟 %d 畦 · 空闲 %d 畦 · 生长 %d 畦"%[status.ripe,status.empty,status.growing]
  if level>=2:field_detail.text+=" · 已蓄水 %d 畦"%status.reserve
  field_detail.text+=affinity
- var can_water:=false
  for index in Layout.field_plots(field_index):
   var plot: Dictionary=Farm.plots[index]
   var label: String="空闲 · 选种" if Farm.construction.plot_open(index) else "待整地"
   if plot.crop!="":
    var grown: float=float(plot.progress)
    label=Farm.CROP_DATA[plot.crop].name+(" · 成熟" if grown>=1. else (" · 有虫" if plot.get("pests",false) else " · %d%%"%int(grown*100.)))
-   can_water=can_water or (grown<1. and float(plot.moisture)<=82.)
+   if grown<1.:
+    var seconds:=ceili(Farm.cultivation.remaining_seconds(plot,Farm.weather))
+    label+="\n约 %d 分 %02d 秒"%[seconds/60,seconds%60] if seconds>=60 else "\n约 %d 秒"%seconds
   var card:=field_plots[index%Layout.PLOTS_PER_FIELD]
   card.text="%02d  %s"%[index+1,label]
   card.icon=hud.Cartoon.texture(plot.crop) if plot.crop!="" else null
  field_actions["harvest"].disabled=Farm.paused or int(status.ripe)==0
- field_actions["water"].disabled=Farm.paused or not can_water
+ field_actions["water"].disabled=Farm.paused or status.dry==0
  var plan: Dictionary=Farm.fields.replant_plan(field_index)
  field_actions["replant"].text="按上轮补种 %d 畦 · %d 种子"%[plan.rows.size(),plan.cost] if not plan.rows.is_empty() else "按上轮补种"
  field_actions["replant"].disabled=Farm.paused or plan.rows.is_empty() or Farm.seeds<int(plan.cost)
@@ -534,12 +548,7 @@ func refresh() -> void:
  var local_mode:int=Farm.cultivation.seed_mode(selected,Farm.planting_mode)
  var info: Dictionary=Farm.CROP_DATA[selected]
  var cfg: Dictionary=Farm.cultivation.PROFILES[selected]
- var rate:float=(1.+float(cfg.bonus) if p["watered"] else .58)*float(p.get("soil_growth",1.))
- if crop in ["wheat","corn"]:rate*=[1.,1.12,1.25,1.35][Farm.construction.level("mill")]
- if p.get("weeds",false):rate*=.72
- if p.get("pests",false):rate*=.68
- var remaining:=ceili((1.-float(p["progress"]))*float(info.grow_seconds)/maxf(.01,rate))
- # A preview must never decide a form or update a saved plot.
+ var remaining:=ceili(Farm.cultivation.remaining_seconds(p,Farm.weather))
  var result: Dictionary=Farm.cultivation.result(p.duplicate(true)) if mature else {}
  var span: Vector2i=cfg["range"]
  forecast.text=("基础 %d 秒 · 产量 %d–%d 份 · 湿润生长 +%d%% · 每次供水约 %d 秒"%[info["grow_seconds"],span.x,span.y,int(cfg["bonus"]*100),cfg["water"]]) if empty else ("进度 %d%% · 水分 %d%% · %s"%[int(p["progress"]*100),int(p.get("moisture",0.)),("★".repeat(int(result["stars"]))+" · %d 份"%int(result["amount"])) if mature else "按当前照料状态约 %d 秒"%remaining])
@@ -569,7 +578,11 @@ func refresh() -> void:
  actions["plant"].visible=empty
  actions["plant"].disabled=Farm.seeds<cost or not lock.is_empty()
  actions["plant"].text="种下%s · %d 颗种子"%[info["name"],cost]
- actions["all"].visible=empty;actions["all"].disabled=actions["plant"].disabled
+ actions["all"].visible=empty
+ if empty:
+  var count: int=mini(Farm.fields.status(Layout.field_for_plot(plot_index)).empty,Farm.seeds/cost)
+  actions["all"].text="本区种 %d 畦 · %d 颗种子"%[count,count*cost] if count>0 else "本区播种 · 种子不足"
+  actions["all"].disabled=actions["plant"].disabled or Farm.paused or count==0
  actions["water"].visible=not empty;actions["water"].disabled=float(p.get("moisture",0.))>82. or mature
  actions["water"].text="水分 %d%% · 暂时充足"%int(p.get("moisture",0.)) if float(p.get("moisture",0.))>82. else "补浇水 · 湿润生长 +%d%%"%int(cfg["bonus"]*100)
  actions["weed"].visible=p.get("weeds",false);actions["weed"].disabled=Farm.paused

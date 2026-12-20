@@ -11,18 +11,18 @@ var plucks: Array[Dictionary]=[]
 var audio: AudioStreamPlayer
 var rng =RandomNumberGenerator.new()
 var launched: Dictionary={}
+var _pending_plucks: Dictionary={}
 
 func setup(owner_game: Node3D) -> void:
  game=owner_game;name="LittleFarmGestures";rng.seed=118621
  audio=AudioStreamPlayer.new();audio.volume_db=-18.;add_child(audio)
 
-# Called by the existing manual contact signal, before the original bed clears.
+# A saved harvest carries the crop key while the bed still has its visible mesh.
 # Keep one visible LOD and its instance data (including the fruit's actual
 # mutation tint). Never snapshot weeds or the hidden version of the crop.
-func _pluck(index: int,centre: Vector3) -> void:
+func _pluck(index: int,centre: Vector3,crop_key:String) -> void:
  var bed: Node3D=game.world.garden.beds[index]
  if not bed.is_visible_in_tree():return
- var crop_key: String=Farm.plots[index]["crop"]
  var parts: Array[MultiMeshInstance3D]=[]
  var fruit: Array[MultiMeshInstance3D]=[]
  for candidate in bed.find_children("*","MultiMeshInstance3D",true,false):
@@ -76,12 +76,22 @@ func _remove_pluck(index: int) -> void:
  node.queue_free()
  plucks.remove_at(index)
 
-func launch(kind: String,index: int) -> void:
+func action(kind:String,index:int) -> void:
+ if kind=="pluck":
+  _pending_plucks[index]=true
+  return
+ launch(kind,index)
+
+func harvest(item:Dictionary) -> void:
+ if item.get("source","")=="plot" and _pending_plucks.erase(item.id):
+  launch("pluck",item.id,item.product)
+
+func launch(kind: String,index: int,crop_key:String="") -> void:
  if index<0 or index>=Farm.plots.size():return
  launched[kind]=int(launched.get(kind,0))+1
  var centre: Vector3=game.world.plot_position(index)+Vector3(0,.12,0)
  if kind=="pluck":
-  _pluck(index,centre)
+  _pluck(index,centre,crop_key)
  elif kind!="water" or game.field_control.hand_water_plot!=index:
   var count =18 if kind=="water" else 10
   var material =StandardMaterial3D.new();material.albedo_color=Color("c7a365") if kind=="seed" else Color("8ac8d1") if kind=="water" else Color("88a95d");material.roughness=.8

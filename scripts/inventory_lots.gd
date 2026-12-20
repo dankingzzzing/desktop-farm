@@ -32,6 +32,11 @@ static func reconcile_data(inventory: Dictionary,lots: Dictionary) -> void:
 func add(key: String,amount: int,meta: Dictionary={}) -> void:
  if amount<=0:return
  reconcile()
+ add_reconciled(key,amount,meta)
+
+# For synchronous batches with no intervening callbacks or inventory edits.
+func add_reconciled(key: String,amount: int,meta: Dictionary) -> void:
+ if amount<=0:return
  var row={"qty":amount,"stars":clampi(int(meta.get("stars",1)),1,5),"variant":meta.get("variant","plain"),"giant":bool(meta.get("giant",false))}
  if key=="fish":row.merge(fish_tags(meta))
  var rows: Array=farm.inventory_lots.get(key,[]);var merged:=false

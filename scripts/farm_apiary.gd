@@ -21,8 +21,9 @@ func collect(farm: Node,index: int) -> int:
  var hive=state(farm,index);var count=int(hive["ready"])
  if count<=0:
   farm.message.emit("蜂箱 %d · 蜜蜂还在采花，约 %.0f 秒采满下一罐%s"%[index+1,PERIOD-float(hive["clock"]),"（夜间休息）" if farm.minute<360. or farm.minute>=1200. else ""]);return 0
- hive["ready"]=0;hive["harvests"]=int(hive["harvests"])+count
- farm.lots.add("honey",count,{"stars":2})
- farm.journey.award(count*3);farm.save_game()
- farm.harvested.emit({"source":"apiary","id":index,"product":"honey","amount":count,"xp":count*3})
- farm.changed.emit();farm.message.emit("采蜜完成 · %d 罐蜂蜜已收好"%count);return count
+ var basket:=preload("res://scripts/farm_harvest.gd").new(farm)
+ basket.hive(index)
+ if basket.commit(false)==0:return 0
+ farm.changed.emit()
+ farm.message.emit("采蜜完成 · %d 罐蜂蜜已收好"%count)
+ return count

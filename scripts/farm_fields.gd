@@ -188,13 +188,18 @@ func status(section: int) -> Dictionary:
  var empty:=0
  var ripe:=0
  var reserve:=0
+ var dry:=0
+ var growing:=0
  for index in Layout.field_plots(section):
   if not farm.construction.plot_open(index):continue
   var plot: Dictionary=farm.plots[index]
   if plot.crop=="":empty+=1
   elif float(plot.progress)>=1.:ripe+=1
-  elif int(plot.get("reserve",0))==farm.cultivation.RESERVE_READY:reserve+=1
- return {"empty":empty,"ripe":ripe,"reserve":reserve}
+  else:
+   growing+=1
+   if float(plot.get("moisture",0.))<=82.:dry+=1
+   if int(plot.get("reserve",0))==farm.cultivation.RESERVE_READY:reserve+=1
+ return {"empty":empty,"ripe":ripe,"reserve":reserve,"growing":growing,"dry":dry}
 
 func replant_plan(section: int) -> Dictionary:
  var rows: Array[Dictionary]=[]
@@ -210,3 +215,21 @@ func replant_plan(section: int) -> Dictionary:
    rows.append({"index":index,"crop":crop,"mode":mode})
    cost+=farm.cultivation.seed_cost(crop,mode)
  return {"rows":rows,"cost":cost}
+
+# Never trust a total displayed before a change of section, stock or crop.
+func seed_quote(rows: Array) -> Dictionary:
+ var total:=0
+ var seen: Dictionary={}
+ for row in rows:
+  if not row is Dictionary or not row.get("index") is int or not row.get("mode") is int or not row.get("crop") is String:
+   return {"error":"播种计划不完整"}
+  var index: int=row.index
+  if index<0 or index>=farm.plots.size() or not farm.construction.plot_open(index):return {"error":"这畦还未整地"}
+  if seen.has(index) or farm.plots[index].crop!="":return {"error":"第 %02d 畦已有安排，请检查计划"%(index+1)}
+  seen[index]=true
+  if not farm.CROP_DATA.has(row.crop):return {"error":"请选择种子"}
+  var lock: String=farm.crop_lock_reason(row.crop)
+  if lock!="":return {"error":lock}
+  if farm.cultivation.seed_mode(row.crop,row.mode)!=row.mode:return {"error":"请选择合适的培育方式"}
+  total+=farm.cultivation.seed_cost(row.crop,row.mode)
+ return {"cost":total,"shortage":maxi(0,total-farm.seeds)}

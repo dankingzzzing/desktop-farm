@@ -331,6 +331,7 @@ var pen_supplies: Dictionary={}
 var _supply_sync:=false
 var _harvesting: Dictionary={}
 var _publishing_automation_job:=false
+const Harvest=preload("res://scripts/farm_harvest.gd")
 
 func _ready() -> void:
  var options:=OS.get_cmdline_user_args()
@@ -659,48 +660,27 @@ func pet(id: int) -> void:
  changed.emit()
 
 func collect(id: int = -1) -> int:
- var count := 0
+ var basket:=Harvest.new(self)
  for a in animals:
-  if id >= 0 and a["id"] != id:continue
-  if a["type"] in ["pig","rabbit","cat","dog"] or is_baby(a):continue
-  var n := int(a["ready"])
-  if n > 0:
-   var key: String = CATALOG[a["type"]]["product"]
-   var quality_result: Dictionary=a.get("yield_ready",cultivation.animal_result(a))
-   if a["type"] not in ["chicken","duck"]:n=int(quality_result["amount"])
-   lots.add(key,n,quality_result)
-   a.erase("yield_ready")
-   count += n
-   a["ready"]=0;a["progress"]=0.;a["egg_clock"]=0.
-   if a["type"] in ["sheep","alpaca"]:a["shorn_at"]=day*1440.0+minute;a["fleece_age"]=0.
-   var item: Dictionary={"product":key,"amount":n,"source":"animal","id":a["id"],"stars":quality_result["stars"]}
-   journey.harvest(item);harvested.emit(item)
- if id == -1:
-  count += _harvest_plots(range(plots.size()))
- if count > 0:
-  tasks["harvest"] = true
-  _task_reward()
-  message.emit("收获 %d 份已入仓库，可在小商店出售换金币" % count)
- else:message.emit("还在慢慢长大，陪它们待一会儿吧")
- changed.emit()
- if count>0:save_game()
- return count
-
-func _harvest_plots(indices: Array) -> int:
- var count:=0
- for i in indices:
-  var crop: String=plots[i]["crop"]
-  var before: int=inventory.get(crop,0)
-  if harvest_plot(i):count+=int(inventory.get(crop,0))-before
+  if id<0 or a.id==id:basket.animal(a)
+ if id==-1:
+  for index in plots.size():basket.plot(index)
+  for index in 2:basket.hive(index)
+ if basket.count==0:
+  message.emit("还在慢慢长大，陪它们待一会儿吧")
+  return 0
+ var count:=basket.commit()
+ if count>0:
+  message.emit("收获 %d 份已入仓库，可在小商店出售换金币"%count)
+  changed.emit()
  return count
 
 func harvest_field(section: int) -> int:
  if paused or not fields.is_open(section):return 0
- var count:=_harvest_plots(Layout.field_plots(section))
+ var basket:=Harvest.new(self)
+ for index in Layout.field_plots(section):basket.plot(index)
+ var count:=basket.commit()
  if count>0:
-  tasks["harvest"]=true
-  _task_reward()
-  save_game()
   changed.emit()
   message.emit("%s收获了 %d 份作物"%[Layout.FIELD_SECTIONS[section].name,count])
  return count
@@ -911,15 +891,12 @@ func _commit_automation_job(kind: String,indices: Array[int]) -> bool:
 
 func harvest_plot(i: int) -> bool:
  if i<0 or i>=plots.size() or _harvesting.has(i):return false
- if not construction.plot_open(i):return false
- var p: Dictionary = plots[i]
- if p["crop"] == "" or float(p["progress"]) < 1.0:return false
  _harvesting[i]=true
- farm_action.emit("pluck",i)
- var item:=_harvest_plot_item(i)
+ var basket:=Harvest.new(self)
+ basket.plot(i)
+ var saved:=basket.commit()>0
  _harvesting.erase(i)
- harvested.emit(item)
- return true
+ return saved
 
 func _harvest_plot_item(i: int,notify: bool=true) -> Dictionary:
  var p: Dictionary=plots[i]
@@ -947,9 +924,8 @@ func plant_plot(i: int,kind: String = "") -> bool:
   return false
  var p: Dictionary = plots[i]
  if p["crop"] != "":
-  if harvest_plot(i):
-   tasks["harvest"] = true
-   _task_reward()
+  if float(p.progress)>=1.:
+   if not harvest_plot(i):return false
    message.emit("收好了！空田可以再种一轮")
    changed.emit()
    return true
@@ -996,31 +972,59 @@ func _seed_plot(i: int,crop: String,mode: int) -> void:
  discovered_crops[crop] = true
 
 func replant_field(section: int) -> int:
- if paused:return 0
  var plan:=fields.replant_plan(section)
- var rows: Array=plan.rows
- if rows.is_empty():return 0
- if seeds<int(plan.cost):
-  message.emit("按上一轮补种需要 %d 颗种子"%plan.cost)
+ if plan.rows.is_empty():return 0
+ return plant_batch(plan.rows,Layout.FIELD_SECTIONS[section].name+"沿用上轮布局补种")
+
+func plant_batch(rows: Array,label: String="按计划播种") -> int:
+ if paused or rows.is_empty():return 0
+ var quote:=fields.seed_quote(rows)
+ if quote.has("error"):
+  message.emit(quote.error)
   return 0
- for row in rows:_seed_plot(row.index,row.crop,row.mode)
- journey.award(rows.size()*2)
- save_game()
- for row in rows:farm_action.emit("seed",row.index)
+ if quote.shortage>0:
+  message.emit("需要 %d 颗种子，还差 %d 颗"%[quote.cost,quote.shortage])
+  return 0
+ var old_seeds:=seeds
+ var old_serial:=plant_serial
+ var old_xp: int=progress_data.xp
+ var old_crops:=discovered_crops.duplicate()
+ var previous: Dictionary={}
+ var indices: Array[int]=[]
+ for row in rows:
+  indices.append(row.index)
+  previous[row.index]=plots[row.index].duplicate(true)
+  _seed_plot(row.index,row.crop,row.mode)
+ var reward:=journey.award(indices.size()*2,false)
+ if not save_game():
+  for index in indices:plots[index]=previous[index]
+  discovered_crops=old_crops
+  plant_serial=old_serial
+  progress_data.xp=old_xp
+  seeds=old_seeds
+  message.emit("播种未保存，田地与种子已还原。")
+  return 0
+ for index in indices:farm_action.emit("seed",index)
  changed.emit()
- message.emit("%s沿用上轮布局补种 %d 畦"%[Layout.FIELD_SECTIONS[section].name,rows.size()])
- return rows.size()
+ message.emit("%s %d 畦 · 用掉 %d 颗种子"%[label,indices.size(),quote.cost]+(" · "+reward if reward!="" else ""))
+ return indices.size()
 
 func plant_empty(section: int=-1) -> void:
- if section>=0 and not fields.is_open(section):return
+ if paused or (section>=0 and not fields.is_open(section)):return
  var lock:=crop_lock_reason(selected_crop)
  if not lock.is_empty():message.emit(lock);return
- var planted := 0
+ var mode:=cultivation.seed_mode(selected_crop,planting_mode)
+ var cost:=cultivation.seed_cost(selected_crop,mode)
  var indices: Array=range(plots.size()) if section<0 else Layout.field_plots(section)
+ var rows: Array=[]
  for i in indices:
-  if plots[i]["crop"] == "" and seeds > 0:
-   if plant_plot(i):planted += 1
- message.emit("种下 %d 畦，接下来交给阳光吧" % planted if planted > 0 else "菜园已经种满了，点击田地可以浇水或收获")
+  if not construction.plot_open(i) or plots[i].crop!="":continue
+  if (rows.size()+1)*cost>seeds:
+   if rows.is_empty():message.emit("每畦需要 %d 颗种子，还差 %d 颗"%[cost,cost-seeds]);return
+   break
+  rows.append({"index":i,"crop":selected_crop,"mode":mode})
+ if rows.is_empty():message.emit("当前没有可播种的空畦。")
+ else:plant_batch(rows,"种下"+CROP_DATA[selected_crop].name)
 
 func animal_model(type: String) -> String:
  return CATALOG.get(type,{}).get("model",type)
@@ -1132,12 +1136,11 @@ func _task_reward(notify: bool=true) -> String:
 
 func ready_count() -> int:
  var n := 0
- for a in animals:
-  if a["type"] not in ["pig","rabbit","cat","dog"] and not is_baby(a) and int(a["ready"])>0:
-   n+=int(a.get("yield_ready",cultivation.animal_result(a))["amount"])*int(a["ready"])
- for p in plots:
-  if p["crop"] != "" and float(p["progress"]) >= 1.0:n += int(cultivation.result(p)["amount"])
- for hive in apiary_data.values():n+=int(hive.get("ready",0))
+ for a in animals:n+=Harvest.animal_count(a,Harvest.animal_yield(self,a))
+ for i in plots.size():
+  var p: Dictionary=plots[i]
+  if p.crop!="" and float(p.progress)>=1. and construction.plot_open(i):n+=int(cultivation.result(p).amount)
+ for index in 2:n+=int(apiary_data.get(str(index),{}).get("ready",0))
  return n
 
 func _save_data() -> Dictionary:
@@ -1424,7 +1427,7 @@ func tend_plot(i: int,action: String) -> bool:
  var p: Dictionary = plots[i]
  if action=="harvest":
   var result := harvest_plot(i)
-  if result:tasks["harvest"] = true;_task_reward();message.emit("收获已放进仓库")
+  if result:message.emit("收获已放进仓库")
   changed.emit();return result
  if p["crop"]=="":return false
  if action=="weed" and p.get("weeds",false):
@@ -1503,20 +1506,13 @@ func _advance_eggs(delta: float) -> void:
 
 func collect_nest(type: String) -> int:
  if type not in ["chicken","duck"]:return 0
- var count:=0
- for a in animals:
-  if a["type"]!=type or is_baby(a):continue
-  count+=int(a["ready"]);a["ready"]=0;a["progress"]=0.;a["egg_clock"]=0.0
+ var basket:=Harvest.new(self)
+ basket.nest(type)
+ var count:=basket.commit()
  if count>0:
-  var product: String="duck_egg" if type=="duck" else "egg"
-  lots.add(product,count,{"stars":2})
-  var item: Dictionary={"product":product,"amount":count,"source":"nest","type":type}
-  journey.harvest(item);harvested.emit(item)
-  tasks["harvest"]=true;_task_reward()
   message.emit("从%s收起 %d 枚蛋 · 已放入仓库"%["鸭窝" if type=="duck" else "鸡窝",count])
-  changed.emit();save_game()
+  changed.emit()
  return count
-
 
 func _record_coat(a: Dictionary) -> void:
  Coats.ensure(a)

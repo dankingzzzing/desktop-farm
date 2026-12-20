@@ -157,11 +157,35 @@ func care(p: Dictionary) -> void:
  var bonus:=minf(float(profile(p)["care"]),.15-float(p.get("care_bonus",0.)))
  if bonus<=0. or float(p["progress"])>=1.:return
  p["care_bonus"]=float(p.get("care_bonus",0.))+bonus;p["progress"]=minf(.999,float(p["progress"])+bonus)
+func _drain(cfg: Dictionary,weather: String) -> float:
+ return 100./(float(cfg.water)*farm.campaign.irrigation())*(1.08 if weather=="sun" else 1.)
+
+func _growth_factor(p: Dictionary) -> float:
+ var factor:=float(p.get("soil_growth",1.))
+ if p.crop in ["wheat","corn"]:
+  factor*=[1.,1.12,1.25,1.35][farm.construction.level("mill")]
+ if p.get("weeds",false):factor*=.72
+ if p.get("pests",false):factor*=.68
+ return factor
+
+# Assume the current weather and hazards continue. Spend any armed reserve
+# at the same threshold as tick(), then account for slower dry growth.
+func remaining_seconds(p: Dictionary,weather: String) -> float:
+ if p.get("crop","")=="" or float(p.progress)>=1.:return 0.
+ var cfg:=profile(p)
+ var work: float=(1.-float(p.progress))*farm.CROP_DATA[p.crop].grow_seconds/_growth_factor(p)
+ var wet_rate:=1.+float(cfg.bonus)
+ if weather=="rain":return work/wet_rate
+ var water:=float(p.get("moisture",0.))
+ if int(p.get("reserve",RESERVE_EMPTY))==RESERVE_READY:
+  water=maxf(0.,water-RESERVE_THRESHOLD)+100.
+ var wet:=minf(work/wet_rate,water/_drain(cfg,weather))
+ return wet+maxf(0.,work-wet*wet_rate)/.58
+
 func tick(p: Dictionary,delta: float,weather: String="sun") -> void:
  if p.get("crop","")=="" or float(p["progress"])>=1.:return
  var cfg:=profile(p);var moisture:=float(p.get("moisture",0.))
- var irrigation: float=farm.campaign.irrigation()
- var drain:=100./(float(cfg["water"])*irrigation)*(1.08 if weather=="sun" else 1.)
+ var drain:=_drain(cfg,weather)
  var wet_seconds:=minf(delta,moisture/drain)
  var remaining_moisture:=maxf(0.,moisture-drain*delta)
  if weather=="rain":
@@ -179,13 +203,8 @@ func tick(p: Dictionary,delta: float,weather: String="sun") -> void:
  p["moisture"]=remaining_moisture;p["watered"]=remaining_moisture>8.
  p["hydrated"]=float(p.get("hydrated",0.))+wet_seconds;p["growing_time"]=float(p.get("growing_time",0.))+delta
  var rate_time:=wet_seconds*(1.+float(cfg["bonus"]))+(delta-wet_seconds)*.58
- if p["crop"] in ["wheat","corn"]:
-  var mill: int=farm.construction.level("mill")
-  rate_time*=[1.,1.12,1.25,1.35][mill]
- if p.get("weeds",false):rate_time*=.72
- if p.get("pests",false):rate_time*=.68
  var seconds: float=farm.CROP_DATA[p["crop"]]["grow_seconds"]
- var growth: float=float(p.get("soil_growth",1.))
+ var growth:=_growth_factor(p)
  p["progress"]=minf(1.,float(p["progress"])+rate_time*growth/seconds);p["care_clock"]=float(p.get("care_clock",0.))+delta
  var waves:=3 if farm.CROP_DATA[p["crop"]].get("fantasy",false) else 1
  for kind in ["weed","pest"]:

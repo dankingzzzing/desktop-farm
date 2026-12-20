@@ -282,6 +282,12 @@ func _orders() -> void:
   if can_ship:
    var action:=Paper.button(hud.button(actions,"装车送货",_deliver.bind(i),"",Vector2(0,40)),true)
    action.name="DeliverOrder_%d"%i
+   action.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+  elif not closed and shortage>0 and has_crop and Farm.crop_lock_reason(key)=="" and volume<=Farm.pickup.capacity():
+   var sow:=Paper.button(hud.button(actions,"缺 %d 份 · 选种"%shortage,_plan_order.bind(i),"",Vector2(0,36)))
+   sow.name="PlantForOrder_%d"%i
+   sow.tooltip_text="打开播种计划，种植前可以调整作物和畦数。"
+   sow.size_flags_vertical=Control.SIZE_SHRINK_CENTER
   else:
    var caption: String="还差 %d 份"%shortage
    if order.status=="done":caption="已送达"
@@ -327,6 +333,13 @@ func _open_field_plan(index:int,order_id:String) -> void:
   notice("这份委托已更新，请重新选择。")
   return
  hud.order_field_planner.open_order(index)
+
+func _plan_order(index: int) -> void:
+ if Farm.journey.crop_request(index).is_empty():
+  refresh(true)
+  return
+ hud.field_ui.open_fields()
+ hud.field_ui.planner.plan_order(index)
 
 func _deliver(index: int) -> void:
  if not Farm.journey.deliver(index):refresh(true)
