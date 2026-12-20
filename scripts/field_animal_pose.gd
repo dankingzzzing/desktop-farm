@@ -22,6 +22,80 @@ static func wriggle(age:float)->Vector3:
  var side:=sin(TAU*t)
  return Vector3(.027*side,.014*envelope,.104*side)*envelope*weight
 
+# Sample a few authored gait channels on the *real* rig. Quaternius poultry
+# have no wing bones and the rabbit has no ear bones; don't invent them.
+class TuckedPaws extends SkeletonModifier3D:
+ var channels:Array[Dictionary]=[]
+ var age:=-1.
+ var animal_kind:=""
+ var changed_bones:=0
+ func bind(rig:Skeleton3D,player:AnimationPlayer,kind:String)->bool:
+  var rabbit:=kind=="rabbit"
+  animal_kind=kind
+  var clip_name:="Jump" if rabbit else "Run"
+  if not player.has_animation(clip_name):return false
+  var clip:=player.get_animation(clip_name)
+  var selected:Array=["Hip_L1","Knee_L1","Foot_L1","Hip_R1","Knee_R1","Foot_R1"] if rabbit else ["HipL","HipR","LegL","LegtR","FootL","FootR"]
+  for tr in clip.get_track_count():
+   if clip.track_get_type(tr)!=Animation.TYPE_ROTATION_3D:continue
+   var p:=clip.track_get_path(tr)
+   if p.get_subname_count()!=1:continue
+   var label:=String(p.get_subname(0))
+   var index:=rig.find_bone(label)
+   if index<0 or label not in selected:continue
+   channels.append({"bone":index,"a":clip.rotation_track_interpolate(tr,clip.length*(.34 if rabbit else .23)),
+     "b":clip.rotation_track_interpolate(tr,clip.length*(.48 if rabbit else .72))})
+  return not channels.is_empty()
+
+ func _process_modification_with_delta(_dt:float)->void:
+  changed_bones=0
+  var phase:float=(age-.18)/.54
+  var second:=phase>1.
+  if second:phase=(age-1.34)/.44
+  if phase<=0. or phase>=1.:return
+  var s:=sin(PI*phase)
+  var amount:=s*s*(.64 if not second else .43)
+  var rig:=get_skeleton()
+  for item in channels:
+   var base:=rig.get_bone_pose_rotation(item.bone)
+   var destination:Quaternion=item.b if second else item.a
+   var angle:=base.angle_to(destination)
+   if angle<.002:continue
+   # Per-bone cap keeps this a brief fidget, not midair locomotion.
+   rig.set_bone_pose_rotation(item.bone,base.slerp(destination,minf(amount,.36/angle)))
+   changed_bones+=1
+
+var _resident:Node3D
+var _paws:TuckedPaws
+
+func _clear_paws()->void:
+ if is_instance_valid(_paws):
+  _paws.active=false
+  _paws.queue_free()
+ _paws=null
+ _resident=null
+
+func _wriggle_paws(held:Node3D,held_age:float)->void:
+ if held_age<0. or held_age>=1.78:
+  _clear_paws()
+  return
+ if _resident!=held:
+  _clear_paws()
+  _resident=held
+  # A stripped prototype or missing clip never prevents holding/release.
+  var player:=held.get("animation") as AnimationPlayer
+  var visual:=held.get("visual") as Node3D
+  if not is_instance_valid(player) or not is_instance_valid(visual):return
+  var rig:=visual.find_child("*Skeleton*",true,false) as Skeleton3D
+  if not is_instance_valid(rig):return
+  var candidate:=TuckedPaws.new()
+  if candidate.bind(rig,player,str(held.data.get("type",""))):
+   candidate.name="BriefHeldPaws"
+   rig.add_child(candidate)
+   _paws=candidate
+  else:candidate.free()
+ if is_instance_valid(_paws):_paws.age=held_age
+
 func _part(from:MeshInstance3D,parent:Node3D,label:String)->MeshInstance3D:
  var part:=MeshInstance3D.new()
  part.name=label
@@ -90,6 +164,7 @@ func update(camera:Camera3D,avatar:Node3D,held:Node3D,kick_phase:float,held_age:
  _boot.visible=not carry
  for palm in _palms:palm.visible=carry
  if carry:
+  _wriggle_paws(held,held_age)
   var base:=camera.to_local(held.global_position)
   var chest:=camera.to_local(held.global_position+Vector3.UP*float(held.height)*.30)
   # The two mittens follow the actual animal's near quarter, not a fixed
@@ -107,6 +182,7 @@ func update(camera:Camera3D,avatar:Node3D,held:Node3D,kick_phase:float,held_age:
    var frame:=Basis(axis,wrist,axis.cross(wrist))
    _palms[i].transform=Transform3D(frame,Vector3(chest.x+s*(width+.036*uncover),y-.09*uncover+s*wig.z*.035,-depth))
  else:
+  _clear_paws()
   # Lift the boot out of the lower-right corner, make the toe read at the
   # recorded contact (.15/.55), then let the heel fall. Never move the eyes.
   var t:=clampf(kick_phase,0.,1.)
@@ -122,9 +198,11 @@ func update(camera:Camera3D,avatar:Node3D,held:Node3D,kick_phase:float,held_age:
   _boot.visible=t>.025 and t<.85
 
 func clear()->void:
+ _clear_paws()
  if is_instance_valid(_root):_root.hide()
 
 func dispose()->void:
+ _clear_paws()
  if is_instance_valid(_root):
   _root.hide()
   _root.queue_free()
