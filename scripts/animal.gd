@@ -128,6 +128,7 @@ func setup(record: Dictionary,land: Node3D,_index: int) -> void:
   attention=preload("res://scripts/animal_attention.gd").new()
   attention.actor=self
   rig.add_child(attention)
+ preload("res://scripts/animal_litter_pose.gd").install(world,get_parent())
 
 
 func _bounds(node: Node3D,t: Transform3D = Transform3D.IDENTITY) -> AABB:
