@@ -17,7 +17,7 @@ const C := {
 	"parlor_wall":"b89b83", "oak_dark":"674935", "oak_mid":"805c42", "oak_light":"906a4e",
 	"parlor_rug":"693949", "rug_stitch":"b88871", "limestone":"c5c0b3",
 	"limestone_b":"b0b0aa", "stone_joint":"8c989e", "stone_border":"424d61",
-	"baize_jade":"477c6a", "baize_wine":"7d4659", "baize_navy":"354861"
+	"blue_marquina":"4b5260", "plum_marquina":"4e4855", "baize_jade":"477c6a", "baize_wine":"7d4659", "baize_navy":"354861"
 }
 const LABELS := ["青玉骰厅", "绯绒牌厅", "星穹轮盘"]
 const ROMAN := ["I", "II", "III"]
@@ -96,13 +96,13 @@ func _material(key: String) -> StandardMaterial3D:
 			mat.roughness = 0.43
 		if key in ["glass", "marble"]:
 			mat.roughness = 0.48
-		if key in ["arcade_cement","limestone","limestone_b"]:
+		if key in ["arcade_cement","limestone","limestone_b","blue_marquina","plum_marquina"]:
 			var is_cement := key == "arcade_cement"
 			mat.albedo_texture = _floor_finish("cement" if is_cement else "stone")
 			mat.uv1_triplanar = true
 			mat.uv1_world_triplanar = true
 			mat.uv1_scale = Vector3.ONE*(1.18 if is_cement else .83)
-			mat.roughness = .97 if is_cement else .67
+			mat.roughness = .97 if is_cement else (.42 if key.ends_with("_marquina") else .67)
 		if key in CLOTHS:
 			mat.roughness = .96
 			mat.metallic_specular = .23
@@ -850,6 +850,10 @@ func _secondary_bay(n: int) -> void:
 		var target:=Vector3(6.49,1.22,-2.42)
 		task.transform=Transform3D(Basis.looking_at(target-source,Vector3.UP),source)
 		_stage.add_child(task)
+	elif n==3:
+		# The derby already has its own shielded task light and front fill. Put
+		# this redundant wash inside the hanging lamp, not against its horse sign.
+		_wash(Vector3(-1.52,4.76,1.54),Color("ffd18f"),1.08,4.2,&"ArmillaryFilament")
 	else:
 		_wash(Vector3(6.47,3.13,-2.47),Color("ffe4bf"),.82,4.1)
 	# The long transverse wall returns to the actual east perimeter. Rooms
@@ -905,7 +909,7 @@ func _approach_floor(n: int) -> void:
 
 func _salon_shell(n: int) -> void:
 	var skin: String = ["arcade_plaster","parlor_wall","slate"][n-1]
-	var floor_skin: String = ["arcade_cement","oak_dark","stone_joint"][n-1]
+	var floor_skin: String = ["arcade_cement","oak_dark","ink"][n-1]
 	var roof_skin: String = ["arcade_plaster","parlor_wall","night"][n-1]
 	_wall(Vector3(0,-.20,0),Vector3(30.4,.40,36.4),floor_skin,"Ground")
 	if n==3:
@@ -989,7 +993,11 @@ func _stone_and_rugs(n: int) -> void:
 			# Cut stone with darker perimeter border; the center remains free for the vault's inset.
 			for row in 14:
 				for col in 12:
-					var key: String = "stone_border" if col in [0,11] or row in [0,13] else ("limestone" if (col+row)%4 else "limestone_b")
+					var key := "stone_border"
+					if col not in [0,11] and row not in [0,13]:
+						# Cut midnight marble in alternate book-matched fields. The pale
+						# stone compass remains the centrepiece; brass is reserved for it.
+						key="blue_marquina" if (col/2+row/2)%2==0 else "plum_marquina"
 					_box(Vector3((col-5.5)*2.48,.010,(row-6.5)*2.54),Vector3(2.456,.018,2.516),key)
 
 func _arcade_fixture(p: Vector3, label: String) -> void:
@@ -1076,6 +1084,7 @@ func _pendants(n: int) -> void:
 					_beam(p,q,0.061,"gold")
 					_beam(p-Vector3.UP*0.048,q-Vector3.UP*0.048,0.025,"lamp")
 					if k%5==0:_round(p-Vector3.UP*0.12,Vector3(0.095,0.24,0.095),"gilt","orb")
+			preload("res://scripts/casino_observatory_glass.gd").hang(_stage, y)
 			_round(Vector3(0,4.98,0),Vector3(0.47,0.47,0.47),"blue","orb")
 			_make_observatory_clock()
 
@@ -1137,9 +1146,14 @@ func _focus_table(n: int) -> void:
 	key.name = "TableKey"
 	var origin := Vector3(-1.02, 3.42, 1.75) if n == 1 else Vector3(-1.35, 4.62, 2.60)
 	var target := Vector3(0., .83, .10)
+	if n==3:
+		# Aim the existing shadow source from the visitor-side armillary. Its
+		# amber pool has a physical origin; the room and night windows stay cool.
+		origin=Vector3(-1.54,4.82,1.54)
+		target=Vector3(0.,1.03,-.15)
 	key.transform = Transform3D(Basis.looking_at(target - origin, Vector3.UP), origin)
-	key.light_color = Color(["fff4dc", "ffd7b8", "ffe3af"][n - 1])
-	key.light_energy = [3.30, 3.84, 3.94][n - 1]
+	key.light_color = Color(["fff4dc", "ffd7b8", "ffda9f"][n - 1])
+	key.light_energy = [3.30, 3.84, 4.35][n - 1]
 	key.spot_range = 9.0
 	key.spot_angle = [34.0, 31.0, 31.0][n - 1]
 	key.spot_attenuation = 1.25
@@ -1198,7 +1212,12 @@ func build_floor(floor_number: int) -> Node3D:
 	_wash(Vector3(0,3.45,10.6),Color("fff0da"),.88,6.2,&"EntranceWash")
 	_wash(Vector3(9.0,2.64,9.1),Color("f7dab5"),.70,4.5,&"LiftWash")
 	_wash(Vector3(-6.5,2.94,-5.4),Color(["e0f3cb","ffc19b","a9ceff"][n-1]),1.24,5.3,&"BackLoungeWash")
-	_wash(Vector3(6.4,2.87,-2.3),Color(["ffe6b8","ffd8b9","ffe2a4"][n-1]),1.90,4.9,&"SecondaryTableWash")
+	if n==3:
+		# Lower the surviving fill below the cameo to illuminate the working
+		# cloth instead of blasting the raised face with two overlapping omnis.
+		_wash(Vector3(6.26,2.31,-2.14),Color("ffdea9"),1.52,4.2,&"SecondaryTableWash")
+	else:
+		_wash(Vector3(6.4,2.87,-2.3),Color(["ffe6b8","ffd8b9"][n-1]),1.90,4.9,&"SecondaryTableWash")
 	# Gentle direction across the jambs and individual sill profiles, not a second sun.
 	var fill := DirectionalLight3D.new()
 	fill.name = "InteriorBounce"

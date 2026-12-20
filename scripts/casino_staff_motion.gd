@@ -6,6 +6,10 @@ extends Node
 ## One real, local work beat, not a win/loss or a visitor prompt.
 signal work_contact
 
+const FaceArt := preload("res://scripts/casino_staff_face.gd")
+var _face: MeshInstance3D
+var _face_seed:=0
+
 const CONTACT_PHASE := {"cashier":.32,"tea_server":.68,"steward":.68}
 const PERIOD := {
 	"dice_dealer":5.4, "cashier":6.15, "mechanic":6.2,
@@ -41,6 +45,14 @@ var _dice_phase := 1.0
 # Articulating it here does not animate the playable cards or reveal their rank.
 var _card_fan: Node3D
 var _fan_rest_basis := Basis.IDENTITY
+# The upper gallery demonstrator points at the real instrument, not at a
+# game, HUD selection or imaginary roulette result.
+var _guide: MeshInstance3D
+var _guide_grip: Node3D
+var _guide_rest := Basis.IDENTITY
+var _exhibit: MeshInstance3D
+const GUIDE_HANDLE := Vector3(0, 0, -.05)
+const GUIDE_TIP := Vector3(-.071, .091, .28)
 
 func setup(actor: Node3D, role: String, seed_value: int=0) -> void:
 	_actor=actor
@@ -54,6 +66,15 @@ func setup(actor: Node3D, role: String, seed_value: int=0) -> void:
 			if pivot!=null:
 				_markers[marker]=pivot
 				_rest[marker]=pivot.transform
+	_guide=null
+	_guide_grip=null
+	_exhibit=null
+	if _role=="curator" and is_instance_valid(_actor):
+		_guide=_actor.get_node_or_null("WorkProp_curator") as MeshInstance3D
+		_guide_grip=_actor.get_node_or_null("MotionRight/WorkGripSocket") as Node3D
+		if _guide!=null:
+			_guide_rest=_guide.basis
+			process_priority=_actor.get_parent().process_priority-1
 	_dice_cup=null
 	_dice_phase=1.0
 	_card_fan=null
@@ -69,6 +90,8 @@ func setup(actor: Node3D, role: String, seed_value: int=0) -> void:
 		if cast!=null:process_priority=cast.process_priority-1
 		_dice_cup=_actor.get_node_or_null("WorkProp_dice_dealer") as Node3D
 		if _dice_cup!=null:_cup_rest_basis=_dice_cup.basis
+	_face=_actor.find_child("CrownSignature_"+role,true,false) as MeshInstance3D if _actor!=null else null
+	_face_seed=seed_value
 	_period=float(PERIOD.get(role,6.7))+.043*posmod(seed_value,5)
 	_clock=_period*fposmod(float(posmod(seed_value,137))*.618033989,1.)
 	_cue_age=-1.
@@ -99,6 +122,9 @@ func _bind_work_surface() -> void:
 
 func _ready() -> void:
 	_bind_work_surface()
+	if _role=="curator" and is_instance_valid(_guide):
+		var suite:=_actor.get_parent().get_parent()
+		if suite!=null:_exhibit=suite.find_child("CollectionSextant",true,false) as MeshInstance3D
 	_farm=get_node_or_null("/root/Farm")
 	set_process(_enabled and not _markers.is_empty())
 
@@ -189,8 +215,10 @@ func _rotate(marker: StringName, angles: Vector3) -> void:
 
 func _apply(still: bool=false) -> void:
 	if still:
+		FaceArt.sample(_face,0.,_period,_face_seed,0.,true)
 		if is_instance_valid(_dice_cup):_dice_cup.basis=_cup_rest_basis
 		if is_instance_valid(_card_fan):_card_fan.basis=_fan_rest_basis
+		if is_instance_valid(_guide):_guide.basis=_guide_rest
 		for marker: StringName in _markers:
 			var pivot:=_markers[marker] as Node3D
 			if is_instance_valid(pivot):pivot.transform=_rest[marker]
@@ -203,6 +231,7 @@ func _apply(still: bool=false) -> void:
 	var tap:=_beat(t,.19,.265,.305,.395)+_beat(t,.43,.505,.545,.635)
 	var ack:=sin(PI*_cue_age/CUE_TIME) if _cue_age>=0. else 0.
 	ack*=ack
+	FaceArt.sample(_face,t,_period,_face_seed,ack)
 	var left:=Vector3(.65*breathe,0.,.40*breathe)
 	var right:=Vector3(-.65*breathe,0.,-.40*breathe)
 	var crown:=Vector3(.34*breathe,.42*breathe,0.)
@@ -285,10 +314,20 @@ func _apply(still: bool=false) -> void:
 			crown.x+=1.75*reach-.95*recover
 			crown.y+=1.4*recover
 		"curator":
-			left+=Vector3(4.*reach,-5.*recover,0.)
-			right+=Vector3(7.*reach-6.*recover,9.*recover,-4.*reach)
-			crown.x+=1.8*reach-2.0*recover
-			crown.y+=2.*recover
+			if is_instance_valid(_exhibit) and _exhibit.is_inside_tree():
+				# Prepare with the palm, present the brass pointer, let the visitor
+				# look, and return. Never contacts the instrument or moves it.
+				var offer:=_beat(t,.09,.25,.58,.82)
+				var indicate:=_beat(t,.16,.36,.60,.80)
+				left+=Vector3(-13.,8.,-7.)*offer
+				right+=Vector3(-15.,23.,-3.)*indicate
+				crown+=Vector3(3.,8.,-1.4)*offer
+				body.y+=2.1*offer
+			else:
+				left+=Vector3(4.*reach,-5.*recover,0.)
+				right+=Vector3(7.*reach-6.*recover,9.*recover,-4.*reach)
+				crown.x+=1.8*reach-2.0*recover
+				crown.y+=2.*recover
 	# An individual greeting reads even without a face. On-duty hands hold
 	# their tools; the other tendril can invite, fan or shade the ledge.
 	match _role:
@@ -352,3 +391,14 @@ func _apply(still: bool=false) -> void:
 	_rotate(&"MotionCrown",crown)
 	_rotate(&"MotionLeft",left)
 	_rotate(&"MotionRight",right)
+	if is_instance_valid(_guide) and is_instance_valid(_guide_grip) and is_instance_valid(_exhibit) and _exhibit.is_inside_tree():
+		# Target the displayed geometry's centre. Only the small pointer basis
+		# changes; CasinoStaff still owns the prop's original grip attachment.
+		var look:=_beat(t,.15,.36,.60,.80)
+		var exhibit_center:=_actor.to_local(_exhibit.to_global(_exhibit.get_aabb().get_center()))
+		var origin:=_actor.to_local(_guide_grip.global_position)+Vector3(0,.027,.027)
+		var line:=exhibit_center-origin
+		var native_axis:=(_guide_rest*(GUIDE_TIP-GUIDE_HANDLE)).normalized()
+		if line.length_squared()>.05 and line.length_squared()<6.25:
+			_guide.basis=Basis(Quaternion.IDENTITY.slerp(Quaternion(native_axis,line.normalized()),look))*_guide_rest
+		else:_guide.basis=_guide_rest

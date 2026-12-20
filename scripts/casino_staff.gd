@@ -2,6 +2,7 @@ extends Node3D
 ## Three indigenous casino species: cap clerks, velvet moth-buds, and pearl conchs.
 ## Appearance and gesture are presentation only; the floor owns station events.
 
+const FaceArt := preload("res://scripts/casino_staff_face.gd")
 const MOTION := "res://scripts/casino_staff_motion.gd"
 const Palms := preload("res://scripts/casino_staff_palms.gd")
 const SHELF_CAP := "res://assets/casino_staff/shelf_cap.tscn"
@@ -444,6 +445,7 @@ func _workwear(body: Node3D, crown: Node3D, floor_number: int, morph: int, role:
 		return
 	var cloth := PropKit.new()
 	var top := PropKit.new()
+	top.st.set_uv2(Vector2.ZERO)
 	match floor_number:
 		1:
 			# Soft mushroom cap with cream patches following the slope, stitched
@@ -453,8 +455,10 @@ func _workwear(body: Node3D, crown: Node3D, floor_number: int, morph: int, role:
 			top.bead(Vector3(.011,.137,.305),Vector3(.191,.084,.067),"e4ca98",Basis(Vector3.FORWARD,.055))
 			for sign_x:float in [-1.,1.]:
 				var eye:=Vector3(.011+sign_x*.079,.148+sign_x*.004,.364)
+				top.st.set_uv2(Vector2(eye.x,eye.y))
 				top.bead(eye,Vector3(.022,.027,.014),"493b36")
 				top.bead(eye+Vector3(-.005,.008,.013),Vector3(.006,.007,.004),"fff0cd")
+				top.st.set_uv2(Vector2.ZERO)
 			var spots := [
 				[.03,.35,.16,.103],[-.14,.25,.18,.076],[.23,.26,.15,.061],
 				[.28,.17,-.13,.069],[-.17,.23,-.18,.082],[.12,.35,-.15,.055]]
@@ -491,8 +495,10 @@ func _workwear(body: Node3D, crown: Node3D, floor_number: int, morph: int, role:
 			top.bead(Vector3(-.015,.48,.301),Vector3(.132,.098,.067),"e9c8b2")
 			for sign_x:float in [-1.,1.]:
 				var eye:=Vector3(-.015+sign_x*.060,.494,.359)
+				top.st.set_uv2(Vector2(eye.x,eye.y))
 				top.bead(eye,Vector3(.020,.024,.013),"593e48")
 				top.bead(eye+Vector3(-.004,.007,.012),Vector3(.005,.006,.004),"ffe3cd")
+				top.st.set_uv2(Vector2.ZERO)
 			var crest_y:float=[.69,.62,.66][morph]
 			var tips: Array=[Vector2(-.22,.23),Vector2(.215,.28)]
 			for i in 2:
@@ -532,8 +538,10 @@ func _workwear(body: Node3D, crown: Node3D, floor_number: int, morph: int, role:
 				top.bead(Vector3(-.076+s*.120,-.095,.203),Vector3(.098,.041,.051),"ddc9bb",Basis(Vector3.FORWARD,s*.30))
 				var stalk:=Vector3(-.076+s*.083,-.005,.209)
 				top.bead(stalk,Vector3(.042,.054,.041),"d7c9c6",Basis(Vector3.FORWARD,s*.23))
+				top.st.set_uv2(Vector2(stalk.x,stalk.y+.012))
 				top.bead(stalk+Vector3(0,.012,.039),Vector3(.020,.024,.013),"49495d")
 				top.bead(stalk+Vector3(-.004,.020,.050),Vector3(.005,.007,.005),"f5e9da")
+				top.st.set_uv2(Vector2.ZERO)
 			match morph:
 				0:
 					cloth.apron(.90,.45,.24,.28,1.0,"304c5b","b29a78",false)
@@ -551,6 +559,7 @@ func _workwear(body: Node3D, crown: Node3D, floor_number: int, morph: int, role:
 					top.sprig(Vector3(-.13,.20,.025),-.64,"cec1ad")
 	var vest:=cloth.finish("WorkAttire_"+role)
 	var crest:=top.finish("CrownSignature_"+role)
+	crest.mesh=FaceArt.finish_eyes(crest.mesh,role)
 	_fitted_meshes[role]=[vest.mesh,crest.mesh]
 	body.add_child(vest)
 	crown.add_child(crest)

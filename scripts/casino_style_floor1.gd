@@ -30,6 +30,7 @@ static func build(stage: Node3D) -> void:
 	kit._play_pockets()
 	kit._equipment()
 	kit._service_bank()
+	kit._register_wall()
 	kit._parcel_bench()
 	kit._flush()
 
@@ -196,6 +197,107 @@ func _canopy() -> void:
 	# the sole shadow-casting light. The rest of the room keeps its ambient fill.
 	_key("DiceCounterKey",Vector3(.0,2.834,.36),Vector3(.0,1.14,.04),Color("ffdda3"),1.38,3.95,54.)
 	_cashier_reading_lamp()
+
+# The long west wall is a service wall, not another machine bank. Mount a
+# shallow reception pigeonhole case beyond the exchange desk. The real wall
+# is x=-14.80: the back is flush with the plaster, the shelf lip stops at
+# x=-14.41, and nothing stands on the public floor. All joinery and hardware
+# share the existing static fit-out batches; no new lamp, label, or button.
+const REGISTER_ORIGIN := Vector3(-14.794,1.888,1.34)
+const REGISTER_FACE := Basis(Vector3.UP, PI*.5)
+
+func _case_box(local: Vector3, size: Vector3, tint: String, tilt := Basis.IDENTITY) -> void:
+	_box(REGISTER_ORIGIN+REGISTER_FACE*local,size,tint,REGISTER_FACE*tilt)
+
+func _case_rod(a: Vector3, b: Vector3, diameter: float, tint: String) -> void:
+	_rod(REGISTER_ORIGIN+REGISTER_FACE*a,REGISTER_ORIGIN+REGISTER_FACE*b,diameter,tint)
+
+func _register_wall() -> void:
+	# Two unequal bays under one cap: open receipt pockets and a fob rail.
+	_case_box(Vector3(0,.03,.043),Vector3(4.10,1.64,.078),"walnut")
+	_case_box(Vector3(-.66,.04,.09),Vector3(2.64,1.42,.045),"tar")
+	_case_box(Vector3(1.36,.04,.09),Vector3(1.19,1.42,.047),"painted")
+	for x: float in [-2.025,.695,2.025]:
+		_case_box(Vector3(x,.025,.200),Vector3(.085,1.60,.39),"walnut")
+		_case_box(Vector3(x,.02,.398),Vector3(.054,1.55,.011),"edge")
+	for y: float in [-.79,.84]:
+		_case_box(Vector3(0,y,.198),Vector3(4.17,.115,.395),"walnut")
+		_case_box(Vector3(0,y+.028,.401),Vector3(4.19,.040,.019),"edge")
+	# Timber returns and narrow stepped cornice. Not a glowing marquee.
+	_case_box(Vector3(0,.934,.16),Vector3(4.27,.082,.323),"walnut")
+	_case_box(Vector3(0,.984,.12),Vector3(4.32,.026,.242),"brass")
+	for x: float in [-1.77,1.78]:
+		_case_rod(Vector3(x,-.807,.326),Vector3(x,-.983,.064),.061,"walnut")
+	# Three piles of collected dockets, not a uniform wall of identical books.
+	# The contiguous pockets intentionally retain empty spaces.
+	for y: float in [-.285,.221]:
+		_case_box(Vector3(-.659,y,.216),Vector3(2.637,.059,.36),"walnut")
+		_case_box(Vector3(-.659,y+.015,.397),Vector3(2.633,.032,.010),"edge")
+	for i in 3:
+		_case_box(Vector3(-1.346+i*.655,.018,.199),Vector3(.041,1.51,.323),"walnut")
+	var filed := [Vector2i(0,0),Vector2i(1,0),Vector2i(3,0),Vector2i(0,1),Vector2i(2,1),Vector2i(1,2)]
+	for i in filed.size():
+		var cell: Vector2i=filed[i]
+		var x := -1.667+.655*cell.x
+		var y := -.75+.50*cell.y
+		var tilt := Basis(Vector3.RIGHT,-.20+.028*(i%3))*Basis(Vector3.BACK,.04*((i%3)-1))
+		var center := Vector3(x,y+.14,.262)
+		match i:
+			0,3,5:
+				var wide:float = [.41,.35,.46][[0,3,5].find(i)]
+				var paper_tint: String = "parchment" if i==3 else "linen"
+				_case_box(center,Vector3(wide,.239,.047),paper_tint,tilt)
+				for s: float in [-1.,1.]:
+					_case_rod(center+tilt*Vector3(s*wide*.46,.108,.030),center+tilt*Vector3(0,-.01,.030),.010,"walnut")
+				if i==3:
+					_case_box(center+tilt*Vector3(0,-.018,.035),Vector3(.059,.045,.01),"oxide",tilt)
+			1:
+				# A horizontal maroon account book: paper block sits between
+				# covers; the rounded bound spine faces out towards the clerk.
+				_case_box(Vector3(x,y+.074,.204),Vector3(.480,.109,.227),"parchment")
+				for dy:float in [.012,.135]:
+					_case_box(Vector3(x,y+dy,.211),Vector3(.514,.027,.251),"oxide")
+				_case_box(Vector3(x,y+.072,.332),Vector3(.50,.126,.036),"oxide")
+				for dx:float in [-.175,.148]:
+					_case_box(Vector3(x+dx,y+.072,.352),Vector3(.024,.118,.008),"edge")
+			2:
+				# Loose rolled slips vary in diameter and depth. The folds at
+				# the mouths are dark paper, not three closed metal cylinders.
+				for j in 3:
+					var radius:float=[.057,.066,.047][j]
+					var cx:=x-.086+j*.086
+					var cy:=y+radius+(.060 if j==1 else 0.)
+					var front:=.349-j*.018
+					_case_rod(Vector3(cx,cy,.105),Vector3(cx,cy,front),radius*2.,"parchment" if j==1 else "linen")
+					_case_rod(Vector3(cx,cy,front),Vector3(cx,cy,front+.006),radius*.84,"walnut")
+			4:
+				# Filed chits are banded upright. Plies end at different
+				# heights; the dyed paper wrapper crosses the bundle only.
+				for j in 3:
+					var h := .245+.032*j
+					var part := Vector3(x-.086+j*.079,y+h*.5,.264-.022*j)
+					_case_box(part,Vector3(.175,h,.025),"parchment" if j==2 else "linen",Basis(Vector3.BACK,.08*(j-1)))
+				_case_box(Vector3(x-.017,y+.140,.288),Vector3(.305,.052,.020),"oxide")
+		if i not in [1,2]:
+			_case_box(Vector3(x,y+.040,.37),Vector3(.506,.055,.026),"painted")
+	# Brass keys and differently shaped plain claim tags hang from the rail.
+	# An intentionally bare peg separates the small pairs.
+	_case_box(Vector3(1.369,.43,.131),Vector3(1.16,.122,.073),"walnut")
+	for i in 4:
+		var x := .94+i*.28
+		_case_rod(Vector3(x,.425,.154),Vector3(x,.417,.246),.034,"brass")
+		_case_rod(Vector3(x,.417,.246),Vector3(x,.456,.268),.032,"brass")
+		if i==2:continue
+		var y := .265 if i==0 else .196 if i==1 else .303
+		_case_rod(Vector3(x,.432,.236),Vector3(x,y,.239),.020,"brass")
+		if i==1:
+			_case_rod(Vector3(x,y,.239),Vector3(x,y-.22,.242),.037,"brass")
+			_case_box(Vector3(x+.032,y-.19,.242),Vector3(.085,.056,.039),"brass")
+		else:
+			_case_box(Vector3(x,y-.094,.246),Vector3(.139,.156,.036),"edge" if i==0 else "oxide",Basis(Vector3.BACK,-.17 if i==0 else .14))
+	# One shallow collision volume for the body of the case. The tiny
+	# corbels are beyond the rim but flush under it and inside the wall buffer.
+	_solid_box("WestReceiptRegister",REGISTER_ORIGIN+Vector3(.201,.01,0),Vector3(.416,1.90,4.32))
 
 # The peg machine already has a focused canopy and a local wash; use the
 # third lamp for a real working person instead. Short-throw cross-light
