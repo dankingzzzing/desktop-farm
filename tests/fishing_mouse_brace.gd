@@ -46,7 +46,11 @@ func run() -> void:
  rod=game.fishing
  var field: Node3D=game.field_control
  var entry: Dictionary=rod.spots[0]
- field.position=entry.stand;field.avatar.reset_feet();field.interact()
+ field.position=entry.stand;field.avatar.reset_feet()
+ field._update_prompt()
+ check(field.prompt.visible and "钓鱼" in field.prompt_text.text,"bank affordance is initially visible")
+ field.interact()
+ check(not field.prompt.visible,"entry hides approach prompt immediately")
  check(rod.stage==rod.Stage.PREP,"production bank interaction")
  rod.rng.seed=43871
  key(KEY_C);check(rod.first_person,"C enters first person")
@@ -70,6 +74,8 @@ func run() -> void:
  move_pointer(Vector2(-stride,0.));check(rod.stage==rod.Stage.BITE,"motion cannot set the hook")
  reel(true);check(rod.stage==rod.Stage.FIGHT and rod.holding,"mouse button genuinely sets hook")
  reel(false)
+ field._update_prompt()
+ check(not field.prompt.visible,"late world refresh cannot obscure fight")
  var before: Variant=farm.inventory.duplicate(true)
  var stock: int=rod.Creel.available(rod.spot)
  # Queue a known horizontal run to cover wrong-direction, UI, warp, and
@@ -135,6 +141,8 @@ func run() -> void:
   check(rod.decide(true) and kept_count==int(farm.inventory.get("fish",0)) and rod.Creel.available(rod.spot)==stock-1,"repeat never duplicates")
   key(KEY_ESCAPE)
  check(rod.stage==rod.Stage.IDLE and rod._brace_axis==Vector2.ZERO,"exit clears direction")
+ field._update_prompt()
+ check(field.prompt.visible and "钓鱼" in field.prompt_text.text,"leaving restores the current bank interaction")
  game.queue_free();await process_frame;await process_frame
  print("K23_MOUSE_BRACE ",passed,"/",total)
  quit(int(passed!=total))

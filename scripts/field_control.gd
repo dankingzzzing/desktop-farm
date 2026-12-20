@@ -591,6 +591,11 @@ func _rank(point: Vector3) -> float:
 
 func _update_prompt() -> void:
  if not prompt:return
+ # Fishing owns the inputs until disposition. A late world/boat refresh
+ # must not repaint the approach prompt above the reel or settlement.
+ if is_instance_valid(game.fishing) and game.fishing.stage!=game.fishing.Stage.IDLE:
+  prompt.hide()
+  return
  if first_person.active:
   _interactable=_nearest_interaction() if first_person.can_walk(true) else {}
   first_person.prompt(_interactable)

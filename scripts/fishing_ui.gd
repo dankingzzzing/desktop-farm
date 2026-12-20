@@ -404,6 +404,7 @@ func update_goal(delta: float=0.0) -> void:
 
 func show_session() -> void:
  hud.root.show()
+ if fishing.farmer.prompt:fishing.farmer.prompt.hide()
  goal.hide();banner.hide();result.hide()
  view_button.text="C · 第一人称"
  _field_hud.clear()
