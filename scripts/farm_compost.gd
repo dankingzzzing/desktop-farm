@@ -1,6 +1,8 @@
 extends RefCounted
 ## Manure is an additive pen by-product, entirely separate from animal yield.
 ## One deliberate active-time batch. Only a persisted completion is collectible.
+signal manure_deposited(pen: String)
+
 const Layout:=preload("res://scripts/ranch_layout.gd")
 const PENS:=["poultry","cattle","sheep","pigs","rabbits"]
 const PEN_CAP:=2
@@ -32,6 +34,17 @@ func setup(owner: Node,saved: Variant=null) -> void:
   var ready:=_count(pen.get("ready",0),PEN_CAP)
   var progress:Variant=pen.get("progress",0.)
   _data.pens[key]={"ready":ready,"progress":float(progress) if ready<PEN_CAP and _number(progress) and progress>=0. and progress<PEN_INTERVAL else 0.}
+
+# Fast world view for the five physical pen bedding spots; no deep copies,
+# roster walks, save writes or gameplay transitions during aiming.
+func ready_in_pen(pen:String)->int:
+ return int(_data.get("pens",{}).get(pen,{}).get("ready",0))
+
+func bucket_room()->int:
+ return MANURE_CAP-int(_data.get("manure",0))
+
+func can_dress_plot(index:int)->bool:
+ return _fertilize_reason(index,_block()).is_empty()
 
 func _number(value: Variant) -> bool:
  return (value is int or value is float) and is_finite(float(value))
@@ -150,12 +163,14 @@ func tick(delta: float) -> void:
  if counts.is_empty() and float(_data.remaining)<=0.:return
  var next:=settings()
  var boundary:=false
+ var deposits:Array[String]=[]
  for key:String in counts:
   var pen:Dictionary=next.pens.get_or_add(key,{"ready":0,"progress":0.})
   if int(pen.ready)>=PEN_CAP:continue
   pen.progress=minf(PEN_INTERVAL,float(pen.progress)+delta)
   if float(pen.progress)>=PEN_INTERVAL:
    pen.ready+=1
+   deposits.append(key)
    pen.progress=0.0
    boundary=true
  if float(next.remaining)>0.:
@@ -167,6 +182,8 @@ func tick(delta: float) -> void:
   # An entire set of accrued pen/compost transitions in one slot revision.
   # On write failure keep both previous resources and progress visible.
   if not _commit(next,"",-1,{},false):_retry=4.
+  else:
+   for pen in deposits:manure_deposited.emit(pen)
 
 func _commit(next: Dictionary,text: String,index: int=-1,plot: Dictionary={},notify: bool=true) -> bool:
  if not _block().is_empty():return false
