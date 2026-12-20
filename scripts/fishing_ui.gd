@@ -447,7 +447,10 @@ func update_signal() -> void:
    var rest: float=fishing._jig_ready-fishing.elapsed
    var note: String="按 Q 挑动拟饵" if rest<=0. else ("%.1f 秒后可按 Q"%(ceilf(rest*10.)*.1))
    _copy(school+("亮片划开水面" if fishing.nudge_feedback>0. else "盯住亮片"),note+" · 见「！」按左键")
-  _:_copy(school+"留意浮漂",("已轻拨一次" if fishing.bait_nudged else "Q 轻拨一次")+" · 见「！」按左键")
+  _:
+   var see: String=" · V 还原" if fishing.framing.observing_float else " · V 看漂"
+   var twitch: String="已轻拨" if fishing.bait_nudged else "Q 轻拨"
+   _copy(school+"留意浮漂",twitch+(see if fishing.first_person else "")+" · 见「！」按左键")
 
 # A hand-drawn float moves once per bite. The outer arc is the real hook window.
 func _draw_cue() -> void:

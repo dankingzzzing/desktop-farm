@@ -563,6 +563,8 @@ func _input(event: InputEvent) -> void:
      fishing.stop()
      if fishing.stage==fishing.Stage.IDLE:toggle_field_mode()
     KEY_F11:toggle_fullscreen()
+    KEY_V:
+     if not (event.ctrl_pressed or event.alt_pressed or event.meta_pressed):fishing.framing.toggle_observation(fishing)
     KEY_R:fishing.pay_out()
     KEY_Q:fishing.nudge_bait()
     KEY_SPACE:fishing.pump_rod()
