@@ -34,6 +34,10 @@
 - 复验：`--script res://tests/k23_reel_gesture.gd -- --test --save-dir=<全新空目录>`；原生截图加 `--k23-reel-stills`，四张图写入该测试目录。这是渲染分项原图，合集成品另行验收，不把它们当成完整 HUD 定稿。
 - 最终分项：无窗口 **48/48**；RTX 4060 / Vulkan 第一人称 1440×900 **52/52**（含四张图片写入）。首轮原生发现线杯被手套遮挡，第二轮前移轮座，调整线包和轮缘后重新实拍，未修改玩家镜头。两次原生分项日志在结束卸载时出现两条 Godot `renderer_scene_cull` 几何/灯光解绑报错，进程均正常退出；不将此描述为整份图形日志零错误。
 
+### 测试进程清理情况
+
+共启动 7 个 Godot 进程，7 个自行退出、0 个强制结束、0 个保留或残留。资源导入：10016；无窗口：12680（第一版测试夹具的参数类型错误，退出 1）、51768、41388；隔离桌面实机：25092、28000；未修改基线：44284。除上述夹具初跑外，其余 6 个进程均退出 0。三个实机退出后均复核本次 PID 与子进程残留为 0。基线与新版共同出现的两条引擎记录分别来自 `instance_set_scenario` / `renderer_scene_cull.cpp:844`，以及 `instance_set_base` / `renderer_scene_cull.cpp:616`。这些测试没有启动正式桌面窗口，也未加载玩家存档。
+
 ### 参考与资产
 
 - Expansive Worlds 的 [《Call of the Wild: The Angler》冬季更新](https://cotwtheangler.com/news/winter-update-out-now-2023/) 将卷线机构的动作对齐抛竿与放线时刻；其 [1.2.7 更新](https://cotwtheangler.com/news/game-update-patch-notes-1-2-7/) 让收线动作回应具体操作。这里借鉴的是「由实际操作驱动」的原则，并未移植其操作系统、资源或动画。
