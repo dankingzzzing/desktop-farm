@@ -124,6 +124,9 @@ func setup(host: Node3D) -> void:
  add_child(mesh_node)
  bobber=Node3D.new();bobber.name="FishingBobber";add_child(bobber)
  _float_body=Node3D.new();bobber.add_child(_float_body)
+ # The targeting anchor sits above the authored water. Only the float model
+ # takes a draft so the white bulb still displaces water at rest.
+ _float_body.position.y=-.034
  var lower:=_sphere(_float_body,Vector3(0,.012,0),.045,Color("fcf0d0"))
  lower.scale=Vector3(.9,.87,.9)
  _sphere(_float_body,Vector3(0,.060,0),.041,Color("d56a4d"))
