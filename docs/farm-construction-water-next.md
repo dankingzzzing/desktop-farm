@@ -32,3 +32,17 @@
 - [A Short Hike 官方 Steam](https://store.steampowered.com/app/1055540/a_short_hike/) 参考可游可钓的水岸动线，不把它说成第一人称水材质依据；[NVIDIA GPU Gems 水面模拟](https://developer.nvidia.com/gpugems/gpugems/part-i-natural-effects/chapter-1-effective-water-simulation-physical-models) 参考把微细法线和较大的水面运动分开；[Godot 官方材质文档](https://docs.godotengine.org/en/stable/tutorials/shaders/shader_reference/spatial_shader.html) 用于核对视角、深度与透明表现。
 
 [上一批水域与庭院验收](farm-next-iterations.md#实装记录) · [原自铺管道](farm-irrigation-construction.md) · [原自动照料](farm-automation-handoff.md)
+
+## 实装与逐项实拍
+
+| 轮次 | 已实现 | 实机图解 |
+| --- | --- | --- |
+| R9 基线 | 实场铺管输入 57/57、管网 116/116、自动农作 67/67、播种工蜂 37/37、真涉水 62/62；另保留旧版 RTX 施工取景。 | 基线和候选放在 R10 图解对照。 |
+| R10 铺管 | 三种施工预览、实际受影响管段及喷头、断开与改道分别显示；湿态和船上不能远程误开施工。独立 RTX 39/39，组合无窗口 31/31。 | [合法、非法、接通、拆除和实际喷水开/关](farm-pipe-preview-r10.md) |
+| R11 采收 | 胡萝卜、卷心菜整株起土，番茄等只抬实际可收部件；修复新模型树导致手收没有三维反馈的问题。连续收获可显示最多四畦、库存仍全额。RTX 43/43，组合无窗口 31/31。 | [胡萝卜、番茄、异色风铃花三个阶段](farm-harvest-r11.md) |
+| R12a 巡护蜂 | 从原巡护架到实际目标，用耙或网表现已通过的除草、除虫；不改变施肥、资格和八秒派工。RTX 83/83，组合无窗口 80/80。 | [停靠、除草、除虫](farm-care-bee.md) |
+| R12b 收获蜂 | 蜜蜂从原收割机起飞、采后携篮回机；只接受与机器相同的完整回执，不多收、不重复入库。RTX 67/67，组合无窗口 65/65。 | [实际机具协作与携篮回程](farm-harvest-bee.md) |
+| R13 北湖 | 低位近处留细波、远处保留宽风纹，修正晴雨切换时波峰错位；物理波高不变。RTX 33/33，组合无窗口 8/8。 | [同机位换雨、连续三帧和真实涉水](farm-r13-water-lens.md) |
+| R14 溪流 | 池塘与容器维持旧材质路径；在溪流有效区把闭环亮纹改为顺流长纹，能从浅滩看到动势。RTX 27/27、无窗口 11/11。 | [缓弯与浅滩，旧版、终版、0.56 秒后的六图](farm-creek-glints-r14.md) |
+
+本批不改变水域碰撞、船和钓鱼、作物产量与存档格式，也没加入入水吓鱼或新的自动产量机制。原素材或 CC0 蜂体复用；没有把 Steam 资源复制进仓库。低机位远处水纹的变化随天气及角度不同，不承诺所有场景都降噪或提升帧率。
