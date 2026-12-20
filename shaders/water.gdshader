@@ -106,7 +106,23 @@ void fragment(){
  float line=flow_a.b-.554;
  float aa=fwidth(line);
  float resolved=1.-smoothstep(.06,.19,aa);
- float stroke=(1.-smoothstep(.006,.026+aa*.54,abs(line)))*smoothstep(.52,.73,flow_b.a)*resolved;
+ float brush_crest=(1.-smoothstep(.006,.026+aa*.54,abs(line)))*smoothstep(.52,.73,flow_b.a)*resolved;
+ // Only the active creek gets a longer paint mark. The transverse coordinate
+ // repeats more often than the longitudinal metre coordinate, so narrow
+ // marks lie along the bend instead of rotating with the camera. The U warp
+ // and V clock come from the same positive downstream layer as flow_a.
+ vec2 brush_uv=vec2(UV.x*1.62+(flow_a.g-.5)*.024,current*.115-t*.047);
+ vec2 brush_dx=dFdx(brush_uv);
+ vec2 brush_dy=dFdy(brush_uv);
+ float stroke=brush_crest;
+ if(reach>.001){
+  vec4 vein=textureGrad(water_flow,brush_uv,brush_dx,brush_dy);
+  float projected=max(length(brush_dx),length(brush_dy));
+  float retained=1.-smoothstep(.028,.104,projected);
+  float brush=(1.-smoothstep(.010,.052,abs(vein.b-.54)))*smoothstep(.29,.71,vein.a);
+  float centre_lane=smoothstep(.09,.24,UV.x)*(1.-smoothstep(.76,.91,UV.x));
+  stroke=mix(brush_crest,brush*retained,.72*centre_lane);
+ }
  float rim=(1.-smoothstep(.004,.024,abs(column-.053)))*smoothstep(.38,.74,flow_b.b);
  // Riffles are cross-channel bursts, broken both across the shoulders and
  // in the longitudinal direction. Below them a wider, quieter pool is deep
