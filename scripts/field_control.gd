@@ -915,20 +915,36 @@ func _carry_landing(actor: Node3D,fan: bool) -> Vector3:
  var forward:Vector3=-world.camera.global_basis.z
  var direction:=Vector2(forward.x,forward.z).normalized()
  var base:=Vector2(position.x,position.z)+direction*.75
- var last:=Vector2(_held_last_ground.x,_held_last_ground.z)
- var pasture:Rect2=world.animal_bounds(actor.habitat_key,actor.radius)
  for radius in ([0.,.26,.50,.76] if fan else [0.]):
   for i in (1 if radius==0. else 8):
    var p:Vector2=base+Vector2.from_angle(i*TAU/8.)*radius
-   if p.distance_squared_to(Vector2(position.x,position.z))<pow(actor.radius+RADIUS+.02,2.):continue
-   if not pasture.has_point(p) or not world.animal_segment_clear(actor.habitat_key,last,p,actor.radius):continue
-   var y:float=world.animal_floor_height(actor.habitat_key,p.x,p.y,actor.life_scale)+.025
-   var at:=Vector3(p.x,y,p.y)
-   if not actor.spacing.clear(at,actor.visual.rotation.y,.04):continue
+   var at:=_drop_ground(actor,p)
+   if not at.is_finite():continue
    # Ground drop is a point target: it uses all solid and fence checks, without
    # the self-prop terminal exception or the handled-animal guard.
    if first_person.target.reachable({"kind":"ground_drop","point":at,"reach":1.64}):return at
  return Vector3.INF
+
+# Test the yaw that will be restored, not the presentation yaw of the cuddle.
+func _drop_ground(actor:Node3D,p:Vector2)->Vector3:
+ var last:=Vector2(_held_last_ground.x,_held_last_ground.z)
+ var bounds:Rect2=world.animal_bounds(actor.habitat_key,actor.radius)
+ if not bounds.has_point(p) or not world.animal_segment_clear(actor.habitat_key,last,p,actor.radius):return Vector3.INF
+ var at:=Vector3(p.x,world.animal_floor_height(actor.habitat_key,p.x,p.y,actor.life_scale)+.025,p.y)
+ var player:=Vector2(position.x,position.z)
+ if absf(at.y-position.y)<1.15 and actor.spacing.point_gap(player,actor.spacing.polygon(at,_held_visual_rest.y))<RADIUS+.035:return Vector3.INF
+ if not actor.spacing.clear(at,_held_visual_rest.y,.04):return Vector3.INF
+ return at
+
+func _forced_ground(actor:Node3D)->Vector3:
+ # Another resident may have wandered into yesterday's safe spot. No warp
+ # to a neighbouring pen: search outward only from our last legal ground.
+ var last:=Vector2(_held_last_ground.x,_held_last_ground.z)
+ for radius in [0.,.27,.55,.90,1.35,2.05]:
+  for i in (1 if radius==0. else 12):
+   var at:=_drop_ground(actor,last+Vector2.from_angle(i*TAU/12.)*radius)
+   if at.is_finite():return at
+ return _held_last_ground
 
 func release(immediate: bool=false) -> bool:
  if not is_instance_valid(held):held=null;return false
@@ -942,7 +958,7 @@ func release(immediate: bool=false) -> bool:
    if not immediate:
     game.hud.show_toast("这里放不稳，走到伙伴围栏里的空地再试")
     return false
-   at=_held_last_ground
+   at=_forced_ground(actor)
   actor.visual.rotation=_held_visual_rest
  else:at=_safe_landing(actor,desired,held_origin)
  held=null

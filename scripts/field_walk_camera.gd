@@ -186,7 +186,7 @@ func prompt(item: Dictionary) -> void:
  if item.kind in ["animal","pet"] and field.encounter.can_offer():
   var actor:Node3D=game.residents.get_node_or_null("Animal_%d"%item.id)
   if actor and actor.data.type in field.SMALL:caption+="   ·   F 抱起"
-  caption+="   ·   Shift+左键让路   ·   T 更多"
+  caption+="   ·   Shift+左键让路   ·   T 互动"
  if field.prompt_text.text!=caption:field.prompt_text.text=caption
  var fit: Vector2=field.prompt.get_combined_minimum_size()
  field.prompt.size=fit
