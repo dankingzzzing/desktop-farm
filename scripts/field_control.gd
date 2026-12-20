@@ -866,7 +866,7 @@ func pickup(actor: Node3D) -> bool:
  actor.begin_field_action()
  game._select(null)
  _update_held()
- game.hud.show_toast("抱起了 %s · 右键轻放"%actor.data["name"])
+ if not first_person.active:game.hud.show_toast("抱起了 %s · 右键轻放"%actor.data["name"])
  return true
 
 func clear_carry() -> void:

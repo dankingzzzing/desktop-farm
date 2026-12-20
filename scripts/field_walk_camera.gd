@@ -190,7 +190,9 @@ func prompt(item: Dictionary) -> void:
  if field.prompt_text.text!=caption:field.prompt_text.text=caption
  var fit: Vector2=field.prompt.get_combined_minimum_size()
  field.prompt.size=fit
- var position: Vector2=game.hud.root.size*Vector2(.5,.755)-fit*.5
+ # Cradling lives in the lower half of the actual first-person view; never
+ # put the helper chip over the resident or the two supporting hands.
+ var position:Vector2=game.hud.root.size*Vector2(.5,.30 if item.kind=="cradle" else .755)-fit*.5
  var notice: Control=game.hud.toast
  if notice.is_visible_in_tree() and Rect2(position,fit).intersects(Rect2(notice.position,notice.size).grow(9.)):
   position.y=maxf(12.,notice.position.y-fit.y-10.)
