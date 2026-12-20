@@ -139,7 +139,7 @@
 
 ![同机位实机和灰度对照：旧街机厅、丝绒牌室与三楼观星会所](docs/screenshots/casino_room_style.jpg)
 
-[看三层装修材质](docs/screenshots/casino_floors.jpg) · [看此前装修前后与统一材质白模](docs/screenshots/casino_fitout_compare.jpg) · [看真实第一人称走访](docs/screenshots/casino_fitout_walk.jpg) · [看装修验收与素材来源](docs/casino-fitout.md) · [K26 各层空间与电梯实拍对照](docs/casino-k26-space.md) · [看三楼轮盘近景](docs/screenshots/casino_observatory.jpg) · [看三楼下注界面](docs/screenshots/casino_wager.jpg)
+[看三层装修材质](docs/screenshots/casino_floors.jpg) · [看此前装修前后与统一材质白模](docs/screenshots/casino_fitout_compare.jpg) · [看真实第一人称走访](docs/screenshots/casino_fitout_walk.jpg) · [看装修验收与素材来源](docs/casino-fitout.md) · [K26 各层空间与电梯实拍对照](docs/casino-k26-space.md) · [K27 入口视线与大厅层次对照](docs/casino-k27-depth.md) · [看三楼轮盘近景](docs/screenshots/casino_observatory.jpg) · [看三楼下注界面](docs/screenshots/casino_wager.jpg)
 
 从 **经营手账 → 运货车库 → 开车去会馆** 出发。没有空闲皮卡时，会馆提供接驳车，不影响在途订单。途中按 **W** 加速、**A/D** 小幅转向；到门口自动停车并播放下车镜头，也可跳过。下车后以第一人称漫游：**WASD** 移动、鼠标观察、**空格** 跳跃、靠近入口或设施按 **E**。**Esc** 可释放鼠标，随后可点「返家」。
 

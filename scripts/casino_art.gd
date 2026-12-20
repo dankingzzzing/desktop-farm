@@ -185,8 +185,10 @@ func _text(value: String, at: Vector3, height: float, color := "gilt") -> void:
 	t.position = at
 	_stage.add_child(t)
 
-func _wash(at: Vector3, tint: Color, energy: float, reach: float) -> void:
+func _wash(at: Vector3, tint: Color, energy: float, reach: float, fixture: StringName = &"") -> void:
 	var light := OmniLight3D.new()
+	if fixture != &"":
+		light.name = fixture
 	light.position = at
 	light.light_color = tint
 	light.light_energy = energy
@@ -631,7 +633,8 @@ func _atmosphere(outdoors: bool, n := 1) -> void:
 	var e := Environment.new()
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	e.ambient_light_color = Color("9aaecf") if outdoors else Color(["c9d3ca","e4c8bf","a8bedb"][n-1])
-	e.ambient_light_energy = 0.49 if outdoors else [0.36,0.31,0.29][n-1]
+	# The interior keeps a legible unlit floor; focus comes from local pools, not camera exposure.
+	e.ambient_light_energy = 0.49 if outdoors else [0.30,0.27,0.24][n-1]
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	if outdoors:
 		var sky_mat := ProceduralSkyMaterial.new()
@@ -1121,9 +1124,9 @@ func _focus_table(n: int) -> void:
 	var target := Vector3(0., .83, .10)
 	key.transform = Transform3D(Basis.looking_at(target - origin, Vector3.UP), origin)
 	key.light_color = Color(["fff4dc", "ffd7b8", "ffe3af"][n - 1])
-	key.light_energy = [2.65, 3.18, 3.22][n - 1]
+	key.light_energy = [3.30, 3.84, 3.94][n - 1]
 	key.spot_range = 9.0
-	key.spot_angle = [37.0, 33.0, 33.0][n - 1]
+	key.spot_angle = [34.0, 31.0, 31.0][n - 1]
 	key.spot_attenuation = 1.25
 	key.shadow_enabled = true
 	_stage.add_child(key)
@@ -1155,6 +1158,7 @@ func build_floor(floor_number: int) -> Node3D:
 	_salon_shell(n)
 	_arrival_arcade(n)
 	_approach_floor(n)
+	preload("res://scripts/casino_depth_portal.gd").build(self,n)
 	_secondary_bay(n)
 	_door(-9.0,"wood","CASH" if n==1 else "LOBBY")
 	_lift_door(n,accent)
@@ -1174,16 +1178,18 @@ func build_floor(floor_number: int) -> Node3D:
 			var x:float = cos(j*2.40)*sqrt(float(j))*1.80
 			var z:float = sin(j*2.40)*sqrt(float(j))*2.12
 			_round(Vector3(x,6.59,z),Vector3(0.045 if j%3 else 0.081,0.025,0.065),"lamp","orb")
-	_wash(Vector3(0,2.95,2.9),Color("ffe7c3"),0.56,7.3)
-	_wash(Vector3(0,3.45,10.6),Color("fff0da"),1.29,8.0)
-	_wash(Vector3(9.0,2.64,9.1),Color("f7dab5"),.70,4.5)
-	_wash(Vector3(-6.5,2.94,-5.4),Color(["e0f3cb","ffc19b","a9ceff"][n-1]),1.68,6.2)
-	_wash(Vector3(6.4,2.87,-2.3),Color(["ffe6b8","ffd8b9","ffe2a4"][n-1]),1.72,5.8)
-	# Unshaded ambient fallback is not needed: standalone world has a soft directional fill.
+	# Aisle pools overlap to guide the visitor, but don't wash the whole foyer and apron.
+	_wash(Vector3(0,2.95,2.9),Color("ffe7c3"),.48,5.9,&"ApronWash")
+	_wash(Vector3(0,3.45,10.6),Color("fff0da"),.88,6.2,&"EntranceWash")
+	_wash(Vector3(9.0,2.64,9.1),Color("f7dab5"),.70,4.5,&"LiftWash")
+	_wash(Vector3(-6.5,2.94,-5.4),Color(["e0f3cb","ffc19b","a9ceff"][n-1]),1.24,5.3,&"BackLoungeWash")
+	_wash(Vector3(6.4,2.87,-2.3),Color(["ffe6b8","ffd8b9","ffe2a4"][n-1]),1.90,4.9,&"SecondaryTableWash")
+	# Gentle direction across the jambs and individual sill profiles, not a second sun.
 	var fill := DirectionalLight3D.new()
+	fill.name = "InteriorBounce"
 	fill.rotation_degrees = Vector3(-50,28,0)
 	fill.light_color = Color("d2ddf5")
-	fill.light_energy = [0.39,0.32,0.30][n-1]
+	fill.light_energy = [0.29,0.26,0.23][n-1]
 	_focus_table(n)
 	_stage.add_child(fill)
 	match n:

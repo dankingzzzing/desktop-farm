@@ -314,7 +314,9 @@ func lift_landing(level:int) -> bool:
 	var room_state: PhysicsDirectSpaceState3D = visit.body.get_world_3d().direct_space_state
 	var forward: Vector3 = -visit.view.global_basis.z
 	if not verify(visit.floor_index==level and p.x>8. and p.x<9. and p.z>9. and p.z<9.7 and visit._target()=="lift", "F%d arrives at the east lift, not the entrance"%level):return false
-	return verify(forward.dot(Vector3.LEFT)>.99 and room_state.intersect_shape(query,1).is_empty(), "F%d landing faces the hall with room for the actual capsule"%level)
+	var yaw:=deg_to_rad(68.) if level>1 else PI*.5
+	var expected:=Vector3(-sin(yaw),0.,-cos(yaw))
+	return verify(forward.dot(expected)>.999 and room_state.intersect_shape(query,1).is_empty(), "F%d exact exit heading with room for the actual capsule"%level)
 
 func test_tour() -> bool:
 	farm.casino_membership_tier=3 # The card cannot override the asset gate.

@@ -253,7 +253,9 @@ func _switch_room(index:int, from_lift:=false) -> void:
  var lift_arrival:=from_lift and index>0
  body.position=LIFT_LANDING if lift_arrival else PARK + Vector3(0,.02,1.3 if index==0 else 0.)
  body.velocity=Vector3.ZERO
- body.rotation=Vector3(0.,PI*.5,0.) if lift_arrival else Vector3.ZERO
+ # For the upper landings, put the real main table inside the initial eye cone.
+ # Keep the same physical landing and put movement and view on the same yaw.
+ body.rotation=Vector3(0.,deg_to_rad(68.) if index>1 else PI*.5,0.) if lift_arrival else Vector3.ZERO
  view.rotation=Vector3.ZERO
  _pitch=0.0
  if index==0:
