@@ -103,23 +103,33 @@ func lens(i: int,near_mode: bool) -> void:
  camera.look_at_from_position(target+Vector3(2.05,1.66,2.55),target)
  garden.tick(Vector4.ZERO)
 
-func capture(label: String,plot: int) -> Image:
+func capture(label: String) -> Image:
  if not photos:return null
  await RenderingServer.frame_post_draw
  var image:=root.get_texture().get_image()
- check(image.save_jpg(farm.save_dir.path_join(label+".jpg"),.94)==OK,"screenshot "+label)
- var screen:=camera.unproject_position(at(plot)+Vector3.UP*.48)
- var crop:=Rect2i(Vector2i(screen)-Vector2i(160,115),Vector2i(320,230))
- crop=crop.intersection(Rect2i(Vector2i.ZERO,image.get_size()))
- return image.get_region(crop)
+ if label!="":
+  check(image.save_jpg(farm.save_dir.path_join(label+".jpg"),.94)==OK,"screenshot "+label)
+ return image
 
-func changed_pixels(a: Image,b: Image) -> int:
- if a==null or b==null or a.get_size()!=b.get_size():return 0
+# A framebuffer from the exact same pose with just the transient mesh hidden
+# isolates 3D produce from the existing 2D receipt, lighting and plant clearing.
+# Use a central safe viewport band, not a projected soil center; a tall crop
+# and the inspect camera are deliberately not centered on the same world height.
+func probe_mesh(lift: Node3D,visible_frame: Image,crop: String) -> int:
+ if not photos:return 0
+ lift.hide()
+ var without:=await capture("")
+ lift.show()
+ if visible_frame==null or without==null or visible_frame.get_size()!=without.get_size():return 0
+ var extent:=visible_frame.get_size()
  var pixels:=0
- for y in a.get_height():
-  for x in a.get_width():
-   var p:=a.get_pixel(x,y);var q:=b.get_pixel(x,y)
-   if absf(p.r-q.r)+absf(p.g-q.g)+absf(p.b-q.b)>.17:pixels+=1
+ for y in range(int(extent.y*.19),int(extent.y*.67)):
+  for x in range(int(extent.x*.28),int(extent.x*.74)):
+   var a:=visible_frame.get_pixel(x,y);var b:=without.get_pixel(x,y)
+   if absf(a.r-b.r)+absf(a.g-b.g)+absf(a.b-b.b)<=.17:continue
+   var produce_color:=a.r>a.g+.09 and a.r>a.b+.075
+   if crop=="wind_bell":produce_color=a.b>a.g+.025 and a.r>a.g+.010
+   if produce_color:pixels+=1
  return pixels
 
 func finish_lift(node: Node3D) -> void:
@@ -142,7 +152,7 @@ func carrot() -> void:
  var was:=int(farm.inventory.get("carrot",0))
  var result:Dictionary=farm.cultivation.result(farm.plots[i])
  var n:=receipts.size()
- var before:=await capture("farm-r11-01-carrot-ready",i)
+ await capture("farm-r11-01-carrot-ready")
  press(KEY_E)
  check(field._pending.is_valid() and fx.plucks.is_empty() and receipts.size()==n,"press begins the authentic hand reach, no product or receipt before contact")
  for j in 25:field.step(Vector2.ZERO,1./60.)
@@ -152,12 +162,12 @@ func carrot() -> void:
   var start:=lift.global_position
   fx._process(.23)
   check(lift.global_position.y-start.y>.26,"whole carrot rises from its own bed")
-  var live:=await capture("farm-r11-02-carrot-contact",i)
-  await finish_lift(lift)
-  var after:=await capture("farm-r11-03-carrot-deposited",i)
+  var live:=await capture("farm-r11-02-carrot-contact")
   if photos:
-   var visual:=changed_pixels(live,after)
-   check(visual>230 and changed_pixels(before,after)>230,"native framebuffer displays the crop during lift (%d pixels)"%visual)
+   var visual:=await probe_mesh(lift,live,"carrot")
+   check(visual>300,"native framebuffer isolates actual orange root during lift (%d pixels)"%visual)
+  await finish_lift(lift)
+  await capture("farm-r11-03-carrot-deposited")
  # The game can advertise a new sow on the empty bed, so use the harvest-only
  # command for the no-duplicate check rather than pressing E on a changed cue.
  check(not farm.tend_plot(i,"harvest") and int(farm.inventory.get("carrot",0))==was+int(result.amount),"empty bed cannot pay the harvest twice")
@@ -175,7 +185,7 @@ func inspector(i: int,crop: String,tag: String,near_mode: bool,variant: String,m
  var before:=int(farm.inventory.get(crop,0))
  var result:Dictionary=farm.cultivation.result(farm.plots[i])
  var n:=receipts.size()
- await capture("farm-r11-"+tag+"-ready",i)
+ await capture("farm-r11-"+tag+"-ready")
  game.hud.field_ui.open_plot(i)
  await settle(7)
  var button: Button=game.hud.field_ui.actions["harvest"]
@@ -183,19 +193,19 @@ func inspector(i: int,crop: String,tag: String,near_mode: bool,variant: String,m
  use_button(button)
  await settle()
  game.hud.close_modals()
+ lens(i,near_mode)
  var lift:=shape(i,marks)
  expect_receipt(i,crop,before,result,n)
  if lift:
   var start:=lift.global_position
   fx._process(.24)
   check(lift.global_position.y-start.y>.19,"fruit lifts without carrying the entire stake or weeds")
-  var live:=await capture("farm-r11-"+tag+"-lift",i)
-  await finish_lift(lift)
+  var live:=await capture("farm-r11-"+tag+"-lift")
   if photos:
-   await settle()
-   var after:=await capture("farm-r11-"+tag+"-deposited",i)
-   var visual:=changed_pixels(live,after)
-   check(visual>115,"native fruit visible after the original bed was cleared (%d pixels)"%visual)
+   var visual:=await probe_mesh(lift,live,crop)
+   check(visual>150,"native framebuffer isolates real %s after the original bed was cleared (%d pixels)"%[crop,visual])
+  await finish_lift(lift)
+  await capture("farm-r11-"+tag+"-deposited")
 
 func bulk_and_auto() -> void:
  var open_plots:=Layout.field_plots(0).filter(func(i:int):return farm.construction.plot_open(i))
@@ -243,9 +253,11 @@ func run() -> void:
  farm.harvested.connect(func(item:Dictionary):receipts.append(item.duplicate(true)))
  await settle(6)
  await carrot()
+ if photos:await create_timer(1.05).timeout
  plant(1,"tomato",.70)
  check(not farm.tend_plot(1,"harvest") and fx.plucks.is_empty(),"immature crop produces no false lift")
  await inspector(1,"tomato","04-tomato",false,"plain",false,true)
+ if photos:await create_timer(1.05).timeout
  farm.progress_data["building_offsets"]={"farm":[.63,.10,.38]}
  game.world.buildings.restore()
  await inspector(0,"wind_bell","05-violet-bell",true,"violet",true,false)
