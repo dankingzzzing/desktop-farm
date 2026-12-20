@@ -5,6 +5,7 @@ const Nursery=preload("res://scripts/flower_house.gd")
 const THRESHOLDS:=[0,45,120,240,420,680]
 const DECOR:={
  "flowers":{"name":"一簇野花","asset":"woodland_flowers","price":18,"level":1,"scale":.65,"radius":.45},
+ "porch_trough":{"name":"矮木花槽","asset":"porch_flower_trough_cc0","price":34,"level":1,"scale":1.,"radius":.62},
  "crate":{"name":"收获木箱","asset":"farm_crate","price":28,"level":2,"scale":.75,"radius":.52},
  "bench":{"name":"午后长椅","asset":"bench","price":65,"level":3,"scale":.85,"radius":1.0},
  "cart":{"name":"向日葵小推车","asset":"garden_cart","price":90,"level":4,"scale":.80,"radius":1.25},

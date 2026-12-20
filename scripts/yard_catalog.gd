@@ -158,7 +158,7 @@ func _draw_diagram(map: Control,plot: Dictionary) -> void:
   var tint: Color=Color("569460")
   match row.key:
    "lamp":tint=Color("ffca56")
-   "flowers","garland":tint=Color("df7b92")
+   "flowers","garland","porch_trough":tint=Color("df7b92")
    "fountain":tint=Color("68bfcc")
    "bench","barrel","cart","crate","wood","watch":tint=Color("b97a4e")
   map.draw_circle(pos,radius,Color("435947"),true,-1.,true)
