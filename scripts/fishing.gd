@@ -72,6 +72,7 @@ var school_id:=""
 var school_center:=Vector3.ZERO
 var school_hit:=false
 var catch_model: Node3D
+var cast_wake:=preload("res://scripts/fishing_cast_wake.gd").new()
 var ripple: MeshInstance3D
 var line: ImmediateMesh
 var rng:=RandomNumberGenerator.new()
@@ -139,6 +140,7 @@ func setup(host: Node3D) -> void:
  ripple.mesh=ring;ripple.material_override=_paint(Color(.91,.97,.84,.54),true)
  ripple.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
  add_child(ripple)
+ add_child(cast_wake);cast_wake.setup()
  aim_ring=MeshInstance3D.new()
  aim_ring.mesh=ring
  aim_ring.material_override=_paint(Color("e6ed9c"),true)
@@ -467,6 +469,7 @@ func _cast_to(destination: Dictionary) -> void:
  _advance(Stage.CAST)
 
 func _advance(next: Stage) -> void:
+ var arrived:=stage==Stage.CAST and next==Stage.WAIT
  stage=next;elapsed=0.
  ui.show_stage(next)
  if next==Stage.BITE:
@@ -479,6 +482,12 @@ func _advance(next: Stage) -> void:
   if not Farm.muted:_hook_audio.play()
  if next==Stage.WAIT:
   cast_origin=bobber.position
+  if arrived:
+   var at:=Vector2(cast_origin.x,cast_origin.z)
+   var kind:=String(spot["kind"])
+   var d:=.10
+   var slope:=Vector2(_water_height(kind,at+Vector2(d,0.))-_water_height(kind,at-Vector2(d,0.)),_water_height(kind,at+Vector2(0.,d))-_water_height(kind,at-Vector2(0.,d)))/(2.*d)
+   cast_wake.touch(Vector3(at.x,_water_height(kind,at)-.006,at.y),-_shore(kind,at),slope)
   if spot["kind"]=="lake":_lake_camera(.51,maxf(5.75,farmer.position.distance_to(spot["water"])*.85+2.))
   else:_bank_camera(.53,.40,5.12,24.)
  if next==Stage.FIGHT:
@@ -678,6 +687,7 @@ func step(delta: float) -> void:
 
 # Focus/paused guards stay in step(); the active line uses only the elapsed simulation time.
 func _step_line(delta: float) -> void:
+ cast_wake.step(delta)
  elapsed+=delta
  var water: Vector3=spot["water"]
  var gesture:="fish_wait"
@@ -814,6 +824,9 @@ func _step_line(delta: float) -> void:
   aim-=body_side*pull_direction.x*.79
  farmer.avatar.rod_aim=farmer.avatar.rod_aim.lerp(aim,1.-exp(-delta*16.))
  farmer.avatar.animate(delta,Vector3.ZERO,false,gesture,pose,game.world)
+ # Quiet waiting has no repeating target ring. Preserve the old response to
+ # an actual float/lure nudge, and the existing bite/fight cues.
+ ring=ring and (stage!=Stage.WAIT or (method!="bottom" and nudge_feedback>.06))
  ripple.visible=ring
  if ring:
   ripple.position=Vector3(bobber.position.x,water.y-.006,bobber.position.z)
@@ -874,7 +887,7 @@ func stop(message: String="") -> void:
 
 func _hide_tackle(show_catch: bool=false) -> void:
  line.clear_surfaces()
- bobber.hide();ripple.hide();aim_ring.hide()
+ bobber.hide();ripple.hide();aim_ring.hide();cast_wake.clear()
  for ring in school_rings:ring.hide()
  breach=0.
  for drop in _splash:drop.hide()
