@@ -894,13 +894,15 @@ func _update_held() -> void:
    return
   var frame:Transform3D=world.camera.global_transform
   var wiggle:Vector3=first_person.animal_pose.wriggle(held_age)
-  # Looking steeply down brings the upright head towards the lens. Move the
-  # real animal back just enough to keep the face clear without tilting it.
-  var clearance:float=maxf(0.,frame.basis.z.y)*held.height*.62
-  var anchor:=Vector3(wiggle.x,-.29-held.height*.42+wiggle.y,-.65-clearance)
-  # The animal itself stays in the original world, not a miniature preview.
+  # Frame the centre of the real upright body, not its feet. A taller or
+  # nearer head needs more breathing room below a downward-looking lens.
+  var size:float=held.height
+  var clearance:float=maxf(0.,frame.basis.z.y)*size*.75
+  var anchor:=Vector3(wiggle.x,-.185-frame.basis.y.y*size*.44+wiggle.y,-(.76+size*.26+clearance))
+  # Quarter-turn enough to read the eye and beak/muzzle together. The
+  # world animal and the gloves both use the current unchanged eye transform.
   held.global_position=frame*anchor
-  held.visual.rotation=Vector3(_held_visual_rest.x,deg_to_rad(game._camera_yaw)+.28,_held_visual_rest.z+wiggle.z)
+  held.visual.rotation=Vector3(_held_visual_rest.x,deg_to_rad(game._camera_yaw)+.68,_held_visual_rest.z+wiggle.z)
   # Keep a reachable dry fallback as the farmer walks. Never test every
   # frame when still; a viewpoint change may interrupt carrying at any time.
   if not airborne and position.distance_squared_to(_held_reference)>.14*.14:
