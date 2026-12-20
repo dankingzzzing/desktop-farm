@@ -130,6 +130,17 @@ func run()->void:
  while not game._world_ready:await process_frame
  game.set_process(false);game.set_process_input(false)
  await frames(4)
+ if weather_key=="rain":
+  # The scene startup can reload its save; set weather after construction and
+  # run the real lighting, wind and wetness callbacks before freezing the camera.
+  farm.weather="rain";farm.weather_mode="rain"
+  for i in 72:
+   game.world.tick(.1);game.weather_fx.tick(.1)
+  var wind:float=game.world.water_material.get_shader_parameter("wind_strength")
+  var cover:float=game.world._cloud_cover
+  var wet:float=game.weather_fx.wetness
+  check(is_equal_approx(wind,1.4) and cover>.95 and wet>.4 and game.weather_fx.rain.emitting,"native rain, cloud cover and wetness really applied")
+  print("K24_WEATHER verified wind=",wind," cloud=",cover," wet=",wet," emitter=",game.weather_fx.rain.emitting)
  game.hud._fit_layout();game.hud._process(7.)
  field=game.field_control;harbor=game.world.lake_harbor;camera=game.world.camera;rod=game.fishing
  for shore in [rod.spots[0],rod.spots.filter(func(p):return p.kind=="pond")[0]]:
