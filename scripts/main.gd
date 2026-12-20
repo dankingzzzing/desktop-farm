@@ -426,7 +426,7 @@ func _process(delta: float) -> void:
  _apply_frame_limit()
  if not _world_ready:return
  if is_instance_valid(casino_visit):return
- if not farmhouse_visit.active and not order_field_locator.active and field_control.first_person.active and not field_control.first_person.can_walk():
+ if not farmhouse_visit.active and not order_field_locator.active and field_control.first_person.active and not field_control.first_person.can_walk(true):
   field_control.first_person.leave()
  if (intro and intro.active) or forge_station.active:return
  if farmhouse_visit.active or pipe_editor.active or order_field_locator.active:
@@ -512,7 +512,7 @@ func _input(event: InputEvent) -> void:
   elif casino_visit.handle_input(event):get_viewport().set_input_as_handled()
   return
  var walk=field_control.first_person
- if walk.active and not walk.can_walk():walk.leave()
+ if walk.active and not walk.can_walk(true):walk.leave()
  if building_editor.active:
   if (event is InputEventKey and building_editor.handle_key(event)) or building_editor.captured_mouse(event):
    get_viewport().set_input_as_handled()
@@ -660,6 +660,9 @@ func _input(event: InputEvent) -> void:
    KEY_F:
     if field_control.active and world.lake_harbor.field==field_control:
      world.lake_harbor.disembark()
+     get_viewport().set_input_as_handled()
+    elif walk.active and not (event.ctrl_pressed or event.alt_pressed or event.meta_pressed):
+     walk.animal_action("lift")
      get_viewport().set_input_as_handled()
    KEY_R:
     if world.lake_harbor.field==field_control or field_control.shore.wet():

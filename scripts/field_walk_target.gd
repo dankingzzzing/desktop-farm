@@ -190,7 +190,7 @@ func reachable(item: Dictionary) -> bool:
   var rect: Rect2=Rect2(solid.rect).grow(-field.RADIUS)
   if not path.intersects(rect):continue
   # A terminal such as the mailbox occupies its own blocking footprint.
-  if item.kind not in ["plot","care","gate","animal","pet"] and rect.has_point(finish):continue
+  if item.kind not in ["plot","care","gate","animal","pet","ground_drop"] and rect.has_point(finish):continue
   if _blocks(origin,point,rect,solid.top_y):return false
  for x in range(floori(path.position.x/2.),floori(path.end.x/2.)+1):
   for z in range(floori(path.position.y/2.),floori(path.end.y/2.)+1):

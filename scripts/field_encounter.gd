@@ -10,7 +10,7 @@ const REACH:=1.64
 func can_offer() -> bool:
  var game: Node3D=field.game
  return (field.active and not Farm.paused and not field.airborne and not is_instance_valid(field.held)
-  and not field.riding.busy() and not field._pending.is_valid() and not field.resource_work.active()
+  and not field.shore.wet() and not field.rest.active() and not field.riding.busy() and not field._pending.is_valid() and not field.resource_work.active()
   and field.world.lake_harbor.field!=field and game.fishing.stage==game.fishing.Stage.IDLE
   and not game.desktop_mode and not game.hud.watching() and not game.hud.navigation_open()
   and not game.hud.modal_open() and game.hud.root.visible and not game.decorating.active
@@ -86,14 +86,16 @@ func _toss(actor: Node3D,crop: String) -> void:
 
 # A physically clear fan, not a teleport or a nudge into a wall. Shorten the
 # arc in a crowded pen and turn it into an in-place hop as a last resort.
-func _landing(actor: Node3D,distance: float) -> Vector3:
+func _landing(actor: Node3D,distance: float,side_first:bool=false) -> Vector3:
  var start:=Vector2(actor.position.x,actor.position.z)
  var away:=Vector2(start.x-field.position.x,start.y-field.position.z).normalized()
  if away.is_zero_approx():away=Vector2(sin(field.heading),cos(field.heading))
+ var bounds:Rect2=field.world.animal_bounds(actor.habitat_key,actor.radius)
+ var angles:=([.86,-.86,1.26,-1.26,0.] if side_first else [0.,-.58,.58,-1.26,1.26])
  for fraction in [1.,.66,.34]:
-  for angle in [0.,-.58,.58,-1.26,1.26]:
+  for angle in angles:
    var goal: Vector2=start+away.rotated(angle)*distance*fraction
-   if not field.world.animal_segment_clear(actor.habitat_key,start,goal,actor.radius):continue
+   if not bounds.has_point(goal) or not field.world.animal_segment_clear(actor.habitat_key,start,goal,actor.radius):continue
    var y: float=field.world.animal_floor_height(actor.habitat_key,goal.x,goal.y,actor.life_scale)+.025
    var at:=Vector3(goal.x,y,goal.y)
    if actor.spacing.clear(at,actor.visual.rotation.y,.04):return at
@@ -102,11 +104,15 @@ func _landing(actor: Node3D,distance: float) -> Vector3:
 func bump(actor: Node3D,action: String) -> void:
  if not can_offer() or not available(actor,field.REACH):return
  var light: bool=actor.data.type in field.SMALL
- var kick:=action=="kick"
+ var aside:=action=="step_aside"
+ var kick:=action=="kick" or aside
  var toss:=action in CROPS
  var duration:=.32 if toss else (.15 if kick else .12)
  var at:=_landing(actor,(1.28 if light else .78) if kick else (.56 if light else .36))
  var hop: float=(.62 if light else .28) if kick else (.29 if light else .15)
+ if aside:
+  at=_landing(actor,.81 if light else .45,true)
+  hop=.18 if light else .09
  field.game._select(null)
  actor.begin_field_action()
  field.avatar.knife_drawn=false
@@ -131,6 +137,10 @@ func contact(entry: Dictionary) -> void:
  if entry.contact:return
  entry.contact=true
  var actor: Node3D=entry.node
+ if entry.impact=="step_aside":
+  actor._play("Jump" if actor.data.type in field.SMALL else "Walk")
+  field.game.hud.show_toast("%s 让开了"%actor.data.name if Vector3(entry.start).distance_squared_to(entry.end)>.02 else "%s 往后缩了缩"%actor.data.name)
+  return
  actor._play("Jump")
  var toss: bool=entry.impact in CROPS
  if toss:cleanup(entry)
@@ -165,6 +175,7 @@ func animate(entry: Dictionary) -> void:
    entry.fruit.position=Vector3(entry.origin).lerp(target,u)+Vector3.UP*sin(u*PI)*.50
   return
  contact(entry)
+ if entry.impact=="step_aside":return
  var t:=clampf((float(entry.age)-float(entry.windup))/.40,0.,1.)
  var burst: Node3D=entry.burst
  for i in burst.get_child_count():

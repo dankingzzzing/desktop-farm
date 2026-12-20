@@ -37,6 +37,11 @@ var mailbox: Node3D
 var story_pickup: Node3D
 var held: Node3D
 var held_origin:=Vector3.ZERO
+var held_age:=-1. # Transient, never a resident stat or a save field.
+var _held_last_ground:=Vector3.ZERO
+var _held_reference:=Vector3.ZERO
+var _held_building_offset:=Vector3.ZERO
+var _held_visual_rest:=Vector3.ZERO
 var arcs: Array[Dictionary]=[]
 var gesture: String=""
 var action_left:=0.
@@ -52,6 +57,9 @@ var _follow_y := 0.
 var resource_work:=preload("res://scripts/homestead_gathering.gd").new()
 var encounter:=preload("res://scripts/field_encounter.gd").new()
 var rest:=preload("res://scripts/yard_rest.gd").new()
+
+func _exit_tree() -> void:
+ first_person.animal_pose.dispose()
 
 func setup(host: Node3D) -> void:
  game=host;world=game.world
@@ -287,7 +295,7 @@ func _can_accept_jump() -> bool:
  return (
   active and not shore.wet() and not rest.active() and not Farm.paused and not riding.busy() and world.lake_harbor.field!=self
   and game.fishing.stage==game.fishing.Stage.IDLE and not game.hud.modal_open()
-  and not game.decorating.active and not _pending.is_valid()
+  and not (first_person.active and is_instance_valid(held)) and not game.decorating.active and not _pending.is_valid()
  )
 
 func jump() -> void:
@@ -413,7 +421,8 @@ func step(axis: Vector2,delta: float,sprint: bool=false) -> void:
   var commit:=_pending
   _pending=Callable()
   commit.call()
- _update_held()
+ if is_instance_valid(held):held_age+=delta
+ if not first_person.active:_update_held()
  _follow_y=lerpf(_follow_y,position.y,1.-exp(-delta*5.2))
  var aim:=Vector3(position.x,_follow_y+.52,position.z)
  if game._camera_target.distance_squared_to(aim)>.0000001:
@@ -436,7 +445,10 @@ func plot_prompt(index: int,point: Vector3) -> Dictionary:
 
 func _nearest_interaction() -> Dictionary:
  if shore.wet():return {"kind":"shore_walk","label":shore.cue(),"point":position+Vector3.UP*.63,"enabled":false}
- if is_instance_valid(held) or _pending.is_valid():return {}
+ if is_instance_valid(held):
+  if first_person.active:return {"kind":"cradle","label":str(held.data.name)+"   ·   F / 右键轻放","id":held.animal_id,"enabled":false}
+  return {}
+ if _pending.is_valid():return {}
  var harbor: Node3D=world.lake_harbor
  if harbor.field==self:
   var spot: Dictionary=harbor.fishing_spot() if velocity==Vector2.ZERO else {}
@@ -580,7 +592,7 @@ func _rank(point: Vector3) -> float:
 func _update_prompt() -> void:
  if not prompt:return
  if first_person.active:
-  _interactable=_nearest_interaction() if first_person.can_walk() else {}
+  _interactable=_nearest_interaction() if first_person.can_walk(true) else {}
   first_person.prompt(_interactable)
   return
  if airborne or game.hud.modal_open() or game.hud.navigation_open() or game.decorating.active or resource_work.active():
@@ -844,8 +856,13 @@ func _far() -> void:
  game.hud.show_toast("走近一点再互动 · WASD 移动")
 
 func pickup(actor: Node3D) -> bool:
- if not active or is_instance_valid(held) or not can_reach(actor.position) or actor.field_handled or actor.data["type"] not in SMALL:return false
+ if not is_instance_valid(actor) or not active or is_instance_valid(held) or not can_reach(actor.position) or actor.field_handled or actor.data["type"] not in SMALL:return false
  held=actor;held_origin=actor.position
+ held_age=0.
+ _held_last_ground=actor.position
+ _held_reference=position
+ _held_building_offset=world.buildings.displacement(world.animal_zone(actor.habitat_key))
+ _held_visual_rest=actor.visual.rotation
  actor.begin_field_action()
  game._select(null)
  _update_held()
@@ -854,6 +871,30 @@ func pickup(actor: Node3D) -> bool:
 
 func _update_held() -> void:
  if not is_instance_valid(held):held=null;return
+ if first_person.active:
+  var house_offset:Vector3=world.buildings.displacement(world.animal_zone(held.habitat_key))
+  _held_last_ground+=house_offset-_held_building_offset
+  held_origin+=house_offset-_held_building_offset
+  _held_building_offset=house_offset
+  # If a gate was opened the farmer may walk out, but the resident must not
+  # end up across the pen. Leave it at its last clear, ground-level position.
+  var zone:Rect2=world.animal_bounds(held.habitat_key,held.radius)
+  if not zone.grow(.85).has_point(Vector2(position.x,position.z)):
+   release(true)
+   return
+  var frame:Transform3D=world.camera.global_transform
+  var wiggle:Vector3=first_person.animal_pose.wriggle(held_age)
+  var anchor:=Vector3(wiggle.x,-.29-held.height*.42+wiggle.y,-.65)
+  # The animal itself stays in the original world, not a miniature preview.
+  held.global_position=frame*anchor
+  held.visual.rotation=Vector3(_held_visual_rest.x,deg_to_rad(game._camera_yaw)+.28,_held_visual_rest.z+wiggle.z)
+  # Keep a reachable dry fallback as the farmer walks. Never test every
+  # frame when still; a viewpoint change may interrupt carrying at any time.
+  if not airborne and position.distance_squared_to(_held_reference)>.14*.14:
+   _held_reference=position
+   var fallback:=_carry_landing(held,false)
+   if fallback.is_finite():_held_last_ground=fallback
+  return
  held.position=position+Vector3(sin(heading)*.37,.58,cos(heading)*.37)
  held.visual.rotation.y=heading+.30
 
@@ -868,13 +909,44 @@ func _safe_landing(actor: Node3D,desired: Vector3,origin: Vector3) -> Vector3:
    if actor.spacing.clear(at,actor.visual.rotation.y,.04):return at
  return origin
 
+# Validate BOTH animal movement and a player's reach from this side of the
+# fence. The frequently-tested centre is cheap; release can search a wider fan.
+func _carry_landing(actor: Node3D,fan: bool) -> Vector3:
+ var forward:Vector3=-world.camera.global_basis.z
+ var direction:=Vector2(forward.x,forward.z).normalized()
+ var base:=Vector2(position.x,position.z)+direction*.75
+ var last:=Vector2(_held_last_ground.x,_held_last_ground.z)
+ var pasture:Rect2=world.animal_bounds(actor.habitat_key,actor.radius)
+ for radius in ([0.,.26,.50,.76] if fan else [0.]):
+  for i in (1 if radius==0. else 8):
+   var p:Vector2=base+Vector2.from_angle(i*TAU/8.)*radius
+   if p.distance_squared_to(Vector2(position.x,position.z))<pow(actor.radius+RADIUS+.02,2.):continue
+   if not pasture.has_point(p) or not world.animal_segment_clear(actor.habitat_key,last,p,actor.radius):continue
+   var y:float=world.animal_floor_height(actor.habitat_key,p.x,p.y,actor.life_scale)+.025
+   var at:=Vector3(p.x,y,p.y)
+   if not actor.spacing.clear(at,actor.visual.rotation.y,.04):continue
+   # Ground drop is a point target: it uses all solid and fence checks, without
+   # the self-prop terminal exception or the handled-animal guard.
+   if first_person.target.reachable({"kind":"ground_drop","point":at,"reach":1.64}):return at
+ return Vector3.INF
+
 func release(immediate: bool=false) -> bool:
  if not is_instance_valid(held):held=null;return false
  if airborne and not immediate:return false
  var actor:=held
- held=null
  var desired:=position+Vector3(sin(heading)*.78,0,cos(heading)*.78)
- var at:=_safe_landing(actor,desired,held_origin)
+ var at:Vector3
+ if first_person.active:
+  at=_carry_landing(actor,true)
+  if not at.is_finite():
+   if not immediate:
+    game.hud.show_toast("这里放不稳，走到伙伴围栏里的空地再试")
+    return false
+   at=_held_last_ground
+  actor.visual.rotation=_held_visual_rest
+ else:at=_safe_landing(actor,desired,held_origin)
+ held=null
+ held_age=-1.
  if immediate or not can_reach(at,1.7):
   actor.end_field_action(at)
  else:

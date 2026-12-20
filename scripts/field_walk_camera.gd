@@ -23,6 +23,7 @@ var camera: Camera3D
 var active:=false
 var pitch:=0.
 var target:=Target.new()
+var animal_pose:=preload("res://scripts/field_animal_pose.gd").new()
 var _reticle: DewPoint
 var _saved: Dictionary={}
 
@@ -40,9 +41,11 @@ func setup(player: Node3D) -> void:
  _reticle.set_anchors_and_offsets_preset(Control.PRESET_CENTER,Control.PRESET_MODE_KEEP_SIZE)
  _reticle.hide()
 
-func can_walk() -> bool:
+# Camera retention may allow a carried friend; tool/seat/house callers
+# use the default empty-hands contract.
+func can_walk(while_carrying:bool=false) -> bool:
  return (field.active and not game.desktop_mode and not Farm.paused and not field.riding.busy()
-  and not is_instance_valid(field.held) and not field.resource_work.active()
+  and ((active and while_carrying) or not is_instance_valid(field.held)) and not field.resource_work.active()
   and game.fishing.stage==game.fishing.Stage.IDLE
   and not game.hud.modal_open() and not game.hud.management_scroll.visible
   and not game.decorating.active and not game.building_editor.active and not game.forge_station.active
@@ -83,6 +86,8 @@ func toggle() -> void:
 func leave() -> void:
  if not active:return
  field.rest.stop(false)
+ if is_instance_valid(field.held):field.release(true)
+ animal_pose.clear()
  active=false
  if field.world.lake_harbor.field==field:field.world.lake_harbor.hide_row_gloves()
  release_mouse()
@@ -114,10 +119,43 @@ func sync_camera() -> void:
  var seated: bool=field.world.lake_harbor.field==field
  _reticle.visible=not seated and not field.rest.active()
  if seated:
+  animal_pose.clear()
   field.world.lake_harbor.sync_row_camera(self)
   return
  var standing_eye:=field.global_position+Vector3.UP*EYE_HEIGHT
  camera.global_transform=Transform3D(Basis(Vector3.UP,deg_to_rad(game._camera_yaw))*Basis(Vector3.RIGHT,-deg_to_rad(pitch)),field.rest.eye(standing_eye))
+ if is_instance_valid(field.held):field._update_held()
+ var phase:=-1.
+ for arc in field.arcs:
+  if arc.get("impact","")=="step_aside":
+   phase=clampf(float(arc.age)/.55,0.,1.)
+   break
+ animal_pose.update(camera,field.avatar,field.held,phase,field.held_age)
+
+# Never let a stale reticle pick a newly-nearer animal or fire through a gate.
+func animal_action(verb:String)->bool:
+ if not active or not can_walk(true) or not field.game.hud.root.is_visible_in_tree() or field.shore.wet() or field.rest.active():return false
+ if is_instance_valid(field.held):
+  if verb=="lift":return field.release()
+  return false
+ if not field.encounter.can_offer() or not field.prompt.is_visible_in_tree():return false
+ var item:Dictionary=target.find()
+ if item.get("kind") not in ["animal","pet"] or not target.same(item,field._interactable):return false
+ var actor:Node3D=game.residents.get_node_or_null("Animal_%d"%item.id)
+ if not field.encounter.available(actor):return false
+ if verb=="lift":
+  if actor.data.type not in field.SMALL:
+   game.hud.show_toast("这位伙伴太重，抱不起来")
+   return false
+  if not field.pickup(actor):return false
+  sync_camera()
+  field._update_prompt()
+  return true
+ if verb=="step_aside":
+  if field.arcs.any(func(a):return a.get("impact","")=="step_aside"):return false
+  field.encounter.bump(actor,verb)
+  return actor.field_handled
+ return false
 
 func mouse(event: InputEventMouse) -> void:
  if event is InputEventMouseMotion:
@@ -127,7 +165,11 @@ func mouse(event: InputEventMouse) -> void:
   pitch=clampf(pitch+look.y*SENSITIVITY,-84.,84.)
   sync_camera()
  elif event is InputEventMouseButton and event.pressed:
-  if event.button_index==MOUSE_BUTTON_LEFT:field.interact()
+  if is_instance_valid(field.held):
+   if event.button_index==MOUSE_BUTTON_RIGHT:animal_action("lift")
+  elif event.button_index==MOUSE_BUTTON_LEFT:
+   if event.shift_pressed:animal_action("step_aside")
+   else:field.interact()
   elif event.button_index==MOUSE_BUTTON_RIGHT:field.interact(true)
 
 func prompt(item: Dictionary) -> void:
@@ -141,7 +183,10 @@ func prompt(item: Dictionary) -> void:
   return
  var caption: String=("E   " if usable else "")+item.label
  if item.kind=="animal":caption+="    ·    右键摸摸"
- if item.kind in ["animal","pet"] and field.encounter.can_offer():caption+="    ·    T 互动"
+ if item.kind in ["animal","pet"] and field.encounter.can_offer():
+  var actor:Node3D=game.residents.get_node_or_null("Animal_%d"%item.id)
+  if actor and actor.data.type in field.SMALL:caption+="   ·   F 抱起"
+  caption+="   ·   Shift+左键让路   ·   T 更多"
  if field.prompt_text.text!=caption:field.prompt_text.text=caption
  var fit: Vector2=field.prompt.get_combined_minimum_size()
  field.prompt.size=fit
