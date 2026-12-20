@@ -108,7 +108,8 @@ func run() -> void:
  check(editor.placement.has("error") and editor._shape.get_shader_parameter("tint")==editor.RED,"an obstructed keyboard destination renders red")
  _key(KEY_ENTER)
  check(layout.displacement("farm")==Vector3.ZERO and game.world.plot_position(0)==start_plot and farm.plots[0]==plot_state,"committing a red destination leaves the garden in place")
- check(game.world.garden._soil_beds[0].find_children("*","MeshInstance3D",true,false)[0].is_visible_in_tree(),"failed placement restores the source model")
+ var restored_soil:=game.world.garden._soil_beds[0] as MeshInstance3D
+ check(restored_soil!=null and restored_soil.mesh!=null and restored_soil.is_visible_in_tree(),"failed placement restores the source soil mesh")
  _key(KEY_D)
  check(editor.placement.has("shift") and editor._shape.get_shader_parameter("tint")==editor.BLUE,"a clear keyboard destination renders blue")
  _key(KEY_ESCAPE)
@@ -182,8 +183,7 @@ func run() -> void:
   check(target.is_finite(),"a usable relocation exists for "+id)
   if target.is_finite():check(layout.commit(id,target,game).has("shift"),"place "+id+" on the full map")
  var warehouse_shift: Vector3=layout.displacement("warehouse")
- var expected_hatch: Vector3=game.field_control.lab_hatch.position
- check(warehouse_shift!=Vector3.ZERO and game.world.get_node("FarmWarehouse").position.is_equal_approx(game.world.ground_position(Layout.WAREHOUSE)+warehouse_shift),"the warehouse and its hatch use the relocated structure")
+ check(warehouse_shift!=Vector3.ZERO and game.world.get_node("FarmWarehouse").position.is_equal_approx(game.world.ground_position(Layout.WAREHOUSE)+warehouse_shift),"the warehouse uses the relocated structure")
 
  _key(KEY_F9)
  check(not editor.active and game.field_control.active and not farm.paused,"closing edit mode restores normal controls and time")
@@ -193,7 +193,7 @@ func run() -> void:
  await _load_scene()
  check(layout.displacement("farm").is_equal_approx(garden_shift) and game.world.plot_position(0).is_equal_approx(start_plot+garden_shift) and farm.plots[0].watered,"the garden, crop state and watering survive a scene rebuild")
  check(layout.displacement(OUTPOST).is_equal_approx(outpost_shift) and farm.outposts.habitat(farm.get_animal(goat_id))==OUTPOST,"the outpost and resident assignment survive a scene rebuild")
- check(game.field_control.lab_hatch.position.is_equal_approx(expected_hatch),"the warehouse hatch follows its building after reopening")
+ check(game.world.get_node("FarmWarehouse").position.is_equal_approx(game.world.ground_position(Layout.WAREHOUSE)+warehouse_shift),"the warehouse location survives reopening")
  print("BUILDING MOVES checks=",checks," failures=",failures)
  await create_timer(.35).timeout
  quit(0 if failures==0 else 1)

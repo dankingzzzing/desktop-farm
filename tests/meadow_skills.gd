@@ -2,7 +2,6 @@ extends SceneTree
 
 var farm: Node
 var game: Node3D
-var lab: Node
 var checks:=0
 var failures:=0
 
@@ -42,9 +41,8 @@ func run() -> void:
  await scene_changed
  game=current_scene
  while not game._world_ready:await process_frame
- lab=game.hud.lab_ui
  await gather()
- await assay()
+ retirement()
  print("MEADOW_SKILLS ",checks," checks, ",failures," failures")
  quit(1 if failures else 0)
 
@@ -108,42 +106,20 @@ func gather() -> void:
  skill.step(3.)
  check(not skill.active() and rules.ready_in("wood")==0.,"idle cancellation does not consume a site")
 
-func run_machine(id: String,strong: bool=false) -> void:
- check(tap("LabMachine_"+id),"select "+id)
- lab.fine.button_pressed=strong
- if lab.sample_station!="machine":check(tap("LabSlot_machine"),"dock for "+id)
- check(tap("LabRunMachine") and lab.operation.disabled,"start and lock "+id)
- lab._process(.7)
 
-func assay() -> void:
- game.hud.set_management(true)
- check(tap("OpenValleyLab"),"open lab from management")
- check(tap("LabLoadSample"),"load the tutorial sample")
- lab._process(.7)
- check(lab.guide.text.begins_with("1 / 7"),"starter guidance")
- await run_machine("grind")
- check(tap("LabSlot_tray") and tap("LabSolvent"),"extract into liquid")
- check(tap("LabSlot_sensor") and tap("LabScan"),"scan the sample")
- var total:=0.
- for bar in lab._bars.values():total+=bar.value
- check(absf(total-100.)<.05 and not lab._values.active.text.contains("mL"),"five displayed proportions, no precision tool")
- await snap("assay")
- await run_machine("heat")
- check(lab._meter_note.text.contains("读数待更新") and lab.purity_line.text.contains("上次"),"prior scan is stale")
- check(tap("LabSlot_tray") and tap("LabBase") and tap("LabAlcohol"),"balance and precipitate")
- await run_machine("filter",true)
- for i in 5:
-  if lab.guide.text.begins_with("7 / 7"):break
-  await run_machine("evaporate")
- farm.progress_data.valley_lab.stock.sensor=1
- check(tap("LabSlot_sensor") and tap("LabScan") and lab._values.active.text.contains("mL"),"advanced scan reveals volumes")
- check(lab._meter_note.text.contains("可以压制"),"detector verifies the entire formula")
- var compare: String=lab._comparison.text
- check(compare.contains("36.6%") and tap("LabScan") and lab._comparison.text==compare,"repeat scan keeps the previous distinct result")
- var sample: Dictionary=lab.detected.duplicate()
- sample.active=27.
- sample.solvent=1.
- check(lab._guide_step(sample).contains("无法压制"),"high purity cannot mask active loss")
- await run_machine("press")
- check(not lab._spectrum.visible and lab._previous_purity<0. and farm.progress_data.valley_lab.made.get("lunar",0)==1,"press once and clear readings")
- game.hud.close_modals()
+func retirement() -> void:
+ check(game.world.get_node_or_null("WarehouseLabHatch")==null,"no laboratory building entrance")
+ check(game.hud.root.find_child("OpenValleyLab",true,false)==null,"no laboratory management entry")
+ check(is_instance_valid(game.hud.kitchen_ui.panel),"the manual kitchen remains available")
+ var creel=load("res://scripts/fishing_creel.gd")
+ var gear=load("res://scripts/fishing_progress.gd")
+ farm.progress_data["valley_lab"]={"fortune_armed":true,"stock":{"sensor":1}}
+ gear.add_bait("lure",3)
+ check(farm.save_game() and farm.load_game(false),"legacy laboratory record remains loadable")
+ var catch_row: Dictionary=creel.landed("minnow",8.)
+ check(catch_row.luck,"legacy activated lure bonus remains valid")
+ check(creel.settle(catch_row,{"id":"legacy-test"},false,Vector3.ZERO),"legacy fishing bonus settles normally")
+ check(farm.load_game(false),"legacy fishing settlement persists")
+ var usual: Dictionary=creel.landed("minnow",8.)
+ check(not usual.luck and usual.stars==catch_row.stars-1,"one-shot legacy bonus does not reset after reload")
+ check(gear.data().bait.get("lure",0)==3 and farm.progress_data.valley_lab.stock.sensor==1,"owned bait and inactive laboratory stock are not destroyed")

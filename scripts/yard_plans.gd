@@ -5,6 +5,9 @@ extends RefCounted
 const DESIGNS:={
  "walk":{"name":"迎客花径","detail":"溪石、野花与蕨丛。第一次接待邻居所需的路和摆件都在这里。",
   "pattern":["SSSSS"],"items":[["flowers",-1,-1.25],["fern",1,1.25]]},
+ "porch":{"name":"门廊花角","detail":"矮木花槽朝向小径，蕨叶错落，转角有一盏庭灯。只是摆设，不占用花房。",
+  "pattern":["..S..","..S..","..SS.","..S..","..S.."],
+  "items":[["porch_trough",-1.45,.38,PI*.5],["fern",-2.35,-1.65],["lamp",2.35,-1.10]]},
  "seat":{"name":"午后茶座","detail":"在木栈道旁摆一把长椅，两盏灯照亮回家的路。",
   "pattern":["..TTT..","SSSSSSS","..TTT.."],
   "items":[["bench",0,-3.25],["flowers",-2.25,-2.5],["herbs",2.25,-2.5],

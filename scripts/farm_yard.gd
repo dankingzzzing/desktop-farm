@@ -6,7 +6,9 @@ const Plans=preload("res://scripts/yard_plans.gd")
 const MAX_ROADS := 384
 const MAX_DECOR := 48
 const PAVING := {
- "stone":{"name":"溪石小径","price":2,"color":Color("d4c4a3")},
+ "stone":{"name":"错缝石板","price":2,"color":Color("bca782"),"note":"大块暖色石板，适合庭院与门廊。原「溪石小径」兼容旧档与图纸。"},
+ "bluestone":{"name":"劈面青石","price":5,"color":Color("83979b"),"note":"薄层宽条石板，沿道路对齐。适合仓库或正式入口。"},
+ "cobble":{"name":"鹅卵石路","price":3,"color":Color("ada18c"),"note":"圆砾半埋进砂床，适合花圃小径和路肩。"},
  "timber":{"name":"杉木栈道","price":4,"color":Color("c48b57")},
  "brick":{"name":"陶砖花路","price":6,"color":Color("cc775a")}
 }
@@ -383,7 +385,7 @@ func visitor() -> Dictionary:
  var guest: Array=GUESTS[(maxi(farm.day,1)-1)%GUESTS.size()]
  var key: String=guest[1]
  var amount:=maxi(1,rank)
- var lots: Array=farm.lots.preview(key,amount,1,"",false,true)
+ var lots: Array=farm.lots.preview_readonly(key,amount,1,"",false,true)
  var base: int=farm.unit_price(key)*amount if lots.is_empty() else farm.lots.value(key,lots)
  return {"name":guest[0],"key":key,"item":farm.PRODUCTS[key].name,"amount":amount,
   "coins":ceili(base*1.25)+rank*12,"materials":rank,"ready":not lots.is_empty(),

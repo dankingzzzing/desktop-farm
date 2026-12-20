@@ -77,8 +77,15 @@ func _grade() -> void:
  var right:=_mean_shift(before,after,Rect2(-.16,2.78,.16,2.10))
  var side_tone:=_mean_shift(before,after,Rect2(-4.5,.70,1.55,.34))
  var outside:=_mean_shift(before,after,Rect2(1.4,3.1,.8,1.5))
- print("PATH_LUMA left=",left," right=",right," cross=",side_tone," grass=",outside)
- check(minf(left,right)>3.,"paired wheel tracks on the main lane")
+ # The rebuilt pressed clay runs are darker than the untreated surface.
+ # Also require both shoulders to separate from the darker wheel grooves;
+ # changing only the sign would allow a uniformly dark road to pass.
+ var shoulder_l:=_mean_shift(before,after,Rect2(-1.12,2.78,.08,2.10))
+ var shoulder_r:=_mean_shift(before,after,Rect2(.04,2.78,.08,2.10))
+ var crown:=_mean_shift(before,after,Rect2(-.57,2.78,.14,2.10))
+ print("PATH_LUMA left=",left," right=",right," left_shoulder=",shoulder_l," right_shoulder=",shoulder_r," central_camber=",crown," cross=",side_tone," grass=",outside)
+ check(maxf(left,right)<-3.,"paired pressed clay tracks darken the main lane")
+ check(shoulder_l-left>3. and shoulder_r-right>3.,"separate lighter shoulders on both sides, not whole-road darkening")
  check(side_tone< -2.,"quieter cross lane")
  check(absf(outside)<1.5,"untouched lawn")
 

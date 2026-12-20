@@ -57,24 +57,18 @@ static func drying_rail(stack: Node3D) -> void:
   c.rod(tie-Vector3.UP*.033,tie+Vector3.UP*.012,.046,"Twine",ROPE)
  Trim._mount(stack,c,"DryingBundles")
 
-# A profile is drawn in a local vertical plane. The same joinery closes the
-# ends of the greenhouse, north-light sorting shed and tiled kitchen vault.
+# A profile is drawn in a local vertical plane. This joinery closes the ends
+# of the north-light sorting shed and the tiled kitchen vault.
 static func annex(anchor: Node3D,site: String,extent: Vector2,eave: float) -> void:
  var c:=Craft.new()
- var transverse: bool=site!="house"
- var axis:=Basis(Vector3.UP,PI*.5) if transverse else Basis.IDENTITY
- var half: float=(extent.y if transverse else extent.x)*.5+.08
- var depth: float=(extent.x if transverse else extent.y)+.14
+ var axis:=Basis(Vector3.UP,PI*.5)
+ var half: float=extent.y*.5+.08
+ var depth: float=extent.x+.14
  var profile: Array[Vector2]
  var label: String
  var edge: Color
  var skin: Color
  match site:
-  "house":
-   label="OrchardGlasshouse"
-   profile=[Vector2(-1.,0.),Vector2(-.78,.19),Vector2(-.43,.296),Vector2(.08,.331),Vector2(.59,.27),Vector2(1.,0.)]
-   edge=Color("436e61")
-   skin=Color("80b4ae")
   "warehouse":
    label="SortingSkylights"
    profile=[Vector2(-1.,0.),Vector2(-.89,.317),Vector2(-.04,.018),Vector2(.07,.317),Vector2(1.,0.)]
@@ -88,7 +82,7 @@ static func annex(anchor: Node3D,site: String,extent: Vector2,eave: float) -> vo
   _:return
  var shoulder:=Vector3.UP*eave
  var end:=axis.z*(depth*.5-.087)
- var ribs:=4 if site=="house" else (2 if site=="warehouse" else 6)
+ var ribs:=2 if site=="warehouse" else 6
  for i in range(1,profile.size()):
   var a:=shoulder+axis.x*(profile[i-1].x*half)+Vector3.UP*profile[i-1].y
   var b:=shoulder+axis.x*(profile[i].x*half)+Vector3.UP*profile[i].y
@@ -105,8 +99,7 @@ static func annex(anchor: Node3D,site: String,extent: Vector2,eave: float) -> vo
   for j in ribs+1:
    var shift:=axis.z*((depth-.04)*(float(j)/ribs-.5))
    c.rod(a+shift,b+shift,.041 if j==0 or j==ribs else .032,"Binding",edge,-1.,6)
-  if site!="house" or i==3:
-   c.rod(b-axis.z*depth*.5,b+axis.z*depth*.5,.036,"Binding",edge,-1.,6)
+  c.rod(b-axis.z*depth*.5,b+axis.z*depth*.5,.036,"Binding",edge,-1.,6)
  for side in [-1.,1.]:
   c.box(shoulder+Vector3(0,-.044,side*extent.y*.45),Vector3(extent.x,.095,.087),"Frame",OAK)
  if site=="kitchen":

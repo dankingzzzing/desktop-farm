@@ -23,9 +23,10 @@ var _cook_clock=0.
 var chimney_smoke: GPUParticles3D
 var prep: Node3D
 var _interior: MeshInstance3D
+var _shell: Node3D
 var _fitted_tier:=-1
 
-# The local counter is the only part rebuilt on an upgrade or paint-shop preview.
+# The visible joinery and shell can change at an upgrade or paint-shop preview.
 # Keep the real simmer, hinged lid, smoke and walk surface alive through both.
 func fit_interior(tier: int) -> void:
  tier=clampi(tier,0,3)
@@ -34,28 +35,22 @@ func fit_interior(tier: int) -> void:
   remove_child(_interior)
   _interior.queue_free()
   _interior=null
+ if is_instance_valid(_shell):
+  remove_child(_shell)
+  _shell.queue_free()
+  _shell=null
  _fitted_tier=tier
  chimney_smoke.position.y=3.21 if tier>=2 else 2.96
- if tier>0:_interior=preload("res://scripts/kitchen_joinery.gd").new().build(self,tier)
+ if tier>0:
+  _interior=preload("res://scripts/kitchen_joinery.gd").new().build(self,tier)
+  _shell=preload("res://scripts/kitchen_shell_art.gd").build(self,tier,world.window_material)
 
 func setup(land: Node3D):
  world=land;name="GardenKitchenModel";position=world.ground_position(POSITION)
- var wood=world.material("kitchen_oak",Color("bc9862"));var sage=world.material("kitchen_sage",Color("879c77"));var cream=world.material("kitchen_plaster",Color("ece0be"));var stone=world.material("kitchen_stone",Color("b4b29b"));var iron=world.material("kitchen_iron",Color("555d55"));var terracotta=world.material("kitchen_clay",Color("bf8664"))
+ var wood=world.material("kitchen_oak",Color("bc9862"));var stone=world.material("kitchen_stone",Color("b4b29b"));var iron=world.material("kitchen_iron",Color("555d55"));var terracotta=world.material("kitchen_clay",Color("bf8664"))
  _box(Vector3(0,.045,0),Vector3(3.45,.09,2.75),stone)
  for i in 12:_box(Vector3(-1.52+i*.277,.103,0),Vector3(.268,.035,2.60),wood)
- _box(Vector3(0,.77,-1.13),Vector3(3.18,1.32,.11),cream)
- for side in [-1,1]:
-  _box(Vector3(side*1.55,1.12,-1.08),Vector3(.12,2.04,.12),wood)
- _box(Vector3(0,2.10,-1.08),Vector3(3.32,.16,.16),wood)
- # Four solid panels leave a real opening around the flue.
- _box(Vector3(-1.4575,2.20,-.74),Vector3(.635,.10,1.18),sage)
- _box(Vector3(.4575,2.20,-.74),Vector3(2.635,.10,1.18),sage)
- _box(Vector3(-1.,2.20,-1.06),Vector3(.28,.10,.54),sage)
- _box(Vector3(-1.,2.20,-.32),Vector3(.28,.10,.34),sage)
- for i in 13:
-  var x=-1.65+i*.275
-  if absf(x+1.)<.17:continue
-  _box(Vector3(x,2.257,-.74),Vector3(.013,.012,1.16),wood)
+
  for x in [-.94,-.47]:_cylinder(Vector3(x,1.116,-.60),.201,.025,iron)
  _vessel(Vector3(-.94,1.13,-.60),.27,.33,terracotta)
  _cylinder(Vector3(-.94,1.153,-.60),.198,.018,iron)

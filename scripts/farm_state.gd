@@ -6,10 +6,16 @@ signal message(text: String)
 signal harvested(item: Dictionary)
 signal delivery_completed(value: int)
 signal farm_action(kind: String,index: int)
+signal automation_action(kind: String,index: int)
+signal irrigation_changed(section: int)
 var inventory_lots: Dictionary={}
 var lots=preload("res://scripts/inventory_lots.gd").new()
 var cultivation=preload("res://scripts/farm_cultivation.gd").new()
 var fields=preload("res://scripts/farm_fields.gd").new()
+var automation=preload("res://scripts/farm_automation.gd").new()
+var irrigation=preload("res://scripts/farm_irrigation.gd").new()
+var compost=preload("res://scripts/farm_compost.gd").new()
+var _automation_receipts:=preload("res://scripts/farm_automation_receipts.gd").new()
 var outposts=preload("res://scripts/farm_outposts.gd").new()
 var elements=preload("res://scripts/farm_elements.gd").new()
 var planting_mode:=0
@@ -262,6 +268,9 @@ const CROP_DATA = CropCatalog.DATA
 const PLOT_COUNT := Layout.STARTING_PLOTS
 const SAVE_SCHEMA := 14
 var coins: int = 260
+var casino_chips: int = 0
+const CasinoEconomy:=preload("res://scripts/casino_economy.gd")
+var casino_membership_tier: int = CasinoEconomy.PUBLIC_MEMBERSHIP
 var feed: int = 120
 var seeds: int = 24
 var food: float = 75.0:
@@ -320,6 +329,8 @@ const FEED_CAPACITY: Dictionary={"rabbits":8.,"cattle":30.,"sheep":22.,"pigs":22
 const WATER_CAPACITY: Dictionary={"rabbits":10.,"cattle":34.,"sheep":20.,"pigs":20.,"poultry":8.,"companions":6.,"meadow":12.}
 var pen_supplies: Dictionary={}
 var _supply_sync:=false
+var _harvesting: Dictionary={}
+var _publishing_automation_job:=false
 const Harvest=preload("res://scripts/farm_harvest.gd")
 
 func _ready() -> void:
@@ -375,6 +386,7 @@ func switch_homestead_slot() -> void:
   changed.emit()
 
 func new_farm(announce: bool=true) -> void:
+ _automation_receipts.clear()
  dish_mail.data.clear()
  recipe_mastery.clear()
  kitchen.cancel_manual()
@@ -382,11 +394,12 @@ func new_farm(announce: bool=true) -> void:
  progress_data.clear();market_data.clear();kitchen_data.clear();apiary_data.clear();recipe_book.clear();cooking_trials.clear();rabbit_breed_day=-1
  animals.clear();wild_residents.clear();discovered_coats.clear();delivery.clear()
  pen_supplies.clear();food=75.;water=80.;coat_samples.clear();active_seconds=0.
- coins=100;feed=24;seeds=8;day=1;minute=620.;weather="sun";weather_mode="auto";paused=false
+ coins=100;casino_chips=0;casino_membership_tier=CasinoEconomy.PUBLIC_MEMBERSHIP;feed=24;seeds=8;day=1;minute=620.;weather="sun";weather_mode="auto";paused=false
  tasks={"feed":false,"water":false,"harvest":false,"reward":false}
  decorations={"lanterns":false,"garden":false}
  selected_crop="carrot"
  market_seed=826413
+ _harvesting.clear()
  next_id=1
  plots.clear()
  discovered_animals.clear();discovered_crops.clear();harvest_records.clear();gates.clear()
@@ -398,7 +411,10 @@ func new_farm(announce: bool=true) -> void:
  pickup.setup(self,true)
  _upgrade_garden()
  fields.setup(self)
+ irrigation.setup(self)
+ automation.setup(self)
  outposts.setup(self)
+ compost.setup(self)
  journey.setup(self)
  yard.setup(self)
  campaign.setup(self)
@@ -510,6 +526,8 @@ func advance(delta: float,tick_kitchen: bool=true) -> void:
  if _weather_timer > 420.0 and weather_mode == "auto":
   _weather_timer = 0.0
   weather = "rain" if randf() < 0.22 else "sun"
+ compost.tick(delta)
+ automation.tick(delta)
  if _save_timer > 30.0:
   _save_timer = 0.0
   save_game()
@@ -681,10 +699,223 @@ func water_field(section: int) -> int:
   message.emit("%s浇好了 %d 畦"%[Layout.FIELD_SECTIONS[section].name,count])
  return count
 
+func irrigation_status(section: int) -> Dictionary:
+ return irrigation.status(section)
+
+func irrigation_network_state(section: int) -> Dictionary:
+ return irrigation.network_state(section)
+
+func irrigation_network_quote(section: int,action: String,cell: String) -> Dictionary:
+ return irrigation.quote(section,action,cell)
+
+func edit_irrigation_network(section: int,action: String,cell: String) -> bool:
+ return irrigation.edit(section,action,cell)
+
+func build_irrigation(section: int) -> bool:
+ return irrigation.build(section)
+
+func set_irrigation_valve(section: int,opened: bool) -> bool:
+ return irrigation.set_valve(section,opened)
+
+func _write_irrigation_settings(next: Dictionary,next_coins: int) -> bool:
+ if save_blocked() or next_coins<0:return false
+ var draft:=_save_data()
+ draft["irrigation"]=next
+ draft["coins"]=next_coins
+ return _save_slot.write(save_dir,draft,SaveSlot.MAIN,true,_saved_data_valid)
+
+func compost_status(index: int=-1) -> Dictionary:
+ return compost.status(index)
+
+func collect_manure(pen: String) -> bool:
+ return compost.collect_manure(pen)
+
+func start_compost() -> bool:
+ return compost.start()
+
+func collect_compost() -> bool:
+ return compost.collect()
+
+func fertilize_plot(index: int) -> bool:
+ return compost.fertilize(index)
+
+# Work-in-progress never leaks a live plot or a resource debit into save
+# listeners: the caller publishes the two committed values together.
+func _write_compost(next: Dictionary,index: int,next_plot: Dictionary) -> bool:
+ if paused or save_blocked() or _publishing_automation_job:return false
+ var draft:=_save_data()
+ draft["compost"]=next
+ if index>=0:
+  if index>=plots.size() or next_plot.is_empty():return false
+  var beds:=plots.duplicate()
+  beds[index]=next_plot
+  draft["plots"]=beds
+ var ok:=_save_slot.write(save_dir,draft,SaveSlot.MAIN,true,_saved_data_valid)
+ if ok:_save_timer=0.
+ return ok
+
+func automation_settings() -> Dictionary:
+ return automation.settings()
+
+func automation_status(section: int) -> Dictionary:
+ return automation.status(section)
+
+func automation_upgrade_status(section: int) -> Dictionary:
+ return automation.upgrade_status(section)
+
+func upgrade_automation(section: int) -> bool:
+ return automation.upgrade(section)
+
+func automation_receipt(section: int,kind: String) -> Dictionary:
+ return _automation_receipts.latest(section,kind)
+
+func set_automation_option(section: int,kind: String,enabled: bool) -> bool:
+ return automation.set_option(section,kind,enabled)
+
+# Write the new plan first; callers publish live settings only after success.
+func _write_automation_settings(next: Dictionary,next_coins: int=-1) -> bool:
+ if save_blocked() or next_coins < -1:return false
+ var draft:=_save_data()
+ draft["automation"]=next
+ if next_coins>=0:draft["coins"]=next_coins
+ return _save_slot.write(save_dir,draft,SaveSlot.MAIN,true,_saved_data_valid)
+
+# Synchronous snapshot + mutation + durable write. The transaction never calls
+# signal-bearing manual actions; all automatic events describe committed state.
+func _commit_automation_job(kind: String,indices: Array[int]) -> bool:
+ if _publishing_automation_job or paused or save_blocked() or indices.is_empty():return false
+ # Direct work requests must pass the same installed-valve gate as the scheduler.
+ if kind=="water" and irrigation.blocks_auto_water(Layout.field_for_plot(indices[0])):return false
+ var verified: Array[int]=automation.job_indices(kind,indices[0])
+ if verified!=indices or indices.any(func(i):return _harvesting.has(i)):return false
+ var before_plots: Dictionary={}
+ for index in indices:before_plots[index]=plots[index].duplicate(true)
+ var was_seeds:=seeds
+ var was_serial:=plant_serial
+ var was_coins:=coins
+ var was_tasks:=tasks.duplicate()
+ var was_discovered:=discovered_crops.duplicate()
+ var was_harvest: Dictionary={}
+ if kind=="harvest":
+  # Roll back only harvest-owned counters, not unrelated workshop or yard state.
+  was_harvest={"inventory":inventory.duplicate(),"lots":inventory_lots.duplicate(true),
+   "records":harvest_records.duplicate(),"quality_harvests":fields.state().quality_harvests,
+   "quality_crops":fields.state().quality_crops.duplicate(),"xp":progress_data["xp"],
+   "harvests":progress_data["harvests"],"cared_harvests":progress_data["cared_harvests"]}
+ var items:Array[Dictionary]=[]
+ var resolved:Array[String]=[]
+ var completed: Array[int]=[]
+ var product: String=""
+ var amount:=0
+ match kind:
+  "water":
+   for index in indices:
+    if _water_plot(index):completed.append(index)
+   tasks["water"]=true
+   _task_reward(false)
+  "harvest":
+   for index in indices:
+    var item:=_harvest_plot_item(index,false)
+    if item.is_empty():continue
+    items.append(item)
+    product=item.product
+    amount+=int(item.amount)
+    completed.append(index)
+   tasks["harvest"]=true
+   _task_reward(false)
+  "sow":
+   var plans:Array[Dictionary]=[]
+   var total_cost:=0
+   # Validate every actual sowing plan before changing the first plot.
+   for index in indices:
+    var plan:Dictionary=automation.sow_plan(index)
+    if plan.is_empty():return false
+    plans.append(plan)
+    total_cost+=int(plan.cost)
+   if total_cost>seeds:return false
+   # The ordinary planting routine charges each variant's real cost,
+   # without the manual action's XP or level-up seed award.
+   for i in indices.size():
+    _seed_plot(indices[i],plans[i].crop,int(plans[i].mode))
+    product=plans[i].crop
+    completed.append(indices[i])
+  "care":
+   if indices.size()!=1:return false
+   var index:=indices[0]
+   if index<0 or index>=plots.size() or not construction.plot_open(index):return false
+   var plot:Dictionary=plots[index]
+   if plot.crop=="" or float(plot.progress)>=1.:return false
+   for hazard:String in ["weed","pest"]:
+    if _care_mask(plot,hazard)==0:continue
+    plot["weeds" if hazard=="weed" else "pests"]=false
+    plot[hazard+"_done"]=true
+    plot[hazard+"_mask"]=0
+    resolved.append(hazard)
+   if resolved.is_empty():return false
+   cultivation.care(plot)
+   completed.append(index)
+  _:return false
+ var ok:=completed.size()==indices.size() and _save_slot.write(save_dir,_save_data(),SaveSlot.MAIN,true,_saved_data_valid)
+ if not ok:
+  for index in before_plots:
+   plots[index].clear()
+   plots[index].merge(before_plots[index])
+  seeds=was_seeds
+  plant_serial=was_serial
+  coins=was_coins
+  tasks.assign(was_tasks)
+  discovered_crops.assign(was_discovered)
+  if kind=="harvest":
+   inventory.assign(was_harvest.inventory)
+   inventory_lots.assign(was_harvest.lots)
+   harvest_records.assign(was_harvest.records)
+   var field_data: Dictionary=fields.state()
+   field_data.quality_harvests=was_harvest.quality_harvests
+   field_data.quality_crops.assign(was_harvest.quality_crops)
+   for key in ["xp","harvests","cared_harvests"]:progress_data[key]=was_harvest[key]
+ else:
+  _save_timer=0.
+  # Publish before external observers run; a failed write never changes the
+  # last completed work, and no animation can fabricate a receipt.
+  _automation_receipts.publish(kind,completed,day,minute,product,amount,was_seeds-seeds if kind=="sow" else 0,resolved)
+ # Observers of the first bed must see the same receipt as observers of
+ # the second; a callback cannot publish a nested batch between notices.
+ _publishing_automation_job=true
+ save_status_changed.emit()
+ if ok:
+  for item in items:harvested.emit(item)
+  for hazard in resolved:farm_action.emit(hazard,completed[0])
+  for index in completed:automation_action.emit(kind,index)
+ _publishing_automation_job=false
+ return ok
+
 func harvest_plot(i: int) -> bool:
+ if i<0 or i>=plots.size() or _harvesting.has(i):return false
+ _harvesting[i]=true
  var basket:=Harvest.new(self)
  basket.plot(i)
- return basket.commit()>0
+ var saved:=basket.commit()>0
+ _harvesting.erase(i)
+ return saved
+
+func _harvest_plot_item(i: int,notify: bool=true) -> Dictionary:
+ var p: Dictionary=plots[i]
+ var cared: bool=p["watered"] and not p.get("pests",false) and not p.get("weeds",false)
+ var crop: String = p["crop"]
+ var harvest_meta: Dictionary=cultivation.result(p)
+ var amount: int=harvest_meta["amount"]
+ lots.add(crop,amount,harvest_meta)
+ harvest_records[crop] = int(harvest_records.get(crop,0))+amount
+ discovered_crops[crop] = true
+ p["crop"] = ""
+ p["progress"] = 0.0
+ p["watered"] = false;p["moisture"]=0.
+ p["reserve"]=cultivation.RESERVE_EMPTY
+ p["weeds"] = false;p["pests"] = false;p["weed_mask"] = 0;p["pest_mask"] = 0;p["care_clock"] = 0.0
+ var item: Dictionary={"product":crop,"amount":amount,"source":"plot","id":i,"stars":harvest_meta["stars"],"variant":harvest_meta["variant"],"giant":harvest_meta["giant"]}
+ fields.record_harvest(crop,int(harvest_meta["stars"]))
+ journey.harvest(item,cared,notify)
+ return item
 
 func plant_plot(i: int,kind: String = "") -> bool:
  if i<0 or i>=plots.size():return false
@@ -913,7 +1144,37 @@ func ready_count() -> int:
  return n
 
 func _save_data() -> Dictionary:
- return {"schema":SAVE_SCHEMA,"dish_mail":dish_mail.data,"recipe_mastery":recipe_mastery,"inventory_lots":inventory_lots,"planting_mode":planting_mode,"plant_serial":plant_serial,"cooking_best":cooking_best,"apiary_data":apiary_data,"recipe_book":recipe_book,"cooking_trials":cooking_trials,"kitchen_data":kitchen_data,"market_data":market_data,"rabbit_breed_day":rabbit_breed_day,"progress_data":progress_data,"active_seconds":active_seconds,"market_seed":market_seed,"pen_supplies":pen_supplies,"coat_samples":coat_samples,"coins":coins,"feed":feed,"seeds":seeds,"food":food,"water":water,"minute":minute,"day":day,"weather":weather,"weather_mode":weather_mode,"quality":quality,"muted":muted,"animals":animals,"plots":plots,"inventory":inventory,"tasks":tasks,"decorations":decorations,"next_id":next_id,"selected_crop":selected_crop,"discovered_animals":discovered_animals,"discovered_crops":discovered_crops,"harvest_records":harvest_records,"discovered_coats":discovered_coats,"wild_residents":wild_residents,"delivery":delivery,"gates":gates,"rain_direction":rain_direction,"frame_limit":frame_limit,"saved_at":Time.get_unix_time_from_system()}
+ return {"schema":SAVE_SCHEMA,"automation":automation.settings(),"irrigation":irrigation.settings(),"compost":compost.settings(),"dish_mail":dish_mail.data,"recipe_mastery":recipe_mastery,"inventory_lots":inventory_lots,"planting_mode":planting_mode,"plant_serial":plant_serial,"cooking_best":cooking_best,"apiary_data":apiary_data,"recipe_book":recipe_book,"cooking_trials":cooking_trials,"kitchen_data":kitchen_data,"market_data":market_data,"rabbit_breed_day":rabbit_breed_day,"progress_data":progress_data,"active_seconds":active_seconds,"market_seed":market_seed,"pen_supplies":pen_supplies,"coat_samples":coat_samples,"coins":coins,"casino_chips":casino_chips,"casino_membership_tier":casino_membership_tier,"feed":feed,"seeds":seeds,"food":food,"water":water,"minute":minute,"day":day,"weather":weather,"weather_mode":weather_mode,"quality":quality,"muted":muted,"animals":animals,"plots":plots,"inventory":inventory,"tasks":tasks,"decorations":decorations,"next_id":next_id,"selected_crop":selected_crop,"discovered_animals":discovered_animals,"discovered_crops":discovered_crops,"harvest_records":harvest_records,"discovered_coats":discovered_coats,"wild_residents":wild_residents,"delivery":delivery,"gates":gates,"rain_direction":rain_direction,"frame_limit":frame_limit,"saved_at":Time.get_unix_time_from_system()}
+
+# Gold and chips must be committed in the same slot write. A failed save
+# leaves both balances unchanged, including after switching slots.
+func set_casino_wallet(next_coins:int,next_chips:int) -> bool:
+ if next_coins<0 or next_chips<0 or next_coins>9007199254740991-next_chips:return false
+ var old_coins:=coins
+ var old_chips:=casino_chips
+ coins=next_coins
+ casino_chips=next_chips
+ if not save_game():
+  coins=old_coins
+  casino_chips=old_chips
+  return false
+ changed.emit()
+ return true
+
+# The caller must be at the front desk with the matching affirmative action.
+# Checking financial eligibility again here avoids relying on a cached UI offer.
+func issue_casino_membership(target_tier: int) -> bool:
+ if target_tier not in [2,3] or target_tier<=casino_membership_tier:return false
+ if not CasinoEconomy.meets_membership_assets(target_tier,coins,casino_chips) or save_blocked():return false
+ lots.reconcile()
+ var draft:=_save_data()
+ draft["casino_membership_tier"]=target_tier
+ # Never publish an optimistic card through the save-status callback. On
+ # write failure both the current entitlement and wallet are untouched.
+ if not _write_save(draft,SaveSlot.MAIN,true):return false
+ casino_membership_tier=target_tier
+ changed.emit()
+ return true
 
 func save_snapshot() -> Dictionary:
  return _save_data().duplicate(true)
@@ -978,6 +1239,11 @@ func _saved_data_valid(data: Variant) -> bool:
  if data.has("muted") and not data.muted is bool:return false
  if not _save_numbers_valid(data,["saved_at","coins","day","minute","active_seconds","market_seed","food","water",
   "feed","seeds","quality","rain_direction","plant_serial","planting_mode","rabbit_breed_day","next_id"]):return false
+ var raw_chips:Variant=data.get("casino_chips",0)
+ if not (raw_chips is int or raw_chips is float) or not is_finite(float(raw_chips)) or raw_chips<0 or raw_chips>9007199254740991 or raw_chips!=int(raw_chips):return false
+ # Schema 14 saves predating cards omit this additive field.
+ var raw_tier:Variant=data.get("casino_membership_tier",CasinoEconomy.PUBLIC_MEMBERSHIP)
+ if not (raw_tier is int or raw_tier is float) or not is_finite(float(raw_tier)) or raw_tier<1 or raw_tier>3 or raw_tier!=int(raw_tier):return false
  for key in ["weather","weather_mode","selected_crop"]:
   if data.has(key) and not data[key] is String:return false
  var plot_count: int=data["plots"].size()
@@ -1007,6 +1273,7 @@ func load_game(simulate_offline: bool=true,allow_backup: bool=true) -> bool:
  return not data.is_empty()
 
 func _adopt_slot(slot: SaveSlot,data: Dictionary,simulate_offline: bool) -> void:
+ _automation_receipts.clear()
  _save_slot=slot
  offline_report=""
  if not data.is_empty():_restore_save(data,simulate_offline)
@@ -1035,6 +1302,8 @@ func _restore_save(data: Dictionary,simulate_offline: bool) -> void:
   "inventory":{},"next_id":1,"selected_crop":"carrot","discovered_animals":{},"discovered_crops":{},
   "harvest_records":{},"discovered_coats":{},"wild_residents":[],"gates":{},"rain_direction":-22.}
  for key in defaults:set(key,data.get(key,defaults[key]))
+ casino_chips=int(data.get("casino_chips",0))
+ casino_membership_tier=int(data.get("casino_membership_tier",CasinoEconomy.PUBLIC_MEMBERSHIP))
  animals=data.animals
  plots=data.plots
  tasks={"feed":false,"water":false,"harvest":false,"reward":false}
@@ -1075,8 +1344,11 @@ func _restore_save(data: Dictionary,simulate_offline: bool) -> void:
  _upgrade_families(int(data.get("schema",0))<4)
  _upgrade_garden()
  fields.setup(self)
+ irrigation.setup(self,data.get("irrigation"))
+ automation.setup(self,data.get("automation"))
  _upgrade_ranch(int(data.get("schema",0)))
  outposts.setup(self)
+ compost.setup(self,data.get("compost"))
  _sync_supplies()
  journey.setup(self)
  yard.setup(self)

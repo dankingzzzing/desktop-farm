@@ -13,6 +13,8 @@ var field_title: Label
 var field_total: Label
 var field_detail: Label
 var field_open_content: VBoxContainer
+var field_automation: Control
+var field_compost: Control
 var field_upgrade_hint: Label
 var field_notice: Label
 var field_actions: Dictionary={}
@@ -35,6 +37,7 @@ var book_grid: GridContainer
 var book_detail: VBoxContainer
 var crop_art: TextureRect
 var forecast: Label
+var _mutation_forecast: Label
 var seed_cards: Dictionary={}
 var book_tab := "animals"
 var book_key := "cow"
@@ -77,7 +80,7 @@ func _build_plot_panel() -> void:
  plot_title=hud.text(top,"我的小菜园",25)
  plot_title.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  _plot_return=_field_button(top,"回到田区",func():open_fields(Layout.field_for_plot(plot_index)),"seed",Vector2(124,40))
- _field_button(top,"作物图鉴",func():open_book("crops"),"leaf",Vector2(124,40)).tooltip_text="种植提示与今日价格"
+ _field_button(top,"作物图鉴",func():open_book("crops"),"leaf",Vector2(124,40)).tooltip_text="种植路线、异色概率与今日价格"
  _guide_button(top,"",hud.close_modals,"close",40).tooltip_text="关闭 · Esc"
  _seed_shelf=GridContainer.new()
  _seed_shelf.columns=7
@@ -108,6 +111,9 @@ func _build_plot_panel() -> void:
  plot_state=hud.text(details,"",21)
  forecast=hud.text(details,"",17,BOOK_MUTED)
  forecast.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ _mutation_forecast=hud.text(details,"",16,BOOK_MUTED)
+ _mutation_forecast.name="FieldMutationForecast"
+ _mutation_forecast.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
  _plant_note=hud.text(details,"",16,BOOK_OCHRE)
  _plant_note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
  _gauges=HBoxContainer.new()
@@ -130,12 +136,14 @@ func _build_plot_panel() -> void:
  grid.add_theme_constant_override("h_separation",12)
  grid.add_theme_constant_override("v_separation",10)
  body.add_child(grid)
- for spec in [["plant","种下这一畦","seed"],["water","给菜苗喝水","water"],["weed","拔除杂草","leaf"],["pest","捉走小虫","paw"],["harvest","收下成熟蔬菜","basket"],["all","本区空田播同种","seed"]]:
+ for spec in [["plant","种下这一畦","seed"],["water","给菜苗喝水","water"],["weed","拔除杂草","leaf"],["pest","手动捉虫","paw"],["fertilize","施堆肥","leaf"],["harvest","收下成熟蔬菜","basket"],["all","本区空田播同种","seed"]]:
   var action: String=spec[0]
   var button:=_field_button(grid,spec[1],act.bind(action),spec[2],Vector2(360,48))
   button.size_flags_horizontal=Control.SIZE_EXPAND_FILL
   if action in ["plant","harvest"]:
    button.add_theme_stylebox_override("normal",hud.style(Color("dceace"),12,Color("8fae75")))
+  if action=="pest":button.name="FieldPest"
+  if action=="fertilize":button.name="FieldFertilize"
   actions[action]=button
  _plot_tip=hud.text(body,"",16,BOOK_MUTED)
  _plot_tip.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
@@ -329,6 +337,12 @@ func _build_field_panel() -> void:
  field_actions["replant"]=_field_button(care,"按上轮补种",func():Farm.replant_field(field_index),"seed",Vector2(266,44))
  field_actions["replant"].name="ReplantField"
  for action in ["harvest","water","replant"]:field_actions[action].size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ field_compost=preload("res://scripts/farm_compost_ui.gd").new()
+ field_open_content.add_child(field_compost)
+ field_compost.build(hud)
+ field_automation=preload("res://scripts/farm_automation_ui.gd").new()
+ field_open_content.add_child(field_automation)
+ field_automation.build(hud)
  _divider(field_open_content)
  field_upgrade_hint=hud.text(field_open_content,"",16,BOOK_MUTED)
  field_upgrade_hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
@@ -410,6 +424,7 @@ func _refresh_field_panel() -> void:
  field_actions["story"].visible=not unlocked and field_index in [Farm.fields.EXTENSION,Farm.fields.DEW]
  field_actions["story"].text="查看溪谷复兴第 %d 章"%[2 if field_index==Farm.fields.DEW else 1]
  field_open_content.visible=unlocked
+ field_automation.refresh_section(field_index)
  var element: String=Farm.fields.affinity(field_index)
  var affinity: String=""
  if element!="":affinity="\n田地适性 · 种植%s多收 1 份。"%Farm.PRODUCTS[Farm.elements.TYPES[element].crop].name
@@ -420,6 +435,7 @@ func _refresh_field_panel() -> void:
   field_actions["unlock"].disabled=field_index!=1 and not Farm.fields.can_unlock(field_index)
   if field_index==1:field_actions["unlock"].text="查看菜田工程"
   return
+ field_compost.refresh()
  var status: Dictionary=Farm.fields.status(field_index)
  field_detail.text="成熟 %d 畦 · 空闲 %d 畦 · 生长 %d 畦"%[status.ripe,status.empty,status.growing]
  if level>=2:field_detail.text+=" · 已蓄水 %d 畦"%status.reserve
@@ -429,7 +445,7 @@ func _refresh_field_panel() -> void:
   var label: String="空闲 · 选种" if Farm.construction.plot_open(index) else "待整地"
   if plot.crop!="":
    var grown: float=float(plot.progress)
-   label=Farm.CROP_DATA[plot.crop].name+(" · 成熟" if grown>=1. else " · %d%%"%int(grown*100.))
+   label=Farm.CROP_DATA[plot.crop].name+(" · 成熟" if grown>=1. else (" · 有虫" if plot.get("pests",false) else " · %d%%"%int(grown*100.)))
    if grown<1.:
     var seconds:=ceili(Farm.cultivation.remaining_seconds(plot,Farm.weather))
     label+="\n约 %d 分 %02d 秒"%[seconds/60,seconds%60] if seconds>=60 else "\n约 %d 秒"%seconds
@@ -485,7 +501,7 @@ func open_plot(i: int) -> void:
 func _focus_plot() -> void:
  if _seed_shelf.visible:seed_cards[Farm.selected_crop].grab_focus()
  else:
-  for key in ["harvest","weed","pest","water"]:
+  for key in ["harvest","pest","weed","water","fertilize"]:
    if actions[key].visible and not actions[key].disabled:
     actions[key].grab_focus()
     return
@@ -510,6 +526,7 @@ func act(action: String) -> void:
  if plot_index<0:return
  if action=="plant":Farm.plant_plot(plot_index)
  elif action=="all":Farm.plant_empty(Layout.field_for_plot(plot_index))
+ elif action=="fertilize":Farm.fertilize_plot(plot_index)
  else:Farm.tend_plot(plot_index,action)
  refresh()
  if plot_panel.visible and (not actions[action].visible or actions[action].disabled):_focus_plot()
@@ -528,13 +545,14 @@ func refresh() -> void:
  var selected: String=Farm.selected_crop if empty else crop
  plot_state.text="%s    ·    剩余种子 %d 颗"%[Farm.CROP_DATA[selected].name,Farm.seeds] if empty else ("成熟了，可以收获。" if mature else "正在生长 · "+("照顾得很好" if notes.is_empty() else " / ".join(notes)))
  crop_art.texture=hud.Cartoon.texture(selected)
- if empty and Farm.planting_mode==2 and selected not in Farm.cultivation.GIANT_CROPS:Farm.planting_mode=0
+ var local_mode:int=Farm.cultivation.seed_mode(selected,Farm.planting_mode)
  var info: Dictionary=Farm.CROP_DATA[selected]
  var cfg: Dictionary=Farm.cultivation.PROFILES[selected]
  var remaining:=ceili(Farm.cultivation.remaining_seconds(p,Farm.weather))
- var result: Dictionary=Farm.cultivation.result(p) if mature else {}
+ var result: Dictionary=Farm.cultivation.result(p.duplicate(true)) if mature else {}
  var span: Vector2i=cfg["range"]
- forecast.text=("基础 %d 秒 · 产量 %d–%d 份 · 湿润生长 +%d%% · 每次供水约 %d 秒"%[info["grow_seconds"],span.x,span.y,int(cfg["bonus"]*100),cfg["water"]]) if empty else ("进度 %d%% · 水分 %d%% · %s"%[int(p["progress"]*100),int(p.get("moisture",0.)),("★".repeat(int(result["stars"]))+" · %d 份"%int(result["amount"])) if mature else "按当前状态约 %d 秒"%remaining])
+ forecast.text=("基础 %d 秒 · 产量 %d–%d 份 · 湿润生长 +%d%% · 每次供水约 %d 秒"%[info["grow_seconds"],span.x,span.y,int(cfg["bonus"]*100),cfg["water"]]) if empty else ("进度 %d%% · 水分 %d%% · %s"%[int(p["progress"]*100),int(p.get("moisture",0.)),("★".repeat(int(result["stars"]))+" · %d 份"%int(result["amount"])) if mature else "按当前照料状态约 %d 秒"%remaining])
+ _plot_gene(p,selected,local_mode,empty)
  var lock: String=Farm.crop_lock_reason(selected)
  var cost: int=Farm.cultivation.seed_cost(selected)
  _plant_note.visible=empty
@@ -542,7 +560,7 @@ func refresh() -> void:
   if not lock.is_empty():_plant_note.text=lock
   elif Farm.seeds<cost:_plant_note.text="还差 %d 颗种子，可以到小商店补给。"%(cost-Farm.seeds)
   elif info.has("element"):_plant_note.text="可正常出售。种在适性的田区可获得额外收成。"
-  else:_plant_note.text=Farm.cultivation.MODES[Farm.planting_mode].tip
+  else:_plant_note.text=Farm.cultivation.MODES[local_mode].tip
  if not empty and p.get("giant",false):plot_title.text+=" · 巨果"
  if not empty and p.get("variant","plain")!="plain":plot_title.text+=" · 异色"
  _seed_shelf.visible=empty
@@ -552,7 +570,7 @@ func refresh() -> void:
  modes.visible=empty
  for i in modes.get_child_count():
   var b=modes.get_child(i)
-  b.set_pressed_no_signal(Farm.planting_mode==i)
+  b.set_pressed_no_signal(local_mode==i)
   b.disabled=i==2 and selected not in Farm.cultivation.GIANT_CROPS
  growth.value=0. if empty else float(p["progress"])*100
  if empty:
@@ -567,10 +585,38 @@ func refresh() -> void:
   actions["all"].disabled=actions["plant"].disabled or Farm.paused or count==0
  actions["water"].visible=not empty;actions["water"].disabled=float(p.get("moisture",0.))>82. or mature
  actions["water"].text="水分 %d%% · 暂时充足"%int(p.get("moisture",0.)) if float(p.get("moisture",0.))>82. else "补浇水 · 湿润生长 +%d%%"%int(cfg["bonus"]*100)
- actions["weed"].visible=p.get("weeds",false);actions["weed"].disabled=false
- actions["pest"].visible=p.get("pests",false);actions["pest"].disabled=false
+ actions["weed"].visible=p.get("weeds",false);actions["weed"].disabled=Farm.paused
+ actions["pest"].visible=p.get("pests",false);actions["pest"].disabled=Farm.paused
+ actions["pest"].tooltip_text="移走叶片上的小虫。虫害会拖慢生长，并压低成熟时的产量与星级。"
+ actions["fertilize"].visible=not empty
+ if not empty:
+  var compost:Dictionary=Farm.compost_status(plot_index)
+  actions["fertilize"].disabled=not bool(compost.can_fertilize)
+  actions["fertilize"].text="本轮已施堆肥" if compost.get("applied",false) else "施堆肥 · 库存 %d"%int(compost.fertilizer)
+  actions["fertilize"].tooltip_text=str(compost.fertilize_reason) if not compost.can_fertilize else "消耗 1 份堆肥，只对本轮作物有效。"
  actions["harvest"].visible=not empty;actions["harvest"].disabled=not mature
  actions["harvest"].text="收下 %d 份%s"%[int(result["amount"]),info["name"]] if mature else "慢慢长大 · %d%%"%int(p["progress"]*100)
+
+func _percent(bp:int) -> String:
+ return ("%.2f"%(float(bp)/100.)).rstrip("0").rstrip(".")+"%"
+
+func _gene_name(tag:String) -> String:
+ return str({"gold":"金色","ivory":"象牙白","violet":"紫色","plain":"普通色"}.get(tag,tag))
+
+func _plot_gene(p:Dictionary,crop:String,mode:int,empty:bool) -> void:
+ var gene:Dictionary=Farm.cultivation.gene_profile(crop,mode) if empty else Farm.cultivation.planted_gene_profile(p)
+ if not empty and gene.get("locked",false):
+  _mutation_forecast.text="异色已确定 · "+_gene_name(str(gene.get("variant","plain")))
+  if p.get("giant",false):_mutation_forecast.text+=" · 巨果"
+  return
+ _mutation_forecast.text="异色变异 %s · %s"%[_percent(int(gene.mutation_bp)),Farm.cultivation.MODES[int(gene.mode)].name]
+ if empty and int(gene.get("compost_bp",0))>0:
+  var fertilized:Dictionary=Farm.cultivation.gene_profile(crop,mode,true)
+  _mutation_forecast.text+=" · 65%% 生长前施堆肥 → %s"%_percent(int(fertilized.mutation_bp))
+ elif not empty and gene.get("legacy",false):
+  _mutation_forecast.text+=" · 旧批次规则"
+ elif not empty and gene.get("compost",false):
+  _mutation_forecast.text+=" · 已计入堆肥"
 
 func _clear(parent: Node) -> void:
  for child in parent.get_children():parent.remove_child(child);child.queue_free()
@@ -724,6 +770,7 @@ func _refresh_guide() -> void:
   for key in data:
    var card:=_guide_button(book_grid,"",_book_pick.bind(key),"",108 if crops else 146)
    card.custom_minimum_size.x=144
+   if crops:card.name="CropGuide_"+key
    card.toggle_mode=true
    var face:=_card_face(card)
    _picture(face,key,51 if crops else 79)
@@ -779,7 +826,7 @@ func _book_pick(key: String) -> void:
  hero.alignment=BoxContainer.ALIGNMENT_CENTER
  hero.size_flags_vertical=Control.SIZE_EXPAND_FILL
  book_detail.add_child(hero)
- _picture(hero,key,108 if crops else 154)
+ _picture(hero,key,76 if crops else 154)
  var title: Label=hud.text(hero,item.name,25)
  title.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
  if crops:
@@ -787,9 +834,10 @@ func _book_pick(key: String) -> void:
   if selecting:_book_select.grab_focus()
  else:_animal_page(item,info)
 
-func _guide_note(value: String,tint: Color=BOOK_MUTED) -> void:
- var note: Label=hud.text(book_detail,value,17,tint)
+func _guide_note(value: String,tint: Color=BOOK_MUTED,size:int=17) -> Label:
+ var note: Label=hud.text(book_detail,value,size,tint)
  note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ return note
 
 func _animal_page(item: Dictionary,info: Dictionary) -> void:
  if book_key=="goata":
@@ -831,8 +879,44 @@ func _crop_page(item: Dictionary,info: Dictionary) -> void:
  else:budget+="   ·   种子够用"
  hud.text(book_detail,budget,17,hud.INK if info.ready else BOOK_OCHRE)
  if not info.lock.is_empty():_guide_note(info.lock,BOOK_OCHRE)
- _book_select=_guide_button(book_detail,"已设为下次播种" if Farm.selected_crop==book_key else ("预选 · 解锁后播种" if not info.lock.is_empty() else "设为下次播种"),_plan_crop,"seed")
+ _crop_genes(mode)
+ var controls:=HBoxContainer.new()
+ controls.add_theme_constant_override("separation",7)
+ book_detail.add_child(controls)
+ _book_select=_field_button(controls,"已设为下次播种" if Farm.selected_crop==book_key else ("预选种子" if not info.lock.is_empty() else "设为下次播种"),_plan_crop,"",Vector2(0,36))
  _book_select.name="PlanNextCrop"
+ _book_select.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ var sow:=_field_button(controls,"去田区播种",_open_crop_field,"",Vector2(0,36))
+ sow.name="OpenCropPlantField"
+ sow.disabled=not info.ready
+ sow.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ sow.tooltip_text="只切换到该作物和田区。选择一畦并确认后才使用种子。"
+
+func _crop_genes(mode:int) -> void:
+ _divider(book_detail)
+ var base:Dictionary=Farm.cultivation.gene_profile(book_key,mode)
+ _guide_note("种植路线 · "+str(base.role),hud.INK,16)
+ var boosted:Dictionary=Farm.cultivation.gene_profile(book_key,mode,true)
+ var mutation:="异色变异 %s  ·  施堆肥后 %s"%[_percent(int(base.mutation_bp)),_percent(int(boosted.mutation_bp))]
+ var odds:=_guide_note(mutation,hud.INK,17)
+ odds.name="CropGuideMutation"
+ odds.mouse_filter=Control.MOUSE_FILTER_PASS
+ var palette:Dictionary=base.variant_bp_by_tag
+ odds.tooltip_text="%s · 金色 %s / 象牙白 %s / 紫色 %s（未施肥）。生长至 65%% 时确定；保存后不会重抽。"%[base.title,_percent(int(palette.gold)),_percent(int(palette.ivory)),_percent(int(palette.violet))]
+ var recipes:=PackedStringArray()
+ for i:int in Farm.cultivation.MODES.size():
+  var method:Dictionary=Farm.cultivation.gene_profile(book_key,i)
+  if int(method.mode)!=i:continue
+  recipes.append("%s %s"%[Farm.cultivation.MODES[i].name,_percent(int(method.mutation_bp))])
+ var routes:=_guide_note("各档异色： "+" · ".join(recipes),BOOK_MUTED,15)
+ routes.name="CropGuidePlan"
+ var one_liner:="巨果另判：水分与田区育种影响结果。" if base.supports_giant else "此作物没有巨果形态，仍可收获异色。"
+ _guide_note("生长至 65% 时确定异色。"+one_liner,BOOK_MUTED,15)
+
+func _open_crop_field() -> void:
+ if not Farm.crop_lock_reason(book_key).is_empty():return
+ Farm.selected_crop=book_key
+ open_fields()
 
 func _plan_crop() -> void:
  Farm.selected_crop=book_key

@@ -1,5 +1,6 @@
 extends RefCounted
 
+const MortarArt:=preload("res://scripts/cooking_mortar_art.gd")
 const ServingArt := preload("res://scripts/cooking_serving_art.gd")
 const Methods := preload("res://scripts/cooking_methods.gd")
 const Worktop := preload("res://scripts/cooking_worktop.gd")
@@ -57,7 +58,9 @@ var _oil_ripple := 0.
 var _surface_clock := 0.
 var steaks: Node3D
 var cooking_surface: MeshInstance3D
-var puree: MeshInstance3D
+var _entry_moves:Dictionary={}
+var _ground_shapes:Dictionary={}
+var _ground_stages:Dictionary={}
 var pestle_contact:=Vector3.ZERO
 var _action_motion: Tween
 var _last_heat_mark:=Vector4i(-1,-1,-1,-1)
@@ -318,8 +321,6 @@ func _mortar() -> void:
   else:
    part.get_parent().remove_child(part)
    part.queue_free()
- puree=table.orb(tool,Vector3(0,.211,0),Vector3(.64,.066,.53),Color("bf5071"),.42)
- puree.hide()
 
 func _steamer() -> void:
  _vessel(.124,1.20,IRON,true,Color("566c66"))
@@ -435,6 +436,7 @@ func place_ingredient(index: int,progress: Vector2=Vector2.ZERO,moves: int=0,sco
  installed[index]=true
  entered_at[index]=progress
  _entry_scorch[index]=scorch
+ _entry_moves[index]=moves
  if eggs.has(index):eggs[index].seat(moves)
 
 func egg_results() -> Dictionary:
@@ -541,14 +543,28 @@ func update(current: Methods,delta: float=.016) -> void:
  if cooking_surface:
   var plate:=cooking_surface.material_override as StandardMaterial3D
   plate.albedo_color=Color("353b3b").lerp(Color("724a37"),smoothstep(44.,98.,current.temperature)*.57)
- if puree:
-  var mashed:=current.completion()
-  puree.visible=mashed>.34
-  puree.scale=Vector3(.64,.066,.53)*lerpf(.49,1.10,mashed)
-  for i in installed:
-   var chunk:=ingredients[int(i)]
-   chunk.visible=mashed<.88
-   chunk.scale.y=chunk.scale.x*lerpf(1.,.26,mashed)
+ if profile=="mortar":
+  for slot:int in installed:
+   var id:String=ingredient_ids[slot]
+   if not MortarArt.COLORS.has(id):continue
+   var phase:=MortarArt.stage(_mash(current,slot))
+   var raw:=ingredients[slot]
+   if phase!=int(_ground_stages.get(slot,0)):
+    if _ground_shapes.has(slot):
+     var previous:Node3D=_ground_shapes[slot]
+     previous.hide()
+     previous.queue_free()
+     _ground_shapes.erase(slot)
+    _ground_stages[slot]=phase
+    raw.visible=phase==0
+    if phase:
+     var shape:=MortarArt.make(table,id,phase)
+     shape.reparent(food,false)
+     shape.scale=Vector3.ONE*(1.13 if ingredient_ids.size()<=3 else .82)
+     _ground_shapes[slot]=shape
+   if _ground_shapes.has(slot):
+    # Reflow on add-to-tray retains what was already pressed.
+    _ground_shapes[slot].position=Vector3(raw.position.x,.009,raw.position.z)
  if coil:
   var embers:=coil.material_override as StandardMaterial3D
   embers.emission_enabled=current.power>.02
@@ -608,6 +624,9 @@ func update(current: Methods,delta: float=.016) -> void:
    piece.get_node("FaceA").visible=finish.side_a
    piece.get_node("FaceB").visible=finish.side_b
 
+func _mash(current:Methods,slot:int)->float:
+ return clampf(float(current.moves-int(_entry_moves.get(slot,current.moves)))/6.,0.,1.)
+
 # Visual state only: the score remains entirely in Methods. An ingredient
 # joins at its own time, never inheriting burnt edges from an earlier batch.
 func _portion_finish(current: Methods,slot: int) -> Dictionary:
@@ -629,7 +648,11 @@ func _portion_finish(current: Methods,slot: int) -> Dictionary:
 func finish_states(current: Methods) -> Dictionary:
  var result: Dictionary={}
  for slot in installed:
-  if not eggs.has(slot):result[ingredient_ids[slot]]=_portion_finish(current,slot)
+  if eggs.has(slot):continue
+  var id:String=ingredient_ids[slot]
+  var finish:=_portion_finish(current,slot)
+  if profile=="mortar" and MortarArt.COLORS.has(id):finish["mash"]=_mash(current,slot)
+  result[id]=finish
  return result
 
 static func steak_piece(work_surface: Worktop) -> Node3D:

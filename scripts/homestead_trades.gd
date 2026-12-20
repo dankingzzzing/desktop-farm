@@ -26,7 +26,8 @@ func set_cutaway(zone: String,active: bool) -> void:
 
 func _register(zone: String,root: Node3D) -> void:
  var roofs:=[]
- for name in ["RaisedRoofVent","InsulatedBrooder","FeedLoft/RainCask"]:
+ var q:=("QExterior_"+zone+"/")
+ for name in ["RaisedRoofVent","InsulatedBrooder","FeedLoft/RainCask",q+"SoftCanopy",q+"RoofCrown"]:
   var part:=root.get_node_or_null(NodePath(name))
   if part:roofs.append(part)
  _roofs[zone]=roofs

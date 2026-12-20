@@ -1,5 +1,8 @@
 extends Node3D
 const Layout = preload("res://scripts/ranch_layout.gd")
+const CropArt = preload("res://scripts/crop_meshes.gd")
+const SoilArt = preload("res://scripts/farm_soil_art.gd")
+const SOIL_SHADER = preload("res://shaders/cultivated_soil.gdshader")
 var world: Node3D
 var beds: Array[Node3D] = []
 var stages: Array[String] = []
@@ -10,6 +13,7 @@ var plant_materials: Dictionary = {}
 
 var _growth_values: Array[float]=[]
 var _moisture_values: Array[float]=[]
+var _soil_visual_states: Array[int]=[]
 var _plant_instances: Array=[]
 var _soil_beds: Array[Node3D]=[]
 var _locked_land: Dictionary={}
@@ -18,6 +22,7 @@ var field_trim:=preload("res://scripts/field_trim.gd").new()
 const Props=preload("res://scripts/boundary_work_props.gd")
 var field_fixtures: Dictionary={}
 var _sections: Dictionary={}
+var automation_world: Node3D
 var _shown_plots:=-1
 var detailed=false
 var _growing_form:=false
@@ -37,20 +42,32 @@ func setup(land: Node3D) -> void:
  for i in Layout.MAX_PLOTS:
   var centre := Layout.plot_center(i)
   var group: Node3D=_sections[Layout.field_building(Layout.field_for_plot(i))]
-  var bed: Node3D = world.model("field_bed",world.ground_position(centre),1.0,0,group)
-  bed.name = "SoilBed%d"%i
+  var bed:=MeshInstance3D.new()
+  bed.name="SoilBed%d"%i
+  bed.mesh=SoilArt.mesh()
+  # The 11 cm bevel receives real crop and fence shadows. Its own casting
+  # adds a grid-shaped bias artefact along the shallow shoulder, not useful shade.
+  bed.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+  group.add_child(bed)
+  bed.position=world.ground_position(centre)
   _soil_beds.append(bed)
   var proportions:=Layout.plot_scale(i)
   bed.scale=Vector3(proportions.x,1,proportions.y);bed.rotation.y=Layout.plot_yaw(i)
-  var soil := ShaderMaterial.new();soil.shader=load("res://shaders/cultivated_soil.gdshader")
+  var soil:=ShaderMaterial.new()
+  soil.shader=SOIL_SHADER
   soil.set_shader_parameter("bed_seed",float(i)*2.399+.7)
-  for mesh in bed.find_children("*","MeshInstance3D",true,false):mesh.material_override=soil;mesh.extra_cull_margin=.10
+  bed.material_override=soil
   soil_materials.append(soil)
+  _soil_visual_states.append(-1)
   var plants := Node3D.new();plants.name="Cultivation%d"%i;group.add_child(plants)
   beds.append(plants);stages.append("");_growth_values.append(-1.);_moisture_values.append(-1.);_plant_instances.append([])
   world.plot_nodes.append(plants);world.plot_stage.append("")
   care_targets.append([])
  _build_field_markers()
+ automation_world=preload("res://scripts/farm_automation_world.gd").new()
+ automation_world.name="FarmAutomationWorld"
+ add_child(automation_world)
+ automation_world.setup(self,Farm)
  refresh()
 
 func _build_field_markers() -> void:
@@ -106,6 +123,7 @@ func preview_soil(count: int) -> void:
  # Leave crops, access rights, and the number of tilled beds untouched.
  for i in mini(Layout.STARTING_PLOTS,_soil_beds.size()):
   _soil_beds[i].visible=i<count or world.homestead.plot_visible(i)
+  if i<count and not Farm.construction.plot_open(i):_update_soil(i,false,"",0.)
  world.set_cultivated_count(maxi(count,_shown_plots))
 
 func _refresh_fields() -> void:
@@ -122,6 +140,7 @@ func _refresh_fields() -> void:
   field_trim.refresh(self,section,level,_shown_plots)
  for section in field_fixtures:
   _locked_land[section].visible=not Farm.fields.is_open(section)
+ if is_instance_valid(automation_world):automation_world.sync()
 
 func field_fixture_hit(origin: Vector3,direction: Vector3,from: Vector3=Vector3.INF) -> int:
  var chosen:=-1
@@ -136,11 +155,7 @@ func field_fixture_hit(origin: Vector3,direction: Vector3,from: Vector3=Vector3.
  return chosen
 
 func surface_height(x: float,z: float) -> float:
- var q:=Vector2(absf(x)-.80,absf(z)-.85)
- var distance:=q.max(Vector2.ZERO).length()+minf(maxf(q.x,q.y),0.)-.15
- var bank:=smoothstep(0.,.13,-distance)
- var rows:=.5+.5*cos(x*TAU/.53)
- return .006+(.095+.016*rows)*bank
+ return SoilArt.surface_height(x,z)
 
 func _template_meshes(node: Node3D,parent_transform := Transform3D.IDENTITY) -> Array:
  var result: Array = [];var t: Transform3D = parent_transform*node.transform
@@ -151,55 +166,93 @@ func _template_meshes(node: Node3D,parent_transform := Transform3D.IDENTITY) -> 
 
 # Positions and silhouettes belong to the bed and species, not the current
 # growth stage, the LOD, a care slot or the farm's simulation RNG.
+# These are display clusters within one planted tile, not additional plants
+# to harvest. The 0.53 m planting lines match the modeled soil furrows.
+# Every species shares the bed axes, not the same spacing or silhouette.
+func _row_plan(crop: String,giant: bool) -> Array[Vector2]:
+ var points: Array[Vector2]=[]
+ match crop:
+  "wheat":
+   # Paired seed drills with a little soil showing between the three ribbons.
+   for col in 3:
+    for side in 2:
+     for step in 8:
+      points.append(Vector2((col-1)*.53+(side-.5)*.158,(step-3.5)*.174+(side-.5)*.061))
+  "pumpkin","moonpumpkin":
+   # Keep the same primary crown if a giant sets; two trailing crowns stay
+   # inside the bed. The asymmetric spacing gives broad leaves room.
+   points.append(Vector2.ZERO)
+   if not giant:points.append_array([Vector2(-.45,-.35),Vector2(.45,.38)])
+  "milk_tea_tree","bread_tree":
+   points.append(Vector2.ZERO)
+  "starberry":
+   # A wider canopy than the other berry plants: four, with breathing room.
+   for x in [-.46,.46]:
+    for z in [-.46,.46]:points.append(Vector2(x,z))
+  "cabbage":
+   # Stagger the middle pair between outer rosettes without random omissions.
+   for col in 3:
+    var heads:=2 if col==1 else 3
+    for row in heads:points.append(Vector2((col-1)*.53,(row-(heads-1)*.5)*.55))
+  "corn","tomato","ember_pepper":
+   # Face pairs onto a continuous picking aisle; don't fill it with stakes.
+   for col in 2:
+    for row in 3:points.append(Vector2((col-.5)*1.04,(row-1)*.52+(col-.5)*.09))
+  "wind_bell":
+   # Short alternating sprays, so the bell heads keep distinct silhouettes.
+   for col in 3:
+    for row in 2:points.append(Vector2((col-1)*.53,(row-.5)*.72+(.12 if col==1 else -.07)))
+  "carrot","strawberry","dew_mint":
+   for col in 3:
+    for row in 3:
+     var stagger:=0.0 if crop=="carrot" else (.115 if col==1 else -.045)
+     points.append(Vector2((col-1)*.53,(row-1)*.50+stagger))
+  _:
+   points.append(Vector2.ZERO)
+ return points
+
 func _planting(index: int,crop: String,growth: float,giant: bool) -> Array[Transform3D]:
  var poses: Array[Transform3D]=[]
  var centre:=Layout.plot_center(index)
- var count:=9
- if crop=="wheat":count=56
- elif crop in ["pumpkin","moonpumpkin"]:count=1 if giant else 3
- elif crop in ["milk_tea_tree","bread_tree"]:count=1
+ var points:=_row_plan(crop,giant)
  var rolls:=RandomNumberGenerator.new()
  rolls.seed=hash([crop,index])
  var heading:=rolls.randf()*TAU
  var drift:=Vector2.from_angle(heading)
- var stagger:=1. if drift.x>0. else -1.
+ var flip:=1. if index%2==0 else -1.
+ var grain:=crop=="wheat"
+ var vine:=crop in ["pumpkin","moonpumpkin"]
+ var tree:=crop in ["milk_tea_tree","bread_tree"]
  var factor:=.55 if growth<.25 else (.62 if growth<.5 else (.82 if growth<.75 else 1.0))
- for j in count:
-  if count==9 and index in [1,3,7,10] and j==(index*5+1)%9:continue
-  var offset: Vector2
-  if count==1:
-   offset=drift*.073
-  elif count==3:
-   # Trailing vines spread from a loose triangle, rotated from bed to bed.
-   offset=Vector2.from_angle(heading+j*TAU/3.+rolls.randf_range(-.12,.12))*rolls.randf_range(.39,.46)
-  elif crop=="wheat":
-   var row:=floori(j/7.)
-   offset=Vector2((j%7-3)*.222+sin(heading+row*.88)*.042,(row-3.5)*.200)
-   offset+=Vector2(rolls.randf_range(-.022,.022),rolls.randf_range(-.044,.044))
-  else:
-   # Follow the ridges; the middle seedlings bow to one side. Allow
-   # carrots and low runners to spread more than broad heads or stakes.
-   var col:=j%3-1
-   var row:=floori(j/3.)-1
-   var room:=1. if crop in ["carrot","strawberry","dew_mint"] else .53
-   var bow:=(.093 if row==0 else -.043)*stagger+rolls.randf_range(-.033,.033)
-   var skew:=col*drift.y*.103+rolls.randf_range(-.049,.049)
-   offset=Vector2(col*.505+bow*room,row*.53+skew*room)
+ for j in points.size():
+  var slot:=points[j]
+  # Mirror the second end of each neighboring patch, never rotate the rows.
+  slot.y*=flip
+  var sway:=sin(heading+slot.y*1.9)*.011
+  var offset:=slot+Vector2(sway+rolls.randf_range(-.012,.012),rolls.randf_range(-.023,.023))
   var pos:=centre+Layout.plot_offset(index,offset)
-  # A sheltered high side and shorter edge plants give the whole patch a profile.
-  var vigour:=drift.dot(offset)*.145+rolls.randf_range(-.11,.11)
-  var width:=rolls.randf_range(.895,1.04)
-  var size:=Vector3(width,1.+vigour,width*rolls.randf_range(.93,1.06))*factor
-  var aim:=drift*(.10 if crop=="wheat" else .025)+Vector2.from_angle(rolls.randf()*TAU)*.055
-  if count<=3 or crop=="cabbage":aim*=.24
+  # Height flows gently along the planting band. Variation is mostly in the
+  # crowns (not random lean of entire tomato stakes or accidental bare spots).
+  var crest:=cos(slot.y*2.3+heading+slot.x*.8)
+  var width:=rolls.randf_range(.91,1.025)
+  var vigour:=1.+crest*(.09 if grain else .044)+rolls.randf_range(-.047,.047)
+  var size:=Vector3(width,vigour,width*rolls.randf_range(.96,1.04))*factor
+  var aim:=drift*(.067 if grain else .014)+Vector2.from_angle(rolls.randf()*TAU)*.029
+  if vine or tree or crop in ["cabbage","tomato"]:aim*=.24
   var lean:=Basis(Quaternion(Vector3.UP,Vector3(aim.x,1.,aim.y).normalized()))
-  var basis:=lean*Basis(Vector3.UP,rolls.randf()*TAU).scaled_local(size)
+  var yaw:=heading+slot.x*1.9+slot.y*.42+rolls.randf_range(-.56,.56)
+  if crop in ["corn","tomato","ember_pepper"]:
+   yaw=(0. if slot.x<0 else PI)+rolls.randf_range(-.36,.36)+slot.y*.38
+  var basis:=lean*Basis(Vector3.UP,yaw+Layout.plot_yaw(index)).scaled_local(size)
   var depth:=.006
   if crop=="carrot":
-   # Sample even for sprouts so later roots stay put across the first stage.
-   # The GLB shoulder is 20 cm above its origin; bury all but 4–7 cm.
+   # Sample for sprouts too; the GLB collar sits 20 cm above the root.
    var shoulder:=rolls.randf_range(.040,.070)*factor
    if growth>=.25:depth=.20*basis.y.y-shoulder
+  elif crop=="cabbage" and growth>=.25:
+   # The outer rosette in the authored GLB starts 5.6 cm above the
+   # narrow spherical heart, so plant it at the leaf collar's height.
+   depth+=.052*basis.y.y
   poses.append(Transform3D(basis,Vector3(pos.x,world.height_at(pos.x,pos.y)+surface_height(offset.x,offset.y)-depth,pos.y)))
  return poses
 
@@ -207,7 +260,7 @@ func _instances(path: String,poses: Array[Transform3D],progress: float,parent: N
  var scene: Node3D
  var parts: Array
  var crop=path.trim_prefix("crop_")
- if crop in ["wheat","tomato","corn","pumpkin","strawberry","milk_tea_tree","bread_tree","starberry","moonpumpkin","ember_pepper","dew_mint","wind_bell"]:
+ if path.begins_with("crop_") and CropArt.supports(crop):
   if detail_mode<0:
    var bounds: Array[AABB]=[]
    for mode in [0,1]:
@@ -215,8 +268,7 @@ func _instances(path: String,poses: Array[Transform3D],progress: float,parent: N
     var result=_instances(path,poses,progress,group,fixed_growth,mode)
     if mode==1:bounds=result
    return bounds
-  var stage:=1 if progress<.50 else (2 if progress<.75 else 3)
-  parts=preload("res://scripts/crop_meshes.gd").parts(crop,detail_mode==1,_growing_form,stage)
+  parts=CropArt.parts(crop,detail_mode==1,_growing_form,CropArt.shape_stage(progress))
  else:
   scene=load("res://assets/environment/"+path+".glb").instantiate();parts=_template_meshes(scene)
  var boxes: Array[AABB] = []
@@ -224,20 +276,21 @@ func _instances(path: String,poses: Array[Transform3D],progress: float,parent: N
  var first := true
  for part in parts:
   var mesh: Mesh = part["mesh"]
-  var mat: StandardMaterial3D = mesh.surface_get_material(0)
+  var mat:=mesh.surface_get_material(0) as StandardMaterial3D
   var key: String=part.get("key",mat.resource_name if mat else "crop")
   var color: Color=part.get("color",mat.albedo_color if mat else Color.WHITE)
-  if not plant_materials.has(key):
+  var style_key:="%s:%08x"%[key,color.to_rgba32()]
+  if not plant_materials.has(style_key):
    var shader := ShaderMaterial.new();shader.shader=load("res://shaders/crop_plant.gdshader")
    shader.set_shader_parameter("base_color",color)
    shader.set_shader_parameter("produce","MAT_Produce_" in key)
-   plant_materials[key]=shader
+   plant_materials[style_key]=shader
   var mm := MultiMesh.new();mm.transform_format=MultiMesh.TRANSFORM_3D;mm.use_custom_data=true;mm.mesh=mesh;mm.instance_count=poses.size()
   for j in poses.size():
    var plant_transform:=poses[j]
    var p:=plant_transform.origin
    var phase:=.5+.5*sin(p.x*8.3+p.z*4.7+j*1.7)
-   if path=="crop_carrot" and not "MAT_Produce_" in key:
+   if path=="crop_carrot" and key in ["MAT_Carrot_petiole","MAT_Carrot_pinna","MAT_Carrot_terminal"]:
     # Both the stems and leaf blades fan from the same root collar.
     var collar:=Vector3.UP*.185
     var fan:=Basis(Vector3.FORWARD,(phase-.5)*.49).scaled_local(Vector3(1.04+phase*.31,1.08-phase*.18,1.19-phase*.17))
@@ -246,7 +299,7 @@ func _instances(path: String,poses: Array[Transform3D],progress: float,parent: N
    mm.set_instance_transform(j,plant_transform);mm.set_instance_custom_data(j,Color(1.0 if fixed_growth else clampf(progress+(phase-.5)*.08,0,1),phase,_color_form,1))
    var box: AABB = plant_transform*mesh.get_aabb()
    boxes[j] = box if first else boxes[j].merge(box)
-  var node := MultiMeshInstance3D.new();node.multimesh=mm;node.material_override=plant_materials[key];node.extra_cull_margin=.1
+  var node := MultiMeshInstance3D.new();node.multimesh=mm;node.material_override=plant_materials[style_key];node.extra_cull_margin=.1
   node.set_meta("fixed_growth",fixed_growth)
   parent.add_child(node)
   first = false
@@ -269,13 +322,27 @@ func care_hit(origin: Vector3,direction: Vector3) -> Dictionary:
    chosen=item.duplicate();chosen["distance"]=distance;nearest=distance
  return chosen
 
+func _update_soil(index:int,open:bool,crop:String,wetness:float) -> void:
+ var state:=2 if not open else (1 if not crop.is_empty() else 0)
+ var soil:=soil_materials[index]
+ if state!=_soil_visual_states[index]:
+  _soil_visual_states[index]=state
+  soil.set_shader_parameter("prepared",state==2)
+  soil.set_shader_parameter("planted",state==1)
+ var moist:=clampf(wetness,0.,1.)
+ if absf(moist-_moisture_values[index])>.005:
+  _moisture_values[index]=moist
+  soil.set_shader_parameter("moisture",moist)
+
 func refresh() -> void:
  _refresh_fields()
  for i in mini(beds.size(),Farm.plots.size()):
   var open: bool=Farm.construction.plot_open(i)
   _soil_beds[i].visible=world.homestead.plot_visible(i)
   beds[i].visible=open
-  if not open:continue
+  if not open:
+   if _soil_beds[i].visible:_update_soil(i,false,"",0.)
+   continue
   var p: Dictionary = Farm.plots[i];var crop: String = p["crop"]
   var growth: float = p["progress"]
   var weed_mask := Farm.plot_care_mask(i,"weed")
@@ -283,7 +350,7 @@ func refresh() -> void:
   _growing_form=bool(p.get("giant",false));_color_form=float(["plain","gold","ivory","violet"].find(p.get("variant","plain")))/3.
   var stage := "%s_%d_%d_%d_%s_%s"%[crop,int(growth*4),weed_mask,pest_mask,str(_growing_form),p.get("variant","plain")]
   var wetness=float(p.get("moisture",100. if p["watered"] else 0.))/100.
-  if absf(wetness-_moisture_values[i])>.005:soil_materials[i].set_shader_parameter("moisture",wetness);_moisture_values[i]=wetness
+  _update_soil(i,true,crop,wetness)
   if stages[i]==stage:
    if absf(growth-_growth_values[i])<.002:continue
    _growth_values[i]=growth
@@ -299,7 +366,7 @@ func refresh() -> void:
   var centre := Layout.plot_center(i)
   if crop!="":
    var poses:=_planting(i,crop,growth,_growing_form)
-   _instances("crop_sprout" if growth<.25 else "crop_"+crop,poses,growth,beds[i])
+   _instances("crop_"+crop,poses,growth,beds[i])
   for kind in ["weed","pest"]:
    var mask: int = weed_mask if kind=="weed" else pest_mask
    if mask==0:continue

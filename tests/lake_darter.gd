@@ -82,7 +82,7 @@ func _run() -> void:
  field.step(Vector2.ZERO,.02)
  _key(KEY_C)
  check(field.first_person.active,"C walks at deck level")
- var eye: Vector3=field.position+Vector3.UP*.70
+ var eye: Vector3=field.position+Vector3.UP*field.first_person.EYE_HEIGHT
  var face:=dock.to_global(Vector3(side*1.35,3.31,6.44))-eye
  game._camera_yaw=rad_to_deg(atan2(-face.x,-face.z))
  field.first_person.pitch=23.

@@ -158,7 +158,7 @@ func _draw_diagram(map: Control,plot: Dictionary) -> void:
   var tint: Color=Color("569460")
   match row.key:
    "lamp":tint=Color("ffca56")
-   "flowers","garland":tint=Color("df7b92")
+   "flowers","garland","porch_trough":tint=Color("df7b92")
    "fountain":tint=Color("68bfcc")
    "bench","barrel","cart","crate","wood","watch":tint=Color("b97a4e")
   map.draw_circle(pos,radius,Color("435947"),true,-1.,true)
@@ -260,6 +260,8 @@ func _roads() -> void:
   row.add_child(sample)
   var button:=_button(row,"%s     %d 金币 / 格"%[spec.name,spec.price],ui.choose.bind(id),ui.tool==id,54.)
   button.name="Pave_"+id
+  button.tooltip_text=str(spec.get("note",""))
+  if ui.tool==id and spec.has("note"):_text(content,spec.note,15)
  var edit:=_row(content)
  _button(edit,"收起路面",ui.choose.bind(""),ui.tool=="")
  _text(content,"换材只结算差价，收起全额返还。退出工坊前可撤销最近 30 笔铺路、摆设和图纸施工。",16)

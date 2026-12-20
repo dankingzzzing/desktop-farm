@@ -275,7 +275,7 @@ func _show_stage() -> void:
    game.cooked_eggs=cooked_eggs
    game.visual_finish=visual_finish
    for item in ingredients:
-    if cuts_for_plate.has(item) and recipe!="mortar_jam":
+    if cuts_for_plate.has(item) and recipe!="mortar_jam" and float(visual_finish.get(item,{}).get("mash",0.))<.34:
      for piece in cuts_for_plate[item]:
       game.sliced[game.items.size()]=piece
       game.items.append(item)
@@ -330,6 +330,9 @@ func _stage_finished(added: Dictionary) -> void:
   result_label.text="综合 %d 分 · %s\n%s"%[total,rating,result_label.text]
   result_label.add_theme_color_override("font_color",Color("305b42") if total>=60 else Color("964326"))
   result_label.text+="\n"+_advice()
+  var accent:String=Farm.kitchen.accent_for(recipe,ingredients)
+  if not accent.is_empty() and total>=60:
+   heading.text=("练习品评 · " if practice else "成品评鉴 · ")+Farm.kitchen.dish_name(Farm,recipe,accent)
   if practice:
    result_label.text+="  ·  不扣库存，不入仓"
   elif total<60:result_label.text+=("  ·  会得到大杂烩。" if free_cook else "  ·  未扣食材，可重新试做。")

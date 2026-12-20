@@ -5,6 +5,7 @@ const Nursery=preload("res://scripts/flower_house.gd")
 const THRESHOLDS:=[0,45,120,240,420,680]
 const DECOR:={
  "flowers":{"name":"一簇野花","asset":"woodland_flowers","price":18,"level":1,"scale":.65,"radius":.45},
+ "porch_trough":{"name":"矮木花槽","asset":"porch_flower_trough_cc0","price":34,"level":1,"scale":1.,"radius":.62},
  "crate":{"name":"收获木箱","asset":"farm_crate","price":28,"level":2,"scale":.75,"radius":.52},
  "bench":{"name":"午后长椅","asset":"bench","price":65,"level":3,"scale":.85,"radius":1.0},
  "cart":{"name":"向日葵小推车","asset":"garden_cart","price":90,"level":4,"scale":.80,"radius":1.25},
@@ -101,7 +102,7 @@ func _order(slot: int) -> Dictionary:
 func order_value(order: Dictionary) -> int:
  var total =0
  for key in order["cargo"]:
-  var n=int(order["cargo"][key]);var rows=farm.lots.preview(key,n,int(order.get("minimum_stars",1)),order.get("feature",""))
+  var n=int(order["cargo"][key]);var rows=farm.lots.preview_readonly(key,n,int(order.get("minimum_stars",1)),order.get("feature",""))
   total+=farm.lots.value(key,rows) if not rows.is_empty() else n*farm.unit_price(key)*int(order.get("minimum_stars",1))*0.5+n*farm.unit_price(key)*.5
  return ceili(total*(1.+float(order["premium"])/100.))
 
@@ -131,7 +132,7 @@ func can_deliver(index: int) -> bool:
  if index<0 or index>=rows.size() or rows[index]["status"]!="open" or not farm.delivery.is_empty():return false
  if farm.pickup.cargo_units(rows[index]["cargo"])>farm.pickup.capacity():return false
  for key in rows[index]["cargo"]:
-  if farm.lots.eligible(key,int(rows[index].get("minimum_stars",1)),rows[index].get("feature",""))<int(rows[index]["cargo"][key]):return false
+  if farm.lots.eligible_readonly(key,int(rows[index].get("minimum_stars",1)),rows[index].get("feature",""))<int(rows[index]["cargo"][key]):return false
  return true
 
 func deliver(index: int) -> bool:

@@ -1,6 +1,8 @@
 extends RefCounted
 
-const MODES=[{"name":"稳产","cost":0,"tip":"普通种子 · 产量稳定"},{"name":"精品","cost":1,"tip":"多用 1 颗种子 · 更容易得到高星与异色"},{"name":"巨果试验","cost":2,"tip":"多用 2 颗种子 · 南瓜、草莓、番茄、玉米有机会变大"}]
+const Catalog:=preload("res://scripts/crop_catalog.gd")
+
+const MODES=[{"name":"稳产","cost":0,"tip":"普通种子 · 产量稳定"},{"name":"精品","cost":1,"tip":"多用 1 颗种子 · 更容易得到高星与异色"},{"name":"巨果试验","cost":2,"tip":"多用 2 颗种子 · 南瓜、草莓、番茄、玉米、月牙南瓜有机会变大"}]
 const PROFILES={
  "carrot":{"water":38.,"bonus":.40,"care":.045,"range":Vector2i(3,6)},
  "pumpkin":{"water":43.,"bonus":.48,"care":.055,"range":Vector2i(3,6)},
@@ -34,6 +36,101 @@ func seed_mode(key: String,mode: int) -> int:
 
 func seed_cost(key: String,mode: int=-1) -> int:
  return int(farm.CROP_DATA[key].get("seed_cost",1))+int(MODES[seed_mode(key,farm.planting_mode if mode<0 else mode)]["cost"])
+
+func gene_profile(crop: String,mode: int=-1,compost: bool=false) -> Dictionary:
+ if not Catalog.GENES.has(crop):return {}
+ var requested:=clampi(farm.planting_mode if mode<0 else mode,0,MODES.size()-1)
+ var chosen:=seed_mode(crop,requested)
+ return _gene_report(crop,requested,chosen,_new_gene(crop,chosen),compost)
+
+func planted_gene_profile(plot: Dictionary) -> Dictionary:
+ var crop:=str(plot.get("crop",""))
+ if not Catalog.GENES.has(crop):return {}
+ var requested:=clampi(int(plot.get("style",0)),0,MODES.size()-1)
+ var chosen:=seed_mode(crop,requested)
+ var gene:=_saved_gene(plot)
+ var compost:bool=not gene.is_empty() and plot.get("gene_compost",false)==true
+ var report:=_gene_report(crop,requested,chosen,gene,compost)
+ var final:Variant=plot.get("result")
+ report.locked=plot.get("form_locked",false)==true or final is Dictionary
+ report.variant=str(final.get("variant",plot.get("variant","plain")) if final is Dictionary else plot.get("variant","plain"))
+ return report
+
+# Read-only draft. The farm transaction owns consuming compost, publishing the
+# changed plot and saving; inspecting the eligible draft does none of these.
+func compost_plan(plot: Dictionary) -> Dictionary:
+ if not can_boost_gene(plot):return {}
+ var next:=plot.duplicate(true)
+ next["gene_compost"]=true
+ return next
+
+func can_boost_gene(plot: Dictionary) -> bool:
+ return compost_block_reason(plot).is_empty()
+
+func compost_block_reason(plot: Dictionary) -> String:
+ if str(plot.get("crop","")).is_empty():return "空畦需先播种。"
+ if plot.get("gene_compost",false)==true:return "这轮已经施过堆肥。"
+ if float(plot.get("progress",0.))>=.65 or plot.get("form_locked",false)==true or plot.get("result") is Dictionary:
+  return "外观已定型，本茬不能再用堆肥改变异色概率。"
+ if _saved_gene(plot).is_empty():return "上轮播种按原规则成熟；下一轮可使用堆肥。"
+ return ""
+
+func _new_gene(crop: String,mode: int) -> Dictionary:
+ var spec:Dictionary=Catalog.GENES.get(crop,{})
+ if spec.is_empty():return {}
+ var rates:Vector3i=spec.rates
+ var weights:Vector3i=spec.weights
+ return {"v":1,"base_bp":rates[mode],"compost_bp":int(spec.compost),
+  "weights":[weights.x,weights.y,weights.z]}
+
+func _saved_gene(plot: Dictionary) -> Dictionary:
+ var g:Variant=plot.get("gene")
+ if not g is Dictionary or _integer_range(g.get("v"),1,1)<1:return {}
+ var base:=_integer_range(g.get("base_bp"),1,9000)
+ var compost:=_integer_range(g.get("compost_bp"),0,1000)
+ var weights:Variant=g.get("weights")
+ if base<0 or compost<0 or not weights is Array or weights.size()!=3:return {}
+ var a:=_integer_range(weights[0],1,98)
+ var b:=_integer_range(weights[1],1,98)
+ var c:=_integer_range(weights[2],1,98)
+ if a<1 or b<1 or c<1 or a+b+c!=100:return {}
+ return {"v":1,"base_bp":base,"compost_bp":compost,"weights":[a,b,c]}
+
+func _integer_range(n: Variant,lo: int,hi: int) -> int:
+ if not (n is int or n is float) or not is_finite(float(n)) or n<lo or n>hi or n!=int(n):return -1
+ return int(n)
+
+func _gene_bp(gene: Dictionary,compost: bool) -> int:
+ return int(gene.base_bp)+(int(gene.compost_bp) if compost else 0)
+
+func _variant_cutoffs(bp: int,weights: Array) -> Vector3i:
+ return Vector3i(floori(float(bp*int(weights[0]))/100.),
+  floori(float(bp*(int(weights[0])+int(weights[1])))/100.),bp)
+
+func _gene_report(crop: String,requested: int,mode: int,gene: Dictionary,compost: bool) -> Dictionary:
+ var spec:Dictionary=Catalog.GENES[crop]
+ var legacy:=gene.is_empty()
+ var base:= (2000 if mode==1 else 550) if legacy else int(gene.base_bp)
+ var bp:=base if legacy else _gene_bp(gene,compost)
+ # Before this feature the rare roll was float and choices were equal; use
+ # an exact third of the legacy rate rather than integer-rounding its odds.
+ var variant:Dictionary={"gold":float(bp)/3.,"ivory":float(bp)/3.,"violet":float(bp)/3.}
+ if not legacy:
+  var cuts:=_variant_cutoffs(bp,gene.weights)
+  variant={"gold":cuts.x,"ivory":cuts.y-cuts.x,"violet":cuts.z-cuts.y}
+ return {"crop":crop,"mode":mode,"requested_mode":requested,"role":spec.role,"title":spec.title,
+  "mutation_bp":bp,"mutation_percent":float(bp)/100.,"base_bp":base,
+  "compost_bp":0 if legacy else int(gene.compost_bp),"variant_bp_by_tag":variant,
+  "supports_giant":crop in GIANT_CROPS,"compost":compost,"legacy":legacy}
+
+func _roll_variant(rng: RandomNumberGenerator,gene: Dictionary,compost: bool) -> String:
+ var cuts:=_variant_cutoffs(_gene_bp(gene,compost),gene.weights)
+ var draw:=rng.randi_range(0,9999)
+ if draw>=cuts.z:return "plain"
+ if draw<cuts.x:return "gold"
+ if draw<cuts.y:return "ivory"
+ return "violet"
+
 func upgrade(p: Dictionary,index: int) -> void:
  var defaults={"moisture":100. if p.get("watered",false) else 0.,"hydrated":0.,"growing_time":0.,"waters":0,"care_bonus":0.,"style":0,"seed_roll":farm.market_seed+index*719+farm.day*1709,"weed_wave":1 if p.get("weed_done",false) or p.get("weeds",false) else 0,"pest_wave":1 if p.get("pest_done",false) or p.get("pests",false) else 0,"form_locked":false,"giant":false,"variant":"plain","stars":1}
  for key in defaults:
@@ -47,6 +144,8 @@ func plant(p: Dictionary,index: int,mode: int,specialty: String) -> void:
  for key in ["moisture","hydrated","growing_time","waters","care_bonus","weed_wave","pest_wave"]:p[key]=0.
  p["style"]=mode;p["seed_roll"]=farm.market_seed+farm.plant_serial*7919+index*103
  p["last_crop"]=p["crop"];p["last_style"]=mode
+ p["gene"]=_new_gene(str(p["crop"]),mode)
+ p.erase("gene_compost")
  p["field_specialty"]=specialty;p["reserve"]=RESERVE_EMPTY
  p["form_locked"]=false;p["giant"]=false;p["variant"]="plain";p["stars"]=1;p.erase("result")
 func water(p: Dictionary,has_reservoir: bool=false) -> bool:
@@ -126,7 +225,11 @@ func _form(p: Dictionary) -> void:
  var giant_chance: float=(.21 if int(p["style"])==2 else .035)*(.55+.45*care_ratio)
  if int(p["style"])==2 and p.get("field_specialty","")=="giant":giant_chance+=GIANT_BONUS
  p["giant"]=p["crop"] in GIANT_CROPS and rng.randf()<giant_chance
- p["variant"]=["gold","ivory","violet"][rng.randi_range(0,2)] if rng.randf()<(.20 if int(p["style"])==1 else .055) else "plain"
+ var gene:=_saved_gene(p)
+ if gene.is_empty():
+  # Preserve every original draw and appearance for pre-feature crops.
+  p["variant"]=["gold","ivory","violet"][rng.randi_range(0,2)] if rng.randf()<(.20 if int(p["style"])==1 else .055) else "plain"
+ else:p["variant"]=_roll_variant(rng,gene,p.get("gene_compost",false)==true)
  p["form_locked"]=true
 func result(p: Dictionary) -> Dictionary:
  if not p.has("seed_roll"):upgrade(p,maxi(0,farm.plots.find(p)))

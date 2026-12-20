@@ -5,6 +5,7 @@ const Wilds=preload("res://scripts/wilds_terrain.gd")
 const Stream=preload("res://scripts/valley_stream.gd")
 const Riding=preload("res://scripts/field_riding.gd")
 const Avatar=preload("res://scripts/field_avatar.gd")
+const Shore=preload("res://scripts/field_shore_motion.gd")
 const RADIUS:=.245
 const STEP_HEIGHT:=.23
 const FOLLOW_SIZE:=5.8
@@ -22,6 +23,7 @@ var world: Node3D
 var active:=false
 var avatar: Node3D
 var riding=Riding.new()
+var shore=Shore.new()
 var first_person=preload("res://scripts/field_walk_camera.gd").new()
 var heading:=0.
 var velocity:=Vector2.ZERO
@@ -33,9 +35,13 @@ var _homestead_revision := -1
 var pens: Dictionary={}
 var mailbox: Node3D
 var story_pickup: Node3D
-var lab_hatch: Node3D
 var held: Node3D
 var held_origin:=Vector3.ZERO
+var held_age:=-1. # Transient, never a resident stat or a save field.
+var _held_last_ground:=Vector3.ZERO
+var _held_reference:=Vector3.ZERO
+var _held_building_offset:=Vector3.ZERO
+var _held_visual_rest:=Vector3.ZERO
 var arcs: Array[Dictionary]=[]
 var gesture: String=""
 var action_left:=0.
@@ -50,17 +56,22 @@ var _pending: Callable
 var _follow_y := 0.
 var resource_work:=preload("res://scripts/homestead_gathering.gd").new()
 var encounter:=preload("res://scripts/field_encounter.gd").new()
+var rest:=preload("res://scripts/yard_rest.gd").new()
+
+func _exit_tree() -> void:
+ first_person.animal_pose.dispose()
 
 func setup(host: Node3D) -> void:
  game=host;world=game.world
  name="FieldFarmer"
  riding.field=self
+ shore.field=self
+ rest.field=self
  avatar=Avatar.new()
  add_child(avatar);avatar.build()
  position=world.ground_position(SPAWN)
  mailbox=world.get_node_or_null("EntranceMailbox")
  story_pickup=world.get_node_or_null("DeliveryPickup")
- lab_hatch=world.get_node_or_null("WarehouseLabHatch")
  refresh_homestead_bounds()
  hide()
 
@@ -127,6 +138,7 @@ func setup_prompt() -> void:
 func set_active(enabled: bool) -> void:
  if active==enabled:return
  if not enabled:
+  shore.return_to_bank()
   first_person.leave()
   avatar.clear_farm_gesture()
  active=enabled
@@ -169,8 +181,8 @@ func can_reach(point: Vector3,distance: float=REACH) -> bool:
 func _clear(point: Vector2,previous: Vector2,feet_y: float=-INF,skip_pickup: bool=false) -> bool:
  if not skip_pickup and is_instance_valid(story_pickup) and story_pickup.contact.top_at(point,RADIUS)>feet_y+SURFACE_SKIN:return false
  if world.lake_harbor.deck_height(point)>-INF:return true
- if not Wilds.contains(point) or Wilds.in_lake_margin(point,.48):return false
- if Layout.pond_distance(point)<.11 or Stream.sample(point).x<.10:return false
+ if not Wilds.contains(point) or Layout.pond_distance(point)<.11:return false
+ if (Wilds.in_lake_margin(point,.48) or Stream.sample(point).x<.10) and not shore.permits(point):return false
  for obstacle in _ground_obstacles(point):
   if not obstacle["tree"] and float(obstacle["height"])<=STEP_HEIGHT:continue
   var rect: Rect2=Rect2(obstacle["rect"]).grow(RADIUS)
@@ -253,7 +265,7 @@ func floor_height(point: Vector2) -> float:
   var rect: Rect2=obstacle["rect"]
   var edge: float=(point-point.clamp(rect.position,rect.end)).length()
   step_over=maxf(step_over,float(obstacle["height"])*(1.-smoothstep(.0,.21,edge)))
- return terrain+step_over
+ return shore.raised_support(point,terrain+step_over)
 
 func _support_height(point: Vector2,terrain_y: float,feet_y: float) -> float:
  # A top can support a landing only if the feet reached it from above.
@@ -281,9 +293,9 @@ func _support_height(point: Vector2,terrain_y: float,feet_y: float) -> float:
 
 func _can_accept_jump() -> bool:
  return (
-  active and not Farm.paused and not riding.busy() and world.lake_harbor.field!=self
+  active and not shore.wet() and not rest.active() and not Farm.paused and not riding.busy() and world.lake_harbor.field!=self
   and game.fishing.stage==game.fishing.Stage.IDLE and not game.hud.modal_open()
-  and not game.decorating.active and not _pending.is_valid()
+  and not (first_person.active and is_instance_valid(held)) and not game.decorating.active and not _pending.is_valid()
  )
 
 func jump() -> void:
@@ -372,11 +384,14 @@ func step(axis: Vector2,delta: float,sprint: bool=false) -> void:
   _follow_y=position.y
   return
  if _pending.is_valid():axis=Vector2.ZERO;velocity=Vector2.ZERO
+ shore.update_contact()
+ if rest.step(delta,axis):return
  var old:=Vector2(position.x,position.z)
  # Walking translates the camera; only a camera control changes its compass.
  var direction:=Vector2(axis.x,-axis.y).rotated(-deg_to_rad(game._camera_yaw))
- var wanted:=direction.limit_length()*(4.22 if sprint else 2.48)
- if Farm.yard.cells.has(Farm.yard.cell(old)):wanted*=1.15
+ var water_speed:=1.10 if shore.floating() else 1.55
+ var wanted:=direction.limit_length()*(water_speed if shore.wet() else (4.22 if sprint else 2.48))
+ if not shore.wet() and Farm.yard.cells.has(Farm.yard.cell(old)):wanted*=1.15
  # Integrate the acceleration ramp, including the partial frame when it ends.
  var dt:=minf(.05,delta)
  var previous:=velocity
@@ -386,6 +401,7 @@ func step(axis: Vector2,delta: float,sprint: bool=false) -> void:
  velocity=previous.move_toward(wanted,accel*dt)
  var motion:=velocity*dt+(previous-velocity)*(.5*ramp)
  var support_y:=_move_on_foot(motion,minf(.10,delta))
+ shore.update_contact()
  world.forge_workshop.update_walk_view(position,true)
  var displacement:=Vector2(position.x,position.z)-old
  if displacement.length_squared()>.00000001:
@@ -394,8 +410,8 @@ func step(axis: Vector2,delta: float,sprint: bool=false) -> void:
   rotation.y=heading
  action_left=maxf(0.,action_left-delta)
  var progress:=1.-action_left/action_duration if action_left>0. else 0.
- var pose:=gesture if action_left>0. else ""
- if airborne:
+ var pose:="swim" if shore.floating() else (gesture if action_left>0. and not shore.wet() else "")
+ if airborne and not shore.wet():
   pose="jump"
   progress=clampf(1.-absf(_vertical_speed)/JUMP_SPEED,0.,1.)
  if not in_pig_pen():avatar.knife_drawn=false
@@ -405,7 +421,8 @@ func step(axis: Vector2,delta: float,sprint: bool=false) -> void:
   var commit:=_pending
   _pending=Callable()
   commit.call()
- _update_held()
+ if is_instance_valid(held):held_age+=delta
+ if not first_person.active:_update_held()
  _follow_y=lerpf(_follow_y,position.y,1.-exp(-delta*5.2))
  var aim:=Vector3(position.x,_follow_y+.52,position.z)
  if game._camera_target.distance_squared_to(aim)>.0000001:
@@ -427,12 +444,16 @@ func plot_prompt(index: int,point: Vector3) -> Dictionary:
  return item
 
 func _nearest_interaction() -> Dictionary:
- if is_instance_valid(held) or _pending.is_valid():return {}
+ if shore.wet():return {"kind":"shore_walk","label":shore.cue(),"point":position+Vector3.UP*.63,"enabled":false}
+ if is_instance_valid(held):
+  if first_person.active:return {"kind":"cradle","label":str(held.data.name)+"   ·   F / 右键轻放","id":held.animal_id,"enabled":false}
+  return {}
+ if _pending.is_valid():return {}
  var harbor: Node3D=world.lake_harbor
  if harbor.field==self:
   var spot: Dictionary=harbor.fishing_spot() if velocity==Vector2.ZERO else {}
   return {"kind":"boat_fish" if not spot.is_empty() else "boat_hint","id":"rowboat","enabled":not spot.is_empty(),"point":position+Vector3.UP*.59,"label":"选钓点   ·   F 回港" if not spot.is_empty() else ("划向湖心   ·   F 回港" if not harbor.returning else "正在回港")}
- if first_person.active:return first_person.target.find()
+ if first_person.active:return rest.cue() if rest.active() else first_person.target.find()
  var jetty: Vector3=harbor.board_point()
  if can_reach(jetty,1.28) and position.y>jetty.y-.44:
   return {"kind":"boat","point":jetty+Vector3.UP*.42,"label":"登上划艇"}
@@ -449,9 +470,6 @@ func _nearest_interaction() -> Dictionary:
   if not garage.is_empty() and first_person.target.reachable(garage):
    best=garage
    score=_rank(garage.point)-.24
- if is_instance_valid(lab_hatch) and lab_hatch.visible and position.z>lab_hatch.position.z and can_reach(lab_hatch.position,1.86):
-  best={"kind":"lab","point":lab_hatch.position+Vector3.UP*.26,"label":"打开实验室"}
-  score=_rank(lab_hatch.position)-.30
  if is_instance_valid(mailbox) and can_reach(mailbox.position,1.64):
   # The mailbox and west door share a patch of road. Respect facing
   # and distance instead of overwriting a closer garage interaction.
@@ -490,6 +508,15 @@ func _nearest_interaction() -> Dictionary:
   if rank<score:
    best={"kind":"gate","gate":gate,"point":point,"label":world.gates.action_text(gate)}
    score=rank
+ for section in Layout.FIELD_SECTIONS.size():
+  var valve_point: Vector3=world.garden.automation_world.irrigation_valve_position(section)
+  if not valve_point.is_finite() or not can_reach(valve_point,2.15):continue
+  var valve_rank:=_rank(valve_point)-.18
+  if valve_rank<score:
+   var valve_option:=irrigation_valve_prompt(section,valve_point)
+   if not valve_option.is_empty():
+    best=valve_option
+    score=valve_rank
  for section in world.garden.field_fixtures:
   var point: Vector3=world.garden.field_fixtures[section].global_position
   if not can_reach(point,1.55):continue
@@ -551,6 +578,13 @@ func toggle_knife() -> void:
  avatar.knife_drawn=not avatar.knife_drawn
  if avatar.knife_drawn:_play("raise_knife",.46)
 
+func irrigation_valve_prompt(section: int,point: Vector3) -> Dictionary:
+ var status: Dictionary=Farm.irrigation_status(section)
+ if not point.is_finite() or not status.get("installed",false):return {}
+ var usable: bool=status.get("can_toggle",false)
+ return {"kind":"irrigation_valve","id":section,"point":point,"reach":2.15,"enabled":usable,
+  "label":("关喷灌水阀" if status.open else "开喷灌水阀") if usable else "喷灌水阀 · "+str(status.reason)}
+
 func _rank(point: Vector3) -> float:
  var offset:=Vector2(point.x-position.x,point.z-position.z)
  return offset.length()+.40*(1.-offset.normalized().dot(Vector2(sin(heading),cos(heading))))
@@ -558,14 +592,14 @@ func _rank(point: Vector3) -> float:
 func _update_prompt() -> void:
  if not prompt:return
  if first_person.active:
-  _interactable=_nearest_interaction() if first_person.can_walk() else {}
+  _interactable=_nearest_interaction() if first_person.can_walk(true) else {}
   first_person.prompt(_interactable)
   return
  if airborne or game.hud.modal_open() or game.hud.navigation_open() or game.decorating.active or resource_work.active():
   prompt.hide()
   return
  _interactable=_nearest_interaction()
- var mount: Dictionary=riding.nearby()
+ var mount: Dictionary={} if shore.wet() else riding.nearby()
  if _interactable.is_empty():
   if mount.is_empty():
    prompt.hide()
@@ -597,7 +631,7 @@ func _update_prompt() -> void:
  prompt.show()
 
 func interact(pet_only: bool=false) -> void:
- if not active or airborne or riding.busy() or Farm.paused or game.hud.modal_open() or game.decorating.active or game.fishing.stage!=game.fishing.Stage.IDLE:return
+ if not active or shore.wet() or airborne or riding.busy() or Farm.paused or game.hud.modal_open() or game.decorating.active or game.fishing.stage!=game.fishing.Stage.IDLE:return
  if resource_work.active():
   resource_work.hit()
   return
@@ -607,10 +641,26 @@ func interact(pet_only: bool=false) -> void:
   if not first_person.can_walk() or not prompt.is_visible_in_tree():return
   if not first_person.target.same(item,_interactable):return
   if pet_only and item.kind not in ["animal","pet"]:return
+  if item.kind=="yard_rest":
+   if rest.active():
+    rest.stop()
+    first_person.sync_camera()
+    _update_prompt()
+   else:rest.begin(item)
+   return
   if pet_only:item.kind="pet"
-  if item.kind not in ["gate","plot","animal","pet","nest","care","hive","boat","boat_fish","fish"]:first_person.leave()
+  if item.kind not in ["gate","irrigation_valve","plot","animal","pet","nest","care","hive","boat","boat_fish","fish","farmhouse","pen_litter","compost_yard"]:first_person.leave()
  _face(item["point"])
  match item["kind"]:
+  "pen_litter","compost_yard":
+   var ok:bool=false
+   if item.kind=="pen_litter":ok=Farm.collect_manure(item.id)
+   elif item.id=="ready":ok=Farm.collect_compost()
+   elif item.id=="idle":ok=Farm.start_compost()
+   if ok:
+    _play("work")
+    avatar.farm_gesture("gather",item.point)
+    _update_prompt()
   "gate":
    var gate: Dictionary=item.gate
    var previous: bool=Farm.gates.get(gate.zone,false)
@@ -623,10 +673,13 @@ func interact(pet_only: bool=false) -> void:
    if Farm.remove_plot_hazard(item.id,item.hazard,item.slot):
     _play("work")
     avatar.farm_gesture("gather",item.point)
+  "irrigation_valve":
+   if game.toggle_field_irrigation(item.id):_play("work")
   "field_sign":game.hud.field_ui.open_fields(item["id"])
   "flowers":game.building_editor.open_yard(4)
   "outpost_sign":game.hud.outpost_ui.open(item["id"])
   "construction":game.hud.buildings.open(item["id"])
+  "farmhouse":game.farmhouse_visit.enter()
   "material":_gather_material(item["id"])
   "farm_work":_do_farm_work(item["id"])
   "plot":tend(item["id"],"auto")
@@ -636,7 +689,6 @@ func interact(pet_only: bool=false) -> void:
   "fish":game.fishing.start(item["spot"])
   "mail":game.hud.town_ui.open_mailbox()
   "garage":game.hud.garage.open()
-  "lab":game.hud.lab_ui.open()
   "kitchen":game.hud.kitchen_ui.open()
   "forge":game.forge_station.enter()
   "hive":
@@ -700,6 +752,7 @@ func _ray_depth(origin: Vector3,direction: Vector3,point: Vector3,radius: float)
  return depth
 
 func click(screen: Vector2,alternate: bool=false,inspect: bool=false) -> void:
+ if shore.wet():return
  if first_person.active:
   interact()
   return
@@ -727,6 +780,8 @@ func click(screen: Vector2,alternate: bool=false,inspect: bool=false) -> void:
    "material":_gather_material(work["id"])
    "farm_work":_do_farm_work(work["id"])
    "construction":game.hud.buildings.open(work["id"])
+   "farmhouse":
+    if not alternate and not inspect:game.farmhouse_visit.enter()
   return
  if animal:
   if not can_reach(animal.position):_far();return
@@ -755,6 +810,12 @@ func click(screen: Vector2,alternate: bool=false,inspect: bool=false) -> void:
     avatar.farm_gesture("gate",gate.centre)
     break
   return
+ if not alternate and not inspect:
+  var valve: Dictionary=world.garden.automation_world.irrigation_valve_trace(origin,direction,position)
+  if not valve.is_empty() and can_reach(valve.point,2.15):
+   _face(valve.point)
+   if game.toggle_field_irrigation(int(valve.section)):_play("work")
+   return
  var section: int=world.garden.field_fixture_hit(origin,direction,position)
  if section>=0:game.hud.field_ui.open_fields(section);return
  var outpost: String=world.outpost_view.pick(origin,direction,position)
@@ -804,16 +865,60 @@ func _far() -> void:
  game.hud.show_toast("走近一点再互动 · WASD 移动")
 
 func pickup(actor: Node3D) -> bool:
- if not active or is_instance_valid(held) or not can_reach(actor.position) or actor.field_handled or actor.data["type"] not in SMALL:return false
+ if not is_instance_valid(actor) or not active or is_instance_valid(held) or not can_reach(actor.position) or actor.field_handled or actor.data["type"] not in SMALL:return false
  held=actor;held_origin=actor.position
+ held_age=0.
+ _held_last_ground=actor.position
+ _held_reference=position
+ _held_building_offset=world.buildings.displacement(world.animal_zone(actor.habitat_key))
+ _held_visual_rest=actor.visual.rotation
  actor.begin_field_action()
  game._select(null)
  _update_held()
- game.hud.show_toast("抱起了 %s · 右键轻放"%actor.data["name"])
+ if not first_person.active:game.hud.show_toast("抱起了 %s · 右键轻放"%actor.data["name"])
  return true
 
+func clear_carry() -> void:
+ held=null
+ held_age=-1.
+ first_person.animal_pose.clear()
+
+func _sync_carry_habitat(actor:Node3D)->void:
+ var shift:Vector3=world.buildings.displacement(world.animal_zone(actor.habitat_key))
+ _held_last_ground+=shift-_held_building_offset
+ held_origin+=shift-_held_building_offset
+ _held_building_offset=shift
+
 func _update_held() -> void:
- if not is_instance_valid(held):held=null;return
+ if not is_instance_valid(held) or not held.is_inside_tree() or held.is_queued_for_deletion():
+  clear_carry()
+  return
+ if first_person.active:
+  _sync_carry_habitat(held)
+  # If a gate was opened the farmer may walk out, but the resident must not
+  # end up across the pen. Leave it at its last clear, ground-level position.
+  var zone:Rect2=world.animal_bounds(held.habitat_key,held.radius)
+  if not zone.grow(.85).has_point(Vector2(position.x,position.z)):
+   release(true)
+   return
+  var frame:Transform3D=world.camera.global_transform
+  var wiggle:Vector3=first_person.animal_pose.wriggle(held_age)
+  # Frame the centre of the real upright body, not its feet. A taller or
+  # nearer head needs more breathing room below a downward-looking lens.
+  var size:float=held.height
+  var clearance:float=maxf(0.,frame.basis.z.y)*size*.75
+  var anchor:=Vector3(wiggle.x,-.185-frame.basis.y.y*size*.44+wiggle.y,-(.76+size*.26+clearance))
+  # Quarter-turn enough to read the eye and beak/muzzle together. The
+  # world animal and the gloves both use the current unchanged eye transform.
+  held.global_position=frame*anchor
+  held.visual.rotation=Vector3(_held_visual_rest.x,deg_to_rad(game._camera_yaw)+.68,_held_visual_rest.z+wiggle.z)
+  # Keep a reachable dry fallback as the farmer walks. Never test every
+  # frame when still; a viewpoint change may interrupt carrying at any time.
+  if not airborne and position.distance_squared_to(_held_reference)>.14*.14:
+   _held_reference=position
+   var fallback:=_carry_landing(held,false)
+   if fallback.is_finite():_held_last_ground=fallback
+  return
  held.position=position+Vector3(sin(heading)*.37,.58,cos(heading)*.37)
  held.visual.rotation.y=heading+.30
 
@@ -828,17 +933,77 @@ func _safe_landing(actor: Node3D,desired: Vector3,origin: Vector3) -> Vector3:
    if actor.spacing.clear(at,actor.visual.rotation.y,.04):return at
  return origin
 
+# Validate BOTH animal movement and a player's reach from this side of the
+# fence. The frequently-tested centre is cheap; release can search a wider fan.
+func _carry_landing(actor: Node3D,fan: bool) -> Vector3:
+ var forward:Vector3=-world.camera.global_basis.z
+ var direction:=Vector2(forward.x,forward.z).normalized()
+ var base:=Vector2(position.x,position.z)+direction*.75
+ for radius in ([0.,.26,.50,.76] if fan else [0.]):
+  for i in (1 if radius==0. else 8):
+   var p:Vector2=base+Vector2.from_angle(i*TAU/8.)*radius
+   var at:=_drop_ground(actor,p)
+   if not at.is_finite():continue
+   # Ground drop is a point target: it uses all solid and fence checks, without
+   # the self-prop terminal exception or the handled-animal guard.
+   if first_person.target.reachable({"kind":"ground_drop","point":at,"reach":1.64}):return at
+ return Vector3.INF
+
+# Test the yaw that will be restored, not the presentation yaw of the cuddle.
+func _drop_ground(actor:Node3D,p:Vector2,require_route:bool=true)->Vector3:
+ var last:=Vector2(_held_last_ground.x,_held_last_ground.z)
+ var bounds:Rect2=world.animal_bounds(actor.habitat_key,actor.radius)
+ if not bounds.has_point(p) or not world.animal_point_clear(actor.habitat_key,p,actor.radius):return Vector3.INF
+ if require_route and not world.animal_segment_clear(actor.habitat_key,last,p,actor.radius):return Vector3.INF
+ var at:=Vector3(p.x,world.animal_floor_height(actor.habitat_key,p.x,p.y,actor.life_scale)+.025,p.y)
+ var player:=Vector2(position.x,position.z)
+ if absf(at.y-position.y)<1.15 and actor.spacing.point_gap(player,actor.spacing.polygon(at,_held_visual_rest.y))<RADIUS+.035:return Vector3.INF
+ if not actor.spacing.clear(at,_held_visual_rest.y,.04):return Vector3.INF
+ return at
+
+func _forced_ground(actor:Node3D)->Vector3:
+ # Another resident may have wandered into yesterday's safe spot. No warp
+ # to a neighbouring pen: search outward only from our last legal ground.
+ var last:=Vector2(_held_last_ground.x,_held_last_ground.z)
+ for radius in [0.,.27,.55,.90,1.35,2.05]:
+  for i in (1 if radius==0. else 12):
+   var at:=_drop_ground(actor,last+Vector2.from_angle(i*TAU/12.)*radius)
+   if at.is_finite():return at
+ # An edited shelter can invalidate the cached source itself. No valid route
+ # can begin inside a new wall: only on forced cancellation recover within
+ # the same habitat, checking the final body, terrain and player from scratch.
+ var pasture:Rect2=world.animal_bounds(actor.habitat_key,actor.radius)
+ for xi in 10:
+  for zi in 10:
+   var p:=pasture.position+pasture.size*Vector2((xi+.5)/10.,(zi+.5)/10.)
+   var recovery:=_drop_ground(actor,p,false)
+   if recovery.is_finite():return recovery
+ # No peer-separated slot exists. Prefer a traversable home point to losing
+ # the resident or restoring its transient camera pose.
+ var p:Vector2=world.animal_free_point(actor.habitat_key,last,actor.radius)
+ return Vector3(p.x,world.animal_floor_height(actor.habitat_key,p.x,p.y,actor.life_scale)+.025,p.y)
+
 func release(immediate: bool=false) -> bool:
- if not is_instance_valid(held):held=null;return false
+ if not is_instance_valid(held):clear_carry();return false
  if airborne and not immediate:return false
  var actor:=held
- held=null
  var desired:=position+Vector3(sin(heading)*.78,0,cos(heading)*.78)
- var at:=_safe_landing(actor,desired,held_origin)
+ var at:Vector3
+ if first_person.active:
+  _sync_carry_habitat(actor)
+  at=_carry_landing(actor,true)
+  if not at.is_finite():
+   if not immediate:
+    game.hud.show_toast("这里放不稳，走到伙伴围栏里的空地再试")
+    return false
+   at=_forced_ground(actor)
+  actor.visual.rotation=_held_visual_rest
+ else:at=_safe_landing(actor,desired,held_origin)
+ clear_carry()
  if immediate or not can_reach(at,1.7):
   actor.end_field_action(at)
  else:
-  arcs.append({"node":actor,"start":actor.position,"end":at,"age":0.,"hop":.28,"kind":"animal"})
+  arcs.append({"node":actor,"start":actor.position,"end":at,"age":0.,"hop":0. if first_person.active else .28,"kind":"animal"})
  game.hud.show_toast("已经放下 %s"%actor.data["name"])
  return true
 

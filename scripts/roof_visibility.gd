@@ -62,6 +62,13 @@ func _screen_box(box: AABB,camera: Camera3D) -> Rect2:
   else:rectangle=rectangle.expand(point)
  return rectangle
 
+# Warehouse upgrade trim is deliberately outside the imported model and its
+# walk/pick bounds. Fetch the current active body; tier previews can rebuild it.
+func _warehouse_roof() -> MeshInstance3D:
+ if not is_instance_valid(world.homestead) or not world.homestead.sites.has("warehouse"):return null
+ var variant:Node3D=world.homestead.sites.warehouse.variants
+ return variant.get_node_or_null("DispatchBay/ThreeGradeWarehouseRoof") as MeshInstance3D
+
 func _query() -> void:
  var camera:Camera3D=world.camera
  var viewport:=Rect2(Vector2.ZERO,get_viewport().get_visible_rect().size)
@@ -77,7 +84,13 @@ func _query() -> void:
  for group in groups:
   var occluded:=false;var coverage:=0.0
   if allow_fade:
-   for box in group["boxes"]:
+   var boxes: Array=group["boxes"]
+   if group["zone"]=="farm_warehouse":
+    var station:=_warehouse_roof()
+    if is_instance_valid(station):
+     boxes=boxes.duplicate()
+     boxes.append(station.global_transform*station.mesh.get_aabb())
+   for box in boxes:
     if camera.is_position_behind(box.get_center()):continue
     var screen:Rect2=_screen_box(box,camera).intersection(viewport)
     coverage=maxf(coverage,screen.get_area()/maxf(1.0,viewport.get_area()))
@@ -99,6 +112,10 @@ func _process(delta: float) -> void:
  var energy := .065*daylight*(.7 if Farm.weather=="rain" else 1.)
  for group in groups:
   var fade := 1.0 if group["occluded"] else 0.0
+  if group["zone"]=="farm_warehouse":
+   var station:=_warehouse_roof()
+   if is_instance_valid(station) and station.get_instance_shader_parameter("roof_cutaway")!=fade:
+    station.set_instance_shader_parameter("roof_cutaway",fade)
   if fade != group["fade"]:
    group["fade"]=fade
    if world.homestead:world.homestead.trades.set_cutaway(group["zone"],fade>0.)

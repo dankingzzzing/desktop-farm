@@ -43,8 +43,13 @@ void fragment(){
  // The creek mesh has bank-to-bank U and downstream metres in V. Advect
  // along its bends, not downhill in world XZ (which reversed at the rapids).
  float reach=running*smoothstep(.15,1.1,UV.y)*(1.-smoothstep(-3.,-1.15,world.z));
- vec4 flow_a=texture(water_flow,vec2(UV.x*.52,UV.y*.110-t*.037));
- vec4 flow_b=texture(water_flow,vec2(UV.x*.79+(flow_a.r-.5)*.038,UV.y*.266-t*.119));
+ // Compress the distance coordinate just at the three existing riffles,
+ // so a single downstream clock gives quicker glints without an opposing
+ // current or accumulating a phase discontinuity over long play sessions.
+ float along=UV.y;
+ float current=along-.29*(smoothstep(5.22,6.42,along)+smoothstep(10.92,12.13,along)+smoothstep(15.38,16.52,along));
+ vec4 flow_a=texture(water_flow,vec2(UV.x*.56,current*.115-t*.047));
+ vec4 flow_b=texture(water_flow,vec2(UV.x*.84+(flow_a.r-.5)*.041,current*.283-t*.122));
  a=mix(a,flow_a,reach);b=mix(b,flow_b,reach);
  vec2 slope=((a.rg-.5)*.065+(b.gr-.5)*.035+(c.rg-.5)*.009)*wind_strength;
  slope*=mix(1.0,.95,container_mode);
@@ -101,11 +106,47 @@ void fragment(){
  float line=flow_a.b-.554;
  float aa=fwidth(line);
  float resolved=1.-smoothstep(.06,.19,aa);
- float stroke=(1.-smoothstep(.006,.026+aa*.54,abs(line)))*smoothstep(.52,.73,flow_b.a)*resolved;
+ float brush_crest=(1.-smoothstep(.006,.026+aa*.54,abs(line)))*smoothstep(.52,.73,flow_b.a)*resolved;
+ // Only the active creek gets a longer paint mark. The transverse coordinate
+ // repeats more often than the longitudinal metre coordinate, so narrow
+ // marks lie along the bend instead of rotating with the camera. The U warp
+ // and V clock come from the same positive downstream layer as flow_a.
+ vec2 brush_uv=vec2(UV.x*1.62+(flow_a.g-.5)*.024,current*.115-t*.047);
+ vec2 brush_dx=dFdx(brush_uv);
+ vec2 brush_dy=dFdy(brush_uv);
+ float stroke=brush_crest;
+ if(reach>.001){
+  vec4 vein=textureGrad(water_flow,brush_uv,brush_dx,brush_dy);
+  float projected=max(length(brush_dx),length(brush_dy));
+  float retained=1.-smoothstep(.028,.104,projected);
+  float brush=(1.-smoothstep(.010,.052,abs(vein.b-.54)))*smoothstep(.29,.71,vein.a);
+  float centre_lane=smoothstep(.09,.24,UV.x)*(1.-smoothstep(.76,.91,UV.x));
+  stroke=mix(brush_crest,brush*retained,.72*centre_lane);
+ }
  float rim=(1.-smoothstep(.004,.024,abs(column-.053)))*smoothstep(.38,.74,flow_b.b);
- float whitewater=reach*smoothstep(.015,.18,-shore)*clamp(stroke*(.45+.22*shoal)+rim*.24+foam*.42,0.,.82);
+ // Riffles are cross-channel bursts, broken both across the shoulders and
+ // in the longitudinal direction. Below them a wider, quieter pool is deep
+ // and readable. The pond and its inlet retain their existing blend.
+ float seam=1.-smoothstep(.006,.043+fwidth(flow_b.r),abs(flow_b.r-.58));
+ float thread=seam*smoothstep(.45,.75,flow_a.a)*smoothstep(.11,.27,UV.x)*(1.-smoothstep(.74,.94,UV.x));
+ float mid_shelf=smoothstep(.05,.16,column)*(1.-smoothstep(.33,.53,column));
+ // The east shoulder of the surveyed r111–118 pocket already has shallow
+ // water. Reveal it without enlarging the mesh, shoreline, or walkable bed.
+ // Fade inside the actual SDF edge and across the original baked surface.
+ float reach_pocket=smoothstep(16.075,16.300,along)*(1.-smoothstep(16.845,17.090,along));
+ float east_bench=smoothstep(.75,.89,UV.x);
+ float wet_bench=smoothstep(.024,.057,-river_shore)*(1.-smoothstep(.125,.208,-river_shore));
+ float shallow_bench=smoothstep(.014,.043,column)*(1.-smoothstep(.123,.187,column));
+ float reveal_bench=reach*reach_pocket*east_bench*wet_bench*shallow_bench;
+ float burst=clamp(shoal,0.,1.);
+ float whitewater=reach*smoothstep(.015,.18,-shore)*clamp(stroke*(.30+.35*burst)+rim*.20+foam*.44+thread*mid_shelf*burst*.58,0.,.82);
  float pool=reach*smoothstep(.10,.52,column);
- body=mix(body,mix(vec3(.052,.30,.32),vec3(.011,.193,.28),depth)*(.84+.38*flow_a.b),reach);
+ vec3 stream_body=mix(vec3(.052,.30,.32),vec3(.011,.193,.28),depth)*(.86+.29*flow_a.b);
+ stream_body=mix(stream_body,vec3(.17,.345,.306),mid_shelf*burst*(.12+.22*flow_a.a));
+ stream_body=mix(stream_body,stream_body*vec3(.73,.84,.93),.33*pool*(1.-burst));
+ vec3 quiet_bench=vec3(.141,.363,.311)*(.94+.12*flow_a.b);
+ stream_body=mix(stream_body,quiet_bench,reveal_bench*.51);
+ body=mix(body,stream_body,reach);
  vec3 sky_colour=mix(vec3(.11,.19,.22),vec3(.31,.41,.43),smoothstep(.26,.76,b.a*.65+a.b*.35));
  vec3 reflected=sky_colour;
  if(has_scene_reflection){vec3 scene=texture(surface_reflection,clamp(SCREEN_UV+slope*.065,vec2(.002),vec2(.998))).rgb;reflected=mix(scene,sky_colour,smoothstep(.02,1.1,pond_shore));}
@@ -124,5 +165,7 @@ void fragment(){
  // Avoid a cut-glass edge where the surface ends just above the bank.
  contact_fade*=1.-reach*smoothstep(.79,.996,COLOR.r);
  alpha_mode=mix(alpha_mode,.52,pool);
+ contact_fade=mix(contact_fade,max(contact_fade,.86*smoothstep(.014,.045,column)),reveal_bench*.82);
+ alpha_mode=mix(alpha_mode,max(alpha_mode,.44),reveal_bench*.59);
  ALPHA=mix(mix(alpha_mode,lake_alpha,lake_mode),.79,whitewater)*contact_fade;
 }

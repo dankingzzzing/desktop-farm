@@ -126,9 +126,9 @@ func rest_allowed(point:Vector3,yaw:float) -> bool:
 func allows(point:Vector3,yaw:float) -> bool:
  if not _player_clear(point,yaw):return false
  if actor.data["type"]=="duck" and actor.world.details and actor.world.details.turtles:
-  for turtle in actor.world.details.turtles.animals:
-   if turtle["node"].position.y+.42<point.y-.04:continue
-   if Vector2(point.x,point.z).distance_to(turtle["p"])<extent+.35:return false
+  var turtles:RefCounted=actor.world.details.turtles
+  for turtle in turtles.animals:
+   if turtles.duck_body_overlap(turtle,point,extent+.35):return false
  for other in neighbours():
   if Vector2(point.x,point.z).distance_to(Vector2(other.position.x,other.position.z))>extent+other.spacing.extent:continue
   var their_hull:PackedVector2Array=other.spacing.polygon(other.position,other.visual.rotation.y)

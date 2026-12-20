@@ -10,6 +10,8 @@ signal quality_changed
 signal pet_requested(id: int)
 signal companion_requested(id: int)
 signal collect_requested(id: int)
+signal casino_requested
+signal casino_cycle_requested
 
 const Cartoon=preload("res://scripts/cartoon_art.gd")
 const Creator=preload("res://scripts/creator_mode.gd")
@@ -86,6 +88,7 @@ var journal_ui: Node
 var outpost_ui: Node
 var journal_button: Button
 var field_ui: Node
+var order_field_planner: Node
 var creator_ui: Node
 var view_strip: HBoxContainer
 var view_toggle: Button
@@ -97,7 +100,6 @@ var _walk_controls: Dictionary={}
 var side_tools: VBoxContainer
 var _hud_idle: float=0.0
 var _views_idle: float=0.0
-var lab_ui: Node
 var management: GridContainer
 var management_scroll: ScrollContainer
 var management_toggle: Button
@@ -156,6 +158,7 @@ func build() -> void:
  field_ui=preload("res://scripts/field_ui.gd").new();add_child(field_ui);field_ui.build(self)
  actions=preload("res://scripts/animal_actions.gd").new();add_child(actions);actions.setup(self)
  journal_ui=preload("res://scripts/journey_ui.gd").new();add_child(journal_ui);journal_ui.build(self)
+ order_field_planner=preload("res://scripts/farm_order_field_ui.gd").new();add_child(order_field_planner);order_field_planner.build(self)
  outpost_ui=preload("res://scripts/outpost_ui.gd").new();add_child(outpost_ui);outpost_ui.build(self)
  management_scroll=ScrollContainer.new()
  management_scroll.name="ManagementFlyout"
@@ -194,7 +197,6 @@ func build() -> void:
  var town=button(management,"信箱 · 报纸",town_ui.open_mailbox,"",Vector2(190,42));town.name="OpenTownNewspaper"
  kitchen_ui=preload("res://scripts/kitchen_ui.gd").new();add_child(kitchen_ui);kitchen_ui.build(self)
  var kitchen=button(management,"林间小厨房",func():kitchen_ui.open(),"",Vector2(190,42));kitchen.name="OpenKitchen"
- lab_ui=preload("res://scripts/lab_ui.gd").new();add_child(lab_ui);lab_ui.build(self)
  var forge_button:=button(management,"锻造工坊",func():get_parent().locate_forge(),"",Vector2(190,42))
  forge_button.name="LocateForgeWorkshop"
  forge_button.icon=preload("res://scripts/forge_art.gd").icon("anvil")
@@ -230,7 +232,7 @@ func _fit_layout() -> void:
  var fish_book: Control=fishing.ui.book if fishing and fishing.ui else null
  var fish_merchant: Control=fishing.ui.merchant if fishing and fishing.ui else null
  var creator_panel: Control=creator_ui.panel if creator_ui else null
- for modal in [lab_ui.panel,fish_merchant,fish_book,shop,settings,help_panel,field_ui.field_panel,field_ui.plot_panel,field_ui.book_panel,actions.dialog,actions.guide,journal_ui.panel,outpost_ui.panel,town_ui.panel,town_ui.market_panel,kitchen_ui.panel,creator_panel,buildings.panel,garage.panel]:
+ for modal in [fish_merchant,fish_book,shop,settings,help_panel,field_ui.field_panel,field_ui.plot_panel,field_ui.book_panel,actions.dialog,actions.guide,journal_ui.panel,order_field_planner.panel,outpost_ui.panel,town_ui.panel,town_ui.market_panel,kitchen_ui.panel,creator_panel,buildings.panel,garage.panel]:
   if not is_instance_valid(modal):continue
   modal.z_index=100
   if modal.visible:required=required.max(modal.get_combined_minimum_size()+Vector2(50,50))
@@ -299,7 +301,7 @@ func _shell_ledger() -> void:
   "OpenRanchJournal","OpenStoryJournal",
   "OpenOutpostManagement","OpenValleyStory",
   "OpenHomesteadJournal","OpenKitchen",
-  "OpenBuildingEditor","OpenValleyLab",
+  "OpenBuildingEditor",
   "OpenGardenStudio","LocateForgeWorkshop",
   "OpenPickupGarage","OpenFishingBook",
   "OpenMarketQuotes","OpenFishingMerchant",
@@ -844,7 +846,7 @@ func _build_help() -> void:
  body.add_theme_constant_override("separation",10)
  scroll.add_child(body)
  _help_chapter(body,"走一走","WASD 移动 · 空格跳跃 · E 互动\nF7 切换实地与观景；实地按 C 进入芽芽漫步，Esc 返回。\n观景时用滚轮缩放、中键平移、右键旋转。")
- _help_chapter(body,"照料农场","点击田畦播种、浇水、收获；杂草与小虫可逐个点击清理。\n实地靠近农场动物按 T 打开互动；第一人称先对准动物。抱起后按右键轻放。\n第三人称 Shift＋左键可请挡路的小动物让开；Ctrl＋左键查看资料。奶牛可挤奶，绵羊可剪毛。")
+ _help_chapter(body,"照料农场","点击田畦播种、浇水、收获；杂草与小虫可逐个点击清理。\n实地靠近农场动物按 T 打开互动；第一人称先对准动物。第一人称对准鸡、雏鸡、鸭或兔按 F 抱起，再按 F 或右键轻放；Shift＋左键伸脚让路。\n第三人称 Shift＋左键可请挡路的小动物让开；Ctrl＋左键查看资料。奶牛可挤奶，绵羊可剪毛。")
  _help_chapter(body,"把地方布置成自己的样子","B 开荒手账 · G 庭院工坊 · F9 搬迁建筑\n工地蓝图台旁按 E 打开施工详情；在庭院可铺路、摆设、建花房。\n点击皮卡可选车型，从货仓装车出售。")
  _help_chapter(body,"发现与休息","F1 牧场 · F2 近看 · F3 农田 · F5 林间 · F6 全景。F4 打开图鉴。\n实地近看生灵或风景时按 N 写生；鱼咬钩时左键提竿，按住加力，松开卸力。\nF8 桌面小窗 · F11 全屏 · V 静赏 · Tab 隐藏界面 · P 暂停。")
  help_panel.hide()
@@ -1233,7 +1235,6 @@ func show_toast(value: String) -> void:
  if field_ui and (field_ui.field_panel.visible or field_ui.plot_panel.visible):
   field_ui.notice(value)
   return
- if is_instance_valid(lab_ui) and is_instance_valid(lab_ui.panel) and lab_ui.panel.visible:return
  if garage and garage.panel.visible:
   garage.notice(value)
   return
@@ -1394,6 +1395,15 @@ func set_field_mode(active: bool, first_person: bool=false) -> void:
  var player:=get_parent().get("field_control") as Node3D
  if active and player and player.world.lake_harbor.field==player:
   control_hint.text="WASD 划船 · 鼠标环顾 · C / Esc 返回" if field_walk_active else "WASD 划船 · E 选钓点 · F 回港 · C 船上视角"
+ elif active and player and player.shore.wet():
+  control_hint.text="WASD 移动 · 鼠标环顾 · C 切换视角" if field_walk_active else "WASD 移动 · C 切换视角"
+ elif field_walk_active and player and player.rest.active():
+  control_hint.text="庭院休憩 · 鼠标环顾 · E / 移动起身"
+  # The mode-entry shortcut hint is obsolete once seated. Do not discard
+  # any real sale, construction, or saving notice that may replace it.
+  if toast_label.text.begins_with("实地操作 · WASD 移动 · 空格跳跃"):
+   toast_timer=0.
+   toast.hide()
  elif field_walk_active:
   control_hint.text="芽芽漫步 · 鼠标环顾 · E / 左键互动 · C / Esc 返回"
  elif active:
@@ -1417,6 +1427,7 @@ func close_modals() -> void:
  if actions:actions.close()
  if field_ui:field_ui.close()
  if journal_ui:journal_ui.panel.hide()
+ if order_field_planner:order_field_planner.panel.hide()
  if outpost_ui:outpost_ui.panel.hide()
  if town_ui:town_ui.panel.hide();town_ui.market_panel.hide()
  if kitchen_ui:
@@ -1424,7 +1435,6 @@ func close_modals() -> void:
   kitchen_ui.panel.hide()
  var fishing: Node3D=get_parent().fishing
  if fishing and fishing.ui:fishing.ui.book.hide();fishing.ui.merchant.hide()
- if lab_ui:lab_ui.panel.hide()
  if buildings:buildings.panel.hide()
  if garage:garage.panel.hide()
  _modal_backdrop.hide()
@@ -1442,7 +1452,8 @@ func modal_open() -> bool:
  if (buildings and buildings.panel.visible) or (garage and garage.panel.visible):return true
  if creator_ui and creator_ui.is_open():return true
  if outpost_ui and outpost_ui.panel.visible:return true
- return (lab_ui and lab_ui.panel.visible) or (fishing and fishing.ui and (fishing.ui.book.visible or fishing.ui.merchant.visible)) or (kitchen_ui!=null and kitchen_ui.panel.visible) or (town_ui!=null and (town_ui.panel.visible or town_ui.market_panel.visible)) or (journal_ui!=null and journal_ui.panel.visible) or (actions!=null and actions.is_open()) or shop.visible or settings.visible or help_panel.visible or (field_ui!=null and (field_ui.field_panel.visible or field_ui.plot_panel.visible or field_ui.book_panel.visible))
+ if order_field_planner and order_field_planner.panel.visible:return true
+ return (fishing and fishing.ui and (fishing.ui.book.visible or fishing.ui.merchant.visible)) or (kitchen_ui!=null and kitchen_ui.panel.visible) or (town_ui!=null and (town_ui.panel.visible or town_ui.market_panel.visible)) or (journal_ui!=null and journal_ui.panel.visible) or (actions!=null and actions.is_open()) or shop.visible or settings.visible or help_panel.visible or (field_ui!=null and (field_ui.field_panel.visible or field_ui.plot_panel.visible or field_ui.book_panel.visible))
 
 func toggle_pause() -> void:
  Farm.paused = not Farm.paused

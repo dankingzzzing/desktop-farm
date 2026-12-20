@@ -98,6 +98,17 @@ func deck_height(point: Vector2) -> float:
  if absf(at.x)>DECK_HALF+.07+EDGE_EPS or at.z<-.12-EDGE_EPS or at.z>LENGTH+EDGE_EPS:return -INF
  return _height(at.z)
 
+# A wader is not on the boarding deck or in the seated rowing controller.
+# Reserve the actual moving hull's shoulders, bow and stowed oars, with
+# body clearance. X/Z use the berth heading, not the decorative bob/roll.
+func protects_swimmer(point:Vector2,clearance:float)->bool:
+ if not is_instance_valid(boat):return false
+ var delta:=point-Vector2(boat.global_position.x,boat.global_position.z)
+ if delta.length_squared()>pow(1.85+clearance,2.):return false
+ var sideways:=delta.dot(Vector2(cos(heading),-sin(heading)))
+ var forward:=delta.dot(Vector2(sin(heading),cos(heading)))
+ return absf(sideways)<.87+clearance and forward> -1.34-clearance and forward<1.61+clearance
+
 func board_point() -> Vector3:
  var point:=global_transform*Vector3(berth_side*.55,0.,4.95)
  point.y=pier_level

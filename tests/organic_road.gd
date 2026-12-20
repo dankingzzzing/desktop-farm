@@ -5,14 +5,16 @@ var checks:=0
 var failures:=0
 
 func _initialize() -> void:
+ print("ORGANIC_ROAD_PID ",OS.get_process_id())
  create_timer(62.).timeout.connect(func():quit(9))
  call_deferred("run")
 
-func check(ok: bool,label: String) -> void:
+func check(ok: bool,label: String) -> bool:
  checks+=1
  if not ok:
   failures+=1
   push_error(label)
+ return ok
 
 func run() -> void:
  var farm: Node=root.get_node("Farm")
@@ -26,6 +28,26 @@ func run() -> void:
  var distance_map:=preload("res://assets/terrain/road_distance.png").get_image()
  var meshes:=world.find_children("RoadEdgePebbles*","MultiMeshInstance3D",true,false)
  check(meshes.size()==6,"road stones still batch 3 shared shapes for ranch and 3 for moving garden")
+ var full_shapes: Dictionary={}
+ var attached:=0
+ for node:MultiMeshInstance3D in meshes:
+  var mesh:=node.multimesh.mesh as ArrayMesh
+  if not check(mesh!=null and mesh.get_surface_count()==1,"each actual batch uses a single bevelled mesh"):continue
+  var arrays:Array=mesh.surface_get_arrays(0)
+  var vertices:PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+  var indices:PackedInt32Array=arrays[Mesh.ARRAY_INDEX]
+  var box:=mesh.get_aabb()
+  var volumes:=box.size
+  check(vertices.size()==61 and indices.size()==324,"five real bevel rings instead of a tinted decal")
+  check(box.position.y<-.025 and box.end.y>.070 and volumes.y<.17 and maxf(volumes.x,volumes.z)<.38,"buried collar and low rounded shoulder silhouette")
+  check(node.find_children("*","CollisionObject3D",true,false).is_empty() and node.cast_shadow==GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,"shoulder art adds no physical obstacle or new shadow caster")
+  full_shapes[mesh.resource_name]=mesh
+  attached+=int(node.get_meta("ranch_building","")=="farm")
+ check(full_shapes.size()==3 and attached==3,"three physical silhouettes and three garden-owned batches")
+ if full_shapes.has("Baked clay pebble") and full_shapes.has("Rounded creek stone"):
+  var clay:PackedVector3Array=full_shapes["Baked clay pebble"].surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+  var creek:PackedVector3Array=full_shapes["Rounded creek stone"].surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+  check(not clay.is_empty() and not creek.is_empty() and clay!=creek,"bevelled art is actual geometry variation not palette alone")
  var close_shoulder:=0
  var total:=0
  var accent:=0
@@ -63,7 +85,16 @@ func run() -> void:
  check(garden_points>0 and garden_points<total,"field stones still follow their original movable building group")
  check(lane_points>4 and covered_road_sections.size()<23,"the main lane retains broad gaps")
  check(world._verge_pocket(Vector2(.31,4.43))>.98 and world._verge_pocket(Vector2(-.5,6.75))<.06,"accent and deliberately quiet positions stay distinct")
- check(world.path_curves.size()==Layout.road_sections().size(),"the real route network is unchanged")
+ var authoritative:=Layout.road_sections()
+ check(world.path_curves.size()==authoritative.size(),"the real route network is unchanged")
+ for i in mini(world.path_curves.size(),authoritative.size()):
+  var original:Array=authoritative[i][0]
+  var curve:Curve3D=world.path_curves[i].curve
+  var width:float=world.path_curves[i].width
+  check(is_equal_approx(width,float(authoritative[i][1])) and curve.get_point_count()==original.size(),"real route width and point count stay authored")
+  for k in mini(curve.get_point_count(),original.size()):
+   var original_point:Vector2=original[k]
+   check(curve.get_point_position(k).is_equal_approx(Vector3(original_point.x,0.,original_point.y)),"route centre did not move")
  for p in [Vector2(-.5,7.8),Vector2(-.5,.9),Vector2(2.8,-6.35),Vector2(7.95,-.70)]:
   check(world._path_mask.has(Vector2i(floori(p.x/.16),floori(p.y/.16))),"unchanged intersection and walking center "+str(p))
  print("ORGANIC_ROAD ",checks-failures,"/",checks," stones=",total," pockets=",accent," garden=",garden_points," main=",lane_points," occupied_lanes=",covered_road_sections.size()," outside_shoulder=",outliers)

@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode diffuse_lambert_wrap,specular_disabled;
+uniform float waterline=-.17;
 varying vec3 stone_point;
 varying float up;
 
@@ -21,6 +22,8 @@ void fragment(){
  float detail=1.-smoothstep(.009,.042,px);
  float vein=(1.-smoothstep(.004,.021,bed))*smoothstep(-.03,.05,grain)*detail;
  float nib=(1.-smoothstep(.004,.015,abs(bed-.04)))*smoothstep(.023,.055,grain)*detail;
- ALBEDO=slate*(1.+grain*.6-nib*.21)+vec3(.13,.115,.080)*vein;
- ROUGHNESS=.97;
+ float wet=1.-smoothstep(waterline-.025,waterline+.068,stone_point.y);
+ vec3 dry=slate*(1.+grain*.55-nib*.18)+vec3(.085,.079,.058)*vein;
+ ALBEDO=mix(dry,dry*vec3(.71,.88,.81),wet);
+ ROUGHNESS=mix(.73,.98,1.-wet);
 }

@@ -29,7 +29,7 @@ const SITES := {
   {"name":"通风鸡舍","coins":95,"wood":10,"stone":6,"seconds":34.,"needs":{"warehouse":1},"perk":"最多住 8 只，可在外侧集蛋柜收蛋，孵化需 6 分钟"},
   {"name":"暖巢鸡舍","coins":173,"wood":14,"stone":10,"seconds":51.,"needs":{"warehouse":2},"perk":"添保温育雏厢，鸡蛋孵化缩短到 4 分 30 秒"}]},
  "warehouse":{"name":"仓库","icon":"basket","before":"露天收货点","stages":[
-  {"name":"木板仓库","coins":44,"wood":6,"stone":4,"seconds":22.,"needs":{"house":1},"perk":"预留 8 份货物，开放实验台和皮卡购买，采集时额外回收一份材料"},
+  {"name":"木板仓库","coins":44,"wood":6,"stone":4,"seconds":22.,"needs":{"house":1},"perk":"预留 8 份货物，开放皮卡购买，采集时额外回收一份材料"},
   {"name":"装卸仓库","coins":108,"wood":11,"stone":9,"seconds":44.,"needs":{},"perk":"预留 24 份，批量出货加价 10%，开放皮卡高级改装"},
   {"name":"溪谷转运站","coins":235,"wood":16,"stone":15,"seconds":64.,"needs":{"fields":2},"perk":"增设分拣厢，预留 40 份，批量出货加价 15%"}]},
  "barns":{"name":"畜棚","icon":"paw","before":"空置牧圈","stages":[

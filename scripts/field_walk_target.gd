@@ -26,13 +26,16 @@ func find() -> Dictionary:
  _animals()
  _plots()
  _work()
+ _bedding()
+ var seat:Dictionary=field.rest.trace(_eye,_ray)
+ if not seat.is_empty():_offer(seat,seat.distance)
  if _choice.is_empty() or not reachable(_choice):return {}
  return _choice
 
 # A moving animal or a newly-ready harvest must not silently replace the
 # last prompt between rendering that frame and receiving the button press.
 func same(a: Dictionary,b: Dictionary) -> bool:
- return not a.is_empty() and not b.is_empty() and a.kind==b.kind and a.id==b.id and a.label==b.label and a.get("slot")==b.get("slot")
+ return not a.is_empty() and not b.is_empty() and a.kind==b.kind and a.id==b.id and a.label==b.label and a.get("slot")==b.get("slot") and a.get("resident_instance")==b.get("resident_instance")
 
 func _hit(item: Dictionary,half: Vector3,offset:=Vector3.ZERO) -> void:
  var center: Vector3=item.point+offset
@@ -65,7 +68,7 @@ func _animals() -> void:
   var collect: bool=int(data.get("ready",0))>0 and not Farm.is_baby(data) and product in ["milk","goat_milk","egg","duck_egg","wool"]
   var radius:=maxf(.15,actor.radius)
   var label: String="收取 "+Farm.PRODUCTS[product].name if collect else "摸摸 "+str(data.name)
-  _hit({"kind":"animal" if collect else "pet","id":actor.animal_id,
+  _hit({"kind":"animal" if collect else "pet","id":actor.animal_id,"resident_instance":actor.get_instance_id(),
    "point":actor.position+Vector3.UP*actor.height*.50,"label":label,"reach":1.64},
    Vector3(radius,maxf(.12,actor.height*.50),radius))
 
@@ -99,6 +102,22 @@ func _plots() -> void:
    _offer({"kind":"care","id":index,"slot":slot.slot,"hazard":slot.kind,"point":box.get_center(),
     "label":"拔草" if slot.kind=="weed" else "捉虫","reach":2.65},depth)
 
+func _bedding()->void:
+ var pen_yard:Node3D=world.homestead.pen_litter
+ for pen:String in pen_yard.piles:
+  var patch:Node3D=pen_yard.piles[pen]
+  if not patch.is_visible_in_tree() or not field.can_reach(patch.global_position,1.56):continue
+  var count:=mini(int(Farm.compost.ready_in_pen(pen)),int(Farm.compost.bucket_room()))
+  var pnt:=patch.global_position+Vector3.UP*.088
+  _hit({"kind":"pen_litter","id":pen,"point":pnt,"reach":1.56,"enabled":count>0,
+   "label":"铲起粪料 ×%d"%count if count>0 else "粪料桶已满 · 先去投料"},Vector3(.245,.10,.205))
+ var bin:Node3D=world.homestead.compost_yard
+ if not bin.is_visible_in_tree():return
+ var pnt:=bin.to_global(Vector3(0.,.45,.28))
+ if not field.can_reach(pnt,1.62):return
+ var state:Dictionary=Farm.compost.world_bin()
+ _hit({"kind":"compost_yard","id":state.stage,"point":pnt,"reach":1.62,"enabled":state.enabled,"label":state.label},Vector3(.44,.42,.40))
+
 func _work() -> void:
  var field_game: Node3D=field.game
  var yard: Node=field_game.decorating
@@ -124,6 +143,10 @@ func _work() -> void:
   var n: int=Farm.apiary.state(Farm,id).get("ready",0)
   _hit({"kind":"hive","id":id,"point":front+Vector3.UP*.51,
    "label":"收取蜂蜜 ×%d"%n if n>0 else "查看蜂箱"},Vector3(.36,.50,.38))
+ var valve: Dictionary=world.garden.automation_world.irrigation_valve_trace(_eye,_ray,field.position)
+ if not valve.is_empty() and field.can_reach(valve.point,2.15):
+  var valve_option: Dictionary=field.irrigation_valve_prompt(valve.section,valve.point)
+  if not valve_option.is_empty():_offer(valve_option,float(valve.distance))
  for section in world.garden.field_fixtures:
   var point: Vector3=world.garden.field_fixtures[section].global_position
   if field.can_reach(point,1.55):
@@ -137,8 +160,6 @@ func _work() -> void:
  if is_instance_valid(field.story_pickup):
   var garage: Dictionary=field.story_pickup.contact.garage(field)
   if not garage.is_empty():_offer(garage,field.story_pickup.contact.ray_depth(_eye,_ray))
- if field.lab_hatch and field.lab_hatch.visible and field.position.z>field.lab_hatch.position.z and field.can_reach(field.lab_hatch.position,1.86):
-  _hit({"kind":"lab","id":"lab","point":field.lab_hatch.position+Vector3.UP*.26,"label":"打开实验室"},Vector3(.52,.31,.4))
  if world.kitchen.visible and world.kitchen.can_use_from(field.position):
   _hit({"kind":"kitchen","id":"kitchen","point":world.kitchen.position+Vector3(0.,1.10,-.03),"label":"使用厨房"},Vector3(1.22,.5,.44))
  if world.forge_workshop.can_use_from(field.position):
@@ -186,7 +207,7 @@ func reachable(item: Dictionary) -> bool:
   var rect: Rect2=Rect2(solid.rect).grow(-field.RADIUS)
   if not path.intersects(rect):continue
   # A terminal such as the mailbox occupies its own blocking footprint.
-  if item.kind not in ["plot","care","gate","animal","pet"] and rect.has_point(finish):continue
+  if item.kind not in ["plot","care","gate","animal","pet","ground_drop","pen_litter"] and rect.has_point(finish):continue
   if _blocks(origin,point,rect,solid.top_y):return false
  for x in range(floori(path.position.x/2.),floori(path.end.x/2.)+1):
   for z in range(floori(path.position.y/2.),floori(path.end.y/2.)+1):

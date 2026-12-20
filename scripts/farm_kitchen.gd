@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Accents := preload("res://scripts/kitchen_accents.gd")
 const Methods := preload("res://scripts/cooking_methods.gd")
 
 # Ingredients are reserved before cooking. Clearing the job before emitting a
@@ -191,6 +192,8 @@ func submit_manual_result(farm: Node,ticket: RefCounted,marks: Dictionary) -> Di
  var unknown_combination:=_manual_recipe=="hodgepodge"
  cancel_manual(ticket)
  var details: Dictionary={"method":method,"marks":marks.duplicate(),"unknown_combination":unknown_combination}
+ var accent:=accent_for(key,used)
+ if not accent.is_empty():details["accent"]=accent
  var ok:=_reserve(farm,key,used,amount,not is_known(farm,key),_mastery_gain(farm,key,score),score,details)
  return {"accepted":ok,"recipe":key,"score":score}
 
@@ -205,7 +208,23 @@ func match_recipe(selection: Dictionary,method: String="") -> String:
   for item in wanted:
    if int(selection.get(item,0))!=int(wanted[item]):exact=false;break
   if exact:return key
+ # No-tool callers and automatic jobs still require the canonical formula.
+ if not method.is_empty():
+  for key in Accents.NOTES:
+   if Methods.can_cook_on(key,method) and not accent_for(key,selection).is_empty():return key
  return "hodgepodge"
+
+func accent_for(key: String,items: Dictionary) -> String:
+ return Accents.extra(key,RECIPES[key].ingredients,items) if RECIPES.has(key) else ""
+
+func recorded_accents(farm: Node,key: String) -> Dictionary:
+ var entry:Variant=farm.recipe_book.get(key,{})
+ if entry is Dictionary and entry.get("accents") is Dictionary:return entry["accents"]
+ return {}
+
+func dish_name(farm: Node,key: String,accent: String) -> String:
+ var note:=Accents.note(key,accent)
+ return (note+" · " if not note.is_empty() else "")+str(farm.PRODUCTS[key]["name"])
 
 func _valid_selection(selection: Dictionary,minimum:=2) -> bool:
  if selection.size()<minimum or selection.size()>6:return false
@@ -290,6 +309,15 @@ func tick(farm: Node,delta: float) -> void:
  if farm.kitchen_data.is_empty():return
  farm.kitchen_data["remaining"]=maxf(0.,float(farm.kitchen_data["remaining"])-delta)
  if float(farm.kitchen_data["remaining"])>0:return
+ # One pot commits its output, notebook, inventory lots and progress together.
+ # Capture only on completion, not on each timer frame.
+ var before_inventory:Dictionary=farm.inventory.duplicate(true)
+ var before_lots:Dictionary=farm.inventory_lots.duplicate(true)
+ var before_book:Dictionary=farm.recipe_book.duplicate(true)
+ var before_trials:Array=farm.cooking_trials.duplicate(true)
+ var before_mastery:Dictionary=farm.recipe_mastery.duplicate(true)
+ var before_xp:Variant=farm.progress_data.get("xp")
+ var before_seeds:int=farm.seeds
  var job=farm.kitchen_data.duplicate(true);farm.kitchen_data.clear()
  var key: String=job["recipe"];var amount=int(job["amount"])
  var ingredients: Dictionary=job.get("ingredients",RECIPES.get(key,{"ingredients":{}})["ingredients"])
@@ -298,17 +326,45 @@ func tick(farm: Node,delta: float) -> void:
  if reward>0 and RECIPES.has(key):
   farm.recipe_mastery[key]=mini(100,mastery(farm,key)+reward)
  var discovered=RECIPES.has(key) and not farm.recipe_book.has(key)
- if discovered:farm.recipe_book[key]={"day":farm.day,"ingredients":ingredients.duplicate(true)}
+ if discovered:farm.recipe_book[key]={"day":farm.day,"ingredients":RECIPES[key].ingredients.duplicate(true)}
  if key!="hodgepodge":farm.recipe_book[key]["best_stars"]=maxi(int(farm.recipe_book[key].get("best_stars",1)),int(job.get("stars",1)))
  var hint="做法已记进手账，下次可以直接照着做。" if key!="hodgepodge" else "味道失败，已打上像素马赛克。"+_next_hint(ingredients)
  if key=="hodgepodge" and job.has("method"):
   if int(job.get("manual_score",0))<60:hint="熟度或综合成绩没过线。留意两面进度、火候和调味份量。"
   elif job.get("unknown_combination",false):hint="这组食材与当前厨具还没配成菜。试着换一种做法。"+_next_hint(ingredients)
- farm.cooking_trials.append({"day":farm.day,"result":key,"ingredients":ingredients.duplicate(true),"new":discovered,"hint":hint,"stars":int(job.get("stars",1)),"method":job.get("method",""),"score":int(job.get("manual_score",-1)),"marks":job.get("marks",{})})
+ # Old saves, standard recipes, failed dishes and practice never earn a note.
+ var accent:String=job.get("accent","")
+ var new_note:=false
+ if not accent.is_empty() and job.has("method") and accent==accent_for(key,ingredients) and Methods.can_cook_on(key,job.method):
+  var found:=recorded_accents(farm,key).duplicate()
+  new_note=not found.has(accent)
+  if new_note:
+   found[accent]=farm.day
+   farm.recipe_book[key]["accents"]=found
+ else:accent=""
+ farm.cooking_trials.append({"accent":accent,"new_accent":new_note,"day":farm.day,"result":key,"ingredients":ingredients.duplicate(true),"new":discovered,"hint":hint,"stars":int(job.get("stars",1)),"method":job.get("method",""),"score":int(job.get("manual_score",-1)),"marks":job.get("marks",{})})
  if farm.cooking_trials.size()>20:farm.cooking_trials.pop_front()
  farm.lots.add(key,amount,{"stars":int(job.get("stars",1)),"variant":"artisan" if job.get("rare",false) and key!="hodgepodge" else "plain"})
- var xp=amount*(1 if key=="hodgepodge" else 3);farm.journey.award(xp)
- farm.save_game();farm.harvested.emit({"source":"kitchen","id":0,"product":key,"amount":amount,"xp":xp,"stars":int(job.get("stars",1)),"discovered":discovered})
+ var xp=amount*(1 if key=="hodgepodge" else 3)
+ var level_message:String=farm.journey.award(xp,false)
+ if not farm.save_game():
+  farm.inventory=before_inventory
+  farm.inventory_lots=before_lots
+  farm.recipe_book=before_book
+  farm.cooking_trials=before_trials
+  farm.recipe_mastery=before_mastery
+  if before_xp!=null:farm.progress_data["xp"]=before_xp
+  else:farm.progress_data.erase("xp")
+  farm.seeds=before_seeds
+  # Avoid retry or notification on every frame while the disk is unavailable.
+  job["remaining"]=5.
+  var first_failure:bool=not job.get("waiting_for_save",false)
+  job["waiting_for_save"]=true
+  farm.kitchen_data=job
+  if first_failure:farm.message.emit("成品还在锅里：存档暂时写不进去，恢复后再出锅。")
+  return
+ if not level_message.is_empty():farm.message.emit(level_message)
+ farm.harvested.emit({"source":"kitchen","id":0,"product":key,"amount":amount,"xp":xp,"stars":int(job.get("stars",1)),"discovered":discovered})
  farm.changed.emit()
  var mastery_note := ""
  if reward>0 and RECIPES.has(key):
@@ -316,4 +372,4 @@ func tick(farm: Node,delta: float) -> void:
   mastery_note=" · 熟练度 +%d · %s（%d / 100）"%[points-mastery_before,mastery_label(farm,key),points]
   if int(job.get("manual_score",-1))>=0:mastery_note=" · 成绩 %d 分"%int(job["manual_score"])+mastery_note
   if points==100 and mastery_before<100:mastery_note+=" · 自动烹饪已解锁"
- farm.message.emit(("发现新食谱！" if discovered else "做好啦 · ")+"%d 份%s已放进仓库"%[amount,farm.PRODUCTS[key]["name"]]+mastery_note)
+ farm.message.emit(("发现新食谱！" if discovered else "做好啦 · ")+"%d 份%s已放进仓库"%[amount,dish_name(farm,key,accent)]+(" · 新风味已记下" if new_note else "")+mastery_note)

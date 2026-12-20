@@ -57,6 +57,8 @@ var mouth: Node3D
 var effort_mouth: MeshInstance3D
 var blink_clock:=0.
 var gestures:=preload("res://scripts/field_gestures.gd").new()
+var _swim_clock:=0.
+var _swim_effort:=0.
 
 func set_walk_camera(camera: Camera3D) -> void:
  gestures.set_camera(camera,hands)
@@ -351,10 +353,11 @@ func animate(delta: float,motion: Vector3,carrying: bool,gesture: String,action:
  var speed:=travel/maxf(.001,delta)
  var jumping:=gesture=="jump"
  var tuck:=smoothstep(0.,1.,action) if jumping else 0.
+ var swimming:=gesture=="swim"
  var fishing:=gesture.begins_with("fish_")
  var afloat: bool=is_instance_valid(land.lake_harbor) and land.lake_harbor.field==get_parent()
  var seated: bool=gesture in ["ride","buck","rowboat"] or (fishing and afloat)
- var free_feet:=not (seated or fishing or jumping)
+ var free_feet:=not (seated or fishing or jumping or swimming)
  gestures.step(delta,free_feet and not carrying and not knife_drawn and gesture in ["","work","harvest","gather"])
  # Braking must not leave a stationary character running in place. The controller
  # owns displacement, so these filtered values affect pose, not movement.
@@ -378,7 +381,13 @@ func animate(delta: float,motion: Vector3,carrying: bool,gesture: String,action:
  # Opposite arm leads at heel strike; side-to-side balance peaks mid-stance.
  var arm_phase:=(phase-lerpf(.195,.165,gait))*TAU
  var swing:=sin(arm_phase)*weight
- gestures.stride(delta,moving,gesture=="" and not carrying and not knife_drawn and not afloat,arm_phase,weight,gait)
+ if swimming:
+  _swim_effort=move_toward(_swim_effort,clampf(speed/1.08,0.,1.),delta*4.8)
+  _swim_clock=fposmod(_swim_clock+delta*lerpf(1.9,5.4,_swim_effort),TAU)
+  gestures.swim_stroke(_swim_clock,_swim_effort)
+ else:
+  _swim_effort=0.
+  gestures.stride(delta,moving,gesture=="" and not carrying and not knife_drawn and not afloat,arm_phase,weight,gait)
  var stance:=cos(phase*TAU)
  var pose:=sin(clampf(action,0.,1.)*PI)
  # Reach the crop at the controller's gather callback, then lift and recover.
@@ -397,6 +406,11 @@ func animate(delta: float,motion: Vector3,carrying: bool,gesture: String,action:
  var hip_limit:=INF
  for index in 2:
   var x: float=[-.106,.106][index]
+  if swimming:
+   var kick:=sin(_swim_clock+PI*index)*_swim_effort
+   ankles.append(Vector3(x*.99,SOLE+.10+kick*.043,-.072+kick*.031))
+   foot_pitch.append(.16+kick*.09)
+   continue
   if jumping:
    var stagger:=.085 if index==0 else -.065
    ankles.append(Vector3(x,SOLE+.090*tuck,.016+stagger*tuck))
@@ -425,6 +439,7 @@ func animate(delta: float,motion: Vector3,carrying: bool,gesture: String,action:
  if not seated:pelvis_height=minf(pelvis_height,hip_limit+.004)
  var sway:=Vector3(-rolling*.022+pull.x*.063,pelvis_height-HIP_HEIGHT,-effort*.075)
  var lean:=gestures.bow()+.042*weight+.16*gait+.33*harvest-effort*.38+pull.y*.17+.11*landing
+ if swimming:lean=-.14-.10*_swim_effort
  if jumping:lean=.19*tuck
  if gesture=="fish_bite":lean=.22*effort
  if gesture=="buck":lean=-.30*action
@@ -446,7 +461,11 @@ func animate(delta: float,motion: Vector3,carrying: bool,gesture: String,action:
   var drive:=swing*side
   arms[index].rotation=Vector3(drive*lerpf(.51,.74,gait),0,side*(spread+.19*landing))
   elbows[index].rotation=Vector3(-.23-maxf(0.,-drive)*.33-.18*gait,0.,0.)
-  if seated and not fishing:
+  if swimming:
+   var stroke:=sin(_swim_clock+PI*index)
+   arms[index].rotation=Vector3(-.94-.46*stroke*_swim_effort,0.,side*(.37+.24*cos(_swim_clock+PI*index)*_swim_effort))
+   elbows[index].rotation.x=-.62+.16*stroke
+  elif seated and not fishing:
    arms[index].rotation.x=-.90-action*(.30 if gesture=="rowboat" else .14)
    elbows[index].rotation.x=-.73
   elif carrying:

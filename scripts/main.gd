@@ -32,7 +32,10 @@ var weather_fx: Node3D
 var roof_visibility: Node3D
 var decorating: Node
 var building_editor: CanvasLayer
+var pipe_editor: Node3D
+var order_field_locator: Node3D
 var action_feedback: Node3D
+var farmhouse_visit: CanvasLayer
 var harvest_fx: Control
 var recipe_discovery: Control
 var field_control: Node3D
@@ -46,6 +49,7 @@ var _loading: CanvasLayer
 var _ssil_on: int = -1
 var _residents_cache: Array = []
 var _residents_dirty:=true
+var casino_visit: CanvasLayer
 
 func _ready() -> void:
  if not _check_animal_models():return
@@ -117,6 +121,8 @@ func _ready() -> void:
  hud.pet_requested.connect(_pet)
  hud.companion_requested.connect(_companion_action)
  hud.collect_requested.connect(_collect)
+ hud.casino_requested.connect(_visit_casino)
+ hud.casino_cycle_requested.connect(_visit_casino.bind(true))
  harvest_fx=preload("res://scripts/harvest_fx.gd").new();hud.root.add_child(harvest_fx);harvest_fx.setup(self)
  Farm.harvested.connect(harvest_fx.launch)
  recipe_discovery=preload("res://scripts/recipe_discovery.gd").new()
@@ -125,9 +131,13 @@ func _ready() -> void:
  Farm.delivery_completed.connect(harvest_fx.payment)
  decorating=preload("res://scripts/ranch_decorating.gd").new();add_child(decorating);decorating.setup(self)
  building_editor=preload("res://scripts/building_editor.gd").new();add_child(building_editor);building_editor.setup(self)
+ pipe_editor=preload("res://scripts/farm_pipe_editor.gd").new();add_child(pipe_editor);pipe_editor.setup(self)
+ order_field_locator=preload("res://scripts/order_field_locator.gd").new();add_child(order_field_locator);order_field_locator.setup(self)
  hud.journal_ui.placement_requested.connect(building_editor.open_decor)
  action_feedback=preload("res://scripts/farm_action_feedback.gd").new();add_child(action_feedback);action_feedback.setup(self)
- Farm.farm_action.connect(action_feedback.launch)
+ Farm.farm_action.connect(action_feedback.action)
+ Farm.harvested.connect(action_feedback.harvest)
+ farmhouse_visit=preload("res://scripts/farmhouse_visit.gd").new();add_child(farmhouse_visit);farmhouse_visit.setup(self)
  Farm.changed.connect(_state_changed)
  music = preload("res://scripts/meadow_music.gd").new()
  add_child(music)
@@ -145,6 +155,30 @@ func _ready() -> void:
  if intro and intro.active:
   intro.completed.connect(_show_farm_arrival.bind(creator_reload),CONNECT_ONE_SHOT)
  else:_show_farm_arrival(creator_reload)
+
+func _visit_casino(cycle:=false) -> void:
+ if not _world_ready or is_instance_valid(casino_visit) or farmhouse_visit.active or desktop_mode:return
+ if (intro and intro.active) or forge_station.active or fishing.stage!=fishing.Stage.IDLE or building_editor.active or decorating.active:return
+ if cycle and (Farm.paused or pipe_editor.active or order_field_locator.active or field_control.airborne or field_control.shore.wet() or field_control.riding.busy() or is_instance_valid(field_control.held)):
+  hud.show_toast("先结束手边动作，回到干地后再骑车。")
+  return
+ field_control.first_person.leave()
+ hud.close_modals()
+ hud.hide()
+ world.hide()
+ residents.hide()
+ casino_visit=load("res://scripts/casino_visit.gd").new()
+ casino_visit.use_cycle=cycle
+ casino_visit.name="CasinoVisit"
+ casino_visit.returned.connect(_return_from_casino)
+ add_child(casino_visit)
+
+func _return_from_casino() -> void:
+ casino_visit=null
+ world.show()
+ residents.show()
+ hud.show()
+ hud.show_toast("已回到农场 · 当前钱包 %d 金币"%Farm.coins+(" · %d 筹码仍在会馆，可稍后兑回"%Farm.casino_chips if Farm.casino_chips>0 else ""))
 
 func _show_farm_arrival(creator_reload: bool) -> void:
  if creator_reload:hud.show_toast("创建者数据已保存并加载。")
@@ -230,6 +264,7 @@ func _sync_animals() -> void:
   if not live_ids.has(old.animal_id):
    roster_changed=true
    if selected==old:_select(null)
+   if is_instance_valid(field_control) and field_control.held==old:field_control.clear_carry()
    residents.remove_child(old);old.queue_free()
  for i in Farm.animals.size():
   var record: Dictionary=Farm.animals[i]
@@ -244,8 +279,10 @@ func _sync_animals() -> void:
   if old and old.visual_key==key and old.habitat_key==habitat:
    old.zone_ordinal=ordinal;continue
   if old:
-   previous=old.position;previous_yaw=old.visual.rotation.y
+   # If a held resident matures, carry has a camera-local presentation pose.
+   # Only pass the validated, grounded pose to its replacement.
    if is_instance_valid(field_control) and field_control.held==old:field_control.release(true)
+   previous=old.position;previous_yaw=old.visual.rotation.y
    if selected==old:_select(null)
    residents.remove_child(old);old.queue_free()
   roster_changed=true
@@ -310,6 +347,27 @@ func locate_homestead_site(id: String) -> void:
  _pan=Vector3.ZERO
  _camera_dirty=true
 
+# The same durable valve action is used from the field ray and orbit click.
+# Pressurization visuals are driven by a successful irrigation job, not a click.
+func open_pipe_editor(section:int) -> bool:
+ return is_instance_valid(pipe_editor) and (not is_instance_valid(order_field_locator) or not order_field_locator.active) and pipe_editor.open(section)
+
+func open_order_field_locator(indices: Array,empty: bool=false) -> bool:
+ return is_instance_valid(order_field_locator) and order_field_locator.open(indices,empty)
+
+func toggle_field_irrigation(section: int) -> bool:
+ var status: Dictionary=Farm.irrigation_status(section)
+ if not status.get("installed",false):return false
+ if not status.get("can_toggle",false):
+  hud.show_toast(str(status.get("reason","现在不能操作水阀")))
+  return false
+ if not Farm.set_irrigation_valve(section,not status.open):
+  hud.show_toast("水阀设置未保存，已保留原状态")
+  return false
+ var enabled: bool=Farm.automation_status(section).water
+ hud.show_toast("已关阀 · 保留自动浇水设置" if status.open else ("已开阀 · 等待缺水作物" if enabled else "已开阀 · 要自动喷水，请启用自动浇水"))
+ return true
+
 func use_farm_work(id: String) -> void:
  if Farm.paused or world.homestead.interaction(id).is_empty():return
  var work=Farm.construction.operations
@@ -371,10 +429,13 @@ func toggle_fullscreen() -> void:
 func _process(delta: float) -> void:
  _apply_frame_limit()
  if not _world_ready:return
- if field_control.first_person.active and not field_control.first_person.can_walk():
+ if is_instance_valid(casino_visit):return
+ if not farmhouse_visit.active and not order_field_locator.active and field_control.first_person.active and not field_control.first_person.can_walk(true):
   field_control.first_person.leave()
  if (intro and intro.active) or forge_station.active:return
- if field_control.active:
+ if farmhouse_visit.active or pipe_editor.active or order_field_locator.active:
+  pass # Keep time, weather and automation running, but never move/aim the player.
+ elif field_control.active:
   var axis:=Vector2.ZERO
   var can_move: bool=get_window().has_focus() and not Farm.paused and not hud.modal_open() and not decorating.active
   if can_move:axis=_wasd()
@@ -382,7 +443,7 @@ func _process(delta: float) -> void:
   field_control.step(axis,delta if not Farm.paused else 0.,Input.is_physical_key_pressed(KEY_SHIFT))
  elif not building_editor.active:_move_view(delta)
  fishing.ui.update_goal(delta)
- if _camera_dirty:_ease_camera(delta)
+ if _camera_dirty and not farmhouse_visit.active and not pipe_editor.active and not order_field_locator.active:_ease_camera(delta)
  fishing.update_framing()
  var want_ssil: int = 1 if (Farm.quality == 1 and world.camera.size < 38.) else 0
  if want_ssil != _ssil_on:
@@ -420,7 +481,8 @@ func _exit_tree() -> void:
 
 func _notification(what: int) -> void:
  if what in [NOTIFICATION_WM_WINDOW_FOCUS_OUT,NOTIFICATION_APPLICATION_FOCUS_OUT]:
-  if _world_ready and is_instance_valid(field_control):field_control.first_person.leave()
+  if _world_ready and is_instance_valid(farmhouse_visit) and farmhouse_visit.active:farmhouse_visit.focus_lost()
+  elif _world_ready and is_instance_valid(field_control) and not order_field_locator.active:field_control.first_person.leave()
  if what == NOTIFICATION_WM_CLOSE_REQUEST:
   Farm.save_game()
   get_tree().quit()
@@ -438,8 +500,23 @@ func reload_after_creator() -> void:
 
 func _input(event: InputEvent) -> void:
  if not _world_ready:return
+ if farmhouse_visit.active:
+  if farmhouse_visit.handle_input(event):get_viewport().set_input_as_handled()
+  return
+ if order_field_locator.active:
+  if order_field_locator.handle_input(event):get_viewport().set_input_as_handled()
+  return
+ if pipe_editor.active:
+  if pipe_editor.handle_input(event):get_viewport().set_input_as_handled()
+  return
+ if is_instance_valid(casino_visit):
+  if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_F11:
+   toggle_fullscreen()
+   get_viewport().set_input_as_handled()
+  elif casino_visit.handle_input(event):get_viewport().set_input_as_handled()
+  return
  var walk=field_control.first_person
- if walk.active and not walk.can_walk():walk.leave()
+ if walk.active and not walk.can_walk(true):walk.leave()
  if building_editor.active:
   if (event is InputEventKey and building_editor.handle_key(event)) or building_editor.captured_mouse(event):
    get_viewport().set_input_as_handled()
@@ -588,8 +665,11 @@ func _input(event: InputEvent) -> void:
     if field_control.active and world.lake_harbor.field==field_control:
      world.lake_harbor.disembark()
      get_viewport().set_input_as_handled()
+    elif walk.active and not (event.ctrl_pressed or event.alt_pressed or event.meta_pressed):
+     walk.animal_action("lift")
+     get_viewport().set_input_as_handled()
    KEY_R:
-    if world.lake_harbor.field==field_control:
+    if world.lake_harbor.field==field_control or field_control.shore.wet():
      get_viewport().set_input_as_handled()
      return
     if walk.active:
@@ -618,7 +698,7 @@ func _input(event: InputEvent) -> void:
   get_window().position = _window_origin+DisplayServer.mouse_get_position()-_drag_origin
 
 func _unhandled_input(event: InputEvent) -> void:
- if not _world_ready or field_control.first_person.active:return
+ if not _world_ready or farmhouse_visit.active or pipe_editor.active or order_field_locator.active or is_instance_valid(casino_visit) or field_control.first_person.active:return
  if forge_station.active:
   forge_station.click_bench(event)
   return
@@ -699,7 +779,7 @@ func _pick_observation(screen: Vector2) -> void:
  # Intersect actual building/vehicle geometry bounds: a closed roof projects
  # outside its floor rectangle when viewed from a low camera angle.
  var picked_prop="";var prop_distance=nearest
- for label in ["WarehouseLabHatch","FarmWarehouse","DeliveryPickup","EntranceMailbox","GardenKitchenModel","WorkingBeehive_0","WorkingBeehive_1"]:
+ for label in ["FarmWarehouse","DeliveryPickup","EntranceMailbox","GardenKitchenModel","WorkingBeehive_0","WorkingBeehive_1"]:
   var prop: Node3D=world.get_node_or_null(label)
   if not prop or not prop.visible:continue
   if world._geometry_bounds(prop).intersects_ray(origin,direction)==null:continue
@@ -711,7 +791,6 @@ func _pick_observation(screen: Vector2) -> void:
  if picked_prop!="":
   _select(null)
   if picked_prop.begins_with("WorkingBeehive_"):Farm.apiary.collect(Farm,int(picked_prop.trim_prefix("WorkingBeehive_")));return
-  if picked_prop=="WarehouseLabHatch":hud.lab_ui.open();return
   if picked_prop=="GardenKitchenModel":hud.kitchen_ui.open();return
   if picked_prop=="EntranceMailbox":hud.town_ui.open_mailbox();return
   if picked_prop=="DeliveryPickup":hud.garage.open();return
@@ -721,6 +800,9 @@ func _pick_observation(screen: Vector2) -> void:
   Farm.remove_plot_hazard(care["plot"],care["kind"],care["slot"])
   _select(null)
   return
+ var valve: Dictionary=world.garden.automation_world.irrigation_valve_trace(origin,direction)
+ if not valve.is_empty() and float(valve.distance)<nearest:
+  _select(null);toggle_field_irrigation(int(valve.section));return
  if chosen:
   _select(chosen)
   return
