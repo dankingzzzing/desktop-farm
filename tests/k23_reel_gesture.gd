@@ -1,0 +1,104 @@
+extends SceneTree
+
+# Real session, isolated inventory. Does not interact with the player's save.
+var game: Node3D
+var farm: Node
+var field: Node3D
+var fish: Node3D
+var avatar: Node3D
+var checks:=0
+var failures:=0
+
+func _initialize() -> void:
+ create_timer(75.).timeout.connect(func():quit(90))
+ call_deferred("run")
+
+func check(ok: bool,label: String) -> void:
+ checks+=1
+ if not ok:
+  failures+=1
+  push_error(label)
+
+func advance(frames: int) -> void:
+ for i in frames:fish._step_line(1./60.)
+ fish.update_framing()
+
+func run() -> void:
+ farm=root.get_node("Farm")
+ if not farm.test_mode or not Array(OS.get_cmdline_user_args()).any(func(x):return x.begins_with("--save-dir=")) or not DirAccess.get_files_at(farm.save_dir).is_empty():
+  push_error("Pass --test and a fresh --save-dir")
+  quit(2)
+  return
+ print("K23_REEL_PID ",OS.get_process_id())
+ game=load("res://scenes/main.tscn").instantiate()
+ root.add_child(game)
+ current_scene=game
+ while not game._world_ready:await process_frame
+ game.set_process(false)
+ game.set_process_input(false)
+ game.hud._fit_layout()
+ field=game.field_control
+ fish=game.fishing
+ avatar=field.avatar
+ var shore: Dictionary=fish.spots[0]
+ field.position=shore.stand
+ field.velocity=Vector2.ZERO
+ avatar.reset_feet()
+ field.step(Vector2.ZERO,.02)
+ for style in ["reed","willow","deep"]:
+  fish.Gear.data().rods[style]=true
+  check(fish.Gear.equip_rod(style),"equip "+style)
+  fish.rng.seed=105147
+  fish.start(shore)
+  fish.toggle_view()
+  check(fish.stage==fish.Stage.PREP and fish.first_person,"genuine first-person session")
+  fish.begin_charge()
+  fish.cast_power=fish.target_power()
+  fish.release_cast()
+  advance(66)
+  check(fish.stage==fish.Stage.WAIT and is_zero_approx(avatar.reel_crank.rotation.x),"waiting does not reel")
+  check(avatar.rod_reel.visible==(style!="reed"),"only equipped reel visible")
+  fish.elapsed=fish.wait_time-.01
+  advance(1)
+  check(fish.stage==fish.Stage.BITE and is_zero_approx(avatar.reel_crank.rotation.x),"bite alone does not reel")
+  fish.handle_mouse(true)
+  advance(12)
+  check(fish.stage==fish.Stage.FIGHT and fish.holding,"real hooked fight")
+  var from: Vector3=avatar.rod.to_local(avatar.hands[0].global_position)
+  var angle: float=avatar._retrieve_angle
+  advance(14)
+  var to: Vector3=avatar.rod.to_local(avatar.hands[0].global_position)
+  var camera: Camera3D=game.world.camera
+  var lens:=camera.get_viewport().get_visible_rect()
+  var wrist: Vector3=avatar.hands[0].global_position
+  var px:=camera.unproject_position(wrist)
+  print("K23_POSE ",style," arc=",angle,"->",avatar._retrieve_angle," travel_mm=",roundi(1000.*from.distance_to(to))," hand_xy=",px/lens.size)
+  check(absf(avatar._retrieve_angle-angle)>.44,"input advances retrieve")
+  check(from.distance_to(to)>.024,"support hand moves in rod coordinates")
+  check(not camera.is_position_behind(wrist) and lens.has_point(px),"active support hand in shot")
+  check(fish.framing._arms.gloves[0].global_position.distance_to(wrist)<.001,"actual visible glove follows active support wrist")
+  if style!="reed":check(wrist.distance_to(avatar.reel_knob.global_position)<.001,"glove on physical crank knob")
+  else:check(absf(to.x)<.001 and absf(to.z-avatar.rod_grip.position.z)>.035,"reed hand braces along grip")
+  fish.handle_mouse(false)
+  angle=avatar._retrieve_angle
+  advance(7)
+  check(is_equal_approx(angle,avatar._retrieve_angle),"released input stops at current angle")
+  fish.handle_mouse(true)
+  fish.pay_out()
+  advance(8)
+  check(is_equal_approx(angle,avatar._retrieve_angle),"accepted line release interrupts winding")
+  advance(10)
+  check(not is_equal_approx(angle,avatar._retrieve_angle),"remaining cooldown does not freeze hand")
+  fish.pull_direction=Vector2.ZERO
+  fish._pump_cd=0.
+  fish._pump_ready_time=.80
+  fish.pump_rod()
+  angle=avatar._retrieve_angle
+  advance(3)
+  check(fish.pump_feedback>0. and is_equal_approx(angle,avatar._retrieve_angle),"accepted lift braces instead of continuing to crank")
+  fish.stop()
+  check(fish.stage==fish.Stage.IDLE and not avatar.rod.visible,"quit hides rod")
+ game.queue_free()
+ for i in 4:await process_frame
+ print("K23_REEL ",checks-failures,"/",checks)
+ quit(0 if failures==0 else 1)

@@ -42,6 +42,11 @@ var rod_pieces: Array[MeshInstance3D]=[]
 var rod_guides: Array[MeshInstance3D]=[]
 var rod_grip: Marker3D
 var rod_reel: Node3D
+var reel_crank: Node3D
+var reel_knob: MeshInstance3D
+var _retrieve_angle:=0.
+var _support_slide:=0.
+var _reel_grip_mix:=0.
 var _rod_length:=1.38
 var _rod_flex:=1.
 var _rod_material:=StandardMaterial3D.new()
@@ -155,8 +160,12 @@ func build() -> void:
  spool.radial_segments=12;spool.height=.072;spool.top_radius=.048;spool.bottom_radius=.048
  var reel_spool:=MeshInstance3D.new();reel_spool.mesh=spool;reel_spool.material_override=_rod_trim_material
  rod_reel.add_child(reel_spool);reel_spool.rotation.z=PI*.5
- _segment(rod_reel,Vector3(.037,0,0),Vector3(.077,.019,0),.008,_rod_trim_material)
- _ball(rod_reel,Vector3(.077,.020,0),Vector3(.023,.030,.026),_rod_grip_material)
+ # Cross-axis reel: the axle is fixed to the foot. Only the curved arm and
+ # its handle turn, on the support-hand side rather than through the rod.
+ reel_crank=_pivot(rod_reel,Vector3(-.039,0,0))
+ _segment(reel_crank,Vector3.ZERO,Vector3(-.018,-.036,.008),.009,_rod_trim_material)
+ _segment(reel_crank,Vector3(-.018,-.036,.008),Vector3(-.036,-.063,.014),.008,_rod_trim_material)
+ reel_knob=_ball(reel_crank,Vector3(-.052,-.063,.014),Vector3(.055,.028,.029),_rod_grip_material)
  for i in 4:
   var shaft:=CylinderMesh.new()
   shaft.radial_segments=8
@@ -190,9 +199,25 @@ func configure_rod(spec: Dictionary) -> void:
  _rod_grip_material.albedo_color=Color(spec["grip"]);_rod_grip_material.roughness=.86
  _rod_trim_material.albedo_color=Color(spec["metal"]);_rod_trim_material.metallic=.34;_rod_trim_material.roughness=.33
  var reel_style: int=spec["reel"]
+ _retrieve_angle=0.
+ _support_slide=0.
+ _reel_grip_mix=0.
+ reel_crank.rotation.x=0.
  rod_reel.visible=reel_style>0
  rod_reel.scale=Vector3(.96,1.,1.) if reel_style==1 else Vector3(1.28,1.16,.95)
  _bend_rod(rod_load)
+
+# Visual input only. Never account for distance, catch progress, durability
+# or drag here: a player can operate the handle without gaining any line.
+func set_retrieve_input(delta: float,working: bool,line_load: float) -> void:
+ if working:
+  var cadence:=lerpf(1.30,.61,clampf(line_load,0.,1.))
+  _retrieve_angle=fposmod(_retrieve_angle+TAU*cadence*delta,TAU)
+  reel_crank.rotation.x=_retrieve_angle
+ # A hand pole has no reel. The support mitten changes purchase along its
+ # cork rather than turning an invisible crank. Releasing settles the grip.
+ var stroke:=(.5-.5*cos(_retrieve_angle)) if working else 0.
+ _support_slide=lerpf(_support_slide,stroke,1.-exp(-delta*16.))
 
 func _bend_rod(load_amount: float) -> void:
  var previous:=Vector3(0.,0.,.25)
@@ -515,7 +540,11 @@ func animate(delta: float,motion: Vector3,carrying: bool,gesture: String,action:
   var pitch:=(-.36-1.24*pose) if gesture=="fish_cast" else (-.30-action*.54+pull.y*.21)
   rod.global_basis=Basis(Vector3.UP,yaw)*Basis(Vector3.RIGHT,pitch)
   _bend_rod(rod_load)
-  if gesture!="fish_cast" or action<.45:_grip(0,rod_grip.global_position)
+  _reel_grip_mix=move_toward(_reel_grip_mix,1. if gesture=="fish_reel" else 0.,delta*6.)
+  if gesture!="fish_cast" or action<.45:
+   var brace_point:=rod_grip.global_position
+   var retrieve_point:=reel_knob.global_position if rod_reel.visible else rod.to_global(rod_grip.position+Vector3(0.,0.,-.116*_support_slide))
+   _grip(0,brace_point.lerp(retrieve_point,smoothstep(0.,1.,_reel_grip_mix)))
  blink_clock=fposmod(blink_clock+delta,4.1)
  var blinking:=smoothstep(.07,.11,absf(blink_clock-3.67))
  for i in eyes.size():

@@ -823,6 +823,10 @@ func _step_line(delta: float) -> void:
   var body_side: Vector3=game.world.camera.global_basis.x
   aim-=body_side*pull_direction.x*.79
  farmer.avatar.rod_aim=farmer.avatar.rod_aim.lerp(aim,1.-exp(-delta*16.))
+ # A pump or the first beat of an accepted line release uses the support
+ # hand to brace; the rest of the cooldown is not an animation lockout.
+ var winding:=gesture=="fish_reel" and stage==Stage.FIGHT and holding and pump_feedback<=0. and _release_cd<=1.08
+ farmer.avatar.set_retrieve_input(delta,winding,tension)
  farmer.avatar.animate(delta,Vector3.ZERO,false,gesture,pose,game.world)
  # Quiet waiting has no repeating target ring. Preserve the old response to
  # an actual float/lure nudge, and the existing bite/fight cues.
