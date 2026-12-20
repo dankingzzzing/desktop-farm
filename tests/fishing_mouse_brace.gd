@@ -8,6 +8,7 @@ var rod: Node3D
 var passed:=0
 var total:=0
 var pointer:=Vector2.ZERO
+var physical_left_down:=false
 
 func _initialize() -> void:
  create_timer(90.).timeout.connect(func():quit(90))
@@ -26,9 +27,10 @@ func move_pointer(by: Vector2) -> void:
  var e:=InputEventMouseMotion.new()
  var transform: Transform2D=rod.ui.get_global_transform_with_canvas()
  var previous:=transform*pointer
- pointer+=by;e.position=transform*pointer;e.relative=e.position-previous;e.button_mask=MOUSE_BUTTON_MASK_LEFT if rod.holding else 0;game._input(e)
+ pointer+=by;e.position=transform*pointer;e.relative=e.position-previous;e.button_mask=MOUSE_BUTTON_MASK_LEFT if physical_left_down else 0;game._input(e)
 
 func reel(down: bool) -> void:
+ physical_left_down=down
  var e:=InputEventMouseButton.new()
  e.position=rod.ui.get_global_transform_with_canvas()*pointer
  e.button_index=MOUSE_BUTTON_LEFT;e.pressed=down;game._input(e)
@@ -98,7 +100,7 @@ func run() -> void:
  check(not rod.countering,"HUD motion ignored")
  reel(true);pointer=saved
  move_pointer(Vector2(-stride,0.));rod._step_line(.005)
- check(rod.holding and not rod.countering,"drag begun on UI cannot steer when it crosses into water")
+ check(not rod.holding and not rod.countering,"drag begun on UI neither reels nor steers when it crosses into water")
  reel(false)
  pointer=saved
  var warp:=minf(area.x,area.y)*.31

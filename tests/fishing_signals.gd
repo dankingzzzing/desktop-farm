@@ -133,7 +133,7 @@ func run() -> void:
  for i in 70:rod._step_line(1./60.)
  check(rod.stage==rod.Stage.RESULT,"landed to pending decision")
  await create_timer(.28).timeout
- check("溪流" in ui.result_origin.text and "自动入仓" in ui.result_text.text,"catch origin + default")
+ check("溪流" in ui.result_origin.text and "回车确认" in ui.result_text.text and "未选中按钮时回车" in ui.result_text.text and "自动入仓" in ui.result_text.text,"catch origin, explicit choice and quick keep")
  await settle_frame("catch")
  check(rod.decide(false) and "放回" in ui.result_title.text and "cm" in ui.result_stats.text,"released stats")
  rod.recast()

@@ -589,18 +589,33 @@ func update_framing() -> void:
 
 func handle_mouse(down: bool,viewport_at: Variant=null) -> void:
  _brace_hud_press=false
- if down and first_person and stage==Stage.FIGHT and viewport_at is Vector2:
-  var local: Vector2=ui.get_global_transform_with_canvas().affine_inverse()*viewport_at
-  _brace_hud_press=local.y<94. or ui.fight_bounds().has_point(local) or game.hud.modal_open()
-  if _brace_hud_press:_clear_mouse_brace()
+ # Releases must stop reeling even if the pointer is now over a HUD panel.
  if Farm.paused or not down:
   holding=false
   return
+ if first_person and (stage==Stage.BITE or stage==Stage.FIGHT) and viewport_at is Vector2:
+  var local: Vector2=ui.get_global_transform_with_canvas().affine_inverse()*viewport_at
+  # Only the actual passive HUD blocks a press. The bite banner explicitly
+  # invites a left-click and the gap between the dashboard panels is play space.
+  _brace_hud_press=game.hud.modal_open() or _over_fishing_dashboard(viewport_at) or (stage==Stage.FIGHT and ui.fight_bounds().has_point(local))
+  if _brace_hud_press:
+   _clear_mouse_brace()
+   holding=false
+   return
  if stage==Stage.BITE:
   _advance(Stage.FIGHT)
   holding=true
  elif stage==Stage.FIGHT:
   holding=true
+
+func _over_fishing_dashboard(viewport_at: Vector2) -> bool:
+ var dashboard: Control=game.hud.dashboard
+ for name_path in ["PastureClock","FarmStock"]:
+  var panel:=dashboard.get_node_or_null(name_path) as Control
+  if not panel or not panel.is_visible_in_tree():continue
+  var local: Vector2=panel.get_global_transform_with_canvas().affine_inverse()*viewport_at
+  if Rect2(Vector2.ZERO,panel.size).has_point(local):return true
+ return false
 
 func nudge_bait() -> void:
  if stage!=Stage.WAIT or Farm.paused or method=="bottom":return

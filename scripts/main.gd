@@ -540,11 +540,14 @@ func _input(event: InputEvent) -> void:
   return
  if intro and intro.active:return
  if fishing.stage!=fishing.Stage.IDLE:
-  if event is InputEventKey and fishing.stage==fishing.Stage.PREP and event.keycode in [KEY_E,KEY_ENTER] and not event.echo:
-   if event.pressed:fishing.begin_charge()
-   else:fishing.release_cast()
-   get_viewport().set_input_as_handled()
-   return
+  if event is InputEventKey:
+   # Keep keyboard navigation and confirmations in the game's visible fishing controls.
+   # OptionButton popups own their keys first, including Esc; don't end the session.
+   if fishing.ui.picker_open():return
+   if fishing.ui.handle_charge_key(event) or fishing.ui.move_keyboard_focus(event):
+    get_viewport().set_input_as_handled()
+    return
+   if event.is_action("ui_accept",true) and fishing.ui.has_focused_action():return
   if event is InputEventKey and event.pressed and not event.echo:
    match event.keycode:
     KEY_ESCAPE:fishing.stop()
@@ -557,7 +560,7 @@ func _input(event: InputEvent) -> void:
       return
      fishing.stop()
      if fishing.stage==fishing.Stage.IDLE:toggle_desktop()
-    KEY_E,KEY_ENTER:
+    KEY_E,KEY_ENTER,KEY_KP_ENTER:
      if fishing.stage==fishing.Stage.RESULT:fishing.stop()
     KEY_F7:
      fishing.stop()
@@ -568,6 +571,7 @@ func _input(event: InputEvent) -> void:
     KEY_R:fishing.pay_out()
     KEY_Q:fishing.nudge_bait()
     KEY_SPACE:fishing.pump_rod()
+    _:return
    get_viewport().set_input_as_handled()
   elif event is InputEventMouseMotion and fishing.rod_motion(event):
    get_viewport().set_input_as_handled()
