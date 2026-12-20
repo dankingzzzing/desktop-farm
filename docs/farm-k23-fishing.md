@@ -43,3 +43,14 @@
 | --- | --- |
 | ![小溪浮钓：普通视野下，浮漂在水车斜前方](screenshots/k23-fishing-lens-compact/creek_wait.png) | ![小溪浮钓：同一钓点看近后的浮漂和线，底部可点 V 还原](screenshots/k23-fishing-lens-compact/creek_wait_look.png) |
 | ![北湖船钓：船首外远处的落点](screenshots/k23-fishing-lens-compact/lake_wait.png) | ![北湖船钓：近看后的浮漂，船首仍在画面下部](screenshots/k23-fishing-lens-compact/lake_wait_look.png) |
+
+## 实证索引：每组检查回答不同的问题
+
+| 想核对什么 | 看哪里 | 已得到的证据 |
+| --- | --- | --- |
+| 水纹是真落点，还是鱼又咬了？ | [入水 0.37 秒与 1.17 秒的同抛对照](fishing-cast-contact.md) | 2 张 1920 × 1080 实机截图，共用同一次抛投；Windows RTX 用例 118/118。第一幅是触水，第二幅在等鱼，都不是判定咬钩。 |
+| V 看漂会挪动相机、挡住落点，或改变钓获吗？ | [小窗镜头对照及测试范围](fishing-lens-compact.md) | 溪岸与船上共 4 图；900 × 600 RTX 实机 192/192、无窗口 174/174。这 4 张截于水纹合并之前，只作为镜头证据。 |
+| 鱼向左右冲时，不点鼠标能不能反拉？ | [鼠标／键盘反拉专项用例](../tests/fishing_mouse_brace.gd) | 32/32。输入只在第一人称搏鱼的水域画面生效；HUD 上移鼠标不算操作，上下仍用按键。 |
+| 两手与卷线器是不是接在同一个动作上？ | [握竿与卷线器专项用例](../tests/k23_reel_gesture.gd) | 48/48。程序读回各动作的位置与姿态；这项结果本身不是图像证据。 |
+
+原回归另列，不计作 K23 新增功能：[钓鱼提示](../tests/fishing_signals.gd) 35/35、[第一人称水上流程](../tests/first_person_water.gd) 78/78、[水域采样](../tests/aquatic_sampling.gd) 2475/2475；[田间与同伴交互](../tests/field_friends.gd) 65/65。各组按不同输入、地点或几何采样计数，不相加为一个“通过率”。
