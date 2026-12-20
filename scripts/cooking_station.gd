@@ -1,6 +1,7 @@
 extends VBoxContainer
 
 signal finished(marks: Dictionary)
+signal speed_changed(slow: bool)
 
 const Rules := preload("res://scripts/cooking_methods.gd")
 const Tools := preload("res://scripts/cooking_tools.gd")
@@ -31,6 +32,8 @@ var view_note: Label
 var taste_button: Button
 var _tasting:=false
 var practice:=false
+var speed_button: Button
+var slow_practice:=false
 var condiment_buttons: Dictionary={}
 var jars: Dictionary={}
 var spice_tweens: Dictionary={}
@@ -95,6 +98,17 @@ func _ready() -> void:
  taste_button.offset_top=11.
  taste_button.offset_bottom=49.
  taste_button.add_theme_font_size_override("font_size",17)
+ if practice and state.mode!="mix":
+  speed_button=hud.button(view,"慢练 · L",_toggle_speed,"",Vector2(126,38))
+  speed_button.name="CookingPracticeSpeed"
+  speed_button.tooltip_text="切换半速和常速。读秒按实际等待时间显示。"
+  speed_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+  speed_button.offset_left=-268.
+  speed_button.offset_right=-142.
+  speed_button.offset_top=11.
+  speed_button.offset_bottom=49.
+  speed_button.add_theme_font_size_override("font_size",17)
+  _speed_caption()
  _controls(controls)
  hud.text(controls,"调味 · 已加 / 建议",17,Color("3e5c42"))
  _condiments(controls)
@@ -430,6 +444,19 @@ func _play(sound: AudioStream,pitch: float=1.) -> void:
  audio.stream=sound
  audio.play()
 
+func _toggle_speed() -> void:
+ if not practice or not speed_button or not _can_act():return
+ slow_practice=not slow_practice
+ speed_changed.emit(slow_practice)
+ _speed_caption()
+ _refresh()
+
+func _speed_caption() -> void:
+ speed_button.text="恢复 1× · L" if slow_practice else "慢练 · L"
+
+func _speed() -> float:
+ return .5 if practice and slow_practice and state.mode!="mix" else 1.
+
 func _process(delta: float) -> void:
  if Farm.paused or not get_window().has_focus():
   if Farm.paused:view_note.text="已暂停 · 按 P 继续"
@@ -437,7 +464,7 @@ func _process(delta: float) -> void:
   _sweeping=false
   if sizzle.playing:sizzle.stop()
   return
- state.update(minf(.08,delta))
+ state.update(minf(.08,delta)*_speed())
  tools.update(state,delta)
  var noise:=tools.sizzle_strength(state)
  if noise>.06 and not Farm.muted:
@@ -454,6 +481,7 @@ func _refresh() -> void:
  var loaded:=tools.installed.size()
  var total:=tools.ingredients.size()
  view_note.text="食材  %d/%d   ·   %s"%[loaded,total,_cue()]
+ if speed_button:speed_button.disabled=not _can_act()
  taste_button.disabled=not _can_act()
  taste_button.text="看步骤 · T" if _tasting else "尝味 · T"
  if _tasting and is_processing():view_note.text="尝味  ·  "+taste()
@@ -487,7 +515,10 @@ func _refresh() -> void:
  if state.mode in ["steam","pot"]:detail="水位 %d%%"%roundi(state.water*100.)
  if method=="fry" and not state.dipped and state.cooked.x>.50:detail="沥油 %d%%"%mini(100,roundi(state.drain/1.15*100.))
  if state.mode=="mix":detail="可以盛出了" if state.completion()>=1. else ("捣至细腻" if method=="mortar" else "拌至均匀")
- if state.mode in ["wok","pot"]:detail+="  ·  %s %d 次"%["翻炒" if method=="wok" else "搅动",state.moves]
+ if state.mode in ["wok","pot"]:
+  var motion:="翻炒" if state.mode=="wok" else "搅动"
+  var count:="%s %d/%d 次"%[motion,state.moves,state.stir_goal()]
+  detail=count if state.mode=="wok" else detail+" · "+count
  if state.scorch>.24:detail="焦色加深 · 留意火候"
  readout.text=detail+"\n"+advice
  var egg_status:="拖整蛋到锅内敲开"
@@ -519,10 +550,21 @@ func _cue() -> String:
   if state.covered:return "开门出炉" if method=="oven" else "揭盖出笼"
   if state.dipped:return "提篮沥油"
   return "已过最佳熟度，尽快出锅" if maxf(state.cooked.x,state.cooked.y)>Rules.TARGET.y else "熟度刚好，可以出锅"
- if state.mode=="pan" and state.cooked[state.side]>=Rules.TARGET.x:return "按空格翻面，让另一面上色"
- if state.temperature>state.band.y:return "偏热了，调小炉火"
- if state.temperature<state.band.x:return "调节炉火，让温度升进绿区"
+ if state.mode=="pan":
+  var face:="正面" if state.side==0 else "反面"
+  var other:="反面" if state.side==0 else "正面"
+  if state.cooked[state.side]>Rules.TARGET.y:return face+"过火 · 立即按空格翻面"
+  if state.cooked[state.side]>=Rules.TARGET.x:return face+"煎好了 · 按空格翻面"
+  if state.cooked[1-state.side]>Rules.TARGET.y:return other+"过火 · "+face+"煎熟就出锅"
+ var power_range:=state.heat_range()
+ var setting:=roundi(state.power*100.)
+ var target:="建议炉火 %d–%d%%"%[power_range.x,power_range.y]
+ if state.temperature>state.band.y:
+  return "降温中 · 保持炉火" if setting>=power_range.x and setting<=power_range.y else "偏热 · "+target
+ if state.temperature<state.band.x:
+  return "升温中 · 保持炉火" if setting>=power_range.x and setting<=power_range.y else "预热 · "+target
  if missing:
+  if setting>power_range.y:return "即将过热 · "+target
   if int(state.doses.get("oil",0))<int(state.target_spices.get("oil",0)):return "锅热了，先加油再下料"
   return "温度正好，拖入食材或按 A 下料"
  match state.mode:
@@ -555,7 +597,16 @@ func _draw_scales() -> void:
  for i in slots-1:
   var face:="熟度"
   if state.mode=="pan":face=("正面" if i==0 else "反面")+(" · 朝下" if state.side==i else "")
-  _scale(i+1,width,face,"%d%%"%roundi(state.cooked[i]*100.),state.cooked[i]/1.6,Rules.TARGET/1.6)
+  _scale(i+1,width,face,_reading(i),state.cooked[i]/1.6,Rules.TARGET/1.6)
+
+func _reading(i: int) -> String:
+ var value:="%d%%"%roundi(state.cooked[i]*100.)
+ if state.cooked[i]>Rules.TARGET.y:return "过火  "+value
+ if not is_processing() or Farm.paused or i!=state.side:return value
+ var eta:=state.time_to_edge()/_speed()
+ if eta<0. or eta>60.:return value
+ var label:="约 %.1f 秒达标" if state.cooked[i]<Rules.TARGET.x else "还剩 %.1f 秒"
+ return label%eta+"  "+value
 
 func _scale(index: int,width: float,caption: String,reading: String,fraction: float,zone: Vector2) -> void:
  var x:=44.+index*width
@@ -582,6 +633,7 @@ func handle_key(event: InputEventKey) -> void:
     heating.value+=(-1. if event.keycode==KEY_LEFT else 1.)*(1. if event.shift_pressed else 5.)
   KEY_A:_load_food()
   KEY_T:_taste()
+  KEY_L:_toggle_speed()
   KEY_SPACE:_operate()
   KEY_W:
    if water_button:_water()
