@@ -7,6 +7,7 @@ const MAX_RADIUS := .52
 const MAX_DRIFT := .15
 const CONTACT := &"fishing_contact"
 const DRIFT := &"fishing_drift"
+const STRENGTH := &"fishing_strength"
 
 var age := LIFETIME
 var surface_radius := 0.
@@ -22,11 +23,11 @@ func bind_surface(material: ShaderMaterial) -> void:
  clear()
  _surface=material
 
-func touch(at: Vector3,clearance: float,_gradient: Vector2,flow: Vector2=Vector2.ZERO) -> void:
+func touch(at: Vector3,clearance: float,_gradient: Vector2,flow: Vector2=Vector2.ZERO,strength: float=1.) -> void:
  # clearance bounds the entire disturbance, including the advected portion;
  # slopes and heights come from the receiving mesh, never a second plane.
  var radius:=clampf(clearance*.68,0.,MAX_RADIUS)
- if radius<.035 or not is_instance_valid(_surface) or not at.is_finite() or not is_finite(radius):
+ if not is_finite(strength) or strength<=0. or radius<.035 or not is_instance_valid(_surface) or not at.is_finite() or not is_finite(radius):
   clear()
   return
  if is_inside_tree():global_position=at
@@ -35,6 +36,7 @@ func touch(at: Vector3,clearance: float,_gradient: Vector2,flow: Vector2=Vector2
  surface_radius=radius
  age=0.
  _surface.set_shader_parameter(DRIFT,flow.limit_length(MAX_DRIFT) if flow.is_finite() else Vector2.ZERO)
+ _surface.set_shader_parameter(STRENGTH,clampf(strength,0.,1.))
  _publish()
  show()
 
@@ -53,6 +55,7 @@ func clear() -> void:
  if surface_radius>0. and is_instance_valid(_surface):
   _surface.set_shader_parameter(CONTACT,Vector4.ZERO)
   _surface.set_shader_parameter(DRIFT,Vector2.ZERO)
+  _surface.set_shader_parameter(STRENGTH,0.)
  age=LIFETIME
  surface_radius=0.
  hide()

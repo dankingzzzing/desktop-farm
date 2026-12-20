@@ -3,6 +3,8 @@
 uniform vec4 fishing_contact = vec4(0.0);
 uniform vec2 fishing_drift = vec2(0.0); // local downstream direction * m/s
 
+uniform float fishing_strength : hint_range(0.0,1.0) = 0.0;
+
 vec2 fishing_contact_slope(vec2 world_xz, float pixel_metres) {
  float extent = fishing_contact.w;
  vec2 from_hit = world_xz - fishing_contact.xy;
@@ -34,5 +36,5 @@ vec2 fishing_contact_slope(vec2 world_xz, float pixel_metres) {
  // Filter high-frequency crests in the aerial/grazing view. This is a
  // material slope only: no ALBEDO, ALPHA, EMISSION, or new screen copy.
  float resolved = 1.0-smoothstep(.23,.58,pixel_metres/wavelength);
- return heading*slope*(.155*onset*still*inner*shore_guard*resolved);
+ return heading*slope*(.155*fishing_strength*onset*still*inner*shore_guard*resolved);
 }
