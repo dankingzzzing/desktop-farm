@@ -8,6 +8,7 @@ const FACES := ["along", "across"]
 const SPECIMEN_VERSION := 1
 const Saw = preload("res://scripts/lapidary_saw_receipt.gd")
 const Finish = preload("res://scripts/lapidary_finish_receipt.gd")
+const Tier = preload("res://scripts/lapidary_workshop_tier.gd")
 const LOTS := {
  "dew":{"name":"溪露石","cost":8,"seam":"灰白卵石上有一道浅青色的水脉。","along":["苔纹玉","长纹标本","苔绿长纹","一等 · 纹理鲜明"],"across":["碧水眼","环纹标本","青色水眼","二等 · 纹理柔和"]},
  "apricot":{"name":"杏砂石","cost":14,"seam":"橙褐石皮之间，细金线一层叠一层。","along":["杏霞晶","层纹标本","杏色层纹","二等 · 纹理柔和"],"across":["蜜心晶","星点标本","蜜色星点","一等 · 纹理鲜明"]},
@@ -19,9 +20,11 @@ var _farm:Node
 var _data:Dictionary=EMPTY.duplicate(true)
 var _busy:=false
 var reason:=""
-func setup(owner:Node, saved:Variant=null) -> void:
+func setup(owner:Node, saved:Variant=null, fresh_slot:bool=false) -> void:
  _farm=owner
  _data=saved.duplicate(true) if valid(saved) else EMPTY.duplicate(true)
+ if fresh_slot and saved==null:_data["workshop"]=Tier.tier_record(1)
+ if _data.has("workshop"):_data.workshop.tier=int(_data.workshop.tier);_data.workshop.version=int(_data.workshop.version)
  # JSON numbers parse as floats; keep the public runtime snapshot stable.
  if _data.has("specimen"):_normalize_numbers(_data.specimen)
  if _data.has("saw"):Saw.normalize(_data.saw)
@@ -35,6 +38,7 @@ func snapshot() -> Dictionary:
 static func valid(raw:Variant) -> bool:
  if not raw is Dictionary or not raw.has_all(["phase","lot","face","album","last"]):return false
  if not raw.phase is String or not raw.lot is String or not raw.face is String or not raw.album is Dictionary or not raw.last is Dictionary:return false
+ if raw.has("workshop") and not Tier.valid(raw.workshop):return false
  var phase:String=raw.phase
  if phase=="empty":
   if raw.lot!="" or raw.face!="":return false
@@ -147,6 +151,36 @@ func _commit(next:Dictionary, balance:int) -> bool:
   _farm.changed.emit()
  _busy=false
  return ok
+
+func workshop_tier()->int:
+ return Tier.tier(_data.get("workshop"))
+
+func workshop_tool_profile()->Dictionary:
+ return Tier.profile(workshop_tier())
+
+func workshop_upgrades()->Dictionary:
+ var now:=workshop_tier()
+ var price:int=Tier.COST_TO_NEXT[now-1]
+ var why:=""
+ if now>=Tier.MAX_TIER:why="工坊已达最高等级。"
+ elif not is_instance_valid(_farm):why="农场尚未准备好。"
+ elif _busy:why="正在写入上一笔工坊操作。"
+ elif _farm.paused:why="农场暂停时不能改建。"
+ elif _farm.save_blocked():why="存档受保护，只能预览改建。"
+ elif int(_farm.coins)<price:why="需要 %d 枚农场币，当前余额不足。"%price
+ return {"tier":now,"next_tier":mini(now+1,Tier.MAX_TIER),"price":price,"can_upgrade":why.is_empty(),
+  "reason":why,"profile":workshop_tool_profile()}
+
+func workshop_upgrade(expected_tier:int)->bool:
+ if not _available():return false
+ var now:=workshop_tier()
+ if expected_tier!=now:return _block("工坊改建报价已变化，请查看当前等级和价格。")
+ var quote:=workshop_upgrades()
+ if not quote.can_upgrade:return _block(quote.reason)
+ var next:=snapshot()
+ next["workshop"]=Tier.tier_record(int(quote.next_tier))
+ return _commit(next,int(_farm.coins)-int(quote.price))
+
 
 func buy(lot:String) -> bool:
  if not _available():return false

@@ -8,6 +8,7 @@ const ENTRY_AT := Vector3(.82,1.055,.45)
 const ACTIONS := ["AngleMinus","AnglePlus","OffsetMinus","OffsetPlus","Clamp","Feed","PiecePrev","PieceNext","Exit"]
 const CHECKPOINT := 125
 const PAUSE_M := .22
+var checkpoint_seconds:=PAUSE_M
 const LABELS := {
  "AngleMinus":"旋转 −15° · 按住 Shift 调倾角", "AnglePlus":"旋转 +15° · 按住 Shift 调倾角", "OffsetMinus":"偏移 −10 mm", "OffsetPlus":"偏移 +10 mm",
  "Clamp":"锁夹具 / 撤销尚未进给的一刀", "Feed":"按住进给 · 松手暂停", "PiecePrev":"切换上一工件", "PieceNext":"切换下一工件", "Exit":"离开工位"
@@ -88,6 +89,7 @@ func open(player:Node3D)->bool:
  field.velocity=Vector2.ZERO
  field.prompt.hide()
  _active=true
+ checkpoint_seconds=float(Farm.lapidary.workshop_tool_profile().get("cut_checkpoint_s",PAUSE_M))
  _piece_key=""
  _held_by="";_clock=0.;_keyboard=-1
  angle_deg=0.;tilt_deg=0.;offset_m=0.;_eye_side=0;_feed_visual=0.
@@ -281,9 +283,9 @@ func _process(delta:float)->void:
   _stop_feed()
   return
  _clock+=minf(delta,.1)
- if _clock<PAUSE_M:
+ if _clock<checkpoint_seconds:
   return
- _clock-=PAUSE_M
+ _clock-=checkpoint_seconds
  var target:=mini(1000,int(draft.progress_q)+CHECKPOINT)
  if not Farm.lapidary.saw_advance(int(draft.token),target):
   _stop_feed()

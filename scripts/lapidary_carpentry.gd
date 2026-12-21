@@ -25,79 +25,83 @@ static func post(c,x:float,z:float,height:float)->void:
 static func shelf(c,x:float,y:float,z:float,w:float,d:float)->void:
  bb(c,Vector3(x,y,z),Vector3(w,.075,d),"HoneyOak",PINE)
  bb(c,Vector3(x,y-.042,z+d*.5-.02),Vector3(w,.035,.04),"CedarFrame",OAK)
-static func build(root:Node3D)->void:
+static func build(root:Node3D,shell:bool=true,tools:bool=true)->void:
  var c=Craft.new()
- # Rubble foundation deliberately extends below gently rolling terrain.
- for i in 10:
-  bb(c,Vector3(-1.76+i*.391,-.015,-.19),Vector3(.383,.37,1.23),"WarmLimestone" if i%3 else "StoneFoot",LIME if i%3 else SHALE)
- bb(c,Vector3(0,.43,-.25),Vector3(3.90,.72,1.17),"HoneyOak",PINE)
- for k in 21:
-  bb(c,Vector3(-1.86+k*.185,.45,.355),Vector3(.161,.60,.036),"HoneyOak" if k%4 else "CedarFrame",PINE if k%4 else OAK)
- shelf(c,0.,.815,-.12,4.,1.28)
- DaylightBay.rear_wall(c)
- for x in [-1.88,1.88]:
-  post(c,x,-.76,2.11);post(c,x,.39,1.99)
-  c.rod(Vector3(x,1.64,.39),Vector3(x,1.97,.05),.052,"CedarFrame",OAK,-1.,6)
-  c.rod(Vector3(x,1.67,.39),Vector3(x*.80,2.02,.39),.052,"CedarFrame",OAK,-1.,6)
- # Pitched shingle roof with a visible eave, ridge cap and four overlapping courses.
- for back in [-1,1]:
-  var pitch:float=.40*back
-  if back==1:DaylightBay.front_deck(c,-.25+back*.51,pitch)
-  else:DaylightBay.rear_deck(c,-.25+back*.51,pitch)
-  for course in 4:
-   var distance:=.15+course*.263
-   for j in 11:
-    if j in [6,7,8] and (back==1 or course>=2):continue # daylight bay throat and short rear window eave
-    var x:float=-1.956+j*.391
-    var col:Color=[TILE,TEAL,Color("547d77")][posmod(j*7+course*5+(1 if back==1 else 0),3)]
-    bb(c,Vector3(x,2.503-distance*.425+course*.007,-.25+back*distance),Vector3(.388,.055,.348),"Shingle"+col.to_html(false),col,0.,pitch)
- c.rod(Vector3(-2.15,2.54,-.25),Vector3(2.15,2.54,-.25),.069,"RidgeTile",TEAL,-1.,8)
- for x in [-2.10,2.10]:
-  for d in [-1.,1.]:
-   c.rod(Vector3(x,2.44,-.25),Vector3(x,1.986,-.25+d*1.12),.060,"HoneyOak",PINE,-1.,6)
- DaylightBay.dormer(c)
- # Keep the walk-up opening completely free. The shop mark sits inside the
- # new pediment, high enough that a player examining stone cannot hit it.
- var q:=Vector3(DaylightBay.MID,2.913,.859)
- var corners:=[Vector2(-.190,.029),Vector2(-.10,.108),Vector2(.10,.108),Vector2(.190,.029),Vector2(0,-.138)]
- var heart:=q+Vector3(.021,.014,.031)
- for j in 5:
-  var l:Vector2=corners[j];var r:Vector2=corners[(j+1)%5]
-  var tone:Color=[Color("8dbbb0"),Color("b6d4bd"),Color("7ea595"),Color("668e82"),Color("648478")][j]
-  tri(c,q+Vector3(l.x,l.y,0),q+Vector3(r.x,r.y,0),heart,"Emblem"+str(j),tone)
- for x in [-1.94,1.94]:
-  bb(c,Vector3(x,.86,.28),Vector3(.32,.29,.47),"GlazedPot",TEAL)
-  for i in range(5):
-   var a:=i*2.41;var b:=Vector3(x,.99,.28);var tip:=b+Vector3(cos(a)*.19,.15+(i%2)*.07,sin(a)*.22)
-   c.leaf(b,b.lerp(tip,.55)+Vector3.UP*.06,tip,.051,"Thyme",Color("749563"),a*.15)
-   if i%2==0:c.egg(tip,Vector3(.052,.05,.052),"CreamFlowers",Color("f1c685"),Basis.IDENTITY,6)
- # Left bed: distinct wheel carriage with a rounded hood enclosing the upper semicircle.
- bb(c,Vector3(-.98,.885,-.04),Vector3(1.06,.10,.73),"Iron",INK)
- bb(c,Vector3(-.72,.96,-.02),Vector3(.28,.19,.49),"MachineEnamel",TILE)
- for x in [-1.20,-1.06]:
-  for i in range(10):
+ if shell:
+  # Rubble foundation deliberately extends below gently rolling terrain.
+  for i in 10:
+   bb(c,Vector3(-1.76+i*.391,-.015,-.19),Vector3(.383,.37,1.23),"WarmLimestone" if i%3 else "StoneFoot",LIME if i%3 else SHALE)
+ if tools:
+  bb(c,Vector3(0,.43,-.25),Vector3(3.90,.72,1.17),"HoneyOak",PINE)
+  for k in 21:
+   bb(c,Vector3(-1.86+k*.185,.45,.355),Vector3(.161,.60,.036),"HoneyOak" if k%4 else "CedarFrame",PINE if k%4 else OAK)
+  shelf(c,0.,.815,-.12,4.,1.28)
+ if shell:
+  DaylightBay.rear_wall(c)
+  for x in [-1.88,1.88]:
+   post(c,x,-.76,2.11);post(c,x,.39,1.99)
+   c.rod(Vector3(x,1.64,.39),Vector3(x,1.97,.05),.052,"CedarFrame",OAK,-1.,6)
+   c.rod(Vector3(x,1.67,.39),Vector3(x*.80,2.02,.39),.052,"CedarFrame",OAK,-1.,6)
+  # Pitched shingle roof with a visible eave, ridge cap and four overlapping courses.
+  for back in [-1,1]:
+   var pitch:float=.40*back
+   if back==1:DaylightBay.front_deck(c,-.25+back*.51,pitch)
+   else:DaylightBay.rear_deck(c,-.25+back*.51,pitch)
+   for course in 4:
+    var distance:=.15+course*.263
+    for j in 11:
+     if j in [6,7,8] and (back==1 or course>=2):continue # daylight bay throat and short rear window eave
+     var x:float=-1.956+j*.391
+     var col:Color=[TILE,TEAL,Color("547d77")][posmod(j*7+course*5+(1 if back==1 else 0),3)]
+     bb(c,Vector3(x,2.503-distance*.425+course*.007,-.25+back*distance),Vector3(.388,.055,.348),"Shingle"+col.to_html(false),col,0.,pitch)
+  c.rod(Vector3(-2.15,2.54,-.25),Vector3(2.15,2.54,-.25),.069,"RidgeTile",TEAL,-1.,8)
+  for x in [-2.10,2.10]:
+   for d in [-1.,1.]:
+    c.rod(Vector3(x,2.44,-.25),Vector3(x,1.986,-.25+d*1.12),.060,"HoneyOak",PINE,-1.,6)
+  DaylightBay.dormer(c)
+  # Keep the walk-up opening completely free. The shop mark sits inside the
+  # new pediment, high enough that a player examining stone cannot hit it.
+  var q:=Vector3(DaylightBay.MID,2.913,.859)
+  var corners:=[Vector2(-.190,.029),Vector2(-.10,.108),Vector2(.10,.108),Vector2(.190,.029),Vector2(0,-.138)]
+  var heart:=q+Vector3(.021,.014,.031)
+  for j in 5:
+   var l:Vector2=corners[j];var r:Vector2=corners[(j+1)%5]
+   var tone:Color=[Color("8dbbb0"),Color("b6d4bd"),Color("7ea595"),Color("668e82"),Color("648478")][j]
+   tri(c,q+Vector3(l.x,l.y,0),q+Vector3(r.x,r.y,0),heart,"Emblem"+str(j),tone)
+  for x in [-1.94,1.94]:
+   bb(c,Vector3(x,.86,.28),Vector3(.32,.29,.47),"GlazedPot",TEAL)
+   for i in range(5):
+    var a:=i*2.41;var b:=Vector3(x,.99,.28);var tip:=b+Vector3(cos(a)*.19,.15+(i%2)*.07,sin(a)*.22)
+    c.leaf(b,b.lerp(tip,.55)+Vector3.UP*.06,tip,.051,"Thyme",Color("749563"),a*.15)
+    if i%2==0:c.egg(tip,Vector3(.052,.05,.052),"CreamFlowers",Color("f1c685"),Basis.IDENTITY,6)
+ if tools:
+  # Left bed: distinct wheel carriage with a rounded hood enclosing the upper semicircle.
+  bb(c,Vector3(-.98,.885,-.04),Vector3(1.06,.10,.73),"Iron",INK)
+  bb(c,Vector3(-.72,.96,-.02),Vector3(.28,.19,.49),"MachineEnamel",TILE)
+  for x in [-1.20,-1.06]:
+   for i in range(10):
+    var a:=i*PI/10.;var b:float=(i+1)*PI/10.
+    c.rod(Vector3(x,1.13+sin(a)*.32,-.04+cos(a)*.32),Vector3(x,1.13+sin(b)*.32,-.04+cos(b)*.32),.038,"MachineEnamel",TILE,-1.,6)
+  for i in 10:
    var a:=i*PI/10.;var b:float=(i+1)*PI/10.
-   c.rod(Vector3(x,1.13+sin(a)*.32,-.04+cos(a)*.32),Vector3(x,1.13+sin(b)*.32,-.04+cos(b)*.32),.038,"MachineEnamel",TILE,-1.,6)
- for i in 10:
-  var a:=i*PI/10.;var b:float=(i+1)*PI/10.
-  bb(c,Vector3(-1.13,1.13+sin((a+b)*.5)*.325,-.04+cos((a+b)*.5)*.325),Vector3(.17,.06,.115),"MachineEnamel",TILE,0.,-((a+b)*.5))
- c.rod(Vector3(-1.32,1.13,-.04),Vector3(-.73,1.13,-.04),.037,"Brass",BRASS,-1.,8)
- # Right: inspection felt, brass tilting loupe and a shadowed display ledge.
- # Give this single legacy pad its own batch so opening the saw can clear the overlap only.
- bb(c,Vector3(1.02,.879,.13),Vector3(1.15,.044,.70),"AppraisalBase",INK)
- bb(c,Vector3(1.02,.917,.13),Vector3(1.04,.045,.59),"Velvet",VELVET)
- c.rod(Vector3(1.51,.943,.06),Vector3(1.51,1.34,-.03),.026,"Brass",BRASS)
- c.rod(Vector3(1.51,1.34,-.03),Vector3(1.24,1.34,.16),.026,"Brass",BRASS)
- var lens:=Vector3(1.10,1.33,.18)
- for i in 16:
-  var a:=i*TAU/16.;var b:float=(i+1)*TAU/16.
-  c.rod(lens+Vector3(cos(a)*.156,sin(a)*.104,sin(a)*.096),lens+Vector3(cos(b)*.156,sin(b)*.104,sin(b)*.096),.013,"Brass",BRASS,-1.,6)
- c.egg(lens,Vector3(.293,.017,.294),"MintLens",LENS,Basis(Vector3.RIGHT,-.80),12)
- shelf(c,1.17,1.47,-.59,.97,.31)
- for x in [.81,1.53]:
-  c.rod(Vector3(x,1.30,-.69),Vector3(x,1.45,-.47),.025,"Brass",BRASS)
- for x in [-.57,-.27,0.]:
-  c.egg(Vector3(x,1.00,-.49),Vector3(.23,.20+(x+.6)*.1,.2),"UncutStock",Color("a09378"),Basis(Vector3.UP,x*2.),7)
+   bb(c,Vector3(-1.13,1.13+sin((a+b)*.5)*.325,-.04+cos((a+b)*.5)*.325),Vector3(.17,.06,.115),"MachineEnamel",TILE,0.,-((a+b)*.5))
+  c.rod(Vector3(-1.32,1.13,-.04),Vector3(-.73,1.13,-.04),.037,"Brass",BRASS,-1.,8)
+  # Right: inspection felt, brass tilting loupe and a shadowed display ledge.
+  # Give this single legacy pad its own batch so opening the saw can clear the overlap only.
+  bb(c,Vector3(1.02,.879,.13),Vector3(1.15,.044,.70),"AppraisalBase",INK)
+  bb(c,Vector3(1.02,.917,.13),Vector3(1.04,.045,.59),"Velvet",VELVET)
+  c.rod(Vector3(1.51,.943,.06),Vector3(1.51,1.34,-.03),.026,"Brass",BRASS)
+  c.rod(Vector3(1.51,1.34,-.03),Vector3(1.24,1.34,.16),.026,"Brass",BRASS)
+  var lens:=Vector3(1.10,1.33,.18)
+  for i in 16:
+   var a:=i*TAU/16.;var b:float=(i+1)*TAU/16.
+   c.rod(lens+Vector3(cos(a)*.156,sin(a)*.104,sin(a)*.096),lens+Vector3(cos(b)*.156,sin(b)*.104,sin(b)*.096),.013,"Brass",BRASS,-1.,6)
+  c.egg(lens,Vector3(.293,.017,.294),"MintLens",LENS,Basis(Vector3.RIGHT,-.80),12)
+  shelf(c,1.17,1.47,-.59,.97,.31)
+  for x in [.81,1.53]:
+   c.rod(Vector3(x,1.30,-.69),Vector3(x,1.45,-.47),.025,"Brass",BRASS)
+  for x in [-.57,-.27,0.]:
+   c.egg(Vector3(x,1.00,-.49),Vector3(.23,.20+(x+.6)*.1,.2),"UncutStock",Color("a09378"),Basis(Vector3.UP,x*2.),7)
  var mats:={}
  for key in ["Brass","Iron","MintLens"]:
   var m:=StandardMaterial3D.new();m.albedo_color=BRASS if key=="Brass" else LENS if key=="MintLens" else INK;m.metallic=.42 if key!="MintLens" else .15;m.roughness=.32
@@ -108,12 +112,13 @@ static func build(root:Node3D)->void:
   mats[key]=m
  mats["AppraisalBase"]=mats["Iron"]
  c.mount(root,mats)
- var wheel:=Node3D.new();wheel.name="Wheel";wheel.position=Vector3(-1.13,1.13,-.04);root.add_child(wheel)
- var spin=Craft.new()
- spin.rod(Vector3(-.037,0,0),Vector3(.037,0,0),.257,"AbrasiveStone",Color("8d9c98"),-1.,24)
- for i in 5:
-  var a:=TAU*i/5.;spin.rod(Vector3(-.04,sin(a)*.065,cos(a)*.065),Vector3(-.041,sin(a)*.197,cos(a)*.197),.011,"WheelMarks",Color("71827e"),-1.,5)
- spin.mount(wheel)
+ if tools:
+  var wheel:=Node3D.new();wheel.name="Wheel";wheel.position=Vector3(-1.13,1.13,-.04);root.add_child(wheel)
+  var spin=Craft.new()
+  spin.rod(Vector3(-.037,0,0),Vector3(.037,0,0),.257,"AbrasiveStone",Color("8d9c98"),-1.,24)
+  for i in 5:
+   var a:=TAU*i/5.;spin.rod(Vector3(-.04,sin(a)*.065,cos(a)*.065),Vector3(-.041,sin(a)*.197,cos(a)*.197),.011,"WheelMarks",Color("71827e"),-1.,5)
+  spin.mount(wheel)
 static func stock(parent:Node3D,at:Vector3,col:Color,cut:bool,lot:String,face:String="")->void:
  var c=Craft.new();var seed:=maxi(0,NAMES.find(lot))
  var rough:Color=[Color("858777"),Color("a18468"),Color("857b82")][seed]

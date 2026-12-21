@@ -679,6 +679,9 @@ func interact(pet_only: bool=false) -> void:
   if item.kind=="lapidary_finishing":
    world.lapidary_workshop.finishing.open(self)
    return
+  if item.kind=="lapidary_plans":
+   world.lapidary_workshop.plans.open(self)
+   return
   if pet_only:item.kind="pet"
   if item.kind not in ["gate","irrigation_valve","plot","animal","pet","nest","care","hive","boat","boat_fish","fish","farmhouse","pen_litter","compost_yard","lapidary"]:first_person.leave()
  _face(item["point"])

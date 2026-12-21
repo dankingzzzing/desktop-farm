@@ -9,6 +9,7 @@ const ENTRY_AT := Vector3(.46,1.054,.45)
 const RIG_LIGHT_MASK := 1 << 18
 const STEP := 125
 const INTERVAL := .24
+var checkpoint_seconds:=INTERVAL
 const ACTIONS := ["PiecePrev","PieceNext","FacePrev","FaceNext","Prepare","Feed","Lamp","Inspect","Exit"]
 const STEPS := {"coarse":"粗磨","fine":"细磨","polish":"抛光","inspect":"待鉴定","complete":"鉴定完成"}
 const LABELS := {"PiecePrev":"上一工件","PieceNext":"下一工件","FacePrev":"上一个真实切面","FaceNext":"下一个真实切面",
@@ -85,6 +86,7 @@ func open(player:Node3D)->bool:
  field.velocity=Vector2.ZERO
  field.prompt.hide()
  _active=true
+ checkpoint_seconds=float(Farm.lapidary.workshop_tool_profile().get("finish_checkpoint_s",INTERVAL))
  face_index=-1
  viewing=false;lamp=false
  _held="";_clock=0.;_key_cursor=-1;_note="";_mesh_key="";_certificate_key=""
@@ -269,8 +271,8 @@ func _process(delta:float)->void:
  var draft:Dictionary=view.get("draft",{})
  if draft.is_empty():_stop_feed();_pose();return
  _clock+=minf(delta,.1)
- if _clock<INTERVAL:return
- _clock-=INTERVAL
+ if _clock<checkpoint_seconds:return
+ _clock-=checkpoint_seconds
  var progress:=mini(1000,int(draft.progress_q)+STEP)
  if not Farm.lapidary.finish_advance(int(draft.token),progress):
   _stop_feed();_note=Farm.lapidary.reason;_sync();return

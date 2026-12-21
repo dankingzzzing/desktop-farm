@@ -345,7 +345,7 @@ func _ready() -> void:
  if "--homestead" in options:save_dir=save_dir.path_join("homestead")
  DirAccess.make_dir_recursive_absolute(save_dir)
  if not load_game():
-  new_farm()
+  new_farm(true,_save_slot.status==SaveSlot.Status.EMPTY)
 
 func homestead_slot() -> bool:
  return save_dir==primary_save_dir.path_join("homestead")
@@ -369,7 +369,7 @@ func switch_homestead_slot() -> void:
  save_dir=target
  _adopt_slot(slot,data,true)
  if data.is_empty():
-  new_farm(false)
+  new_farm(false,true)
   if not save_game():
    save_dir=previous
    if load_game() and not save_blocked():offline_report=original_report
@@ -386,7 +386,9 @@ func switch_homestead_slot() -> void:
   load_game()
   changed.emit()
 
-func new_farm(announce: bool=true) -> void:
+# Only an explicitly empty slot starts a new Tier I workshop. Unreadable
+# existing saves still get the protected legacy default, never overwritten.
+func new_farm(announce: bool=true, fresh_slot:bool=false) -> void:
  _automation_receipts.clear()
  dish_mail.data.clear()
  recipe_mastery.clear()
@@ -416,7 +418,7 @@ func new_farm(announce: bool=true) -> void:
  automation.setup(self)
  outposts.setup(self)
  compost.setup(self)
- lapidary.setup(self)
+ lapidary.setup(self,null,fresh_slot and _save_slot.status==SaveSlot.Status.EMPTY)
  journey.setup(self)
  yard.setup(self)
  campaign.setup(self)

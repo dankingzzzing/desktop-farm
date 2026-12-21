@@ -10,6 +10,11 @@ const Study = preload("res://scripts/lapidary_mineral_study.gd")
 const FreeSaw = preload("res://scripts/lapidary_free_saw_session.gd")
 const Finishing = preload("res://scripts/lapidary_finish_session.gd")
 const PieceArt := preload("res://scripts/lapidary_free_piece_art.gd")
+const Tiers := preload("res://scripts/lapidary_workshop_tiers.gd")
+const Footprint := preload("res://scripts/lapidary_workshop_footprint.gd")
+const Forecourt := preload("res://scripts/lapidary_workshop_forecourt.gd")
+const Fitout := preload("res://scripts/lapidary_workshop_fitout.gd")
+const Plans := preload("res://scripts/lapidary_workshop_plans.gd")
 const STOCK_AT := Vector3(-.18,.978,.32)
 const OAK_TOP := .8525
 const CANDIDATES := [Vector2(-4,19),Vector2(-8,18),Vector2(3,21),Vector2(10,23),Vector2(21,24),Vector2(31,13),Vector2(31,19)]
@@ -23,6 +28,10 @@ var inspection_light:SpotLight3D
 var mineral_study:Node3D
 var free_saw:Node3D
 var finishing:Node3D
+var plans:Node3D
+var architecture:Node3D
+var fitout:Node3D
+var built_tier:=3
 var pulse:Tween
 var last_phase:=""
 var land:Node3D
@@ -44,12 +53,14 @@ func build(world:Node3D)->void:
   world.buildings.reserve_fixed(rect)
   break
  if not placed:hide();return
- Art.build(self)
+ Art.build(self,false,true)
+ _mount_live_tier(Farm.lapidary.workshop_tier())
  mineral_study=Study.new()
  add_child(mineral_study)
  mineral_study.install()
  free_saw=FreeSaw.new();add_child(free_saw);free_saw.install(self)
  finishing=Finishing.new();add_child(finishing);finishing.install(self)
+ plans=Plans.new();add_child(plans);plans.install(self)
  inspection_light=preload("res://scripts/lapidary_inspection_lamp.gd").install(self)
  live_piece=Node3D.new();live_piece.name="CurrentStock";add_child(live_piece)
  cabinet_piece=Node3D.new();cabinet_piece.name="LastAppraisal";add_child(cabinet_piece)
@@ -59,7 +70,36 @@ func build(world:Node3D)->void:
   _sync()
 
 static func reservation(at:Vector2)->Rect2:
- return Rect2(at-Vector2(2.17,1.96),Vector2(4.34,3.10))
+ return Footprint.reservation(at)
+
+func mount_maquette(parent:Node3D,tier:int)->void:
+ Art.build(parent,tier==3,true)
+ if tier!=3:Tiers.mount(parent,tier)
+ if tier!=3:Fitout.build(parent,tier)
+
+func _mount_live_tier(tier:int)->void:
+ if is_instance_valid(architecture) and built_tier==tier:return
+ for old in [architecture,fitout]:
+  if is_instance_valid(old):
+   remove_child(old);old.queue_free()
+ built_tier=tier
+ architecture=Node3D.new()
+ architecture.name="WorkshopExterior"
+ architecture.set_meta("workshop_tier",tier)
+ add_child(architecture)
+ if built_tier==3:Art.build(architecture,true,false)
+ else:Tiers.mount(architecture,built_tier)
+ # Ground-fit paving belongs to the installed site, never the table maquette.
+ if built_tier>=4:Forecourt.mount(architecture,land,built_tier)
+ fitout=Fitout.build(self,built_tier) if built_tier!=3 else null
+ var field:=land.get_parent().get_node_or_null("FieldFarmer") if is_instance_valid(land.get_parent()) else null
+ if is_instance_valid(field) and field.has_method("refresh_solids"):field.refresh_solids()
+
+func can_stand_for_tier(tier:int,feet:Vector3,radius:float)->bool:
+ var at:=Vector2(global_position.x,global_position.z)
+ for rect in Footprint.world_rects(at,tier):
+  if rect.grow(radius).has_point(Vector2(feet.x,feet.z)):return false
+ return true
 
 func _vacant(w:Node3D,at:Vector2)->bool:
  var area:=reservation(at)
@@ -95,7 +135,11 @@ func saw_entry_point()->Vector3:
 func finish_entry_point()->Vector3:
  return finishing.entry_point() if is_instance_valid(finishing) else Vector3.INF
 
+func plan_entry_point()->Vector3:
+ return plans.entry_point() if is_instance_valid(plans) else Vector3.INF
+
 func active_lapidary_station()->Node3D:
+ if is_instance_valid(plans) and plans.is_open():return plans
  if is_instance_valid(finishing) and finishing.is_open():return finishing
  if is_instance_valid(free_saw) and free_saw.is_open():return free_saw
  return null
@@ -110,11 +154,12 @@ func is_near(feet:Vector3)->bool:
 func solid_rects()->Array[Rect2]:
  var result:Array[Rect2]=[]
  if placed:
-  var at:=Vector2(position.x,position.z)
-  result.append(Rect2(at-COUNTER.end,COUNTER.size))
+  result=Footprint.world_rects(Vector2(global_position.x,global_position.z),built_tier)
  return result
 
-func _sync()->void:update_piece(Farm.lapidary.snapshot())
+func _sync()->void:
+ _mount_live_tier(Farm.lapidary.workshop_tier())
+ update_piece(Farm.lapidary.snapshot())
 
 func update_piece(raw_receipt:Dictionary)->void:
  if not is_instance_valid(live_piece):return
@@ -286,7 +331,7 @@ func directions()->String:
  if not placed:return "南面草地的候选位置均被旧建筑或庭院占用；这里不会挪动你的布置。清出空地后重新进入农场再查看。"
  var at:=Vector2(position.x,position.z)
  var hint: String= ["沿皮卡旁的路向南，走出农场入口后向右看。","走出南门后沿西侧草地走，工坊在牧场南边。","走出南门后稍向东，在草地上找青绿色屋顶。","向南经过铸剑工坊，继续到南面开阔草地。","在南原牧场以南的草地，寻找青绿色屋顶。","沿东侧田地南边缘往东，到南原牧场东侧。","越过南原牧场，在东南侧草地寻找青绿色屋顶。"][CANDIDATES.find(at)]
- return hint+" 在开放的工作台正面按 E 看料、切石与鉴定；已有标本留在陈列架。 第一人称瞄准观察台的两个按钮可换样、切换背光，免费体验。买到原石后，瞄准台前“自由切割”按 E，可手动调角、调偏移、锁夹具和进给。取得实际切件后，第一人称瞄准“磨抛鉴定”按 E，可接着粗磨、细磨和抛光。"
+ return hint+" 在开放的工作台正面按 E 看料、切石与鉴定；已有标本留在陈列架。 第一人称瞄准观察台的两个按钮可换样、切换背光，免费体验。买到原石后，瞄准台前“自由切割”按 E，可手动调角、调偏移、锁夹具和进给。取得实际切件后，第一人称瞄准“磨抛鉴定”按 E，可接着粗磨、细磨和抛光。瞄准“工坊蓝图”可免费比较五级样模，按报价长按确认才会实装。"
 
 # Close reading is a camera pose, never a second stone or an appraisal. The
 # choice does not survive closing the folio, nor consume coins or register a
