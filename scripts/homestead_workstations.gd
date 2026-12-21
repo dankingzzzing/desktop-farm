@@ -28,6 +28,8 @@ var sluices: Dictionary={}
 var reserve_stock: Node3D
 var loading_rack: Node3D
 var egg_tray: Node3D
+var nest_window: MeshInstance3D
+var nest_gallery: MeshInstance3D
 var grindstone: Node3D
 var flour_sack: Node3D
 var _clock := 0.
@@ -60,6 +62,9 @@ func refresh(blocks: Array[Dictionary]) -> void:
   var model: Node3D=models[id]
   model.visible=rules.awaiting_materials() if id=="foundation_delivery" else rules.level(spec["site"])>=int(spec["tier"])
   if id=="grist":model.visible=model.visible and world.background_land.visible
+  if id=="egg_cabinet":
+   nest_gallery.visible=rules.level("coop")>=3
+   nest_window.visible=not nest_gallery.visible
   if not model.visible:continue
   var half: Vector2=spec["half"]
   var height: float=1.20 if id=="packing" and rules.level("warehouse")>=2 else spec["height"]
@@ -68,7 +73,14 @@ func refresh(blocks: Array[Dictionary]) -> void:
 func update_indicators() -> void:
  reserve_stock.visible=Farm.construction.operations.kept_total()>0
  loading_rack.visible=Farm.construction.level("warehouse")>=2
- egg_tray.visible=Farm.animals.any(func(a):return a["type"]=="chicken" and int(a.get("ready",0))>0)
+ # Actual harvestable hen eggs, capped at the three visible tray places.
+ var eggs:=0
+ for a in Farm.animals:
+  if a.type=="chicken" and not Farm.is_baby(a):
+   eggs+=maxi(0,int(a.get("ready",0)))
+   if eggs>=3:break
+ egg_tray.visible=eggs>0
+ for i in egg_tray.get_child_count():(egg_tray.get_child(i) as Node3D).visible=i<eggs
  flour_sack.visible=int(Farm.inventory.get("flour",0))>0 or not Farm.construction.operations.mill_batch().is_empty()
 
 func animate(delta: float) -> void:
@@ -208,21 +220,13 @@ func _scale(c: Craft) -> void:
  c.rod(Vector3(-.085,.528,.207),Vector3(-.065,.528,.095),.011,"Needle",Trim.BRICK,-1.,6)
 
 func _egg_cabinet(anchor: Node3D) -> void:
- var c:=Craft.new()
- _legs(c,.87,.53,.42)
- c.box(Vector3(0,.56,-.13),Vector3(.79,.30,.15),"NestCabinet",WOOD)
- c.box(Vector3(0,.71,-.02),Vector3(.90,.078,.57),"GreenCabinetTop",SAGE)
- c.box(Vector3(0,.46,.16),Vector3(.73,.065,.46),"PulloutTray",OAK)
- c.rod(Vector3(-.135,.46,.405),Vector3(.135,.46,.405),.021,"TrayHandle",BRASS)
- for i in 9:
-  c.rod(Vector3(-.31+i*.077,.502,.05),Vector3(-.28+i*.077,.502,.34),.012,"NestStraw",CREAM)
- c.mount(anchor)
+ const Window:=preload("res://scripts/coop_nest_window.gd")
+ nest_window=Window.make(anchor,false)
+ nest_gallery=Window.make(anchor,true)
  egg_tray=Node3D.new()
  egg_tray.name="ReadyEggs"
  anchor.add_child(egg_tray)
- c=Craft.new()
- for i in 3:c.egg(Vector3(-.22+i*.22,.55,.204),Vector3(.121,.151,.128),"FarmEggs",Color("fff1ce"),Basis(Vector3.FORWARD,.21*i),9)
- c.mount(egg_tray)
+ Window.fill(egg_tray)
 
 func _feed_counter(anchor: Node3D) -> void:
  var c:=Craft.new()

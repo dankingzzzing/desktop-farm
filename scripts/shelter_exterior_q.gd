@@ -34,6 +34,7 @@ static func fit(parent:Node3D,zone:String,tier:int,origin:Vector3) -> void:
 	_mount(holder,zone,1,"RoundedThreshold")
 	if tier>=2:_mount(holder,zone,2,"SoftCanopy")
 	if tier>=3:_mount(holder,zone,3,"RoofCrown")
+	if zone=="rabbits" and tier>=3:preload("res://scripts/rabbit_hutch_finish.gd").fit(holder.get_node("RoundedThreshold"))
 
 static func _mount(parent:Node3D,zone:String,piece:int,label:String) -> void:
 	var key:=Vector2i(PROFILE.keys().find(zone),piece)
@@ -94,6 +95,9 @@ static func _threshold(kit:Craft,zone:String,d:Dictionary,q:Dictionary) -> void:
 		kit.rod(a+Vector3(0,-.022,.037),b+Vector3(0,-.022,.037),.019,"SapwoodEdge",IVORY,.019,6)
 
 static func _canopy(kit:Craft,zone:String,d:Dictionary,q:Dictionary) -> void:
+	if zone=="cattle":
+		preload("res://scripts/cattle_loading_eave.gd").fit(kit)
+		return
 	var z:=float(d.face)-.018
 	var base:=float(d.lintel)+.113
 	var span:=float(q.width)*.5-.042
