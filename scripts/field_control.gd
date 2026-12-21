@@ -140,13 +140,17 @@ func setup_prompt() -> void:
  prompt_text.mouse_filter=Control.MOUSE_FILTER_IGNORE
  prompt.hide()
 
+func active_lapidary_station()->Node3D:
+ return world.lapidary_workshop.active_lapidary_station() if is_instance_valid(world.lapidary_workshop) else null
+
 func free_saw_active()->bool:
- return world.lapidary_workshop!=null and is_instance_valid(world.lapidary_workshop.free_saw) and world.lapidary_workshop.free_saw.is_open()
+ return is_instance_valid(active_lapidary_station())
 
 func set_active(enabled: bool) -> void:
  if active==enabled:return
  if not enabled:
-  if free_saw_active():world.lapidary_workshop.free_saw.close()
+  var station:=active_lapidary_station()
+  if is_instance_valid(station):station.close()
   shore.return_to_bank()
   first_person.leave()
   avatar.clear_farm_gesture()
@@ -671,6 +675,9 @@ func interact(pet_only: bool=false) -> void:
    return
   if item.kind=="lapidary_free_saw":
    world.lapidary_workshop.free_saw.open(self)
+   return
+  if item.kind=="lapidary_finishing":
+   world.lapidary_workshop.finishing.open(self)
    return
   if pet_only:item.kind="pet"
   if item.kind not in ["gate","irrigation_valve","plot","animal","pet","nest","care","hive","boat","boat_fish","fish","farmhouse","pen_litter","compost_yard","lapidary"]:first_person.leave()

@@ -46,6 +46,23 @@ static func split(piece:Dictionary,normal:Vector3,offset_m:float)->Dictionary:
  if loss<=0. or not is_finite(loss):return {}
  return {"negative":negative,"positive":positive,"loss_m3":loss}
 
+## One-sided surface machining; unlike split(), dust is not a workpiece.
+## The finishing adapter verifies that the tool is addressing an exposed
+## plane. This helper only validates the surviving solid and its topology.
+static func keep_finished_half(piece:Dictionary,normal:Vector3,offset_m:float)->Dictionary:
+ if not normal.is_finite() or not is_finite(offset_m) or absf(offset_m)>.50:return {}
+ var len:=normal.length()
+ if not is_finite(len) or len<.000001 or not _shape_ok(piece):return {}
+ var n:=normal/len
+ var low:=INF
+ var high:=-INF
+ for point:Vector3 in piece.vertices:
+  var d:=n.dot(point)-offset_m
+  low=minf(low,d)
+  high=maxf(high,d)
+ if -low<MIN_DEPTH_M or high<=_EPS_M:return {}
+ return _half(piece,n,offset_m,false)
+
 static func _shape_ok(piece:Dictionary)->bool:
  if not piece.has_all(["vertices","indices","surfaces","volume"]):return false
  if not piece.vertices is PackedVector3Array or not piece.indices is PackedInt32Array or not piece.surfaces is PackedInt32Array:return false

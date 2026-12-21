@@ -500,8 +500,9 @@ func reload_after_creator() -> void:
 
 func _input(event: InputEvent) -> void:
  if not _world_ready or field_control.lapidary_desk.is_open():return
- if field_control.free_saw_active():
-  if field_control.world.lapidary_workshop.free_saw.handle_input(event):get_viewport().set_input_as_handled()
+ var lapidary_station:Node3D=field_control.active_lapidary_station()
+ if is_instance_valid(lapidary_station):
+  if lapidary_station.handle_input(event):get_viewport().set_input_as_handled()
   return
  if farmhouse_visit.active:
   if farmhouse_visit.handle_input(event):get_viewport().set_input_as_handled()

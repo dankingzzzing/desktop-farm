@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx, cull_back;
+#include "res://shaders/lapidary_finish_v1.gdshaderinc"
 
 // J1 appearance preview: true 3D stone-local pigments; intentionally opaque.
 // Keep sampling mirrored with LapidaryMineralFieldV1.evaluate().
@@ -22,6 +23,7 @@ void vertex() {
     // Never use world, view, cut-plane, or screen position to determine minerals.
     stone_position = VERTEX;
     shell_depth = UV2.x;
+    finish_cross_view = normalize(mat3(MODELVIEW_MATRIX) * finish_cross);
 }
 
 float lattice(ivec3 i) {
@@ -111,6 +113,23 @@ void fragment() {
         core = mix(core,trace_color.rgb,trace);
         color = mix(color,core,blend_core);
         roughness = mix(roughness,.40+.14*grain+.08*wisp,blend_core);
+    }
+    // The stage-zero path above is the unchanged appearance of old cuts.
+    // A finished facet keeps identical pigment at every inherited 3D point.
+    if (surface_mode == 1 && finish_stage > 0) {
+        roughness = abrasion_roughness(finish_stage,blend_core,grain);
+        if (finish_stage <= 2) {
+            float across = dot(stone_position,finish_cross);
+            float along = dot(stone_position,finish_along);
+            float cadence = finish_stage == 1 ? 1120.0 : 2360.0;
+            float amplitude = finish_stage == 1 ? .10 : .033;
+            float phase = across*cadence + .29*sin(along*58.0+.73*warp) + .33*(grain-.5);
+            float coverage = 1.0-smoothstep(1.0,2.65,fwidth(phase));
+            float secondary = 1.0-smoothstep(1.0,2.65,fwidth(phase*1.83));
+            float slope = amplitude*(cos(phase)*coverage + .24*cos(phase*1.83+1.6)*secondary);
+            vec3 tangent = normalize(finish_cross_view-NORMAL*dot(NORMAL,finish_cross_view));
+            NORMAL = normalize(NORMAL-tangent*slope);
+        }
     }
     ALBEDO = color;
     ROUGHNESS = roughness;

@@ -353,7 +353,13 @@ func _refresh() -> void:
   elif Farm.coins<int(lot.cost):_buy.text+="（余额不足）"
  elif s.phase=="rough" and free_work:
   _phase.text="自由切割 · 已保留工件"
-  _story.text="这块原石已进入自由切割。退出手记后，在第一人称瞄准“自由切割”按 E，查看工件或继续进给。"
+  var finish:Dictionary=s.get("finish",{})
+  if not finish.get("history",[]).is_empty() or not finish.get("draft",{}).is_empty():
+   _story.text="工件已转入磨抛加工。退出手记后，在第一人称瞄准“磨抛鉴定”按 E，继续工作或查看证卡。"
+  elif saw.get("draft",{}).is_empty():
+   _story.text="这块原石已有实际切件。退出手记后，可在第一人称选择“自由切割”继续，或选“磨抛鉴定”进入加工。"
+  else:
+   _story.text="自由切割还有一刀未完成。退出手记后，在第一人称瞄准“自由切割”按 E，从最近的存盘位置继续。"
  elif s.phase=="rough":
   _phase.text="02   对准纹路 · 选择切面"
   var clue:="沿脉线剖开。" if _face=="along" else "横过脉线，截开纹层。"

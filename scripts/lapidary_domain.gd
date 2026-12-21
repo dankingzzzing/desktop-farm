@@ -7,6 +7,7 @@ const LOT_ORDER := ["dew", "apricot", "violet"]
 const FACES := ["along", "across"]
 const SPECIMEN_VERSION := 1
 const Saw = preload("res://scripts/lapidary_saw_receipt.gd")
+const Finish = preload("res://scripts/lapidary_finish_receipt.gd")
 const LOTS := {
  "dew":{"name":"溪露石","cost":8,"seam":"灰白卵石上有一道浅青色的水脉。","along":["苔纹玉","长纹标本","苔绿长纹","一等 · 纹理鲜明"],"across":["碧水眼","环纹标本","青色水眼","二等 · 纹理柔和"]},
  "apricot":{"name":"杏砂石","cost":14,"seam":"橙褐石皮之间，细金线一层叠一层。","along":["杏霞晶","层纹标本","杏色层纹","二等 · 纹理柔和"],"across":["蜜心晶","星点标本","蜜色星点","一等 · 纹理鲜明"]},
@@ -24,6 +25,7 @@ func setup(owner:Node, saved:Variant=null) -> void:
  # JSON numbers parse as floats; keep the public runtime snapshot stable.
  if _data.has("specimen"):_normalize_numbers(_data.specimen)
  if _data.has("saw"):Saw.normalize(_data.saw)
+ if _data.has("finish"):Finish.normalize(_data.finish)
  for faces:Dictionary in _data.get("specimens",{}).values():
   for record:Dictionary in faces.values():_normalize_numbers(record)
  _busy=false
@@ -70,6 +72,13 @@ static func valid(raw:Variant) -> bool:
  if raw.has("saw"):
   if phase!="rough" or not raw.has("specimen"):return false
   if not Saw.valid(raw.saw,raw.specimen.id,int(raw.specimen.seed),raw.lot):return false
+ if raw.has("finish"):
+  if not raw.has("saw") or raw.saw.history.is_empty():return false
+  if not Finish.idle(raw.finish,raw.saw.selected):
+   if not raw.saw.draft.is_empty():return false
+   var pieces:=Saw.replay(raw.saw.history,int(raw.specimen.seed),raw.lot)
+   var source:Dictionary=pieces.get(raw.saw.selected,{})
+   if not Finish.valid(raw.finish,raw.specimen.id,raw.saw.selected,source):return false
  return true
 
 
@@ -173,6 +182,7 @@ func saw_view()->Dictionary:
 func saw_prepare(normal:Vector3,offset_m:float)->bool:
  if not _available():return false
  if not _saw_enabled():return _block("自由切割仅用于已买下、还没有固定切面的新版原石。")
+ if _finish_locked():return _block("此工件已固定到加工台，不能覆盖已有的加工记录。")
  var plane:=Saw.plane(normal,offset_m)
  if plane.is_empty():return _block("切割平面无效。")
  var next:=snapshot()
@@ -201,6 +211,7 @@ func saw_advance(token:int,progress_q:int)->bool:
   var result:=Saw.completed(previous)
   next.saw.history.append(result)
   next.saw.selected=result.negative
+  if next.has("finish"):next.finish.piece_id=result.negative
   next.saw.draft={}
  else:next.saw.draft.progress_q=progress_q
  return _commit(next,int(_farm.coins))
@@ -208,11 +219,13 @@ func saw_advance(token:int,progress_q:int)->bool:
 func saw_select(piece_id:String)->bool:
  if not _available():return false
  if not _saw_enabled() or not _data.has("saw"):return _block("台上没有已分开的工件。")
+ if _finish_locked():return _block("加工记录已锁定当前工件。")
  var view:=saw_view()
  if not view.draft.is_empty():return _block("先完成或取消当前锯切，再更换工件。")
  if piece_id==view.selected or not view.pieces.has(piece_id):return _block("请选择仍在台上的另一块工件。")
  var next:=snapshot()
  next.saw.selected=piece_id
+ if next.has("finish"):next.finish.piece_id=piece_id
  return _commit(next,int(_farm.coins))
 
 func saw_cancel(token:int)->bool:
@@ -224,6 +237,101 @@ func saw_cancel(token:int)->bool:
  var next:=snapshot()
  next.saw.draft={}
  return _commit(next,int(_farm.coins))
+
+func _finish_locked()->bool:
+ return _data.has("finish") and not Finish.idle(_data.finish,_data.saw.selected)
+
+func _finish_eligible()->bool:
+ return _saw_enabled() and _data.has("saw") and not _data.saw.history.is_empty() and _data.saw.draft.is_empty()
+
+## The spoke of the saw never consumes a finishing receipt. The workbench can
+## still render other J3 offspring, but this pass clamps just one surviving leaf.
+func finish_view()->Dictionary:
+ var empty:={"enabled":false,"locked":false,"lot":"","specimen":{},"selected":"","active":{},"pieces":{},
+  "faces":[],"face":-1,"facet":{},"stage":"","draft":{},"history":[],"certificate":{},"volume_m3":0.,"dust_m3":0.}
+ if not _finish_eligible():return empty
+ var base:=saw_view()
+ var selected:String=base.selected
+ var state:Dictionary=_data.get("finish",Finish.empty(selected))
+ var result:=Finish.replay(base.active,state.history)
+ if result.is_empty():return empty
+ var active:Dictionary=result.piece
+ var faces:=Finish.Geom.faces(active)
+ var facet:Dictionary=result.face.duplicate(true)
+ var pending:Dictionary=state.draft.duplicate(true)
+ var key:String=facet.get("key",pending.get("face_key",""))
+ var index:=-1
+ for i in faces.size():
+  if faces[i].key==key:
+   index=i
+   break
+ if index>=0:
+  facet=faces[index].duplicate(true)
+  facet["stage"]=state.history.size()
+ if not pending.is_empty():pending["face_index"]=index
+ var steps:int=state.history.size()
+ var stage:String=Finish.STAGES[steps] if steps<Finish.STAGES.size() else ("complete" if state.certified else "inspect")
+ var cert:=Finish.certificate(result,base.specimen.id,selected,base.lot) if state.certified else {}
+ var pieces:Dictionary=base.pieces
+ pieces[selected]=active
+ return {"enabled":true,"locked":_finish_locked(),"lot":base.lot,"specimen":base.specimen,"selected":selected,
+  "active":active,"pieces":pieces,"faces":faces,"face":index,"facet":facet,"draft":pending,"history":state.history.duplicate(true),
+  "stage":stage,"certificate":cert,"volume_m3":float(active.volume),"dust_m3":result.dust_m3}
+
+func finish_prepare(face_index:int=-1)->bool:
+ if not _available():return false
+ if not _finish_eligible():return _block("先在自由锯完成切割，再选择有真实切面的工件。")
+ var current:=finish_view()
+ if not current.draft.is_empty():return _block("已经夹紧这道工序。")
+ var next:=snapshot()
+ if not next.has("finish"):next["finish"]=Finish.empty(current.selected)
+ var state:Dictionary=next.finish
+ var step:int=state.history.size()
+ if step>=Finish.STAGES.size():return _block("粗磨、细磨和抛光已完成，可以鉴定。")
+ if int(state.seq)>=Finish.MAX_ATTEMPTS:return _block("当前工件的加工操作序号已用完。")
+ var index:=face_index if face_index>=0 else int(current.face)
+ if index<0 or index>=current.faces.size():return _block("请选择一个实际锯开的切面。")
+ if step>0 and index!=int(current.face):return _block("后续工序要沿着已加工的同一切面。")
+ state.seq+=1
+ state.draft={"token":Finish.token_base(_data.specimen.id,state.piece_id)+int(state.seq),"stage":step,
+  "face_key":current.faces[index].key,"depth_um":int(Finish.DEPTH_UM[step]),"progress_q":0}
+ if not Finish.valid(state,_data.specimen.id,state.piece_id,saw_view().active):
+  return _block("这个切面没有足够厚度或面积，不能再磨掉规定的石料。")
+ return _commit(next,int(_farm.coins))
+
+func finish_advance(token:int,progress_q:int)->bool:
+ if not _available():return false
+ if not _finish_eligible() or not _data.has("finish"):return _block("当前没有夹紧的加工工序。")
+ var draft:Dictionary=_data.finish.draft
+ if draft.is_empty() or int(draft.token)!=token:return _block("这道工序已完成、已取消或已更换。")
+ if progress_q<=int(draft.progress_q) or progress_q>1000:return _block("未增加有效加工进度。")
+ var next:=snapshot()
+ if progress_q==1000:
+  next.finish.history.append(Finish.completed(draft))
+  next.finish.draft={}
+ else:next.finish.draft.progress_q=progress_q
+ return _commit(next,int(_farm.coins))
+
+func finish_cancel(token:int)->bool:
+ if not _available():return false
+ if not _finish_eligible() or not _data.has("finish"):return _block("当前没有可取消的加工工序。")
+ var draft:Dictionary=_data.finish.draft
+ if draft.is_empty() or int(draft.token)!=token:return _block("该工序已经失效。")
+ if int(draft.progress_q)!=0:return _block("工具已接触，请沿同一切面继续。")
+ var next:=snapshot()
+ next.finish.draft={}
+ return _commit(next,int(_farm.coins))
+
+func finish_certify()->bool:
+ if not _available():return false
+ if not _finish_eligible() or not _data.has("finish"):return _block("没有可鉴定的加工件。")
+ var receipt:Dictionary=_data.finish
+ if receipt.certified:return _block("此工件已签发证书。")
+ if receipt.history.size()!=Finish.STAGES.size() or not receipt.draft.is_empty():return _block("请先完成粗磨、细磨和抛光。")
+ var next:=snapshot()
+ next.finish.certified=true
+ return _commit(next,int(_farm.coins))
+
 
 func cut(face:String) -> bool:
  if not _available():return false

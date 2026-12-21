@@ -169,6 +169,11 @@ func _work() -> void:
    var before:=_closest
    _hit({"kind":"lapidary_free_saw","id":"free_saw","point":world.lapidary_workshop.saw_entry_point(),"label":"进入自由切割工位"},Vector3(.13,.07,.038))
    on_entry=_closest<before
+  var finisher:Node3D=world.lapidary_workshop.finishing
+  if is_instance_valid(finisher) and is_instance_valid(finisher.entry) and finisher.entry.is_visible_in_tree():
+   var before:=_closest
+   _hit({"kind":"lapidary_finishing","id":"finishing","point":world.lapidary_workshop.finish_entry_point(),"label":"进入磨抛鉴定工位"},Vector3(.13,.043,.037))
+   on_entry=on_entry or _closest<before
   if not on_entry:
    var study:Node3D=world.lapidary_workshop.mineral_study
    var control:Dictionary=study.trace(_eye,_ray,field.position) if is_instance_valid(study) else {}
