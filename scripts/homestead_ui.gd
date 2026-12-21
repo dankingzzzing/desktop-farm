@@ -284,6 +284,7 @@ func refresh() -> void:
   var job_label: String="等建材" if rules.awaiting_materials() else "施工中"
   row.text="%s    %s"%[rules.site_name(id),job_label if job.get("id","")==id else ("待建" if tier==0 else "Lv.%d"%tier)]
   row.set_pressed_no_signal(id==selected)
+ slot_button.visible=not Farm.single_debug_slot
  if route.visible:
   route.refresh(selected)
   advice.text="这里只估算未付工程。图纸需另取，查看不会扣款或开工。" if _notice_timer.is_stopped() else _notice_text

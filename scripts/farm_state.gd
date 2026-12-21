@@ -300,6 +300,7 @@ var tasks: Dictionary = {"feed":false,"water":false,"harvest":false,"reward":fal
 var decorations: Dictionary = {"lanterns":false,"garden":false}
 var save_dir: String
 var primary_save_dir: String
+var single_debug_slot := false
 var skip_next_intro := false
 var test_mode: bool = false
 var offline_report: String = ""
@@ -342,7 +343,8 @@ func _ready() -> void:
   if arg.begins_with("--save-dir="):
    save_dir = arg.trim_prefix("--save-dir=")
  primary_save_dir=save_dir
- if "--homestead" in options:save_dir=save_dir.path_join("homestead")
+ single_debug_slot=FileAccess.file_exists(primary_save_dir.path_join("single-debug-slot"))
+ if "--homestead" in options and not single_debug_slot:save_dir=save_dir.path_join("homestead")
  DirAccess.make_dir_recursive_absolute(save_dir)
  if not load_game():
   new_farm(true,_save_slot.status==SaveSlot.Status.EMPTY)
@@ -351,6 +353,7 @@ func homestead_slot() -> bool:
  return save_dir==primary_save_dir.path_join("homestead")
 
 func switch_homestead_slot() -> void:
+ if single_debug_slot:return
  var previous:=save_dir
  var target:=primary_save_dir if homestead_slot() else primary_save_dir.path_join("homestead")
  if not save_game():

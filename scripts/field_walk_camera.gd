@@ -187,6 +187,26 @@ func _dress_plot()->bool:
   field._update_prompt()
  return true
 
+func _seed_target(item:Dictionary)->bool:
+ if item.get("kind")!="plot":return false
+ var index:=int(item.get("id",-1))
+ return index>=0 and index<Farm.plots.size() and Farm.construction.plot_open(index) and Farm.plots[index].crop==""
+
+# Selection alone is free. E/left click still performs the normal planting transaction.
+func cycle_seed(direction:int)->bool:
+ if not active or not can_walk() or not field.prompt.is_visible_in_tree():return false
+ var item:Dictionary=target.find()
+ if not _seed_target(item) or not target.same(field._interactable,item):return false
+ var crops:Array=Farm.CROP_DATA.keys()
+ var start:=crops.find(Farm.selected_crop)
+ for step in range(1,crops.size()+1):
+  var next:String=crops[posmod(start+direction*step,crops.size())]
+  if not Farm.crop_lock_reason(next).is_empty():continue
+  Farm.selected_crop=next
+  field._update_prompt()
+  return true
+ return false
+
 func prompt(item: Dictionary) -> void:
  var found:=not item.is_empty()
  var usable: bool=found and item.get("enabled",true)
@@ -198,6 +218,7 @@ func prompt(item: Dictionary) -> void:
   field.prompt.hide()
   return
  var caption: String=("E   " if usable else "")+item.label
+ if _seed_target(item):caption+="   ·   Q / Shift+Q 换种"
  if dress:caption+="   ·   右键施肥"
  if item.kind=="animal":caption+="    ·    右键摸摸"
  if item.kind in ["animal","pet"] and field.encounter.can_offer():

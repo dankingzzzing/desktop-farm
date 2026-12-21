@@ -692,7 +692,10 @@ func _input(event: InputEvent) -> void:
     field_control.riding.toggle()
     get_viewport().set_input_as_handled()
    KEY_Q:
-    if walk.active:return
+    if walk.active:
+     if not (event.ctrl_pressed or event.alt_pressed or event.meta_pressed) and walk.cycle_seed(-1 if event.shift_pressed else 1):
+      get_viewport().set_input_as_handled()
+     return
     _camera_yaw-=7.5
     _camera_dirty=true
    KEY_E:

@@ -18,10 +18,11 @@ func check(ok: bool,label: String) -> void:
   push_error(label)
  print("WALK_CHECK ",ok," ",label)
 
-func press(code: Key) -> void:
+func press(code: Key,shift:bool=false) -> void:
  var key:=InputEventKey.new()
  key.keycode=code
  key.pressed=true
+ key.shift_pressed=shift
  game._input(key)
 
 func click(button: MouseButton) -> void:
@@ -153,8 +154,21 @@ func run() -> void:
  aim(carrot)
  check(farm.inventory.get("carrot",0)>before and farm.plots[0].crop=="" and farm.plots[1].crop=="tomato","only the chosen plot is harvested")
  var seeds: int=farm.seeds
+ check("换种" in field.prompt_text.text,"empty bed advertises seed selection")
+ var original:String=farm.selected_crop
+ var pose_before:=camera.global_transform
+ press(KEY_Q)
+ check(field.first_person.active and farm.selected_crop!=original and farm.seeds==seeds and farm.plots[0].crop=="" and camera.global_transform.is_equal_approx(pose_before),"Q selects another seed in place without planting")
+ press(KEY_Q,true)
+ check(farm.selected_crop==original,"Shift Q cycles backwards")
+ press(KEY_Q)
+ var selected:String=farm.selected_crop
+ aim(tomato,false)
+ press(KEY_Q)
+ check(farm.selected_crop==selected and farm.seeds==seeds,"stale empty-bed prompt does not switch seeds")
+ aim(carrot)
  press(KEY_E)
- check(farm.seeds<seeds and field.avatar.gestures.kind=="seed","replant uses real seeds")
+ check(farm.plots[0].crop==selected and farm.seeds<seeds and field.avatar.gestures.kind=="seed","E plants the selected seed and consumes real stock")
  field._update_prompt()
  press(KEY_E)
  check(farm.plots[0].watered and field.avatar.gestures.kind=="water","water the new sowing")

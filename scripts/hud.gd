@@ -1058,7 +1058,7 @@ func _save_from_settings() -> void:
 
 func _refresh_save_status() -> void:
  if not is_instance_valid(_save_status):return
- _save_slot.text="存档  ·  "+("开荒档" if Farm.homestead_slot() else "日常档")
+ _save_slot.text="存档  ·  "+("调试档" if Farm.single_debug_slot else ("开荒档" if Farm.homestead_slot() else "日常档"))
  # Save state is read directly from the active slot.
  var blocked:=Farm.save_blocked()
  _save_action.disabled=blocked
