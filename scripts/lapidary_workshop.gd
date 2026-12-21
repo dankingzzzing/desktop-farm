@@ -4,6 +4,10 @@ extends Node3D
 # have been indexed. Never flatten old terrain, delete a road, or move a save.
 const Cleave=preload("res://scripts/lapidary_cleave.gd")
 const Art = preload("res://scripts/lapidary_carpentry.gd")
+const Rough = preload("res://scripts/lapidary_rough_v1.gd")
+const Mineral = preload("res://scripts/lapidary_mineral_field_v1.gd")
+const STOCK_AT := Vector3(-.18,.978,.32)
+const OAK_TOP := .8525
 const CANDIDATES := [Vector2(-4,19),Vector2(-8,18),Vector2(3,21),Vector2(10,23),Vector2(21,24),Vector2(31,13),Vector2(31,19)]
 const COUNTER := Rect2(-1.97,-.92,3.94,1.36)
 const LOT_COLORS := {"dew":Color("66d5c4"),"apricot":Color("ffb166"),"violet":Color("b78be3")}
@@ -100,18 +104,37 @@ func update_piece(receipt:Dictionary)->void:
  _last_visual=receipt.duplicate(true)
  for parent:Node3D in [live_piece,cabinet_piece]:
   for child in parent.get_children():parent.remove_child(child);child.queue_free()
- if state=="rough":Art.stock(live_piece,Cleave.ROUGH,Color("8e8270"),false,lot)
+ var specimen:Dictionary=receipt.get("specimen",{})
+ var seed:=_specimen_seed(specimen)
+ if state=="rough":_mount_stock(live_piece,lot,seed,true)
  elif state=="cut":
-  Cleave.mount_cut(live_piece,lot,face,true)
+  Cleave.mount_cut(live_piece,lot,face,true,seed)
   Cleave.pose(live_piece,face,0. if play else 1.)
  var last:Dictionary=receipt.get("last",{})
- if not last.is_empty():Cleave.mount_last(cabinet_piece,str(last.lot),str(last.face))
+ if not last.is_empty():
+  var archived:Dictionary=receipt.get("specimens",{}).get(last.lot,{}).get(last.face,{})
+  Cleave.mount_last(cabinet_piece,str(last.lot),str(last.face),_specimen_seed(archived))
  if play:
   pulse=create_tween()
   pulse.tween_method(_pose_cut.bind(face),0.,1.,Cleave.DURATION)
   pulse.tween_callback(finish_cut_preview)
  last_phase=state
 
+func _specimen_seed(specimen:Dictionary)->int:
+ return int(specimen.get("seed",-1))
+
+func _mount_stock(parent:Node3D,lot:String,seed:int,on_saw:bool)->void:
+ if seed<0:
+  Art.stock(parent,Cleave.ROUGH if on_saw else STOCK_AT,Color("8e8270"),false,lot)
+  return
+ var profile:=Rough.profile(seed,lot)
+ var shell:=MeshInstance3D.new()
+ shell.name="RoughSpecimen"
+ shell.mesh=Rough.mesh(profile)
+ shell.material_override=Mineral.material(seed,lot,profile.extent,0)
+ var bounds:AABB=profile.aabb
+ parent.add_child(shell)
+ shell.position=Cleave.specimen_rough_origin(profile) if on_saw else Vector3(STOCK_AT.x,OAK_TOP-bounds.position.y,STOCK_AT.z)
 func _pose_cut(t:float,face:String)->void:
  if is_instance_valid(live_piece):Cleave.pose(live_piece,face,t)
 
@@ -135,7 +158,8 @@ func set_cut_stroke(face:String,t:float)->void:
  if not is_instance_valid(desk_lens) or _last_visual.get("phase","")!="rough" or face not in ["along","across"]:return
  if not is_instance_valid(cut_tool) or tool_face!=face:
   _clear_cut_tool()
-  cut_tool=Cleave.tool(self,face)
+  var specimen:Dictionary=_last_visual.get("specimen",{})
+  cut_tool=Cleave.tool(self,face,_specimen_seed(specimen),str(_last_visual.lot))
   tool_face=face
  stroke_progress=clampf(t,0.,1.)
  Cleave.stroke(cut_tool,face,stroke_progress)
@@ -176,12 +200,13 @@ func preview_desk(lot:String,face:String,phase:String)->void:
  if stage=="whole":_frame_stock()
  if not get_viewport().size_changed.is_connected(_frame_engraving):get_viewport().size_changed.connect(_frame_engraving)
  if not get_viewport().size_changed.is_connected(_frame_stock):get_viewport().size_changed.connect(_frame_stock)
- var key:=lot+face+phase
+ var candidate:Dictionary=Farm.lapidary.preview_specimen(lot) if phase=="empty" else {}
+ var seed:=_specimen_seed(candidate)
+ var key:="%s/%s/%s/%d"%[lot,face,phase,seed]
  if key==preview_key:return
  preview_key=key
  for c in sample.get_children():sample.remove_child(c);c.queue_free()
- if phase=="empty":
-  Art.stock(sample,Vector3(-.18,.978,.32),Color("8e8270"),false,lot)
+ if phase=="empty":_mount_stock(sample,lot,seed,false)
  if phase=="rough":set_cut_stroke(face,0.)
 # A leaning-over-the-tray view of the actual sample. All lots use the exact
 # same lens, distance and light; a dearer stone is not made larger or brighter.

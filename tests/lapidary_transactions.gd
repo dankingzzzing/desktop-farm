@@ -30,16 +30,27 @@ func run() -> void:
  var f:=FileAccess.open(main,FileAccess.WRITE)
  f.store_string(JSON.stringify(old));f.close()
  check(farm.load_game() and d.snapshot()==Rules.EMPTY,"actual old slot loads empty")
+ var issued_ids:Dictionary={}
+ var issued_seeds:Dictionary={}
  for key:String in Rules.LOT_ORDER:
   for face:String in Rules.FACES:
    var before:int=farm.coins
    var count:=events
+   var prev:Dictionary=d.snapshot()
+   var pre_bytes:=FileAccess.get_file_as_bytes(main)
+   var proposal:Dictionary=d.preview_specimen(key)
+   check(d.preview_specimen(key)==proposal and d.snapshot()==prev and FileAccess.get_file_as_bytes(main)==pre_bytes,"candidate preview cannot reroll or write")
    check(d.buy(key),"one rough per explicit purchase")
    check(farm.coins==before-int(Rules.LOTS[key].cost) and events==count+1,"only after durable purchase")
    check(not d.buy(key) and not d.appraise(),"no double-debit or direct appraisal")
    var rough:Dictionary=d.snapshot()
+   var id:String=rough.get("specimen",{}).get("id","")
+   var seed:int=rough.get("specimen",{}).get("seed",-1)
+   check(not id.is_empty() and seed>0 and not issued_ids.has(id) and not issued_seeds.has(seed) and rough.get("specimen")==proposal,"preview and newly bought independent identity agree")
+   issued_ids[id]=true
+   issued_seeds[seed]=true
    var disk:Dictionary=JSON.parse_string(FileAccess.get_file_as_string(main))
-   check(disk.coins==farm.coins and disk.lapidary==rough,"coins and current stone in one save")
+   check(disk.coins==farm.coins and disk.lapidary==JSON.parse_string(JSON.stringify(rough)),"coins and current stone in one save")
    check(farm.load_game() and rough==d.snapshot(),"reloaded same stone")
    check(not d.cut("bad"),"unknown face refused")
    check(Rules.LOTS[key][face].size()==4 and str(Rules.LOTS[key][face][3]).contains("等"),"finite per-face workshop grade")
@@ -49,6 +60,7 @@ func run() -> void:
    check(farm.load_game() and cut==d.snapshot(),"cut face survives reload unchanged")
    check(d.appraise() and not d.appraise(),"single certificate")
    check(d.snapshot().album[key][face] and d.snapshot().last=={"lot":key,"face":face},"exact album and certificate")
+   check(not d.snapshot().has("specimen") and d.snapshot().specimens[key][face]==rough.specimen,"archive retains paid identity while clearing workpiece")
    check(events==count+3 and farm.coins==before-int(Rules.LOTS[key].cost),"no further costs, no resale proceeds")
   check(not d.buy(key),"both faces filled; refuse wasteful purchase")
  var full:Dictionary=d.snapshot()
@@ -60,6 +72,15 @@ func run() -> void:
  var bad:Dictionary=farm.save_snapshot()
  bad.lapidary.phase="rough";bad.lapidary.lot="fake"
  check(not farm._saved_data_valid(bad),"corrupt receipt not silently accepted")
+ var fractured:Dictionary=farm.save_snapshot()
+ fractured.lapidary.specimens.dew.along.seed=1.5
+ check(not farm._saved_data_valid(fractured),"fractional specimen seed rejected by actual slot validator")
+ fractured=farm.save_snapshot()
+ fractured.lapidary.specimens.dew.along.id=fractured.lapidary.specimens.dew.across.id
+ check(not farm._saved_data_valid(fractured),"duplicate specimen identity rejected")
+ fractured=farm.save_snapshot()
+ fractured.lapidary.specimens.dew.along.version=999
+ check(not farm._saved_data_valid(fractured),"unsupported version rejected, not regenerated as an unrelated stone")
  farm.new_farm(false)
  check(d.snapshot()==Rules.EMPTY,"new farm resets album")
  farm.coins=0

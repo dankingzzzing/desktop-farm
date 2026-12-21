@@ -106,7 +106,7 @@ func guard_post_write() -> void:
  if not watch:return
  var d: Dictionary = farm.lapidary.snapshot()
  var persisted := ledger()
- verify(persisted.lapidary==d and int(persisted.coins)==farm.coins,"signals never publish stale snapshot after durable write")
+ verify(persisted.lapidary==JSON.parse_string(JSON.stringify(d)) and int(persisted.coins)==farm.coins,"signals never publish stale snapshot after durable write")
  # This deliberately re-enters at a moment where appraise/cut/buy would
  # otherwise be legal. No second action can be committed by a subscriber.
  if d.phase=="rough":verify(not farm.lapidary.cut("across"),"subscriber cannot cut while buy is publishing")

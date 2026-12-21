@@ -5,6 +5,7 @@ signal updated
 
 const LOT_ORDER := ["dew", "apricot", "violet"]
 const FACES := ["along", "across"]
+const SPECIMEN_VERSION := 1
 const LOTS := {
  "dew":{"name":"溪露石","cost":8,"seam":"灰白卵石上有一道浅青色的水脉。","along":["苔纹玉","长纹标本","苔绿长纹","一等 · 纹理鲜明"],"across":["碧水眼","环纹标本","青色水眼","二等 · 纹理柔和"]},
  "apricot":{"name":"杏砂石","cost":14,"seam":"橙褐石皮之间，细金线一层叠一层。","along":["杏霞晶","层纹标本","杏色层纹","二等 · 纹理柔和"],"across":["蜜心晶","星点标本","蜜色星点","一等 · 纹理鲜明"]},
@@ -19,6 +20,10 @@ var reason:=""
 func setup(owner:Node, saved:Variant=null) -> void:
  _farm=owner
  _data=saved.duplicate(true) if valid(saved) else EMPTY.duplicate(true)
+ # JSON numbers parse as floats; keep the public runtime snapshot stable.
+ if _data.has("specimen"):_normalize_numbers(_data.specimen)
+ for faces:Dictionary in _data.get("specimens",{}).values():
+  for record:Dictionary in faces.values():_normalize_numbers(record)
  _busy=false
  reason=""
 func snapshot() -> Dictionary:
@@ -45,7 +50,59 @@ static func valid(raw:Variant) -> bool:
  elif not raw.album.is_empty():return false
  if phase=="rough" and raw.album.get(raw.lot,{}).size()==FACES.size():return false
  if phase=="cut" and raw.album.get(raw.lot,{}).has(raw.face):return false
+ var used:Dictionary={}
+ var archive:Variant=raw.get("specimens",{})
+ if not archive is Dictionary:return false
+ var archived_count:=_album_count(raw.album)
+ for lot in archive:
+  if not raw.album.has(lot) or not archive[lot] is Dictionary or archive[lot].is_empty():return false
+  for face in archive[lot]:
+   var record:Variant=archive[lot][face]
+   if not raw.album[lot].has(face) or not _valid_specimen(record):return false
+   if used.has(record.id) or int(record.id.substr(3))>archived_count:return false
+   used[record.id]=true
+ if raw.has("specimen"):
+  var workpiece:Variant=raw.specimen
+  if phase=="empty" or not _valid_specimen(workpiece):return false
+  if used.has(workpiece.id) or workpiece.id!="j1-%d"%(archived_count+1):return false
  return true
+
+
+static func _album_count(album:Dictionary)->int:
+ var count:=0
+ for faces:Dictionary in album.values():count+=faces.size()
+ return count
+
+static func _whole_between(value:Variant,lo:int,hi:int)->bool:
+ if not (value is int or value is float):return false
+ var number:=float(value)
+ return is_finite(number) and number==floorf(number) and number>=lo and number<=hi
+
+static func _valid_specimen(raw:Variant)->bool:
+ if not raw is Dictionary or not raw.has_all(["version","id","seed"]):return false
+ if not _whole_between(raw.version,SPECIMEN_VERSION,SPECIMEN_VERSION) or not _whole_between(raw.seed,1,2147483647):return false
+ if not raw.id is String or not raw.id.begins_with("j1-"):return false
+ var suffix:String=raw.id.substr(3)
+ return suffix.is_valid_int() and _whole_between(int(suffix),1,LOT_ORDER.size()*FACES.size()) and suffix==str(int(suffix))
+
+func preview_specimen(lot:String)->Dictionary:
+ if not LOTS.has(lot) or _data.phase!="empty":return {}
+ var known:Dictionary=_data.album.get(lot,{})
+ if known.size()>=FACES.size():
+  # In a sold-out lot the most recent archived specimen can still be viewed,
+  # but not bought. Entirely legacy lots continue using the old unowned sample.
+  var newest:Dictionary={}
+  for item:Dictionary in _data.get("specimens",{}).get(lot,{}).values():
+   if newest.is_empty() or int(item.id.substr(3))>int(newest.id.substr(3)):newest=item
+  return newest.duplicate(true)
+ var serial:=_album_count(_data.album)+1
+ # Local identity/seed: never depends on RNG, the wallet, clock or preview count.
+ var seed:=posmod((serial*104729+LOT_ORDER.find(lot)*1299709)*48271,2147483646)+1
+ return {"version":SPECIMEN_VERSION,"id":"j1-%d"%serial,"seed":seed}
+
+static func _normalize_numbers(record:Dictionary)->void:
+ record.version=int(record.version)
+ record.seed=int(record.seed)
 
 func _block(message:String) -> bool:
  reason=message
@@ -87,6 +144,7 @@ func buy(lot:String) -> bool:
  var next:=snapshot()
  next.phase="rough"
  next.lot=lot
+ next["specimen"]=preview_specimen(lot)
  return _commit(next,int(_farm.coins)-price)
 func cut(face:String) -> bool:
  if not _available():return false
@@ -103,6 +161,11 @@ func appraise() -> bool:
  if not next.album.has(next.lot):next.album[next.lot]={}
  next.album[next.lot][next.face]=true
  next.last={"lot":next.lot,"face":next.face}
+ if next.has("specimen"):
+  if not next.has("specimens"):next["specimens"]={}
+  if not next.specimens.has(next.lot):next.specimens[next.lot]={}
+  next.specimens[next.lot][next.face]=next.specimen
+  next.erase("specimen")
  next.phase="empty"
  next.lot=""
  next.face=""

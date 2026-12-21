@@ -1,6 +1,7 @@
 extends SceneTree
 # Native images come from live world stock data & desk lens, never the seed art alone.
 const Cleave=preload("res://scripts/lapidary_cleave.gd")
+const Rules=preload("res://scripts/lapidary_domain.gd")
 var total:=0
 var failures:=0
 var photos:=false
@@ -23,6 +24,19 @@ func snap(label:String)->void:
  await RenderingServer.frame_post_draw
  var img:=root.get_texture().get_image()
  ck(img.get_size()==Vector2i(1280,800) and img.save_webp(output.path_join(label+".webp"),true)==OK,"photograph "+label)
+# This is a compatibility run against prior receipts, not a test of J1 stock.
+# Use the slot loader so the old fixture cannot skip production validation.
+func load_legacy_rough(lot:String)->bool:
+ var draft:Dictionary=farm.save_snapshot()
+ draft.lapidary.phase="rough"
+ draft.lapidary.lot=lot
+ draft.lapidary.face=""
+ draft.coins=int(draft.coins)-int(Rules.LOTS[lot].cost)
+ if draft.lapidary.has("specimen") or draft.lapidary.has("specimens"):return false
+ if not farm._write_save(draft,farm.SaveSlot.MAIN,true) or not farm.load_game(false,false):return false
+ bench.update_piece(farm.lapidary.snapshot())
+ return true
+
 func run()->void:
  farm=root.get_node("Farm")
  if not farm.test_mode or farm.save_dir==OS.get_user_data_dir() or not DirAccess.get_files_at(farm.save_dir).is_empty():quit(2);return
@@ -42,7 +56,8 @@ func run()->void:
  walker.position=bench.approach_point();walker.avatar.reset_feet();walker.step(Vector2.ZERO,1./60.)
  walker.interact();desk=walker.lapidary_desk
  ck(desk.is_open(),"real desk")
- ck(farm.lapidary.buy("dew"),"real purchase");desk._refresh()
+ if not ck(load_legacy_rough("dew"),"old purchased rough loads without J1 metadata"):quit(1);return
+ desk._refresh()
  var pre:Dictionary=farm.lapidary.snapshot()
  bench.set_cut_stroke("along",0.)
  var along:Node3D=bench.cut_tool
@@ -98,7 +113,8 @@ func run()->void:
  for lot:String in ["dew","apricot","violet"]:
   for face:String in ["along","across"]:
    if lot=="dew" and face=="across":continue
-   ck(farm.lapidary.buy(lot),"purchase "+lot);desk._refresh()
+   if not ck(load_legacy_rough(lot),"old purchased rough loads "+lot):quit(1);return
+   desk._refresh()
    ck(farm.lapidary.cut(face),"cut "+face)
    var identity:Dictionary={"dew/along":"MossVein","apricot/along":"SandBed0","apricot/across":"AmberInclusion","violet/along":"VioletSpine","violet/across":"TwinZone0"}
    ck(bench.live_piece.get_node("Slice").has_node(str(identity.get(lot+"/"+face,""))),"unique surface "+lot+"/"+face)
