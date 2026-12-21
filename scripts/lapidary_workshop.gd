@@ -7,6 +7,8 @@ const Art = preload("res://scripts/lapidary_carpentry.gd")
 const Rough = preload("res://scripts/lapidary_rough_v1.gd")
 const Mineral = preload("res://scripts/lapidary_mineral_field_v1.gd")
 const Study = preload("res://scripts/lapidary_mineral_study.gd")
+const FreeSaw = preload("res://scripts/lapidary_free_saw_session.gd")
+const PieceArt := preload("res://scripts/lapidary_free_piece_art.gd")
 const STOCK_AT := Vector3(-.18,.978,.32)
 const OAK_TOP := .8525
 const CANDIDATES := [Vector2(-4,19),Vector2(-8,18),Vector2(3,21),Vector2(10,23),Vector2(21,24),Vector2(31,13),Vector2(31,19)]
@@ -18,6 +20,7 @@ var cabinet_piece:Node3D
 var wheel:Node3D
 var inspection_light:SpotLight3D
 var mineral_study:Node3D
+var free_saw:Node3D
 var pulse:Tween
 var last_phase:=""
 var land:Node3D
@@ -43,6 +46,7 @@ func build(world:Node3D)->void:
  mineral_study=Study.new()
  add_child(mineral_study)
  mineral_study.install()
+ free_saw=FreeSaw.new();add_child(free_saw);free_saw.install(self)
  inspection_light=preload("res://scripts/lapidary_inspection_lamp.gd").install(self)
  live_piece=Node3D.new();live_piece.name="CurrentStock";add_child(live_piece)
  cabinet_piece=Node3D.new();cabinet_piece.name="LastAppraisal";add_child(cabinet_piece)
@@ -82,6 +86,9 @@ func approach_point()->Vector3:
 
 func interaction_point()->Vector3:return to_global(Vector3(0,1.03,.49))
 
+func saw_entry_point()->Vector3:
+ return free_saw.entry_point() if is_instance_valid(free_saw) else Vector3.INF
+
 func inspection_point()->Vector3:return to_global(Vector3(1.05,1.05,.37))
 
 func is_near(feet:Vector3)->bool:
@@ -98,8 +105,16 @@ func solid_rects()->Array[Rect2]:
 
 func _sync()->void:update_piece(Farm.lapidary.snapshot())
 
-func update_piece(receipt:Dictionary)->void:
- if not is_instance_valid(live_piece) or receipt==_last_visual:return
+func update_piece(raw_receipt:Dictionary)->void:
+ if not is_instance_valid(live_piece):return
+ var receipt:=raw_receipt.duplicate(true)
+ var saw:Dictionary=receipt.get("saw",{})
+ receipt.erase("saw")
+ if not saw.get("history",[]).is_empty():
+  receipt["saw_piece"]=str(saw.get("selected",""))
+ var eligible:bool=receipt.get("phase","")=="rough" and int(receipt.get("specimen",{}).get("version",-1))==1
+ if is_instance_valid(free_saw):free_saw.mark_owned(eligible)
+ if receipt==_last_visual:return
  var previous_lot:=str(_last_visual.get("lot",""))
  var state:=str(receipt.get("phase","empty"));var lot:=str(receipt.get("lot",""))
  var face:=str(receipt.get("face",""))
@@ -111,7 +126,16 @@ func update_piece(receipt:Dictionary)->void:
   for child in parent.get_children():parent.remove_child(child);child.queue_free()
  var specimen:Dictionary=receipt.get("specimen",{})
  var seed:=_specimen_seed(specimen)
- if state=="rough":_mount_stock(live_piece,lot,seed,true)
+ if state=="rough":
+  if receipt.has("saw_piece"):
+   var view:Dictionary=Farm.lapidary.saw_view()
+   var shard:=MeshInstance3D.new()
+   shard.name="SelectedFreeCutPiece"
+   shard.mesh=PieceArt.mesh(view.get("active",{}),seed,lot)
+   var box:=shard.get_aabb()
+   shard.position=Vector3(Cleave.ROUGH.x,Cleave.ROUGH.y-.10-box.position.y,Cleave.ROUGH.z)
+   live_piece.add_child(shard)
+  else:_mount_stock(live_piece,lot,seed,true)
  elif state=="cut":
   Cleave.mount_cut(live_piece,lot,face,true,seed)
   Cleave.pose(live_piece,face,0. if play else 1.)
@@ -161,6 +185,8 @@ func _clear_cut_tool()->void:
 
 func set_cut_stroke(face:String,t:float)->void:
  if not is_instance_valid(desk_lens) or _last_visual.get("phase","")!="rough" or face not in ["along","across"]:return
+ var work:Dictionary=Farm.lapidary.snapshot().get("saw",{})
+ if not work.get("draft",{}).is_empty() or not work.get("history",[]).is_empty():return
  if not is_instance_valid(cut_tool) or tool_face!=face:
   _clear_cut_tool()
   var specimen:Dictionary=_last_visual.get("specimen",{})
@@ -243,7 +269,7 @@ func directions()->String:
  if not placed:return "南面草地的候选位置均被旧建筑或庭院占用；这里不会挪动你的布置。清出空地后重新进入农场再查看。"
  var at:=Vector2(position.x,position.z)
  var hint: String= ["沿皮卡旁的路向南，走出农场入口后向右看。","走出南门后沿西侧草地走，工坊在牧场南边。","走出南门后稍向东，在草地上找青绿色屋顶。","向南经过铸剑工坊，继续到南面开阔草地。","在南原牧场以南的草地，寻找青绿色屋顶。","沿东侧田地南边缘往东，到南原牧场东侧。","越过南原牧场，在东南侧草地寻找青绿色屋顶。"][CANDIDATES.find(at)]
- return hint+" 在开放的工作台正面按 E 看料、切石与鉴定；已有标本留在陈列架。 第一人称瞄准观察台的两个按钮可换样、切换背光，免费体验。"
+ return hint+" 在开放的工作台正面按 E 看料、切石与鉴定；已有标本留在陈列架。 第一人称瞄准观察台的两个按钮可换样、切换背光，免费体验。买到原石后，瞄准台前“自由切割”按 E，可手动调角、调偏移、锁夹具和进给。"
 
 # Close reading is a camera pose, never a second stone or an appraisal. The
 # choice does not survive closing the folio, nor consume coins or register a

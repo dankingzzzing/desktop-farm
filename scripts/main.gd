@@ -430,10 +430,10 @@ func _process(delta: float) -> void:
  _apply_frame_limit()
  if not _world_ready:return
  if is_instance_valid(casino_visit):return
- if not field_control.lapidary_desk.is_open() and not farmhouse_visit.active and not order_field_locator.active and field_control.first_person.active and not field_control.first_person.can_walk(true):
+ if not field_control.free_saw_active() and not field_control.lapidary_desk.is_open() and not farmhouse_visit.active and not order_field_locator.active and field_control.first_person.active and not field_control.first_person.can_walk(true):
   field_control.first_person.leave()
  if (intro and intro.active) or forge_station.active:return
- if field_control.lapidary_desk.is_open() or farmhouse_visit.active or pipe_editor.active or order_field_locator.active:
+ if field_control.free_saw_active() or field_control.lapidary_desk.is_open() or farmhouse_visit.active or pipe_editor.active or order_field_locator.active:
   pass # Keep time, weather and automation running, but never move/aim the player.
  elif field_control.active:
   var axis:=Vector2.ZERO
@@ -500,6 +500,9 @@ func reload_after_creator() -> void:
 
 func _input(event: InputEvent) -> void:
  if not _world_ready or field_control.lapidary_desk.is_open():return
+ if field_control.free_saw_active():
+  if field_control.world.lapidary_workshop.free_saw.handle_input(event):get_viewport().set_input_as_handled()
+  return
  if farmhouse_visit.active:
   if farmhouse_visit.handle_input(event):get_viewport().set_input_as_handled()
   return
@@ -706,7 +709,7 @@ func _input(event: InputEvent) -> void:
   get_window().position = _window_origin+DisplayServer.mouse_get_position()-_drag_origin
 
 func _unhandled_input(event: InputEvent) -> void:
- if not _world_ready or field_control.lapidary_desk.is_open() or farmhouse_visit.active or pipe_editor.active or order_field_locator.active or is_instance_valid(casino_visit) or field_control.first_person.active:return
+ if not _world_ready or field_control.free_saw_active() or field_control.lapidary_desk.is_open() or farmhouse_visit.active or pipe_editor.active or order_field_locator.active or is_instance_valid(casino_visit) or field_control.first_person.active:return
  if forge_station.active:
   forge_station.click_bench(event)
   return

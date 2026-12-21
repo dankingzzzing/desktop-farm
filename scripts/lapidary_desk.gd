@@ -318,9 +318,11 @@ func _refresh() -> void:
  var desc:Array=lot[_face]
  _balance.text="钱袋  %d 金币     ·     鉴定免费"%Farm.coins
  var cert:bool=_certificate and s.phase=="empty" and not s.last.is_empty()
+ var saw:Dictionary=s.get("saw",{})
+ var free_work:bool=not saw.get("draft",{}).is_empty() or not saw.get("history",[]).is_empty()
  _choices.visible=s.phase=="empty"
  _buy.visible=_choices.visible and not cert
- _faces.visible=s.phase=="rough"
+ _faces.visible=s.phase=="rough" and not free_work
  _cut.visible=_faces.visible
  _meter.visible=_cut.visible
  if _stroke<0.:_meter.value=0.
@@ -349,6 +351,9 @@ func _refresh() -> void:
   _buy.disabled=known.size()>=2 or Farm.coins<int(lot.cost) or Farm.save_blocked() or Farm.paused
   if known.size()>=2:_buy.text="此原石的切面已收齐"
   elif Farm.coins<int(lot.cost):_buy.text+="（余额不足）"
+ elif s.phase=="rough" and free_work:
+  _phase.text="自由切割 · 已保留工件"
+  _story.text="这块原石已进入自由切割。退出手记后，在第一人称瞄准“自由切割”按 E，查看工件或继续进给。"
  elif s.phase=="rough":
   _phase.text="02   对准纹路 · 选择切面"
   var clue:="沿脉线剖开。" if _face=="along" else "横过脉线，截开纹层。"

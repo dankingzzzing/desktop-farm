@@ -6,6 +6,7 @@ signal updated
 const LOT_ORDER := ["dew", "apricot", "violet"]
 const FACES := ["along", "across"]
 const SPECIMEN_VERSION := 1
+const Saw = preload("res://scripts/lapidary_saw_receipt.gd")
 const LOTS := {
  "dew":{"name":"溪露石","cost":8,"seam":"灰白卵石上有一道浅青色的水脉。","along":["苔纹玉","长纹标本","苔绿长纹","一等 · 纹理鲜明"],"across":["碧水眼","环纹标本","青色水眼","二等 · 纹理柔和"]},
  "apricot":{"name":"杏砂石","cost":14,"seam":"橙褐石皮之间，细金线一层叠一层。","along":["杏霞晶","层纹标本","杏色层纹","二等 · 纹理柔和"],"across":["蜜心晶","星点标本","蜜色星点","一等 · 纹理鲜明"]},
@@ -22,6 +23,7 @@ func setup(owner:Node, saved:Variant=null) -> void:
  _data=saved.duplicate(true) if valid(saved) else EMPTY.duplicate(true)
  # JSON numbers parse as floats; keep the public runtime snapshot stable.
  if _data.has("specimen"):_normalize_numbers(_data.specimen)
+ if _data.has("saw"):Saw.normalize(_data.saw)
  for faces:Dictionary in _data.get("specimens",{}).values():
   for record:Dictionary in faces.values():_normalize_numbers(record)
  _busy=false
@@ -65,6 +67,9 @@ static func valid(raw:Variant) -> bool:
   var workpiece:Variant=raw.specimen
   if phase=="empty" or not _valid_specimen(workpiece):return false
   if used.has(workpiece.id) or workpiece.id!="j1-%d"%(archived_count+1):return false
+ if raw.has("saw"):
+  if phase!="rough" or not raw.has("specimen"):return false
+  if not Saw.valid(raw.saw,raw.specimen.id,int(raw.specimen.seed),raw.lot):return false
  return true
 
 
@@ -146,11 +151,88 @@ func buy(lot:String) -> bool:
  next.lot=lot
  next["specimen"]=preview_specimen(lot)
  return _commit(next,int(_farm.coins)-price)
+## The new machine works only on an owned, versioned specimen. Opening it is
+## a view, not a new receipt or transport of another player's stone.
+func _saw_enabled()->bool:
+ return _data.phase=="rough" and _data.has("specimen")
+
+func saw_view()->Dictionary:
+ var blank:={"enabled":false,"lot":"","specimen":{},"selected":"","pieces":{},"active":{},"draft":{},"history":[],"limit":Saw.MAX_CUTS,"remaining":0}
+ if not _saw_enabled():return blank
+ var state:Dictionary=_data.get("saw",Saw.empty())
+ var pieces:=Saw.replay(state.history,int(_data.specimen.seed),_data.lot)
+ if not pieces.has(state.selected):return blank
+ var current:Dictionary=state.draft.duplicate(true)
+ if not current.is_empty():
+  current["normal"]=Saw.normal_of(current)
+  current["offset_m"]=Saw.offset_of(current)
+ return {"enabled":true,"lot":_data.lot,"specimen":_data.specimen.duplicate(true),"selected":state.selected,
+  "pieces":pieces,"active":pieces[state.selected],"draft":current,"history":state.history.duplicate(true),
+  "limit":Saw.MAX_CUTS,"remaining":Saw.MAX_CUTS-state.history.size()}
+
+func saw_prepare(normal:Vector3,offset_m:float)->bool:
+ if not _available():return false
+ if not _saw_enabled():return _block("自由切割仅用于已买下、还没有固定切面的新版原石。")
+ var plane:=Saw.plane(normal,offset_m)
+ if plane.is_empty():return _block("切割平面无效。")
+ var next:=snapshot()
+ if not next.has("saw"):next["saw"]=Saw.empty()
+ var state:Dictionary=next.saw
+ if state.history.size()>=Saw.MAX_CUTS:return _block("此石已达到本轮允许的连续切割次数。")
+ if state.stroke_seq>=Saw.MAX_STROKES:return _block("此石的切割操作序号已用完。")
+ if not state.draft.is_empty() and int(state.draft.progress_q)>0:return _block("已有切缝；请先按原角度继续。")
+ state.stroke_seq+=1
+ plane["token"]=Saw.token_base(_data.specimen.id)+int(state.stroke_seq)
+ plane["parent"]=state.selected
+ plane["progress_q"]=0
+ state.draft=plane
+ if not Saw.valid(state,_data.specimen.id,int(_data.specimen.seed),_data.lot):
+  return _block("锯缝没有形成两个有效工件，请调整角度或位置。")
+ return _commit(next,int(_farm.coins))
+
+func saw_advance(token:int,progress_q:int)->bool:
+ if not _available():return false
+ if not _saw_enabled() or not _data.has("saw"):return _block("当前没有已锁定的切缝。")
+ var previous:Dictionary=_data.saw.draft
+ if previous.is_empty() or token!=int(previous.token):return _block("这次锯切已结束或已被替换。")
+ if progress_q<=int(previous.progress_q) or progress_q>1000:return _block("未增加有效切割进度。")
+ var next:=snapshot()
+ if progress_q==1000:
+  var result:=Saw.completed(previous)
+  next.saw.history.append(result)
+  next.saw.selected=result.negative
+  next.saw.draft={}
+ else:next.saw.draft.progress_q=progress_q
+ return _commit(next,int(_farm.coins))
+
+func saw_select(piece_id:String)->bool:
+ if not _available():return false
+ if not _saw_enabled() or not _data.has("saw"):return _block("台上没有已分开的工件。")
+ var view:=saw_view()
+ if not view.draft.is_empty():return _block("先完成或取消当前锯切，再更换工件。")
+ if piece_id==view.selected or not view.pieces.has(piece_id):return _block("请选择仍在台上的另一块工件。")
+ var next:=snapshot()
+ next.saw.selected=piece_id
+ return _commit(next,int(_farm.coins))
+
+func saw_cancel(token:int)->bool:
+ if not _available():return false
+ if not _saw_enabled() or not _data.has("saw"):return _block("当前没有可取消的切缝。")
+ var draft:Dictionary=_data.saw.draft
+ if draft.is_empty() or token!=int(draft.token):return _block("该切缝已经失效。")
+ if int(draft.progress_q)!=0:return _block("刀已进入原石，不能擦除切缝。")
+ var next:=snapshot()
+ next.saw.draft={}
+ return _commit(next,int(_farm.coins))
+
 func cut(face:String) -> bool:
  if not _available():return false
  if _data.phase!="rough" or face not in FACES:return _block("请先选择原石及切面。")
  if _data.album.get(_data.lot,{}).has(face):return _block("这个切面已有标本，试试另一面。")
  var next:=snapshot()
+ if _data.has("saw") and (not _data.saw.draft.is_empty() or not _data.saw.history.is_empty()):
+  return _block("此石已进入自由切割，不能用固定切向覆盖已有工件。")
+ next.erase("saw")
  next.phase="cut"
  next.face=face
  return _commit(next,int(_farm.coins))

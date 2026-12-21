@@ -83,7 +83,8 @@ static func build(root:Node3D)->void:
   bb(c,Vector3(-1.13,1.13+sin((a+b)*.5)*.325,-.04+cos((a+b)*.5)*.325),Vector3(.17,.06,.115),"MachineEnamel",TILE,0.,-((a+b)*.5))
  c.rod(Vector3(-1.32,1.13,-.04),Vector3(-.73,1.13,-.04),.037,"Brass",BRASS,-1.,8)
  # Right: inspection felt, brass tilting loupe and a shadowed display ledge.
- bb(c,Vector3(1.02,.879,.13),Vector3(1.15,.044,.70),"Iron",INK)
+ # Give this single legacy pad its own batch so opening the saw can clear the overlap only.
+ bb(c,Vector3(1.02,.879,.13),Vector3(1.15,.044,.70),"AppraisalBase",INK)
  bb(c,Vector3(1.02,.917,.13),Vector3(1.04,.045,.59),"Velvet",VELVET)
  c.rod(Vector3(1.51,.943,.06),Vector3(1.51,1.34,-.03),.026,"Brass",BRASS)
  c.rod(Vector3(1.51,1.34,-.03),Vector3(1.24,1.34,.16),.026,"Brass",BRASS)
@@ -105,6 +106,7 @@ static func build(root:Node3D)->void:
    m.albedo_color=Color(LENS,.15);m.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
    m.roughness=.18;m.metallic=0.;m.cull_mode=BaseMaterial3D.CULL_BACK
   mats[key]=m
+ mats["AppraisalBase"]=mats["Iron"]
  c.mount(root,mats)
  var wheel:=Node3D.new();wheel.name="Wheel";wheel.position=Vector3(-1.13,1.13,-.04);root.add_child(wheel)
  var spin=Craft.new()
