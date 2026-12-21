@@ -129,8 +129,10 @@ func _run() -> void:
 	local_rng.seed = 92149
 	var wrong := SIDE_RULES.settle(2,10500,200,25,"left",local_rng,pattern)
 	require(wrong.ok and wrong.values==[0,2] and wrong.selected==0 and wrong.choice=="left","Actual cup rules provide a paid mismatch sample")
-	world.present(wrong,.67)
-	require(not flower.visible and verifies_seats(station,-1,-1),"No receipt before the physical lift")
+	world.present(wrong,.15)
+	require(not flower.visible and verifies_seats(station,-1,-1),"No flower or receipt before a paid lift begins")
+	world.present(wrong,.16)
+	require(flower.visible and verifies_seats(station,-1,-1),"The moving rim, not a timer, occludes a committed flower")
 	world.present(wrong,.72)
 	require(flower.visible and verifies_seats(station,-1,-1),"The real flower emerges first; reliefs still blank")
 	world.present(wrong,1.)
@@ -161,7 +163,7 @@ func _run() -> void:
 	]:
 		world.present(wrong,1.)
 		world.present(rejected,1.)
-		require(verifies_seats(station,-1,-1),"Rejected or reset frame clears all prior markers: "+str(rejected))
+		require(not flower.visible and verifies_seats(station,-1,-1),"Rejected or reset frame clears flower and prior markers: "+str(rejected))
 	world.queue_free()
 	await process_frame
 	print("CUP_ART_CHECKS ",checks," FAILURES ",failures)

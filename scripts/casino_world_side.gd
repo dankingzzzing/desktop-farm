@@ -155,14 +155,21 @@ func _cups(data: Dictionary, p: float) -> void:
 	if not path is Array or path.size()!=2 or not path[1] is int or path[1] not in [0,1,2]:
 		_cup_controls.set_reveal_receipt(-1,-1)
 		return
-	# Preserve the original physical flower replay for callers that supply
-	# its minimal values; only a complete paid record may stamp the receipt.
+	var selected := _cup_receipt_selection(data,path)
+	# Bare positional replay is a legacy preview, not a confirmed paid reveal.
+	var bare_replay: bool = not data.has("id") and not data.has("selected") and not data.has("choice") and data.get("ok",true)==true
+	if selected<0 and not bare_replay:
+		_cup_controls.set_reveal_receipt(-1,-1)
+		return
 	var found: int = path[1]
+	var lift := .255*smoothstep(.15,.92,p)
 	_flower.position=_cup_seat(found)
-	_flower.visible=p>=.68
-	_pieces[found].position.y+=.255*smoothstep(.15,.92,p)
-	var selected := _cup_receipt_selection(data,path) if p>=1. else -1
-	_cup_controls.set_reveal_receipt(selected,found if selected>=0 else -1)
+	_pieces[found].position.y+=lift
+	# Once the committed lift starts, the real porcelain rim occludes the flower
+	# from each eye position. A fixed late visibility switch left bare felt
+	# under a raised rim, followed by petals appearing out of thin air.
+	_flower.visible=lift>0.0 if selected>=0 else p>=.68
+	_cup_controls.set_reveal_receipt(selected if p>=1. else -1,found if selected>=0 and p>=1. else -1)
 
 func _cup_receipt_selection(data: Dictionary, path: Array) -> int:
 	var selected: Variant = data.get("selected")

@@ -527,6 +527,8 @@ func _looked_lift_floor() -> int:
 
 func _press_lift_button(level:int) -> void:
  if stage!="walk" or _pending_floor>0 or _target()!="lift" or screen.is_open() or level not in [1,2,3]:return
+ var bank:=set_piece.get_node_or_null("LiftControl") as LiftControl
+ if bank:bank.press(level,DisplayServer.accessibility_should_reduce_animation()==1)
  if level==floor_index:
   screen.notice("已在 %dF。"%level)
  elif not _lift_access(level):

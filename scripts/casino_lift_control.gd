@@ -6,6 +6,10 @@ const READY := Color("f8db9c")
 const CURRENT := Color("bdf4d0")
 const LOCKED := Color("b6bac8")
 
+# Contact only: the live pick shape and the admission decision never move.
+const KEY_STROKE := .008
+var _caps: Array[Node3D] = []
+var _springs: Dictionary[int, Tween] = {}
 var _faces: Array[MeshInstance3D] = []
 var _digits: Array[Label3D] = []
 var _states: Array[Label3D] = []
@@ -42,8 +46,30 @@ func build() -> Node3D:
 		_faces.append(_box(at+Vector3(0,0,.029),Vector3(.411,.174,.030),Color("443725"),.21))
 		_digits.append(_label("%dF"%level,at+Vector3(-.099,0,.051),.071,READY))
 		_states.append(_label("",at+Vector3(.088,.001,.051),.044,READY))
+		var cap:=Node3D.new()
+		cap.name="Keycap%d"%level
+		add_child(cap)
+		# A zero-origin parent leaves the existing rest geometry untouched.
+		_faces.back().reparent(cap,false)
+		_digits.back().reparent(cap,false)
+		_states.back().reparent(cap,false)
+		_caps.append(cap)
 	_label("E / 点击",Vector3(0,.997,.13),.043,Color("dbceb5"))
 	return self
+
+func press(level: int, reduce_motion: bool) -> void:
+	if level < 1 or level > _caps.size():return
+	var cap := _caps[level-1]
+	var spring := _springs.get(level) as Tween
+	if spring and spring.is_valid():spring.kill()
+	if reduce_motion:
+		cap.position.z = 0.
+		return
+	cap.position.z = -KEY_STROKE
+	spring = cap.create_tween()
+	_springs[level] = spring
+	spring.tween_interval(.055)
+	spring.tween_property(cap,"position:z",0.,.115).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 
 func set_access(here: int, access: Array[bool]) -> void:
 	var next: Array = [here,access[0],access[1],access[2]]

@@ -40,6 +40,30 @@ class GuestLook extends SkeletonModifier3D:
 		pose.basis = axes*Basis.from_euler(angles)*axes.transposed()*pose.basis
 		skel.set_bone_global_pose(bone,pose)
 
+# The original Bunny has separate weighted ear roots, middles and tips. A short
+# listening lean is added AFTER the authored Idle and the neck glance. Leave
+# the opposite ear entirely to Idle; even the working ear keeps its folded tip.
+class ListeningEar extends SkeletonModifier3D:
+	var character: Node3D
+	var hinge := -1
+	var middle := -1
+	var axis := Vector3.ZERO
+	var lean := 0.0
+	var drag := 0.0
+
+	func _process_modification_with_delta(_dt: float) -> void:
+		if hinge < 0 or middle < 0 or (lean <= 0. and drag <= 0.):return
+		var skel := get_skeleton()
+		var hinge_axis := (skel.global_basis.inverse()*character.global_basis*axis).normalized()
+		for part in 2:
+			var index := hinge if part == 0 else middle
+			var angle := lean if part == 0 else drag
+			if angle <= 0.:continue
+			var pose := skel.get_bone_global_pose(index)
+			pose.basis = Basis(hinge_axis,angle)*pose.basis
+			skel.set_bone_global_pose(index,pose)
+
+var _ear: ListeningEar
 var _room := 0
 var _seconds := 0.0
 var _looks: Array[GuestLook] = []
@@ -96,6 +120,22 @@ func build(floor_number: int) -> Node3D:
 		look.to_partner = _angles_to(eye,peer,home)
 		look.to_landmark = _angles_to(eye,LANDMARKS[room],home)
 		_looks.append(look)
+		if path == BUNNY:
+			# Choose the nearer authored pinna in the model frame; do not use
+			# a world-space side or infer a head turn from a table/game result.
+			var direction := Basis(Vector3.UP,-home)*(peer-eye)
+			direction.y = 0.
+			var side := ".L" if direction.x > 0. else ".R"
+			var base := skel.find_bone("Ear1"+side)
+			var mid := skel.find_bone("Ear2"+side)
+			if base >= 0 and mid >= 0 and not direction.is_zero_approx():
+				_ear = ListeningEar.new()
+				_ear.name = &"GuestListeningEar"
+				_ear.character = character
+				_ear.hinge = base
+				_ear.middle = mid
+				_ear.axis = Vector3.UP.cross(direction.normalized()).normalized()
+				skel.add_child(_ear)
 	set_process(_looks.size() == 2)
 	return self
 
@@ -115,6 +155,12 @@ func advance_attention(delta: float) -> void:
 	var t := _seconds
 	var bird := _looks[0]
 	var guest := _looks[1]
+	if _ear != null:
+		# Respond to the guide, then release; two different venue timings and
+		# a delayed fold, not a permanently looping/symmetrical ear twitch.
+		var cue := t-(.21 if _room == 1 else 0.)
+		_ear.lean = deg_to_rad(16.)*_hold(cue,.78,1.43,2.28,3.46)
+		_ear.drag = deg_to_rad(6.)*_hold(cue,.93,1.59,2.39,3.65)
 	var ask := _hold(t,.50,1.36,2.22,3.53)
 	var guide := _hold(t,3.63,4.60,6.47,8.02)
 	var listen := _hold(t,1.63,2.40,3.10,4.10)
