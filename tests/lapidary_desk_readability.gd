@@ -82,7 +82,7 @@ func run()->void:
    ck(receipt.visible and receipt.text.contains(unseen[0]) and receipt.text.contains(unseen[3]),"signed certificate visible after commit")
    ck(not b.visible and not action.visible and desk._phase.text.begins_with("04"),"no next purchase on certificate page")
    ck(farm.coins==wallet-int(Gem.LOTS[key].cost),"screen and gestures do not debit twice")
-   desk.find_child("NextSpecimen",true,false).pressed.emit()
+   desk.find_child("Lot"+key.capitalize(),true,false).pressed.emit()
    ck(desk._phase.text.begins_with("01") and not receipt.visible,"explicitly turn back to the rack")
  print("RESULT K35 FOLIO ",passed,"/",total," pid=",OS.get_process_id())
  desk.close();quit(0 if total==passed else 1)

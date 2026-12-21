@@ -11,6 +11,7 @@ var placed := false
 var live_piece:Node3D
 var cabinet_piece:Node3D
 var wheel:Node3D
+var inspection_light:SpotLight3D
 var pulse:Tween
 var last_phase:=""
 var land:Node3D
@@ -33,6 +34,7 @@ func build(world:Node3D)->void:
   break
  if not placed:hide();return
  Art.build(self)
+ inspection_light=preload("res://scripts/lapidary_inspection_lamp.gd").install(self)
  live_piece=Node3D.new();live_piece.name="CurrentStock";add_child(live_piece)
  cabinet_piece=Node3D.new();cabinet_piece.name="LastAppraisal";add_child(cabinet_piece)
  wheel=get_node("Wheel")
@@ -171,7 +173,9 @@ func preview_desk(lot:String,face:String,phase:String)->void:
    var setback:=Vector3(0,.10,.50) if stage=="cut" else Vector3.ZERO
    desk_lens.fov=58. if stage=="cut" else 53.
    desk_lens.look_at_from_position(to_global(Vector3(.40,1.65,2.23)+off+setback),to_global(Vector3(.50,1.12,.03)+off))
+ if stage=="whole":_frame_stock()
  if not get_viewport().size_changed.is_connected(_frame_engraving):get_viewport().size_changed.connect(_frame_engraving)
+ if not get_viewport().size_changed.is_connected(_frame_stock):get_viewport().size_changed.connect(_frame_stock)
  var key:=lot+face+phase
  if key==preview_key:return
  preview_key=key
@@ -179,7 +183,23 @@ func preview_desk(lot:String,face:String,phase:String)->void:
  if phase=="empty":
   Art.stock(sample,Vector3(-.18,.978,.32),Color("8e8270"),false,lot)
  if phase=="rough":set_cut_stroke(face,0.)
+# A leaning-over-the-tray view of the actual sample. All lots use the exact
+# same lens, distance and light; a dearer stone is not made larger or brighter.
+func _frame_stock()->void:
+ if not is_instance_valid(desk_lens) or desk_lens.get_meta("desk_scene_view","")!="whole":return
+ var extent:=get_viewport().get_visible_rect().size
+ if extent.y<=0.:return
+ var physical_scale:=maxf(.01,float(get_window().size.x)/extent.x)
+ var panel:=minf(400./physical_scale,extent.x*.36)
+ var distance:=.96
+ var fov_y:=38.
+ var offset:=panel/extent.x*distance*tan(deg_to_rad(fov_y)*.5)*extent.x/extent.y
+ var center:=Vector3(-.18,1.02,.32)
+ var aim:=center+Vector3.RIGHT*offset
+ desk_lens.fov=fov_y
+ desk_lens.look_at_from_position(to_global(aim+Vector3(0,.50,.84).normalized()*distance),to_global(aim))
 func end_desk_preview()->void:
+ if is_instance_valid(inspection_light):inspection_light.hide()
  finish_cut_preview()
  _clear_cut_tool()
  if is_instance_valid(desk_lens):
@@ -202,6 +222,7 @@ func has_inspect_focus()->bool:
 func set_inspect_focus(active:bool)->void:
  if not is_instance_valid(desk_lens):return
  if not active:
+  if is_instance_valid(inspection_light):inspection_light.hide()
   if has_inspect_focus():
    desk_lens.transform=desk_lens.get_meta("full_bench_pose")
    desk_lens.fov=float(desk_lens.get_meta("full_bench_fov"))
@@ -212,6 +233,7 @@ func set_inspect_focus(active:bool)->void:
   finish_cut_preview()
   desk_lens.set_meta("full_bench_pose",desk_lens.transform)
   desk_lens.set_meta("full_bench_fov",desk_lens.fov)
+ if is_instance_valid(inspection_light):inspection_light.show()
  _frame_engraving()
 
 func _frame_engraving()->void:

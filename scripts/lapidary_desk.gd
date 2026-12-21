@@ -22,7 +22,6 @@ var _buy:Button
 var _cut:Button
 var _identify:Button
 var _inspect:Button
-var _next:Button
 var _meter:ProgressBar
 # These are desk gestures, not save state. A partial stroke can never award a cut.
 const STROKE_SECONDS:=.85
@@ -63,6 +62,9 @@ func _ready() -> void:
  _phase=_text(_body,"",19,Paper.HERB)
  _story=_text(_body,"",17,Paper.INK)
  _story.name="SpecimenClue"
+ _notice=_text(_body,"",17,Paper.RUST)
+ _notice.name="DeskReceipt"
+ _notice.hide()
  _choices=HBoxContainer.new()
  _body.add_child(_choices)
  for key:String in Gem.LOT_ORDER:
@@ -82,13 +84,9 @@ func _ready() -> void:
  _body.add_child(_meter)
  _inspect=_btn(_body,"InspectStone","近看切纹",_toggle_inspect)
  _identify=_btn(_body,"AppraiseStone","签发标本证书  ·  免费",_appraise,true)
- _notice=_text(_body,"",17,Paper.RUST)
- _notice.name="DeskReceipt"
- _notice.hide()
  _body.add_child(HSeparator.new())
  _album=_text(_body,"",16,Paper.MUTED)
  _album.name="SpecimenAlbum"
- _next=_btn(_body,"NextSpecimen","回料架 · 挑下一块",_new_page)
  _back=_btn(_body,"LeaveLapidary","合上手记 · 离开",close)
  _remember_skin(_card,"panel")
  for b:Control in _metrics:
@@ -211,6 +209,17 @@ func _input(event:InputEvent) -> void:
    get_viewport().set_input_as_handled()
    close()
    return
+  if event.pressed and not event.echo and event.keycode in [KEY_LEFT,KEY_RIGHT] and _choices.is_visible_in_tree() and not (event.alt_pressed or event.meta_pressed or event.ctrl_pressed):
+   # Arrows compare only while an actual lot key has focus. They never buy,
+   # advance another station, or take over a focused saw / leave button.
+   var focused:=get_viewport().gui_get_focus_owner()
+   if is_instance_valid(focused) and focused.get_parent()==_choices:
+    var step:=1 if event.keycode==KEY_RIGHT else -1
+    var idx:=posmod(focused.get_index()+step,Gem.LOT_ORDER.size())
+    get_viewport().set_input_as_handled()
+    (_choices.get_child(idx) as Button).grab_focus()
+    _choose_lot(Gem.LOT_ORDER[idx])
+    return
   if _cut.has_focus() and _cut.visible and not _cut.disabled and event.keycode in [KEY_RIGHT,KEY_SPACE,KEY_ENTER,KEY_KP_ENTER] and event.pressed and not event.echo:
    _captured_key=event.keycode
    get_viewport().set_input_as_handled()
@@ -226,6 +235,8 @@ func _first_available() -> void:
     break
  if state.album.get(_lot,{}).has(_face):_face="across" if _face=="along" else "along"
 func _choose_lot(key:String) -> void:
+ if not _opened or not _choices.is_visible_in_tree() or not Gem.LOTS.has(key):return
+ _certificate=false
  _lot=key
  _notice.hide()
  _refresh()
@@ -238,6 +249,7 @@ func _show_notice(msg:String) -> void:
  _notice.text=msg
  _notice.visible=not msg.is_empty()
 func _buy_lot() -> void:
+ if not _opened or _certificate or not _buy.is_visible_in_tree() or _buy.disabled:return
  if Farm.lapidary.buy(_lot):
   _first_available()
   _show_notice("石料已放上切台，离开后仍会保留。")
@@ -286,12 +298,6 @@ func _toggle_inspect() -> void:
  if _station.has_method("has_inspect_focus") and _station.has_method("set_inspect_focus"):
   _station.set_inspect_focus(not _station.has_inspect_focus())
   _refresh()
-func _new_page() -> void:
- _certificate=false
- _notice.hide()
- _first_available()
- _refresh()
- (_choices.get_child(Gem.LOT_ORDER.find(_lot)) as Button).grab_focus()
 func _appraise() -> void:
  if Farm.lapidary.appraise():
   var last:Dictionary=Farm.lapidary.snapshot().last
@@ -302,7 +308,7 @@ func _appraise() -> void:
   _first_available()
  else:_show_notice(Farm.lapidary.reason)
  _refresh()
- if _certificate:_next.grab_focus()
+ if _certificate:(_choices.get_child(Gem.LOT_ORDER.find(_lot)) as Button).grab_focus()
 func _refresh() -> void:
  var s:Dictionary=Farm.lapidary.snapshot()
  if s.phase!="empty":_lot=s.lot
@@ -312,9 +318,8 @@ func _refresh() -> void:
  var desc:Array=lot[_face]
  _balance.text="钱袋  %d 金币     ·     鉴定免费"%Farm.coins
  var cert:bool=_certificate and s.phase=="empty" and not s.last.is_empty()
- _choices.visible=s.phase=="empty" and not cert
- _next.visible=cert
- _buy.visible=_choices.visible
+ _choices.visible=s.phase=="empty"
+ _buy.visible=_choices.visible and not cert
  _faces.visible=s.phase=="rough"
  _cut.visible=_faces.visible
  _meter.visible=_cut.visible
@@ -325,8 +330,8 @@ func _refresh() -> void:
  for i in Gem.LOT_ORDER.size():
   var k:String=Gem.LOT_ORDER[i]
   var b:Button=_choices.get_child(i)
-  b.text=str(Gem.LOTS[k].name)
-  b.set_pressed_no_signal(_lot==k)
+  b.text="%s\n%d 金币"%[Gem.LOTS[k].name,Gem.LOTS[k].cost]
+  b.set_pressed_no_signal(not cert and _lot==k)
  for i in Gem.FACES.size():
   var k:String=Gem.FACES[i]
   var b:Button=_faces.get_child(i)
@@ -336,10 +341,10 @@ func _refresh() -> void:
  if cert:
   var saved_lot:Dictionary=Gem.LOTS[s.last.lot]
   _phase.text="04   鉴定完成 · 标本入册"
-  _story.text="%s  /  %s\n这枚标本已经放入陈列架。"%[saved_lot.name,"顺脉切" if s.last.face=="along" else "横脉切"]
+  _story.text="%s  /  %s\n标本已陈列。选另一块看料，或合上手记。"%[saved_lot.name,"顺脉切" if s.last.face=="along" else "横脉切"]
  elif s.phase=="empty":
   _phase.text="01   看料架 · 选择原石"
-  _story.text="%s\n看石皮的脉线，再决定如何下刀。每块只留一个切面，不兑金币。"%lot.seam
+  _story.text="%s\n点击料签或按 ← → 比较石皮。每块只留一个切面，不兑金币。"%lot.seam
   _buy.text="购买%s  ·  %d 金币"%[lot.name,lot.cost]
   _buy.disabled=known.size()>=2 or Farm.coins<int(lot.cost) or Farm.save_blocked() or Farm.paused
   if known.size()>=2:_buy.text="此原石的切面已收齐"

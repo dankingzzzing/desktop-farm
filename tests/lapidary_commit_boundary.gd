@@ -181,9 +181,9 @@ func _run() -> void:
  await unchanged("cut","AppraiseStone","pause")
  watch=true;press("AppraiseStone");watch=false
  verify_view("archive")
- verify(view("NextSpecimen").is_visible_in_tree() and not view("BuyStone").is_visible_in_tree(),"certificate replaces shop; cannot re-buy on stale focus")
+ verify(view("LotDew").is_visible_in_tree() and not view("BuyStone").is_visible_in_tree(),"certificate replaces shop; cannot re-buy on stale focus")
  verify((view("DeskReceipt") as Label).text.contains(Rules.LOTS.violet.across[0]),"certificate name only after saved appraisal")
- press("NextSpecimen")
+ press("LotDew")
  verify_view("empty")
  verify(receipts==2 and farm.lapidary.snapshot().last=={"lot":"violet","face":"across"} and farm.coins==37,"exactly one newly certified K34 specimen")
  var album: Dictionary=farm.lapidary.snapshot().album

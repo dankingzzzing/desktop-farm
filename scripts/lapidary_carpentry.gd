@@ -1,6 +1,8 @@
 extends RefCounted
 # Original open-front farm carpentry. Fixed joinery is grouped by material;
 # functional stone & one moving wheel are not baked into the station mesh.
+const DaylightBay=preload("res://scripts/lapidary_daylight_bay.gd")
+const Optics=preload("res://scripts/lapidary_optics.gd")
 const Craft=preload("res://scripts/mesh_craft.gd")
 const OAK:=Color("7e543f")
 const PINE:=Color("b7885b")
@@ -32,7 +34,7 @@ static func build(root:Node3D)->void:
  for k in 21:
   bb(c,Vector3(-1.86+k*.185,.45,.355),Vector3(.161,.60,.036),"HoneyOak" if k%4 else "CedarFrame",PINE if k%4 else OAK)
  shelf(c,0.,.815,-.12,4.,1.28)
- bb(c,Vector3(0,1.23,-.77),Vector3(3.84,1.43,.12),"WarmLimestone",LIME)
+ DaylightBay.rear_wall(c)
  for x in [-1.88,1.88]:
   post(c,x,-.76,2.11);post(c,x,.39,1.99)
   c.rod(Vector3(x,1.64,.39),Vector3(x,1.97,.05),.052,"CedarFrame",OAK,-1.,6)
@@ -40,10 +42,12 @@ static func build(root:Node3D)->void:
  # Pitched shingle roof with a visible eave, ridge cap and four overlapping courses.
  for back in [-1,1]:
   var pitch:float=.40*back
-  bb(c,Vector3(0,2.19,-.25+back*.51),Vector3(4.31,.125,1.16),"CedarFrame",OAK,0.,pitch)
+  if back==1:DaylightBay.front_deck(c,-.25+back*.51,pitch)
+  else:DaylightBay.rear_deck(c,-.25+back*.51,pitch)
   for course in 4:
    var distance:=.15+course*.263
    for j in 11:
+    if j in [6,7,8] and (back==1 or course>=2):continue # daylight bay throat and short rear window eave
     var x:float=-1.956+j*.391
     var col:Color=[TILE,TEAL,Color("547d77")][posmod(j*7+course*5+(1 if back==1 else 0),3)]
     bb(c,Vector3(x,2.503-distance*.425+course*.007,-.25+back*distance),Vector3(.388,.055,.348),"Shingle"+col.to_html(false),col,0.,pitch)
@@ -51,16 +55,15 @@ static func build(root:Node3D)->void:
  for x in [-2.10,2.10]:
   for d in [-1.,1.]:
    c.rod(Vector3(x,2.44,-.25),Vector3(x,1.986,-.25+d*1.12),.060,"HoneyOak",PINE,-1.,6)
- # Faceted hanging medallion and two flower-filled eave boxes, no floating text.
- for x in [-.24,.24]: c.rod(Vector3(x,2.10,.85),Vector3(x,1.96,.85),.012,"Iron",INK,-1.,6)
- bb(c,Vector3(0,1.82,.85),Vector3(.63,.38,.074),"HoneyOak",PINE)
- # A recognizable split geode emblem, not a rectangular placard icon.
- var q:=Vector3(0,1.815,.897)
- var corners:=[Vector2(-.20,.030),Vector2(-.115,.105),Vector2(.115,.105),Vector2(.20,.030),Vector2(0,-.139)]
- var heart:=q+Vector3(.024,.016,.032)
+ DaylightBay.dormer(c)
+ # Keep the walk-up opening completely free. The shop mark sits inside the
+ # new pediment, high enough that a player examining stone cannot hit it.
+ var q:=Vector3(DaylightBay.MID,2.913,.859)
+ var corners:=[Vector2(-.190,.029),Vector2(-.10,.108),Vector2(.10,.108),Vector2(.190,.029),Vector2(0,-.138)]
+ var heart:=q+Vector3(.021,.014,.031)
  for j in 5:
   var l:Vector2=corners[j];var r:Vector2=corners[(j+1)%5]
-  var tone:Color=[Color("83bdac"),Color("c4e1c9"),Color("67ab9c"),Color("4e887b"),Color("47756b")][j]
+  var tone:Color=[Color("8dbbb0"),Color("b6d4bd"),Color("7ea595"),Color("668e82"),Color("648478")][j]
   tri(c,q+Vector3(l.x,l.y,0),q+Vector3(r.x,r.y,0),heart,"Emblem"+str(j),tone)
  for x in [-1.94,1.94]:
   bb(c,Vector3(x,.86,.28),Vector3(.32,.29,.47),"GlazedPot",TEAL)
@@ -115,8 +118,10 @@ static func stock(parent:Node3D,at:Vector3,col:Color,cut:bool,lot:String,face:St
  if cut:
   split_stone(c,at,col,seed,face=="along")
  else:
-  c.egg(at,Vector3(.40,.26,.29),"Rind",rough,Basis(Vector3.UP,.41*seed),7)
-  exterior_marks(c,at,seed)
+  c.egg(Vector3.ZERO,Vector3(.40,.26,.29),"Rind",rough,Basis(Vector3.UP,.41*seed),7)
+  exterior_marks(c,Vector3.ZERO,seed)
+  for part:MeshInstance3D in c.mount(parent,Optics.raw(seed)):part.position+=at
+  return
  c.mount(parent)
 
 # Describe only the outside of the lot. The three marks remain on their own
@@ -168,7 +173,7 @@ static func exterior_marks(c,at:Vector3,seed:int,side:int=0,normal:Vector3=Vecto
     if da<0. and db<0.:continue
     if da<0.:a=a.lerp(b,da/(da-db))
     elif db<0.:b=b.lerp(a,db/(db-da))
-   c.rod(at+a,at+b,.0058 if seed==0 else .0042,"OuterVein",color,-1.,6)
+   c.rod(at+a,at+b,.0038 if seed==0 else .0030,"OuterVein",color,-1.,6)
 
 # Specimens show a tilted exposed face with a visible rind around the cut,
 # not a generic glass sphere. Engravings depict the six actual ledger entries.

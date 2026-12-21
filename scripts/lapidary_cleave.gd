@@ -1,6 +1,7 @@
 extends RefCounted
 ## The shell is cut from the very same mesh/transform used for the unsawn stock.
 ## All motion is a view of an already stored cut. No simulation RNG or inventory.
+const Optics=preload("res://scripts/lapidary_optics.gd")
 const Art=preload("res://scripts/lapidary_carpentry.gd")
 const Craft=preload("res://scripts/mesh_craft.gd")
 const ROUGH:=Vector3(-.82,.94,.30)
@@ -47,9 +48,8 @@ static func _clip(input:Array[Vector3],normal:Vector3,keep_top:bool,ring:Array[V
   prev=next;prev_d=next_d
  return out
 
-static func _surface(key:String,mesh:Mesh,color:Color,rough:float)->Dictionary:
- var m:=StandardMaterial3D.new();m.albedo_color=color;m.roughness=rough;m.resource_name=key
- return {"key":key,"mesh":mesh,"material":m}
+static func _surface(key:String,mesh:Mesh)->Dictionary:
+ return {"key":key,"mesh":mesh}
 
 static func _pieces(lot:String,face:String)->Dictionary:
  var key:=profile_key(lot,face)
@@ -74,7 +74,7 @@ static func _pieces(lot:String,face:String)->Dictionary:
  for side in 2:
   var parts:Array=result.slice if side==0 else result.cap
   var st:=skin_tools[side];st.index()
-  parts.append(_surface("StoneRind",st.commit(),SKIN[seed],.91))
+  parts.append(_surface("StoneRind",st.commit()))
   var art=Craft.new()
   Art.exterior_marks(art,Vector3.ZERO,seed,-1 if side==0 else 1,n,PLANE)
   var col:Color=TINT[seed]
@@ -96,7 +96,8 @@ static func _pieces(lot:String,face:String)->Dictionary:
   if side==0:
    Art.engrave(art,origin+n*.00048,u*half_u*.94,v*half_v*.94,col,seed,long)
   for part in art.surfaces():
-   parts.append(_surface(part.key,part.mesh,part.color,.48 if part.key=="LithicCore" else .67))
+   parts.append(_surface(part.key,part.mesh))
+  Optics.apply(parts,seed,long,u,v,Vector2(half_u,half_v),side)
  library[key]=result
  return result
 
