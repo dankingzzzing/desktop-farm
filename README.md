@@ -12,7 +12,7 @@
 
 首次导入完成后，也可以双击「启动桌面农场.cmd」运行。启动脚本支持环境变量 `FARM_ENGINE` 和 `tmp/godot_path.txt` 中的完整引擎路径，也会查找项目所在盘的 `Godot` 目录。Godot 按 F5 前会保存已打开的脚本。编辑使用单空格缩进的脚本时，可在「编辑器设置」中启用「高级设置」，再到「文本编辑器 → 行为 → 文件」关闭「保存时转换缩进」，以保留原有缩进。
 
-[农场建筑总册：20 处与各级实机图](docs/farm-k34-buildings.md) · [农舍三级外观与建筑模型图鉴](docs/farm-k33-buildings.md) · [原石工坊：找路、切面、鉴定](docs/farm-k33-workshop.md)
+[农场建筑总册：20 处与各级实机图](docs/farm-k34-buildings.md) · [农舍三级外观与建筑模型图鉴](docs/farm-k33-buildings.md) · [原石工坊：从选料到手动推刀](docs/farm-k35-lapidary.md)
 
 [漫画溪谷：看风、读晨报、对照建筑升级](docs/experiments/comic-valley-pass-2026-12-16.md)
 

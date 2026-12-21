@@ -2,6 +2,7 @@ extends Node3D
 
 # West of the south gate: place only AFTER restored buildings and decorations
 # have been indexed. Never flatten old terrain, delete a road, or move a save.
+const Cleave=preload("res://scripts/lapidary_cleave.gd")
 const Art = preload("res://scripts/lapidary_carpentry.gd")
 const CANDIDATES := [Vector2(-4,19),Vector2(-8,18),Vector2(3,21),Vector2(10,23),Vector2(21,24),Vector2(31,13),Vector2(31,19)]
 const COUNTER := Rect2(-1.97,-.92,3.94,1.36)
@@ -88,20 +89,56 @@ func _sync()->void:update_piece(Farm.lapidary.snapshot())
 
 func update_piece(receipt:Dictionary)->void:
  if not is_instance_valid(live_piece) or receipt==_last_visual:return
+ var previous_lot:=str(_last_visual.get("lot",""))
+ var state:=str(receipt.get("phase","empty"));var lot:=str(receipt.get("lot",""))
+ var face:=str(receipt.get("face",""))
+ var play:=state=="cut" and last_phase=="rough" and previous_lot==lot and is_instance_valid(desk_lens) and is_inside_tree() and DisplayServer.accessibility_should_reduce_animation()!=1
+ finish_cut_preview()
+ _clear_cut_tool()
  _last_visual=receipt.duplicate(true)
  for parent:Node3D in [live_piece,cabinet_piece]:
   for child in parent.get_children():parent.remove_child(child);child.queue_free()
- var state:=str(receipt.get("phase","empty"));var lot:=str(receipt.get("lot",""))
- if state=="rough":Art.stock(live_piece,Vector3(-.82,.94,.30),Color("8e8270"),false,lot)
- elif state=="cut":Art.stock(live_piece,Vector3(.98,1.03,.26),LOT_COLORS.get(lot,Color("90b6a7")),true,lot,str(receipt.get("face","")))
+ if state=="rough":Art.stock(live_piece,Cleave.ROUGH,Color("8e8270"),false,lot)
+ elif state=="cut":
+  Cleave.mount_cut(live_piece,lot,face,true)
+  Cleave.pose(live_piece,face,0. if play else 1.)
  var last:Dictionary=receipt.get("last",{})
- if not last.is_empty():
-  Art.stock(cabinet_piece,Vector3(1.32,1.48,-.60),LOT_COLORS.get(last.get("lot"),Color("90b6a7")),true,str(last.get("lot","")),str(last.get("face","")))
- if state=="cut" and last_phase=="rough" and is_inside_tree():
-  if pulse:pulse.kill()
-  wheel.rotation.x=0.
-  pulse=create_tween();pulse.tween_property(wheel,"rotation:x",TAU*1.3,.66).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+ if not last.is_empty():Cleave.mount_last(cabinet_piece,str(last.lot),str(last.face))
+ if play:
+  pulse=create_tween()
+  pulse.tween_method(_pose_cut.bind(face),0.,1.,Cleave.DURATION)
+  pulse.tween_callback(finish_cut_preview)
  last_phase=state
+
+func _pose_cut(t:float,face:String)->void:
+ if is_instance_valid(live_piece):Cleave.pose(live_piece,face,t)
+
+func has_active_cut_preview()->bool:return pulse!=null and pulse.is_valid()
+
+func finish_cut_preview()->void:
+ if pulse:pulse.kill();pulse=null
+ if is_instance_valid(live_piece) and _last_visual.get("phase","")=="cut":
+  Cleave.pose(live_piece,str(_last_visual.face),1.)
+
+var cut_tool:Node3D
+var tool_face:=""
+var stroke_progress:=0.
+func _clear_cut_tool()->void:
+ if is_instance_valid(cut_tool):
+  cut_tool.get_parent().remove_child(cut_tool);cut_tool.queue_free();cut_tool=null
+ stroke_progress=0.;tool_face=""
+ if is_instance_valid(wheel):wheel.rotation.x=0.
+
+func set_cut_stroke(face:String,t:float)->void:
+ if not is_instance_valid(desk_lens) or _last_visual.get("phase","")!="rough" or face not in ["along","across"]:return
+ if not is_instance_valid(cut_tool) or tool_face!=face:
+  _clear_cut_tool()
+  cut_tool=Cleave.tool(self,face)
+  tool_face=face
+ stroke_progress=clampf(t,0.,1.)
+ Cleave.stroke(cut_tool,face,stroke_progress)
+ if is_instance_valid(wheel):
+  wheel.rotation.x=0. if DisplayServer.accessibility_should_reduce_animation()==1 else stroke_progress*TAU*1.3
 
 # Looking at the desk is distinct from committing a cut. The preview can
 # show an unowned sample on the tray but never writes to the ledger.
@@ -119,18 +156,32 @@ func preview_desk(lot:String,face:String,phase:String)->void:
   desk_lens.look_at_from_position(to_global(Vector3(.40,1.65,2.23)),to_global(Vector3(.50,1.12,.03)))
   desk_lens.make_current()
  if not is_instance_valid(sample):sample=Node3D.new();sample.name="PreviewOnly";add_child(sample)
+ if phase!="cut" and has_inspect_focus():set_inspect_focus(false)
+ var stage:=phase if phase in ["rough","cut","archive"] else "whole"
+ var saved_last:Dictionary=_last_visual.get("last",{})
+ if stage=="archive" and (saved_last.get("lot")!=lot or saved_last.get("face")!=face):stage="whole"
+ if not has_inspect_focus() and desk_lens.get_meta("desk_scene_view","")!=stage:
+  desk_lens.set_meta("desk_scene_view",stage)
+  if stage=="archive":
+   _frame_engraving()
+  else:
+   var off:=Vector3.ZERO
+   if stage=="rough":off=Vector3(-.82,0,0)
+   elif stage=="cut":off=Vector3(.15,0,0)
+   var setback:=Vector3(0,.10,.50) if stage=="cut" else Vector3.ZERO
+   desk_lens.fov=58. if stage=="cut" else 53.
+   desk_lens.look_at_from_position(to_global(Vector3(.40,1.65,2.23)+off+setback),to_global(Vector3(.50,1.12,.03)+off))
+ if not get_viewport().size_changed.is_connected(_frame_engraving):get_viewport().size_changed.connect(_frame_engraving)
  var key:=lot+face+phase
  if key==preview_key:return
  preview_key=key
  for c in sample.get_children():sample.remove_child(c);c.queue_free()
  if phase=="empty":
   Art.stock(sample,Vector3(-.18,.978,.32),Color("8e8270"),false,lot)
- if phase=="rough":
-  var p=preload("res://scripts/mesh_craft.gd").new()
-  var v:=Vector3(.14,0,0) if face=="along" else Vector3(0,0,.096)
-  p.rod(Vector3(-.82,1.072,.30)-v,Vector3(-.82,1.072,.30)+v,.009,"ChalkGuide",Color("f1dab2"),-1.,7)
-  p.mount(sample)
+ if phase=="rough":set_cut_stroke(face,0.)
 func end_desk_preview()->void:
+ finish_cut_preview()
+ _clear_cut_tool()
  if is_instance_valid(desk_lens):
   if get_viewport().get_camera_3d()==desk_lens and is_instance_valid(return_lens):return_lens.make_current()
   desk_lens.queue_free();desk_lens=null
@@ -141,3 +192,47 @@ func directions()->String:
  var at:=Vector2(position.x,position.z)
  var hint: String= ["沿皮卡旁的路向南，走出农场入口后向右看。","走出南门后沿西侧草地走，工坊在牧场南边。","走出南门后稍向东，在草地上找青绿色屋顶。","向南经过铸剑工坊，继续到南面开阔草地。","在南原牧场以南的草地，寻找青绿色屋顶。","沿东侧田地南边缘往东，到南原牧场东侧。","越过南原牧场，在东南侧草地寻找青绿色屋顶。"][CANDIDATES.find(at)]
  return hint+" 在开放的工作台正面按 E 看料、切石与鉴定；已有标本留在陈列架。"
+
+# Close reading is a camera pose, never a second stone or an appraisal. The
+# choice does not survive closing the folio, nor consume coins or register a
+# certificate. Resize against the actual folio edge rather than world axes.
+func has_inspect_focus()->bool:
+ return is_instance_valid(desk_lens) and desk_lens.has_meta("full_bench_pose")
+
+func set_inspect_focus(active:bool)->void:
+ if not is_instance_valid(desk_lens):return
+ if not active:
+  if has_inspect_focus():
+   desk_lens.transform=desk_lens.get_meta("full_bench_pose")
+   desk_lens.fov=float(desk_lens.get_meta("full_bench_fov"))
+   desk_lens.remove_meta("full_bench_pose");desk_lens.remove_meta("full_bench_fov")
+  return
+ if _last_visual.get("phase","")!="cut" or not is_instance_valid(live_piece) or live_piece.get_child_count()==0:return
+ if not has_inspect_focus():
+  finish_cut_preview()
+  desk_lens.set_meta("full_bench_pose",desk_lens.transform)
+  desk_lens.set_meta("full_bench_fov",desk_lens.fov)
+ _frame_engraving()
+
+func _frame_engraving()->void:
+ if not is_instance_valid(desk_lens):return
+ var archive:bool=desk_lens.get_meta("desk_scene_view","whole")=="archive"
+ if not archive and not has_inspect_focus():return
+ var extent:=get_viewport().get_visible_rect().size
+ if extent.y<1.0:return
+ var ratio:=extent.x/extent.y
+ # Face normal is the same physical plane as the rind and engraving. View
+ # from the open side of the lamp, not through its decorative mint glass.
+ var holder:=cabinet_piece if archive else live_piece
+ var slab:=holder.get_node_or_null("Slice") as Node3D
+ if not is_instance_valid(slab):return
+ var receipt:Dictionary=_last_visual.get("last",{}) if archive else _last_visual
+ var face_center:=to_local(slab.to_global(Cleave.axis(receipt.get("face","")=="along")*Cleave.PLANE))
+ var distance:=1.05 if archive else .89
+ var fov_y:=36.
+ var physical_scale:=maxf(.01,float(get_window().size.x)/extent.x)
+ var panel_width:=minf(400./physical_scale,extent.x*.36)
+ var bias:=panel_width/extent.x*distance*tan(deg_to_rad(fov_y)*.5)*ratio
+ var aim:=face_center+Vector3.RIGHT*bias
+ desk_lens.fov=fov_y
+ desk_lens.look_at_from_position(to_global(aim+Cleave.SHOW_NORMAL.normalized()*distance),to_global(aim))

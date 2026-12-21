@@ -126,7 +126,20 @@ func stone_loop()->bool:
  if not await click_named(game,"BuyStone"):return false
  if not checked(farm.coins==inherited-8 and farm.lapidary.snapshot().phase=="rough","purchase from the real station creates one stone and debits precisely 8"):return false
  if not await click_named(game,"FaceAcross"):return false
- if not await click_named(game,"CutStone"):return false
+ # The K35 saw commits only a complete physical stroke, not a short click.
+ var cutter:=node(game,"CutStone") as Button
+ if not checked(is_instance_valid(cutter) and cutter.is_visible_in_tree() and not cutter.disabled,"visible enabled UI: CutStone"):return false
+ var container:=cutter.get_parent()
+ while container and not (container is ScrollContainer):container=container.get_parent()
+ if container:container.ensure_control_visible(cutter);await settle(4)
+ var contact:=bounds(cutter).get_center()
+ if not checked(root.get_visible_rect().has_point(contact) and (not container or bounds(container).has_point(contact)),"saw button center inside the actual scroll viewport"):return false
+ for down in [true,false]:
+  var ev:=InputEventMouseButton.new()
+  ev.button_index=MOUSE_BUTTON_LEFT;ev.position=contact;ev.pressed=down
+  root.push_input(ev,true)
+  if down:await create_timer(1.1).timeout
+ await settle(2)
  if not checked(farm.lapidary.snapshot().phase=="cut" and farm.coins==inherited-8,"selected face is saved before appraisal without a second charge"):return false
  if not await click_named(game,"AppraiseStone"):return false
  var v:Dictionary=farm.lapidary.snapshot()

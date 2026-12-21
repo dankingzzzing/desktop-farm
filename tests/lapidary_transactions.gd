@@ -88,7 +88,17 @@ func run() -> void:
  ui.find_child("FaceAcross",true,false).pressed.emit()
  var before_ui:Dictionary=d.snapshot()
  check(before_ui.phase=="rough" and before_ui.face=="","preview choice has no side effect")
- ui.find_child("CutStone",true,false).pressed.emit()
+ # Drive the production focus/input route rather than emitting a synthetic press.
+ (ui.find_child("CutStone",true,false) as Button).grab_focus()
+ await process_frame
+ var stroke:=InputEventKey.new()
+ stroke.keycode=KEY_RIGHT;stroke.physical_keycode=KEY_RIGHT;stroke.pressed=true
+ root.push_input(stroke,true)
+ await create_timer(1.25).timeout
+ var release:=InputEventKey.new()
+ release.keycode=KEY_RIGHT;release.physical_keycode=KEY_RIGHT;release.pressed=false
+ root.push_input(release,true)
+ await process_frame
  check(d.snapshot().face=="across" and ui.find_child("AppraiseStone",true,false).is_visible_in_tree(),"real cut button commits chosen face")
  ui.find_child("AppraiseStone",true,false).pressed.emit()
  check(d.snapshot().last=={"lot":"dew","face":"across"} and ui.find_child("DeskReceipt",true,false).text.contains("碧水眼") and ui.find_child("DeskReceipt",true,false).text.contains("二等"),"visible certificate and grade match saved face")

@@ -96,7 +96,12 @@ static func build(root:Node3D)->void:
   c.egg(Vector3(x,1.00,-.49),Vector3(.23,.20+(x+.6)*.1,.2),"UncutStock",Color("a09378"),Basis(Vector3.UP,x*2.),7)
  var mats:={}
  for key in ["Brass","Iron","MintLens"]:
-  var m:=StandardMaterial3D.new();m.albedo_color=BRASS if key=="Brass" else LENS if key=="MintLens" else INK;m.metallic=.42 if key!="MintLens" else .15;m.roughness=.32;mats[key]=m
+  var m:=StandardMaterial3D.new();m.albedo_color=BRASS if key=="Brass" else LENS if key=="MintLens" else INK;m.metallic=.42 if key!="MintLens" else .15;m.roughness=.32
+  if key=="MintLens":
+   # A thin inspection lens, not a solid mint puck obscuring the workbench.
+   m.albedo_color=Color(LENS,.15);m.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
+   m.roughness=.18;m.metallic=0.;m.cull_mode=BaseMaterial3D.CULL_BACK
+  mats[key]=m
  c.mount(root,mats)
  var wheel:=Node3D.new();wheel.name="Wheel";wheel.position=Vector3(-1.13,1.13,-.04);root.add_child(wheel)
  var spin=Craft.new()
@@ -111,11 +116,59 @@ static func stock(parent:Node3D,at:Vector3,col:Color,cut:bool,lot:String,face:St
   split_stone(c,at,col,seed,face=="along")
  else:
   c.egg(at,Vector3(.40,.26,.29),"Rind",rough,Basis(Vector3.UP,.41*seed),7)
-  var vein:Color=[Color("83b7ab"),Color("dbad68"),Color("b695be")][seed]
-  for i in 2:
-   c.rod(at+Vector3(-.12,.06,.057-i*.066),at+Vector3(.011,.12,.064-i*.067),.010,"Vein",vein,-1.,5)
-   c.rod(at+Vector3(.011,.12,.064-i*.067),at+Vector3(.13,.062,.036-i*.07),.009,"Vein",vein,-1.,5)
+  exterior_marks(c,at,seed)
  c.mount(parent)
+
+# Describe only the outside of the lot. The three marks remain on their own
+# piece of the rind after cutting; none of them shows the hidden engraving.
+static var rough_paths:Dictionary={}
+static func _rind_paths(seed:int)->Array:
+ if rough_paths.has(seed):return rough_paths[seed]
+ var paths:Array
+ if seed==0:
+  paths=[[Vector2(-.155,.025),Vector2(-.090,.044),Vector2(-.035,.019),Vector2(.018,.035),Vector2(.074,.025),Vector2(.151,-.018)]]
+ elif seed==1:
+  paths=[]
+  for j in 3:
+   var d:=.034*j-.037
+   paths.append([Vector2(-.140,.028+d),Vector2(-.077,.012+d),Vector2(-.010,.019+d),Vector2(.064,.004+d),Vector2(.137,-.005+d)])
+ else:
+  paths=[[Vector2(-.145,.010),Vector2(-.089,.032),Vector2(-.027,.068),Vector2(.046,.047),Vector2(.120,.016)],
+    [Vector2(-.089,.032),Vector2(-.035,-.012),Vector2(.035,-.023),Vector2(.083,-.002),Vector2(.120,.016)]]
+ var shell:=SphereMesh.new();shell.radius=.5;shell.height=1.;shell.radial_segments=7;shell.rings=4
+ var arr:=shell.get_faces()
+ var tr:=Basis(Vector3.UP,.41*seed).scaled_local(Vector3(.40,.26,.29))
+ for i in arr.size():arr[i]=tr*arr[i]
+ var lines:Array=[]
+ for path:Array in paths:
+  var points:Array[Vector3]=[]
+  # Sampling on the actual low-poly surface avoids rods hovering outside
+  # the stone at grazing angles.
+  for j in range(path.size()-1):
+   for f in [0.,.5,1.]:
+    if j>0 and f==0.:continue
+    var xy:Vector2=path[j].lerp(path[j+1],f)
+    var start:=Vector3(xy.x,.3,xy.y);var finish:=start-Vector3.UP*.6
+    var top:Variant=null
+    for i in range(0,arr.size(),3):
+     var hit:Variant=Geometry3D.segment_intersects_triangle(start,finish,arr[i],arr[i+1],arr[i+2])
+     if hit!=null and (top==null or hit.y>top.y):top=hit
+    if top!=null:points.append(top+Vector3.UP*.0012)
+  lines.append(points)
+ rough_paths[seed]=lines
+ return lines
+
+static func exterior_marks(c,at:Vector3,seed:int,side:int=0,normal:Vector3=Vector3.UP,plane:float=0.)->void:
+ var color:Color=[Color("a6c9b7"),Color("d6b184"),Color("b99bb4")][seed]
+ for line:Array in _rind_paths(seed):
+  for i in range(1,line.size()):
+   var a:Vector3=line[i-1];var b:Vector3=line[i]
+   if side!=0:
+    var da:float=(normal.dot(a)-plane)*side;var db:float=(normal.dot(b)-plane)*side
+    if da<0. and db<0.:continue
+    if da<0.:a=a.lerp(b,da/(da-db))
+    elif db<0.:b=b.lerp(a,db/(db-da))
+   c.rod(at+a,at+b,.0058 if seed==0 else .0042,"OuterVein",color,-1.,6)
 
 # Specimens show a tilted exposed face with a visible rind around the cut,
 # not a generic glass sphere. Engravings depict the six actual ledger entries.
@@ -149,33 +202,73 @@ static func split_stone(c,at:Vector3,col:Color,seed:int,long:bool)->void:
   tri(c,crown[i],edge[j],crown[j],"Bevel"+str(i%3),ct)
   tri(c,crown[i],crown[j],core+norm*.054,"PolishedFace",col)
  var origin:=core+norm*.059
- var vein:=col.darkened(.43)
- var bright:=col.lightened(.63)
- if long and seed in [0,1]: # parallel moss veins / three sandstone strata
-  for i in (3 if seed==1 else 2):
-   var y:float=(i-1)*.28
-   var p1:=origin-u*.58+v*y
-   var p2:=origin-u*.14+v*(y+.14)
-   var p3:=origin+u*.19+v*(y-.02)
-   var p4:=origin+u*.52+v*(y+.07)
-   for seg in [[p1,p2],[p2,p3],[p3,p4]]:c.rod(seg[0],seg[1],.0055,"Vein"+str(i%2),vein if i%2==0 else bright,-1.,6)
- elif not long and seed==0: # concentric water eye
-  for size:float in [.44,.20]:
-   var color:=vein if size>.3 else bright
-   for i in 12:
-    var a:=i*TAU/12.;var b:float=(i+1)*TAU/12.
-    c.rod(origin+(u*cos(a)*.68+v*sin(a))*size,origin+(u*cos(b)*.68+v*sin(b))*size,.006,"Ring"+str(size),color,-1.,6)
- elif not long and seed==1: # golden star inclusions
-  for p:Vector2 in [Vector2(-.32,.20),Vector2(.19,-.13),Vector2(.39,.26),Vector2(-.36,-.26)]:
-   var k:=origin+p.x*u+p.y*v
-   tri(c,k-u*.062,k+v*.093,k+u*.062,"AmberStars",bright)
-   tri(c,k-u*.062,k-v*.093,k+u*.062,"AmberStars",bright)
- elif long: # violet feather
-  c.rod(origin-u*.49,origin+u*.54,.006,"VioletVein",vein,-1.,6)
-  for x:float in [-.32,-.11,.11,.33]:
-   for side:float in [-1.,1.]:c.rod(origin+u*x,origin+u*(x+.17)+v*side*.32,.0048,"VioletFeather",bright,-1.,6)
- else: # violet butterfly
-  for side:float in [-1.,1.]:
-   var origin2:=origin+u*.04*side
-   tri(c,origin2,origin+u*.48*side+v*.30,origin+u*.32*side-v*.11,"ButterflyWing",vein)
-   tri(c,origin2,origin+u*.30*side-v*.20,origin+u*.20*side-v*.40,"ButterflyTip",bright)
+ engrave(c,origin,u,v,col,seed,long)
+
+# A texture in the cut plane, not pieces of wire glued to its surface.
+static func inlay(c,org:Vector3,u:Vector3,v:Vector3,line:Array,thickness:float,label:String,tint:Color,closed:bool=false)->void:
+ var left:Array[Vector3]=[];var right:Array[Vector3]=[];var count:=line.size()
+ if count<2:return
+ for j in count:
+  var i0:=posmod(j-1,count) if closed else maxi(0,j-1)
+  var i1:=posmod(j+1,count) if closed else mini(count-1,j+1)
+  var dir:Vector2=(line[i1]-line[i0]).normalized();var ortho:=Vector2(-dir.y,dir.x)
+  var k:=float(j)/maxf(1.,count-1.)
+  var weight:=1.+.19*sin(j*1.9+.6)
+  if not closed:weight*=maxf(.025,pow(maxf(0.,sin(PI*k)),.62))
+  var ij:Vector2=line[j]
+  var a:=ij+ortho*thickness*weight;var b:=ij-ortho*thickness*weight
+  left.append(org+u*a.x+v*a.y);right.append(org+u*b.x+v*b.y)
+ for j in (count if closed else count-1):
+  var k:=(j+1)%count
+  tri(c,left[j],right[j],right[k],label,tint);tri(c,left[j],right[k],left[k],label,tint)
+
+static func engrave(c,origin:Vector3,u:Vector3,v:Vector3,col:Color,seed:int,long:bool)->void:
+ var dark:=col.darkened(.41);var pale:=col.lerp(Color("e0d6b5"),.48)
+ if long and seed==0:
+  var thread:=[Vector2(-.71,-.30),Vector2(-.57,-.25),Vector2(-.43,-.13),Vector2(-.27,-.125),Vector2(-.17,-.09),Vector2(-.05,-.13),Vector2(.08,-.08),Vector2(.14,-.045),Vector2(.27,-.03),Vector2(.42,.12),Vector2(.60,.13),Vector2(.70,.21)]
+  inlay(c,origin,u,v,thread,.036,"MossVein",dark)
+  inlay(c,origin,u,v,[Vector2(-.51,-.20),Vector2(-.4,-.02),Vector2(-.37,.095),Vector2(-.24,.15),Vector2(-.18,.29),Vector2(-.10,.35)],.013,"MossBranch",dark)
+  inlay(c,origin,u,v,[Vector2(.08,-.08),Vector2(.20,-.19),Vector2(.29,-.19),Vector2(.42,-.31),Vector2(.5,-.33)],.017,"MossBranch",dark)
+  inlay(c,origin,u,v,[Vector2(-.56,.17),Vector2(-.39,.20),Vector2(-.26,.26),Vector2(-.09,.24),Vector2(.04,.29),Vector2(.26,.25),Vector2(.45,.31)],.019,"Chalcedony",pale)
+ elif not long and seed==0:
+  for j in 3:
+   var ring:Array[Vector2]=[];var scale:float=[.50,.37,.24][j]
+   for i in 32:
+    var a:=TAU*i/32.
+    var ripple:=1.+.115*sin(a*2.+.4+j*.1)+.054*cos(a*3.+1.1)
+    ring.append(Vector2(-.08+.03*j+.98*cos(a)*scale*ripple,-.045+.03*j+.79*sin(a)*scale*ripple))
+   inlay(c,origin,u,v,ring,.023 if j==0 else .014,"TidalBand"+str(j),[dark,col.darkened(.20),pale][j],true)
+  inlay(c,origin,u,v,[Vector2(-.125,.025),Vector2(-.074,.064),Vector2(-.012,.05),Vector2(.08,.062)],.041,"WaterEye",dark)
+ elif long and seed==1:
+  for j in 4:
+   var line:Array[Vector2]=[]
+   for i in 15:
+    var x:=-.72+1.44*i/14.
+    line.append(Vector2(x,(j-1.5)*.125+.14*x+.075*sin(3.8*x+.25*j)+.017*sin(13.*x+.9*j)))
+   inlay(c,origin,u,v,line,.031 if j in [0,2] else .014,"SandBed"+str(j),[dark,pale,col.darkened(.21),pale][j])
+ elif seed==1:
+  # Groups of minerals are irregular fragments, not four identically scaled icons.
+  var fragments:=[Vector2(-.45,.22),Vector2(-.33,.18),Vector2(-.39,.08),Vector2(.07,-.22),Vector2(.19,-.16),Vector2(.38,.19),Vector2(.49,.27),Vector2(-.26,-.35),Vector2(.03,.36)]
+  for j in fragments.size():
+   var p:Vector2=fragments[j];var k:=origin+p.x*u+p.y*v;var size:=.048+.024*sin(j*2.24+.2)
+   var a:=k-u*size*1.25-v*size*.20;var b:=k+v*size*1.3+u*size*.47
+   var d:=k+u*size+v*size*.10;var e:=k-v*size*.66
+   tri(c,a,b,e,"AmberInclusion",dark);tri(c,e,b,d,"HoneyFacet",pale)
+ elif long and seed==2:
+  inlay(c,origin,u,v,[Vector2(-.7,-.31),Vector2(-.50,-.22),Vector2(-.22,-.1),Vector2(.03,-.06),Vector2(.28,.08),Vector2(.52,.15),Vector2(.69,.24)],.029,"VioletSpine",dark)
+  for j in 6:
+   var x:=-.48+.17*j;var y:=.38*x-.035
+   for side:float in [-1.,1.]:
+    var len:=(.22+.09*sin((j+1)*PI/7.))*(.90 if side<0 else 1.)
+    var pts:=[Vector2(x,y),Vector2(x+.055,y+side*.045),Vector2(x+.10,y+side*len*.60),Vector2(x+.14,y+side*len*.80),Vector2(x+.23,y+side*len)]
+    inlay(c,origin,u,v,pts,.015 if j%2 else .021,"VioletBarbs",col.darkened(.24) if side<0. else pale)
+ else:
+  # Paired zoning surrounds a narrow crystal seam. Nested arcs are
+  # complementary, not a literal stamped butterfly silhouette.
+  for sign_:float in [-1.,1.]:
+   for j in 3:
+    var s:=.98-.2*j;var h:=.94 if sign_<0 else 1.
+    var outline:Array[Vector2]=[]
+    for p:Vector2 in [Vector2(.01,.01),Vector2(.15,.22),Vector2(.29,.38),Vector2(.46,.41),Vector2(.52,.31),Vector2(.47,.16),Vector2(.30,.06),Vector2(.38,-.13),Vector2(.33,-.26),Vector2(.19,-.27),Vector2(.08,-.11),Vector2(.01,.01)]:
+     outline.append(Vector2(sign_*p.x*s,p.y*s*h+.10*p.x))
+    inlay(c,origin,u,v,outline,.021 if j==0 else .013,"TwinZone"+str(j),[dark,pale,col.darkened(.25)][j])
