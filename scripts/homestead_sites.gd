@@ -60,6 +60,7 @@ var obstacles: Array[Dictionary]=[]
 var revision := 0
 var _signature := ""
 var _try_on: Dictionary={}
+var _skin_preview: String=""
 var _foreground:=preload("res://scripts/farm_foreground.gd").new()
 var _progress_badge: Label3D
 var _exclude: Array[Rect2]=[]
@@ -154,11 +155,21 @@ func setup() -> void:
  refresh()
 
 func try_finish(id: String="",tier: int=0,color: String="sage") -> void:
+ _skin_preview=""
  var update_soil: bool=id=="fields" or _try_on.has("fields")
  _try_on.clear()
  if id!="":_try_on[id]={"tier":tier,"color":color}
  refresh()
  if update_soil:world.garden.preview_soil(Rules.FIELD_COUNTS[visual_level("fields")])
+
+# Never project a level or a finish for a cosmetic purchase preview.
+func preview_house_skin(skin: String) -> void:
+ if skin not in ["base","firefly"]:return
+ var reset_soil:=_try_on.has("fields")
+ _try_on.clear()
+ _skin_preview=skin
+ refresh()
+ if reset_soil:world.garden.preview_soil(Rules.FIELD_COUNTS[visual_level("fields")])
 
 # A projection only changes geometry. Prices, plot access and collisions always
 # come from the built site, including while a higher tier is on screen.
@@ -178,7 +189,7 @@ func refresh() -> void:
  var active: String=job.get("id","")
  var waiting: bool=rules.awaiting_materials()
  var phase:=_phase(rules.progress()) if active!="" and not waiting else 0
- var stamp:=str([rules.data()["levels"],active,phase,world.background_land.visible,Farm.yard.state().finishes,_try_on])
+ var stamp:=str([rules.data()["levels"],active,phase,world.background_land.visible,Farm.yard.state().finishes,_try_on,Farm.yard.house_skin(),_skin_preview])
  if stamp!=_signature:
   _signature=stamp
   _apply_structure_visibility()
@@ -234,7 +245,8 @@ func _update_site(id: String,active: String,phase: int) -> void:
  var parent: Node3D=spec["variants"]
  parent.visible=id!="mill" or world.background_land.visible
  var finish: Dictionary=_try_on.get(id,Farm.yard.finish(id))
- var current:=str([tier,step,finish,preview])
+ var skin: String=(_skin_preview if _skin_preview!="" else Farm.yard.house_skin()) if id=="house" and tier>=1 else "base"
+ var current:=str([tier,step,finish,preview,skin])
  if spec["stamp"]!=current:
   spec["stamp"]=current
   for child in parent.get_children():
@@ -246,6 +258,7 @@ func _update_site(id: String,active: String,phase: int) -> void:
   _compose(parent,blocks,id,tier,step)
   trades.fit(world,parent,id,tier+int(step==3))
   YardTrim.new().apply(world,parent,id,finish)
+  if skin=="firefly":preload("res://scripts/house_firefly_window.gd").fit(parent,world.ground_position(Layout.HOUSE))
   if not preview:_shift_blocks(blocks,0,parent.position)
  if parent.visible:obstacles.append_array(spec["blockers"])
 

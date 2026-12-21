@@ -52,6 +52,7 @@ const GUESTS := [
  ["晨练的邻居","carrot"],["野餐的画家","tomato"],["面包师傅","wheat"],
  ["采风的学生","cabbage"],["路过的花匠","corn"],["果酱店主","strawberry"]
 ]
+const FIREFLY_PRICE := 120
 var farm: Node
 var cells: Dictionary={}
 var road_revision:=0
@@ -92,6 +93,10 @@ func setup(owner: Node) -> void:
    if key in saved.colors:colors.append(key)
  d.yard={"colors":colors,"plans":Plans.load_slots(self,saved.get("plans")),"finishes":finishes,"roads":_serialize(roads),"last_visit":_count(saved.get("last_visit"),farm.day),
   "visits":_count(saved.get("visits"),1000000)}
+ # Cosmetic ownership is separate from historical finish level, coatings, and rewards.
+ var had_skin: bool=typeof(saved.get("firefly_owned"))==TYPE_BOOL and saved.firefly_owned
+ d.yard["firefly_owned"]=had_skin
+ d.yard["house_skin"]="firefly" if had_skin and saved.get("house_skin")=="firefly" else "base"
  cells=roads
  road_revision+=1
  # Repair unknown or incomplete legacy placements before navigation reads them.
@@ -267,6 +272,39 @@ func _save_edit(patch: Dictionary,order: Dictionary,rows: Array,next: int) -> Di
  if not order.before.is_empty():road_revision+=1
  farm.changed.emit()
  return order
+
+func owns_house_skin() -> bool:
+ return state().get("firefly_owned",false)==true
+
+func house_skin() -> String:
+ return "firefly" if owns_house_skin() and state().get("house_skin")=="firefly" else "base"
+
+func house_skin_reason(id: String) -> String:
+ if id not in ["base","firefly"]:return "没有这套农舍外观"
+ if id=="base":return ""
+ if not farm.construction.built("house"):return "先建成一级杉木小屋"
+ if not owns_house_skin() and farm.coins<FIREFLY_PRICE:return "还差 %d 农场金币"%(FIREFLY_PRICE-farm.coins)
+ return ""
+
+func equip_house_skin(id: String) -> String:
+ var error:=house_skin_reason(id)
+ if not error.is_empty():return error
+ var old_id:=house_skin()
+ if id==old_id:return ""
+ var was_owned:=owns_house_skin()
+ var price:=FIREFLY_PRICE if id=="firefly" and not was_owned else 0
+ var balance: int=farm.coins
+ var data:=state()
+ data.firefly_owned=was_owned or id=="firefly"
+ data.house_skin=id
+ farm.coins-=price
+ if not farm.save_game():
+  data.firefly_owned=was_owned
+  data.house_skin=old_id
+  farm.coins=balance
+  return "没有保存成功，外观和金币均未改变"
+ farm.changed.emit()
+ return ""
 
 func finish(site: String) -> Dictionary:
  return state().finishes.get(site,{"tier":0,"color":"sage"})

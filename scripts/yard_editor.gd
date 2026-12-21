@@ -23,6 +23,8 @@ var tool:=""
 var site:="house"
 var palette:="sage"
 var finish_tier:=1
+var skin_page:=false
+var preview_skin:="base"
 var comparing:=false
 var yaw:=0.
 var moving:=-1
@@ -123,6 +125,7 @@ func clear_tool() -> void:
   stamp.clear()
  _remove_preview()
  if tab==FINISH:
+  skin_page=false
   comparing=false
   game.world.homestead.try_finish()
  if moving>=0 and game.decorating.nodes.has(moving):game.decorating.nodes[moving].show()
@@ -229,6 +232,7 @@ func focus(p: Vector2,zoom: float=8.2) -> void:
  game._update_camera()
 
 func pick_site(id: String) -> void:
+ skin_page=false
  site=id
  var info: Dictionary=Farm.yard.finish(site)
  palette=info.color
@@ -253,12 +257,53 @@ func pick_site(id: String) -> void:
  game._update_camera()
  preview_finish()
 
+func open_house_skins() -> void:
+ if tab!=FINISH or site!="house":return
+ skin_page=true
+ # Shop lens: both east casement and front fan share the frame; normal G/exit restores the camera.
+ var offset: Vector2=game.world.buildings.horizontal("farmhouse")
+ game._camera_size=8.7
+ game._camera_pitch=31.
+ game._camera_yaw=54.
+ var centre:=Layout.HOUSE+offset+Vector2(.36,.38)
+ game._camera_target=game.world.walk_position(centre)+Vector3.UP*2.00
+ var shift: float=game._camera_size*(size.x+position.x)*.5/get_viewport_rect().size.y
+ game._pan=Vector3.LEFT.rotated(Vector3.UP,deg_to_rad(game._camera_yaw))*shift
+ game._update_camera()
+ preview_house_outfit(Farm.yard.house_skin())
+ catalog.scroll.scroll_vertical=0
+
+func close_house_skins() -> void:
+ pick_site("house")
+ catalog.scroll.scroll_vertical=0
+
+func preview_house_outfit(id: String) -> void:
+ if not skin_page or id not in ["base","firefly"]:return
+ comparing=false
+ preview_skin=id
+ game.world.homestead.preview_house_skin(id)
+ catalog.refresh()
+ say("只试装，不扣金币。" if Farm.construction.built("house") else "先建成一级杉木小屋，再来试装。")
+
+func buy_house_outfit() -> void:
+ if tab!=FINISH or not skin_page or comparing:return
+ var error: String=Farm.yard.equip_house_skin(preview_skin)
+ if error!="":
+  say(error,true,true)
+  return
+ game.world.homestead.try_finish()
+ catalog.refresh()
+ say("已保存 · "+("萤铃花窗" if preview_skin=="firefly" else "原有装修"),false,true)
+
 func compare_finish(original: bool) -> void:
  if not visible or tab!=FINISH or comparing==original:return
  comparing=original
  if comparing:
   game.world.homestead.try_finish()
   say("当前实景 · 松开恢复试装。")
+ elif skin_page:
+  game.world.homestead.preview_house_skin(preview_skin)
+  say("实景试装 · 未扣金币。")
  else:_show_finish()
 
 func _show_finish() -> void:

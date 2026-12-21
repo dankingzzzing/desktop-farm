@@ -14,6 +14,7 @@ var cultivation=preload("res://scripts/farm_cultivation.gd").new()
 var fields=preload("res://scripts/farm_fields.gd").new()
 var automation=preload("res://scripts/farm_automation.gd").new()
 var irrigation=preload("res://scripts/farm_irrigation.gd").new()
+var lapidary=preload("res://scripts/lapidary_domain.gd").new()
 var compost=preload("res://scripts/farm_compost.gd").new()
 var _automation_receipts:=preload("res://scripts/farm_automation_receipts.gd").new()
 var outposts=preload("res://scripts/farm_outposts.gd").new()
@@ -415,6 +416,7 @@ func new_farm(announce: bool=true) -> void:
  automation.setup(self)
  outposts.setup(self)
  compost.setup(self)
+ lapidary.setup(self)
  journey.setup(self)
  yard.setup(self)
  campaign.setup(self)
@@ -1144,7 +1146,7 @@ func ready_count() -> int:
  return n
 
 func _save_data() -> Dictionary:
- return {"schema":SAVE_SCHEMA,"automation":automation.settings(),"irrigation":irrigation.settings(),"compost":compost.settings(),"dish_mail":dish_mail.data,"recipe_mastery":recipe_mastery,"inventory_lots":inventory_lots,"planting_mode":planting_mode,"plant_serial":plant_serial,"cooking_best":cooking_best,"apiary_data":apiary_data,"recipe_book":recipe_book,"cooking_trials":cooking_trials,"kitchen_data":kitchen_data,"market_data":market_data,"rabbit_breed_day":rabbit_breed_day,"progress_data":progress_data,"active_seconds":active_seconds,"market_seed":market_seed,"pen_supplies":pen_supplies,"coat_samples":coat_samples,"coins":coins,"casino_chips":casino_chips,"casino_membership_tier":casino_membership_tier,"feed":feed,"seeds":seeds,"food":food,"water":water,"minute":minute,"day":day,"weather":weather,"weather_mode":weather_mode,"quality":quality,"muted":muted,"animals":animals,"plots":plots,"inventory":inventory,"tasks":tasks,"decorations":decorations,"next_id":next_id,"selected_crop":selected_crop,"discovered_animals":discovered_animals,"discovered_crops":discovered_crops,"harvest_records":harvest_records,"discovered_coats":discovered_coats,"wild_residents":wild_residents,"delivery":delivery,"gates":gates,"rain_direction":rain_direction,"frame_limit":frame_limit,"saved_at":Time.get_unix_time_from_system()}
+ return {"schema":SAVE_SCHEMA,"lapidary":lapidary.snapshot(),"automation":automation.settings(),"irrigation":irrigation.settings(),"compost":compost.settings(),"dish_mail":dish_mail.data,"recipe_mastery":recipe_mastery,"inventory_lots":inventory_lots,"planting_mode":planting_mode,"plant_serial":plant_serial,"cooking_best":cooking_best,"apiary_data":apiary_data,"recipe_book":recipe_book,"cooking_trials":cooking_trials,"kitchen_data":kitchen_data,"market_data":market_data,"rabbit_breed_day":rabbit_breed_day,"progress_data":progress_data,"active_seconds":active_seconds,"market_seed":market_seed,"pen_supplies":pen_supplies,"coat_samples":coat_samples,"coins":coins,"casino_chips":casino_chips,"casino_membership_tier":casino_membership_tier,"feed":feed,"seeds":seeds,"food":food,"water":water,"minute":minute,"day":day,"weather":weather,"weather_mode":weather_mode,"quality":quality,"muted":muted,"animals":animals,"plots":plots,"inventory":inventory,"tasks":tasks,"decorations":decorations,"next_id":next_id,"selected_crop":selected_crop,"discovered_animals":discovered_animals,"discovered_crops":discovered_crops,"harvest_records":harvest_records,"discovered_coats":discovered_coats,"wild_residents":wild_residents,"delivery":delivery,"gates":gates,"rain_direction":rain_direction,"frame_limit":frame_limit,"saved_at":Time.get_unix_time_from_system()}
 
 # Gold and chips must be committed in the same slot write. A failed save
 # leaves both balances unchanged, including after switching slots.
@@ -1239,6 +1241,7 @@ func _saved_data_valid(data: Variant) -> bool:
  if data.has("muted") and not data.muted is bool:return false
  if not _save_numbers_valid(data,["saved_at","coins","day","minute","active_seconds","market_seed","food","water",
   "feed","seeds","quality","rain_direction","plant_serial","planting_mode","rabbit_breed_day","next_id"]):return false
+ if data.has("lapidary") and not lapidary.valid(data.lapidary):return false
  var raw_chips:Variant=data.get("casino_chips",0)
  if not (raw_chips is int or raw_chips is float) or not is_finite(float(raw_chips)) or raw_chips<0 or raw_chips>9007199254740991 or raw_chips!=int(raw_chips):return false
  # Schema 14 saves predating cards omit this additive field.
@@ -1349,6 +1352,7 @@ func _restore_save(data: Dictionary,simulate_offline: bool) -> void:
  _upgrade_ranch(int(data.get("schema",0)))
  outposts.setup(self)
  compost.setup(self,data.get("compost"))
+ lapidary.setup(self,data.get("lapidary"))
  _sync_supplies()
  journey.setup(self)
  yard.setup(self)

@@ -106,6 +106,10 @@ func prepare_obstacles() -> void:
  for animal in world.details.wildlife.animals:
   _obstacles.append(_circle_box(animal.home,.80))
 
+func reserve_fixed(area:Rect2)->void:
+ _obstacles.append(area)
+ _fixed_clearance.append(area)
+
 func clearance_rects() -> Array[Rect2]:
  var result:=_fixed_clearance.duplicate()
  for entry in _owned_clearance:result.append(translated_rect(entry.id,entry.rect))
