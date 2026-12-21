@@ -24,6 +24,8 @@
 
 以上目标只在实际验收后标记完成，不把旧版流水线或症状未回归当完成。
 
+下一轮已完成：[J2 六种宝石样材与第一人称背光台](farm-j2-mineral-optics.md)。
+
 ## 验收与性能
 
 [三种原石同机位前后与实际操作](screenshots/j1-rough/comparison.md) · [实际行程半刀](screenshots/j1-rough/j1-midstroke.webp) · [真实切面近看](screenshots/j1-rough/j1-inspect.webp) · [读档后再买同料产生不同轮廓](screenshots/j1-rough/j1-second-rough.webp)。

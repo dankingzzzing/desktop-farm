@@ -660,6 +660,11 @@ func interact(pet_only: bool=false) -> void:
     _update_prompt()
    else:rest.begin(item)
    return
+  if item.kind=="lapidary_optics":
+   # Aiming at a study switch never changes feet, heading, or camera.
+   var study:Node3D=world.lapidary_workshop.mineral_study
+   if is_instance_valid(study) and study.activate(item.id):_update_prompt()
+   return
   if pet_only:item.kind="pet"
   if item.kind not in ["gate","irrigation_valve","plot","animal","pet","nest","care","hive","boat","boat_fish","fish","farmhouse","pen_litter","compost_yard","lapidary"]:first_person.leave()
  _face(item["point"])

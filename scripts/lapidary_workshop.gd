@@ -6,6 +6,7 @@ const Cleave=preload("res://scripts/lapidary_cleave.gd")
 const Art = preload("res://scripts/lapidary_carpentry.gd")
 const Rough = preload("res://scripts/lapidary_rough_v1.gd")
 const Mineral = preload("res://scripts/lapidary_mineral_field_v1.gd")
+const Study = preload("res://scripts/lapidary_mineral_study.gd")
 const STOCK_AT := Vector3(-.18,.978,.32)
 const OAK_TOP := .8525
 const CANDIDATES := [Vector2(-4,19),Vector2(-8,18),Vector2(3,21),Vector2(10,23),Vector2(21,24),Vector2(31,13),Vector2(31,19)]
@@ -16,6 +17,7 @@ var live_piece:Node3D
 var cabinet_piece:Node3D
 var wheel:Node3D
 var inspection_light:SpotLight3D
+var mineral_study:Node3D
 var pulse:Tween
 var last_phase:=""
 var land:Node3D
@@ -38,6 +40,9 @@ func build(world:Node3D)->void:
   break
  if not placed:hide();return
  Art.build(self)
+ mineral_study=Study.new()
+ add_child(mineral_study)
+ mineral_study.install()
  inspection_light=preload("res://scripts/lapidary_inspection_lamp.gd").install(self)
  live_piece=Node3D.new();live_piece.name="CurrentStock";add_child(live_piece)
  cabinet_piece=Node3D.new();cabinet_piece.name="LastAppraisal";add_child(cabinet_piece)
@@ -175,6 +180,7 @@ var preview_key:=""
 func preview_desk(lot:String,face:String,phase:String)->void:
  if not placed:return
  if not is_instance_valid(desk_lens):
+  if is_instance_valid(mineral_study):mineral_study.hide()
   return_lens=get_viewport().get_camera_3d()
   desk_lens=Camera3D.new();desk_lens.name="BenchEye";desk_lens.near=.045;desk_lens.fov=53.
   if return_lens:desk_lens.cull_mask=return_lens.cull_mask
@@ -232,11 +238,12 @@ func end_desk_preview()->void:
   desk_lens.queue_free();desk_lens=null
  if is_instance_valid(sample):sample.queue_free();sample=null
  return_lens=null;preview_key=""
+ if is_instance_valid(mineral_study):mineral_study.show()
 func directions()->String:
  if not placed:return "南面草地的候选位置均被旧建筑或庭院占用；这里不会挪动你的布置。清出空地后重新进入农场再查看。"
  var at:=Vector2(position.x,position.z)
  var hint: String= ["沿皮卡旁的路向南，走出农场入口后向右看。","走出南门后沿西侧草地走，工坊在牧场南边。","走出南门后稍向东，在草地上找青绿色屋顶。","向南经过铸剑工坊，继续到南面开阔草地。","在南原牧场以南的草地，寻找青绿色屋顶。","沿东侧田地南边缘往东，到南原牧场东侧。","越过南原牧场，在东南侧草地寻找青绿色屋顶。"][CANDIDATES.find(at)]
- return hint+" 在开放的工作台正面按 E 看料、切石与鉴定；已有标本留在陈列架。"
+ return hint+" 在开放的工作台正面按 E 看料、切石与鉴定；已有标本留在陈列架。 第一人称瞄准观察台的两个按钮可换样、切换背光，免费体验。"
 
 # Close reading is a camera pose, never a second stone or an appraisal. The
 # choice does not survive closing the folio, nor consume coins or register a
