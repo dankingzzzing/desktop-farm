@@ -179,13 +179,28 @@ func _work() -> void:
    var before:=_closest
    _hit({"kind":"lapidary_plans","id":"workshop_plans","point":world.lapidary_workshop.plan_entry_point(),"label":"查看工坊蓝图与升级报价"},Vector3(.137,.059,.031))
    on_entry=on_entry or _closest<before
+  var intake:Node3D=world.lapidary_workshop.intake
+  if is_instance_valid(intake) and is_instance_valid(intake.entry) and intake.entry.is_visible_in_tree():
+   var before:=_closest
+   _hit({"kind":"lapidary_intake","id":"intake","point":world.lapidary_workshop.intake_entry_point(),"label":"到实体料架选原石"},Vector3(.135,.068,.035))
+   on_entry=on_entry or _closest<before
+  var settlement:Node3D=world.lapidary_workshop.settlement
+  if is_instance_valid(settlement) and is_instance_valid(settlement.entry) and settlement.entry.is_visible_in_tree():
+   var before:=_closest
+   _hit({"kind":"lapidary_settlement","id":"settlement","point":world.lapidary_workshop.settlement_entry_point(),"label":"查看收藏、出售与成交记录"},Vector3(.135,.062,.036))
+   on_entry=on_entry or _closest<before
+  var collection:AABB=world.lapidary_workshop.archive_target_bounds()
+  if collection.has_volume():
+   var before:=_closest
+   _hit({"kind":"lapidary_collection","id":"workshop_collection","point":collection.get_center(),"label":"查看这件收藏"},collection.size*.5)
+   on_entry=on_entry or _closest<before
   if not on_entry:
    var study:Node3D=world.lapidary_workshop.mineral_study
    var control:Dictionary=study.trace(_eye,_ray,field.position) if is_instance_valid(study) else {}
    if not control.is_empty():
     if reachable(control):_offer(control,float(control.distance))
    else:
-    _hit({"kind":"lapidary","id":"lapidary","point":world.lapidary_workshop.interaction_point(),"label":"进入原石切割工坊"},Vector3(.86,.42,.20))
+    _hit({"kind":"lapidary","id":"lapidary","point":world.lapidary_workshop.interaction_point(),"label":"旧手记 · "+world.lapidary_workshop.workflow_step},Vector3(.86,.42,.20))
  if world.forge_workshop.can_use_from(field.position):
   _hit({"kind":"forge","id":"forge","point":world.forge_workshop.interaction_point(),"label":"使用铸剑工位"},Vector3(.76,.5,.4))
  var jetty: Vector3=world.lake_harbor.board_point()

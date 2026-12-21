@@ -9,6 +9,7 @@ const SPECIMEN_VERSION := 1
 const Saw = preload("res://scripts/lapidary_saw_receipt.gd")
 const Finish = preload("res://scripts/lapidary_finish_receipt.gd")
 const Tier = preload("res://scripts/lapidary_workshop_tier.gd")
+const Portfolio = preload("res://scripts/lapidary_portfolio.gd")
 const LOTS := {
  "dew":{"name":"溪露石","cost":8,"seam":"灰白卵石上有一道浅青色的水脉。","along":["苔纹玉","长纹标本","苔绿长纹","一等 · 纹理鲜明"],"across":["碧水眼","环纹标本","青色水眼","二等 · 纹理柔和"]},
  "apricot":{"name":"杏砂石","cost":14,"seam":"橙褐石皮之间，细金线一层叠一层。","along":["杏霞晶","层纹标本","杏色层纹","二等 · 纹理柔和"],"across":["蜜心晶","星点标本","蜜色星点","一等 · 纹理鲜明"]},
@@ -29,6 +30,7 @@ func setup(owner:Node, saved:Variant=null, fresh_slot:bool=false) -> void:
  if _data.has("specimen"):_normalize_numbers(_data.specimen)
  if _data.has("saw"):Saw.normalize(_data.saw)
  if _data.has("finish"):Finish.normalize(_data.finish)
+ if _data.has("portfolio"):Portfolio.normalize(_data.portfolio)
  for faces:Dictionary in _data.get("specimens",{}).values():
   for record:Dictionary in faces.values():_normalize_numbers(record)
  _busy=false
@@ -56,12 +58,18 @@ static func valid(raw:Variant) -> bool:
   if not raw.last.has_all(["lot","face"]) or not raw.last.lot is String or not raw.last.face is String:return false
   if not raw.album.get(raw.last.lot,{}).has(raw.last.face):return false
  elif not raw.album.is_empty():return false
- if phase=="rough" and raw.album.get(raw.lot,{}).size()==FACES.size():return false
+ if raw.has("intake") and (raw.intake!="j6" or phase=="empty" or not raw.has("specimen")):return false
+ if phase=="rough" and not raw.has("intake") and raw.album.get(raw.lot,{}).size()==FACES.size():return false
  if phase=="cut" and raw.album.get(raw.lot,{}).has(raw.face):return false
  var used:Dictionary={}
  var archive:Variant=raw.get("specimens",{})
  if not archive is Dictionary:return false
- var archived_count:=_album_count(raw.album)
+ var portfolio:Variant=raw.get("portfolio",Portfolio.empty())
+ if not Portfolio.valid(portfolio):return false
+ var archived_count:int=_album_count(raw.album)+portfolio.records.size()
+ for row:Dictionary in portfolio.records:
+  if Portfolio.serial(row.id)>archived_count or used.has(row.id):return false
+  used[row.id]=true
  for lot in archive:
   if not raw.album.has(lot) or not archive[lot] is Dictionary or archive[lot].is_empty():return false
   for face in archive[lot]:
@@ -73,6 +81,7 @@ static func valid(raw:Variant) -> bool:
   var workpiece:Variant=raw.specimen
   if phase=="empty" or not _valid_specimen(workpiece):return false
   if used.has(workpiece.id) or workpiece.id!="j1-%d"%(archived_count+1):return false
+  if raw.has("intake") and int(workpiece.seed)!=Portfolio.seed_for(archived_count+1,raw.lot):return false
  if raw.has("saw"):
   if phase!="rough" or not raw.has("specimen"):return false
   if not Saw.valid(raw.saw,raw.specimen.id,int(raw.specimen.seed),raw.lot):return false
@@ -101,7 +110,7 @@ static func _valid_specimen(raw:Variant)->bool:
  if not _whole_between(raw.version,SPECIMEN_VERSION,SPECIMEN_VERSION) or not _whole_between(raw.seed,1,2147483647):return false
  if not raw.id is String or not raw.id.begins_with("j1-"):return false
  var suffix:String=raw.id.substr(3)
- return suffix.is_valid_int() and _whole_between(int(suffix),1,LOT_ORDER.size()*FACES.size()) and suffix==str(int(suffix))
+ return suffix.is_valid_int() and Portfolio.serial(raw.id)>0
 
 func preview_specimen(lot:String)->Dictionary:
  if not LOTS.has(lot) or _data.phase!="empty":return {}
@@ -113,10 +122,7 @@ func preview_specimen(lot:String)->Dictionary:
   for item:Dictionary in _data.get("specimens",{}).get(lot,{}).values():
    if newest.is_empty() or int(item.id.substr(3))>int(newest.id.substr(3)):newest=item
   return newest.duplicate(true)
- var serial:=_album_count(_data.album)+1
- # Local identity/seed: never depends on RNG, the wallet, clock or preview count.
- var seed:=posmod((serial*104729+LOT_ORDER.find(lot)*1299709)*48271,2147483646)+1
- return {"version":SPECIMEN_VERSION,"id":"j1-%d"%serial,"seed":seed}
+ return _fresh_specimen(lot)
 
 static func _normalize_numbers(record:Dictionary)->void:
  record.version=int(record.version)
@@ -182,18 +188,112 @@ func workshop_upgrade(expected_tier:int)->bool:
  return _commit(next,int(_farm.coins)-int(quote.price))
 
 
-func buy(lot:String) -> bool:
+func _issued_count()->int:
+ return _album_count(_data.album)+(_data.get("portfolio",Portfolio.empty()).records as Array).size()
+
+func _fresh_specimen(lot:String)->Dictionary:
+ var serial:=_issued_count()+1
+ return {"version":SPECIMEN_VERSION,"id":"j1-%d"%serial,"seed":Portfolio.seed_for(serial,lot)}
+
+func _stock_reason(lot:String,modern:bool)->String:
+ if not LOTS.has(lot):return "请先选一份原石。"
+ if _data.phase!="empty":return "台上已有一块石料，请先结束当前工件。"
+ if (_data.get("portfolio",Portfolio.empty()).records as Array).size()>=Portfolio.JOURNAL_LIMIT:return "工坊交易簿已满，不能再购入新工件。"
+ if not modern and _data.album.get(lot,{}).size()>=FACES.size():return "这份石料的两张旧图鉴均已收录；自由选料台仍可购入新料。"
+ if not is_instance_valid(_farm):return "农场尚未准备好。"
+ if _busy:return "上一笔操作仍在保存。"
+ if _farm.paused:return "农场暂停时只能观察。"
+ if _farm.save_blocked():return "存档受保护，只能观察。"
+ if int(_farm.coins)<int(LOTS[lot].cost):return "农场币不足。"
+ return ""
+
+func stock_view(lot:String)->Dictionary:
+ var why:=_stock_reason(lot,true)
+ var candidate:=_fresh_specimen(lot) if LOTS.has(lot) and _data.phase=="empty" and _issued_count()<Portfolio.MAX_SPECIMEN_SERIAL else {}
+ return {"lot":lot,"id":candidate.get("id",""),"seed":int(candidate.get("seed",-1)),"price":int(LOTS.get(lot,{}).get("cost",0)),
+  "can_buy":why.is_empty(),"reason":why}
+
+func buy_preview(lot:String,expected_id:String,expected_seed:int)->bool:
  if not _available():return false
- if not LOTS.has(lot):return _block("请从料架上选一块原石。")
- if _data.phase!="empty":return _block("台上已有一块石料，请先切割和鉴定。")
- if _data.album.get(lot,{}).size()>=FACES.size():return _block("此石的两枚标本已经收齐，无须再购买。")
- var price:int=LOTS[lot].cost
- if _farm.coins<price:return _block("需要 %d 枚农场金币，当前余额不足。"%price)
+ var view:=stock_view(lot)
+ if not view.can_buy:return _block(view.reason)
+ if expected_id!=view.id or expected_seed!=view.seed:return _block("这块原石的展示已更新，请重新观察并确认。")
+ return _purchase(lot,_fresh_specimen(lot),true)
+
+func buy(lot:String)->bool:
+ if not _available():return false
+ var why:=_stock_reason(lot,false)
+ if not why.is_empty():return _block(why)
+ return _purchase(lot,_fresh_specimen(lot),false)
+
+func _purchase(lot:String,candidate:Dictionary,modern:bool)->bool:
  var next:=snapshot()
  next.phase="rough"
  next.lot=lot
- next["specimen"]=preview_specimen(lot)
- return _commit(next,int(_farm.coins)-price)
+ next["specimen"]=candidate
+ if modern:next["intake"]="j6"
+ return _commit(next,int(_farm.coins)-int(LOTS[lot].cost))
+
+func exchange_view()->Dictionary:
+ var out:={"ready":false,"id":"","seed":-1,"lot":"","piece_id":"","credit":0,"cost":0,"sibling_count":0,
+  "can_collect":false,"can_sell":false,"collect_reason":"需要先完成加工并签发证书。","sell_reason":"需要先完成加工并签发证书。",
+  "certificate":{},"retained_pct":0,"sibling_disposition":"余料随交易凭据保留，仅供查阅。"}
+ if not _data.has("finish") or not _data.finish.certified:return out
+ var state:=finish_view()
+ if not state.enabled or state.certificate.is_empty():return out
+ var raw_pieces:=Saw.replay([],int(state.specimen.seed),state.lot)
+ if not raw_pieces.has(Saw.ROOT_ID):return out
+ var full_volume:float=raw_pieces[Saw.ROOT_ID].volume
+ var credit:=Portfolio.price(state.lot,float(state.volume_m3),full_volume,state.history.size())
+ if credit<=0:return out
+ out.merge({"ready":true,"id":state.specimen.id,"seed":state.specimen.seed,"lot":state.lot,"piece_id":state.selected,
+  "credit":credit,"cost":int(Portfolio.V1_COST[state.lot]),"sibling_count":state.pieces.size()-1,"certificate":state.certificate,
+  "retained_pct":roundi(100.*float(state.volume_m3)/full_volume)},true)
+ var why:=""
+ if _busy:why="上一笔工坊交易还在写入。"
+ elif _farm.paused:why="农场暂停，尚未结算。"
+ elif _farm.save_blocked():why="存档受保护，不能结算。"
+ var archive:=Portfolio.counts(_data.get("portfolio",Portfolio.empty()))
+ if why.is_empty() and int(archive.receipts)>=Portfolio.JOURNAL_LIMIT:why="交易凭据已满。"
+ out.collect_reason=why
+ out.sell_reason=why
+ if why.is_empty() and int(archive.collectibles)>=Portfolio.COLLECTION_LIMIT:out.collect_reason="收藏展柜已满；不会覆盖旧藏品。"
+ if why.is_empty() and int(_farm.coins)>Portfolio.MAX_WALLET-credit:out.sell_reason="钱袋已到上限，不能收下这笔款。"
+ out.can_collect=out.collect_reason.is_empty()
+ out.can_sell=out.sell_reason.is_empty()
+ return out
+
+func collection_view()->Dictionary:
+ return Portfolio.catalog(_data.get("portfolio",Portfolio.empty()))
+
+func collection_item(id:String)->Dictionary:
+ return Portfolio.item(_data.get("portfolio",Portfolio.empty()),id)
+
+func settle_collect(expected_id:String)->bool:
+ return _settle_exchange(expected_id,0,false)
+
+func settle_sell(expected_id:String,expected_credit:int)->bool:
+ return _settle_exchange(expected_id,expected_credit,true)
+
+func _settle_exchange(expected_id:String,expected_credit:int,sell:bool)->bool:
+ if not _available():return false
+ var quote:=exchange_view()
+ if not quote.ready or expected_id!=quote.id:return _block("当前待交付工件已变化，请重新核对。")
+ if sell and expected_credit!=int(quote.credit):return _block("出售报价已变化，请重新核对。")
+ if sell and not quote.can_sell:return _block(quote.sell_reason)
+ if not sell and not quote.can_collect:return _block(quote.collect_reason)
+ var next:=snapshot()
+ if not next.has("portfolio"):next["portfolio"]=Portfolio.empty()
+ var credit:=int(quote.credit) if sell else 0
+ next.portfolio.records.append({"id":expected_id,"disposition":"sell" if sell else "collect","credit":credit,
+  "cost":quote.cost,"lot":next.lot,"specimen":next.specimen,"saw":next.saw,"finish":next.finish})
+ next.phase="empty"
+ next.lot=""
+ next.face=""
+ for key in ["intake","specimen","saw","finish"]:next.erase(key)
+ return _commit(next,int(_farm.coins)+credit)
+
+
 ## The new machine works only on an owned, versioned specimen. Opening it is
 ## a view, not a new receipt or transport of another player's stone.
 func _saw_enabled()->bool:
@@ -390,6 +490,7 @@ func appraise() -> bool:
   if not next.specimens.has(next.lot):next.specimens[next.lot]={}
   next.specimens[next.lot][next.face]=next.specimen
   next.erase("specimen")
+ next.erase("intake")
  next.phase="empty"
  next.lot=""
  next.face=""

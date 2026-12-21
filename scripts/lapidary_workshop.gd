@@ -15,6 +15,8 @@ const Footprint := preload("res://scripts/lapidary_workshop_footprint.gd")
 const Forecourt := preload("res://scripts/lapidary_workshop_forecourt.gd")
 const Fitout := preload("res://scripts/lapidary_workshop_fitout.gd")
 const Plans := preload("res://scripts/lapidary_workshop_plans.gd")
+const MarketIntake := preload("res://scripts/lapidary_market_intake.gd")
+const Exchange := preload("res://scripts/lapidary_exchange_session.gd")
 const STOCK_AT := Vector3(-.18,.978,.32)
 const OAK_TOP := .8525
 const CANDIDATES := [Vector2(-4,19),Vector2(-8,18),Vector2(3,21),Vector2(10,23),Vector2(21,24),Vector2(31,13),Vector2(31,19)]
@@ -29,6 +31,11 @@ var mineral_study:Node3D
 var free_saw:Node3D
 var finishing:Node3D
 var plans:Node3D
+var intake:Node3D
+var settlement:Node3D
+var collection_ready:=false
+var _archive_stamp:=""
+var workflow_step:="左侧料架选料"
 var architecture:Node3D
 var fitout:Node3D
 var built_tier:=3
@@ -65,6 +72,8 @@ func build(world:Node3D)->void:
  live_piece=Node3D.new();live_piece.name="CurrentStock";add_child(live_piece)
  cabinet_piece=Node3D.new();cabinet_piece.name="LastAppraisal";add_child(cabinet_piece)
  wheel=get_node("Wheel")
+ intake=MarketIntake.new();add_child(intake);intake.install(self)
+ settlement=Exchange.new();add_child(settlement);settlement.install(self)
  if Farm.get("lapidary")!=null:
   Farm.lapidary.updated.connect(_sync)
   _sync()
@@ -138,7 +147,28 @@ func finish_entry_point()->Vector3:
 func plan_entry_point()->Vector3:
  return plans.entry_point() if is_instance_valid(plans) else Vector3.INF
 
+func intake_entry_point()->Vector3:
+ return intake.entry_point() if is_instance_valid(intake) else Vector3.INF
+
+func settlement_entry_point()->Vector3:
+ return settlement.entry_point() if is_instance_valid(settlement) else Vector3.INF
+
+func archive_target_bounds()->AABB:
+ if not collection_ready or not is_instance_valid(settlement):return AABB()
+ var displayed:MeshInstance3D=settlement.archive_mesh()
+ if not is_instance_valid(displayed) or not displayed.is_visible_in_tree():return AABB()
+ # Both the portable lower shelf and the permanent gallery use the shown object's
+ # transformed bounds. The player aims at the stone, not a hidden shelf marker.
+ var box:=displayed.global_transform*displayed.get_aabb()
+ return box.grow(.022) if box.has_volume() else AABB()
+
+func archive_entry_point()->Vector3:
+ var box:=archive_target_bounds()
+ return box.get_center() if box.has_volume() else Vector3.INF
+
 func active_lapidary_station()->Node3D:
+ if is_instance_valid(intake) and intake.is_open():return intake
+ if is_instance_valid(settlement) and settlement.is_open():return settlement
  if is_instance_valid(plans) and plans.is_open():return plans
  if is_instance_valid(finishing) and finishing.is_open():return finishing
  if is_instance_valid(free_saw) and free_saw.is_open():return free_saw
@@ -159,21 +189,41 @@ func solid_rects()->Array[Rect2]:
 
 func _sync()->void:
  _mount_live_tier(Farm.lapidary.workshop_tier())
- update_piece(Farm.lapidary.snapshot())
+ var stored:Dictionary=Farm.lapidary.snapshot()
+ update_piece(stored)
+ if is_instance_valid(settlement):
+  var stamp:=PackedStringArray([str(fitout.get_instance_id()) if is_instance_valid(fitout) else "portable"])
+  # Archive records and their IDs are immutable; a saw/finish checkpoint does not
+  # require replaying the collected pieces or invalidating the current shelf.
+  for row:Dictionary in stored.get("portfolio",{}).get("records",[]):
+   stamp.append(str(row.id)+":"+str(row.disposition))
+  var key:="|".join(stamp)
+  if _archive_stamp!=key:
+   _archive_stamp=key
+   settlement.mark_ready(true)
 
 func update_piece(raw_receipt:Dictionary)->void:
  if not is_instance_valid(live_piece):return
- var receipt:=raw_receipt.duplicate(true)
+ # The raw snapshot is detached already; only isolate fields retained for display.
+ var receipt:=raw_receipt.duplicate()
  var saw:Dictionary=receipt.get("saw",{})
  var finish:Dictionary=receipt.get("finish",{})
+ var portfolio:Dictionary=receipt.get("portfolio",{})
+ collection_ready=false
+ for row:Dictionary in portfolio.get("records",[]):
+  if row.get("disposition","")=="collect":
+   collection_ready=true
+   break
  var finished_steps:int=finish.get("history",[]).size()
  receipt.erase("saw")
  receipt.erase("finish")
+ receipt.erase("portfolio")
  if finished_steps>0:receipt["finished_steps"]=finished_steps
  if not saw.get("history",[]).is_empty():
   receipt["saw_piece"]=str(saw.get("selected",""))
  var eligible:bool=receipt.get("phase","")=="rough" and int(receipt.get("specimen",{}).get("version",-1))==1
  var active_finish:bool=finished_steps>0 or not finish.get("draft",{}).is_empty()
+ workflow_step=_workflow_tip(str(receipt.get("phase","")),eligible,saw,finish)
  if is_instance_valid(free_saw):free_saw.mark_owned(eligible and not active_finish)
  if is_instance_valid(finishing):finishing.mark_ready(eligible and not saw.get("history",[]).is_empty() and saw.get("draft",{}).is_empty())
  if receipt==_last_visual:return
@@ -210,6 +260,14 @@ func update_piece(raw_receipt:Dictionary)->void:
   pulse.tween_method(_pose_cut.bind(face),0.,1.,Cleave.DURATION)
   pulse.tween_callback(finish_cut_preview)
  last_phase=state
+
+func _workflow_tip(phase:String,eligible:bool,saw:Dictionary,finish:Dictionary)->String:
+ if phase=="empty":return "左侧实体料架选料"
+ if not eligible:return "原手记查看旧工件"
+ if finish.get("certified",false):return "已鉴定 · 右侧办理收藏或出售"
+ if not saw.get("draft",{}).is_empty():return "自由切割工位继续本刀"
+ if not saw.get("history",[]).is_empty():return "已切件 · 到磨抛鉴定工位"
+ return "已买原石 · 到自由切割工位"
 
 func _specimen_seed(specimen:Dictionary)->int:
  return int(specimen.get("seed",-1))
@@ -331,7 +389,7 @@ func directions()->String:
  if not placed:return "南面草地的候选位置均被旧建筑或庭院占用；这里不会挪动你的布置。清出空地后重新进入农场再查看。"
  var at:=Vector2(position.x,position.z)
  var hint: String= ["沿皮卡旁的路向南，走出农场入口后向右看。","走出南门后沿西侧草地走，工坊在牧场南边。","走出南门后稍向东，在草地上找青绿色屋顶。","向南经过铸剑工坊，继续到南面开阔草地。","在南原牧场以南的草地，寻找青绿色屋顶。","沿东侧田地南边缘往东，到南原牧场东侧。","越过南原牧场，在东南侧草地寻找青绿色屋顶。"][CANDIDATES.find(at)]
- return hint+" 在开放的工作台正面按 E 看料、切石与鉴定；已有标本留在陈列架。 第一人称瞄准观察台的两个按钮可换样、切换背光，免费体验。买到原石后，瞄准台前“自由切割”按 E，可手动调角、调偏移、锁夹具和进给。取得实际切件后，第一人称瞄准“磨抛鉴定”按 E，可接着粗磨、细磨和抛光。瞄准“工坊蓝图”可免费比较五级样模，按报价长按确认才会实装。"
+ return hint+" 按 E 可查看旧手记与旧标本。第一人称走到柜台，瞄准左侧实体料架选同一块原石，再到「自由切割」「磨抛鉴定」。鉴定后到右侧办理收藏或出售；五级展柜可近看已收藏件。观察台可免费切换研究样本与背光；工坊蓝图免费查看，长按确认才会升级。"
 
 # Close reading is a camera pose, never a second stone or an appraisal. The
 # choice does not survive closing the folio, nor consume coins or register a
