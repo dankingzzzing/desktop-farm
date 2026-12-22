@@ -49,3 +49,17 @@ textures/default_filters/anisotropic_filtering_level=3
 environment/ssil/quality=1
 anti_aliasing/quality/msaa_3d=2
 environment/defaults/default_clear_color=Color(0.65, 0.74, 0.62, 1)
+
+
+[shader_globals]
+
+farm_surface_weather={
+"type": "vec2",
+"value": Vector2(0, 0)
+}
+
+
+farm_weather_compact={
+"type": "bool",
+"value": false
+}

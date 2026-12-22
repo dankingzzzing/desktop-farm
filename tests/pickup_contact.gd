@@ -29,7 +29,7 @@ func here() -> Vector2:
  return Vector2(field.position.x,field.position.z)
 
 func at(x: float,z: float) -> Vector2:
- return Layout.PICKUP+Vector2(x,z).rotated(-truck.rotation.y)
+ return Vector2(truck.position.x,truck.position.z)+Vector2(x,z).rotated(-truck.rotation.y)
 
 func place(p: Vector2) -> void:
  field.position=Vector3(p.x,field.floor_height(p),p.y)
@@ -40,6 +40,19 @@ func place(p: Vector2) -> void:
 
 func approach(axis: Vector2,count: int) -> void:
  for i in count:field.step(axis,1./30.,true)
+
+func capture_compact()->void:
+ if not Array(OS.get_cmdline_user_args()).has("--shots"):return
+ var path:=OS.get_environment("FARM_QA_IMAGE_DIR")
+ if not path.is_absolute_path() or not DirAccess.dir_exists_absolute(path) or DisplayServer.get_name()=="headless":
+  check(false,"native screenshot needs a private graphics viewport and isolated output");return
+ var animation:=game.is_processing()
+ game.set_process(false)
+ for i in 5:await process_frame
+ await RenderingServer.frame_post_draw
+ var img:=root.get_texture().get_image()
+ check(not img.is_empty() and img.save_webp(path.path_join("compact-freight.webp"),false,.91)==OK,"real mini-island screenshot")
+ game.set_process(animation)
 
 func run() -> void:
  farm=root.get_node("Farm")
@@ -57,10 +70,13 @@ func run() -> void:
  check(field.story_pickup==truck and field.active and farm.pickup.selected()==0,"initial farm delivery bike")
  # Walk from the actual starting path and open the garage in third person.
  game._camera_yaw=0.
- approach(Vector2.UP,24)
- approach(Vector2.ZERO,9)
- approach(Vector2.RIGHT,32)
- approach(Vector2.ZERO,8)
+ for target:Vector2 in [Vector2(-.5,10.7),Vector2(-.5,13.7),Vector2(-.5,18.64),Vector2(7.57,18.64),Vector2(7.57,Layout.PICKUP.y),Layout.PICKUP-Vector2(1.36,0)]:
+  for j in 520:
+   var drift:=target-here()
+   if drift.length()<.045:break
+   field.step(Vector2(drift.x,-drift.y).normalized(),.029)
+  approach(Vector2.ZERO,6)
+
  check(here().x<Layout.PICKUP.x and here().x>1.2 and field._nearest_interaction().get("kind")=="garage","start path to parked bicycle")
  press(KEY_E)
  check(game.hud.garage.panel.visible,"third-person garage E")
@@ -123,11 +139,26 @@ func run() -> void:
    farm.pickup.data().rack=2
    farm.changed.emit()
    check(not field._clear(forward,at(0.,2.26)) and truck.contact.top_at(at(0.,-.76),field.RADIUS)>before+.30,"engine bumper and extended side rails")
+ # Actually enter F8: the expanded freight bay is deliberately outside the small island.
+ var full_park:Vector3=truck.position
+ press(KEY_F8)
+ check(game.desktop_mode and truck.is_visible_in_tree() and Vector2(truck.position.x,truck.position.z).distance_to(Layout.LEGACY_PICKUP)<.01,"F8 parks the active truck on its real compact bay")
+ var net:Node3D=game.world.service_roads
+ check(not net.is_visible_in_tree() and (not net.installed or (not net.region.enabled and net.body.collision_layer==0)),"F8 hides exterior road, collision and navigation")
  # The rotated long body fits both the chicken fence and the smaller F8 shore.
  for x in [-.884,.884]:
   for z in [-1.915,1.915]:
    var corner:=at(x,z)
    check(corner.y>Layout.ZONES.poultry.rect.end.y+.045 and Land.contains(corner),"truck fits compact island at "+str(corner))
+ await capture_compact()
+ var bill:Dictionary=farm.pickup.manifest(90,{"tomato":2})
+ farm.delivery=bill;farm.delivery.seconds=float(bill.duration)-.97;game.world._update_pickup()
+ check(not truck.visible and truck.contact.top_at(Vector2(truck.position.x,truck.position.z),.1)==-INF,"miniature trip hides model and collision at the shore")
+ farm.delivery={};game.world._update_pickup()
+ check(truck.visible and Vector2(truck.position.x,truck.position.z).distance_to(Layout.LEGACY_PICKUP)<.01,"finished shipment restores same compact parking")
+ press(KEY_F8)
+ check(not game.desktop_mode and truck.position.is_equal_approx(full_park) and net.visible and (not net.installed or (net.region.enabled and net.body.collision_layer==1)),"full estate restores the exact active parking, road and nav")
+ if not field.active:press(KEY_F7)
  place(at(-1.19,0.))
  var end:=truck.to_global(Vector3(.54,.87,0.))
  check(not field.first_person.target.reachable({"kind":"material","point":end}),"no reaching through cargo box")
@@ -150,6 +181,13 @@ func run() -> void:
  game.world._update_pickup()
  check(truck.position.is_equal_approx(parked) and field._nearest_interaction().get("kind")=="garage","park position and E restored")
  verify_motion()
+ var decor_before:Array=farm.progress_data.get("decor",[]).duplicate(true)
+ farm.progress_data.decor=decor_before.duplicate(true)
+ farm.progress_data.decor.append({"key":"crate","id":207,"x":Layout.LEGACY_PICKUP.x,"z":Layout.LEGACY_PICKUP.y,"yaw":0.0})
+ press(KEY_F8)
+ check(game.desktop_mode and not truck.visible and not net.visible and farm.progress_data.decor.back().id==207,"protected decor in the secondary bay is never overwritten to show a miniature vehicle")
+ press(KEY_F8);farm.progress_data.decor=decor_before
+ check(not game.desktop_mode and truck.visible and truck.position.is_equal_approx(parked),"return to full estate after secondary bay conflict")
  game.queue_free()
  await process_frame
  await process_frame

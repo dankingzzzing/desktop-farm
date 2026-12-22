@@ -5,6 +5,7 @@ uniform int surface_kind = 0;
 uniform float roughness_value = .89;
 uniform float detail_strength = .035;
 uniform bool has_painted_uv=false;
+global uniform vec2 farm_surface_weather;
 instance uniform float roof_cutaway=0.0;
 instance uniform vec4 yard_paint=vec4(0.0);
 varying vec3 world;
@@ -48,8 +49,10 @@ void fragment(){
   relief=wet*.25;
  }
  ALBEDO=mix(base_color.rgb,yard_paint.rgb,yard_paint.a)*tint*COLOR.rgb;
- ROUGHNESS=roughness_value;
- SPECULAR=.20;
+ float film=farm_surface_weather.x*(.58+.42*low);
+ ALBEDO*=1.-.12*film;
+ ROUGHNESS=mix(roughness_value,max(.24,roughness_value*.51),film);
+ SPECULAR=.20+.27*film;
  vec3 dp1=dFdx(VERTEX),dp2=dFdy(VERTEX);
  vec3 r1=cross(dp2,NORMAL),r2=cross(NORMAL,dp1);
  float det=dot(dp1,r1);

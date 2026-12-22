@@ -1,0 +1,35 @@
+编号	建筑/区块	名称	取样范围	中心X	中心Z	地面Y	旋转(度)	X最小	Z最小	X跨度	Z跨度	实际场景节点
+1	farm	菜园（南北区）	registry footprint; distributed beds	12.475	2.05	0.133	0.0	8.75	-3.45	7.45	11.0	未登记
+2	field_extension	扩建田	registry footprint; instanced	21.305	-0.985	-0.187	0.0	17.3	-3.44	8.01	4.91	/root/DesktopFarm/Ranch/field_extension_FencePosts
+3	field_breeding	育种试验田	registry footprint; instanced	21.305	5.02	0.037	0.0	17.3	2.49	8.01	5.06	/root/DesktopFarm/Ranch/field_breeding_FencePosts
+4	field_dew	露水田	registry footprint; instanced	30.025	-0.985	0.01	0.0	26.02	-3.44	8.01	4.91	/root/DesktopFarm/Ranch/field_dew_FencePosts
+5	field_sun	向阳田	registry footprint; instanced	30.025	5.02	0.265	0.0	26.02	2.49	8.01	5.06	/root/DesktopFarm/Ranch/field_sun_FencePosts
+6	cattle	奶牛区	registry footprint; instanced	-5.0	6.25	0.176	0.0	-8.4	1.7	6.8	9.1	/root/DesktopFarm/Ranch/Shelter_cattle
+7	sheep	绵羊区	registry footprint; instanced	-5.8	-2.5	0.255	0.0	-10.0	-5.1	8.4	5.2	/root/DesktopFarm/Ranch/Shelter_sheep
+8	pigs	小猪区	registry footprint; instanced	4.0	-2.725	0.449	0.0	0.6	-5.65	6.8	5.85	/root/DesktopFarm/Ranch/Shelter_pigs
+9	poultry	小鸡院子	registry footprint; instanced	3.9	4.75	0.326	0.0	0.6	1.7	6.6	6.1	/root/DesktopFarm/Ranch/Shelter_poultry
+10	rabbits	兔子繁育小院	registry footprint; instanced	12.5	-14.9	1.512	0.0	9.0	-17.2	7.0	4.6	/root/DesktopFarm/Ranch/Shelter_rabbits
+11	warehouse_pasture	仓后牧场	registry footprint; instanced	21.84	-8.6	0.328	0.0	17.92	-11.73	7.84	6.26	/root/DesktopFarm/Ranch/OutlyingPastures/warehouse_pasture
+12	south_pasture	南原牧场	registry footprint; instanced	23.52	13.325	0.09	0.0	19.22	10.02	8.6	6.61	/root/DesktopFarm/Ranch/OutlyingPastures/south_pasture
+13	east_pasture	东坡牧场	registry footprint; instanced	30.61	-8.34	0.415	0.0	26.64	-11.42	7.94	6.16	/root/DesktopFarm/Ranch/OutlyingPastures/east_pasture
+14	farmhouse	农舍	registry footprint; instanced	2.8	-9.338	0.157	0.0	0.511	-11.726	4.578	4.778	/root/DesktopFarm/Ranch/Farmhouse
+15	warehouse	仓库	registry footprint; instanced	12.0	-8.44	0.342	0.0	9.45	-10.43	5.1	3.98	/root/DesktopFarm/Ranch/FarmWarehouse
+16	shelter-rabbits	rabbits shelter	mesh-envelope	12.498	-15.665	1.512	0.0	9.323	-17.28	6.351	3.23	/root/DesktopFarm/Ranch/Shelter_rabbits
+17	shelter-cattle	cattle shelter	mesh-envelope	-5.751	4.224	0.176	0.0	-8.612	1.598	5.722	5.252	/root/DesktopFarm/Ranch/Shelter_cattle
+18	shelter-sheep	sheep shelter	mesh-envelope	-6.6	-3.382	0.255	0.0	-8.922	-5.215	4.644	3.665	/root/DesktopFarm/Ranch/Shelter_sheep
+19	shelter-pigs	pigs shelter	mesh-envelope	4.9	-3.74	0.449	0.0	2.657	-5.78	4.485	4.08	/root/DesktopFarm/Ranch/Shelter_pigs
+20	shelter-poultry	poultry shelter	mesh-envelope	5.516	3.57	0.336	0.0	3.367	1.624	4.299	3.893	/root/DesktopFarm/Ranch/Shelter_poultry
+21	shelter-meadow	meadow shelter	mesh-envelope	-8.901	-7.765	0.614	0.0	-10.872	-9.38	3.942	3.23	/root/DesktopFarm/Ranch/Shelter_meadow
+22	shelter-warehouse_pasture	warehouse_pasture shelter	mesh-envelope	22.399	-10.038	0.328	0.0	20.428	-11.46	3.942	2.844	/root/DesktopFarm/Ranch/OutlyingPastures/warehouse_pasture/Developed_warehouse_pasture/Shelter_warehouse_pasture
+23	shelter-south_pasture	south_pasture shelter	mesh-envelope	24.109	11.812	0.091	0.0	22.138	10.39	3.942	2.844	/root/DesktopFarm/Ranch/OutlyingPastures/south_pasture/Developed_south_pasture/Shelter_south_pasture
+24	shelter-east_pasture	east_pasture shelter	mesh-envelope	31.359	-9.718	0.415	0.0	29.388	-11.14	3.942	2.844	/root/DesktopFarm/Ranch/OutlyingPastures/east_pasture/Developed_east_pasture/Shelter_east_pasture
+25	pet-cat	猫窝	mesh-envelope	-3.915	-8.601	0.157	0.0	-5.115	-9.661	2.4	2.121	/root/DesktopFarm/Ranch/Home_cat
+26	pet-dog	狗窝	mesh-envelope	-0.651	-8.576	0.157	0.0	-1.817	-9.661	2.332	2.171	/root/DesktopFarm/Ranch/Home_dog
+27	pet-duck	鸭舍	mesh-envelope	-12.201	-0.513	0.123	0.0	-14.074	-1.694	3.746	2.361	/root/DesktopFarm/Ranch/Home_duck
+28	kitchen	厨房	mesh-envelope	7.35	-8.568	0.281	0.0	5.625	-10.225	3.45	3.315	/root/DesktopFarm/Ranch/GardenKitchenModel
+29	forge_workshop	铸剑工坊	mesh-envelope	11.244	14.45	-0.232	-90.0	7.97	10.9	6.548	7.1	/root/DesktopFarm/Ranch/ForgeWorkshop
+30	lapidary_workshop	珠宝工坊	mesh-envelope	3.288	14.45	0.157	90.0	0.196	10.868	6.184	7.165	/root/DesktopFarm/Ranch/LapidaryWorkshop
+31	pickup_model	运输皮卡	mesh-envelope	10.08	21.581	-0.021	0.0	9.165	19.915	1.83	3.332	/root/DesktopFarm/Ranch/DeliveryPickup
+32	apiary	蜂场（未开放）	inactive; no visible geometry									/root/DesktopFarm/Ranch/WorkingApiary
+33	lake_harbor	湖港栈桥	mesh-envelope	-7.94	-26.731	2.693	-159.9	-10.184	-29.951	4.487	6.44	/root/DesktopFarm/Ranch/WillowHarbor
+34	windmill	风车塔基	mesh-envelope	-25.5	-17.376	5.402	0.0	-26.658	-18.523	2.316	2.293	/root/DesktopFarm/Ranch/WindmillStoneFooting

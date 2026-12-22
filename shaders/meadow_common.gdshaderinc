@@ -11,6 +11,9 @@ uniform vec4 forge_apron = vec4(7.82,14.45,1.02,1.52);
 uniform vec4 public_street;
 uniform float public_street_half;
 uniform vec4 pickup_bay;
+uniform sampler2D service_road_field : hint_default_white,filter_linear,repeat_disable;
+uniform vec4 service_road_bounds;
+uniform vec4 service_loop_axis;
 uniform vec4 pickup_drive;
 uniform float pickup_drive_half;
 
@@ -130,6 +133,9 @@ float road_edge(vec2 p){
   edge=min(edge,linked_road(p,pickup_drive,pickup_drive_half));
   vec2 bay=abs(p-pickup_bay.xy)-pickup_bay.zw;
   edge=min(edge,max(bay.x,bay.y));
+ }
+ if(service_road_bounds.z>0.0 && all(greaterThanEqual(p,service_road_bounds.xy)) && all(lessThan(p,service_road_bounds.xy+service_road_bounds.zw))) {
+  edge=min(edge,texture(service_road_field,(p-service_road_bounds.xy)/service_road_bounds.zw).r-.5);
  }
  if(p.x<6.42||p.x>9.8||p.y<6.72||p.y>16.24)return edge;
  for(int i=0;i<6;i++){
@@ -395,6 +401,21 @@ vec3 meadow_color(vec3 p){
   soil=crossroads(soil,p.xz,wash,crumbs,sweep,px);
 #endif
   soil*=mix(1.,.68,wetness*(.68+.32*crumbs));
+  // The pickup court is packed gravel, not a second copy of the field loam.
+  // Narrow, interrupted wear bands follow the actual turning radius.
+  if(service_road_bounds.z>0. && all(greaterThanEqual(p.xz,service_road_bounds.xy)) && all(lessThan(p.xz,service_road_bounds.xy+service_road_bounds.zw))){
+   float sd=texture(service_road_field,(p.xz-service_road_bounds.xy)/service_road_bounds.zw).r-.5;
+   float centre=abs(length(p.xz-vec2(clamp(p.x,service_loop_axis.x,service_loop_axis.y),service_loop_axis.z))-service_loop_axis.w);
+   float wheel=(1.-smoothstep(.055,.19,abs(centre-.77)))*(.32+.68*smoothstep(.15,.78,wash));
+   float grains=smoothstep(.60,.74,meadow_noise(p.xz*23.0));
+#ifdef MEADOW_INK
+   grains*=1.-smoothstep(.03,.105,px);
+#endif
+   vec3 gravel=mix(vec3(.385,.316,.224),vec3(.447,.366,.255),wash*.35+grain*.65);
+   gravel+=grains*vec3(.052,.045,.031);
+   gravel*=1.-(.095+.07*wetness)*wheel;
+   soil=mix(soil,gravel,(1.-smoothstep(-.19,.02,sd))*.90);
+  }
   ground=mix(ground,soil,travelled*.98);
   ground*=1.-pencil*.33;
   ground+=lip*vec3(.087,.073,.042)*(1.-.55*wetness);

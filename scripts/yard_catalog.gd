@@ -589,6 +589,8 @@ func _guests() -> void:
  _text(content,"道路按上下左右相连的最大一片计算。同类摆件只计一次，收起后重新评定。",16)
  var v: Dictionary=Farm.yard.visitor()
  _heading("第 %d 天  ·  %s"%[Farm.day,v.name])
+ if v.open and not v.done and Farm.weather=="rain":
+  _text(content,"“这场雨正好浇菜。今天我还是收约好的那些，不用多备。”",16)
  if v.done:
   _text(content,"今天已招待过邻居，明天会有新客人。")
  elif not v.open:

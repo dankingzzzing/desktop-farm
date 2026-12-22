@@ -4,14 +4,17 @@ const Layout=preload("res://scripts/ranch_layout.gd")
 var world: Node3D
 var drops: GPUParticles3D
 var edges: Array[Dictionary]=[]
+var workshop_runoff:=preload("res://scripts/j8_workshop_runoff.gd").new()
 var wet_roofs:=0.0
 var emitted_count:=0
 var _rng:=RandomNumberGenerator.new()
 var _carry:=0.0
 var _rate:=0.0
+var _layout_clock:=0.
+var _anchors:Dictionary={}
 
 func setup(land: Node3D,splashes: GPUParticles3D) -> void:
- world=land;name="IndividualEaveDrips";_rng.seed=62841
+ world=land;workshop_runoff.land=world;name="IndividualEaveDrips";_rng.seed=62841
  drops=GPUParticles3D.new();drops.name="RoofRunoffDroplets";drops.amount=384;drops.lifetime=1.65;drops.emitting=false;drops.fixed_fps=60
  drops.visibility_aabb=AABB(Vector3(-17,-2,-14),Vector3(37,12,28))
  var process:=ParticleProcessMaterial.new();process.direction=Vector3.DOWN;process.spread=0
@@ -36,7 +39,7 @@ func setup(land: Node3D,splashes: GPUParticles3D) -> void:
   _roof(world.pet_home_nodes[type],sizes,centre,type)
  _roof(world.get_node("Farmhouse"),Vector3(3.879,3.637,2.898),-.013,"farmhouse")
  _roof(world.get_node("FarmWarehouse"),Vector3(4.93,3.63,2.28),1.65,"warehouse")
- drops.visibility_aabb=AABB(Vector3(-27,-3,-29),Vector3(47,17,44))
+ drops.visibility_aabb=AABB(Vector3(-72,-6,-69),Vector3(132,30,118))
  var mill: Node3D=world.get_node("Windmill")
  for i in 8:
   var a:=i*TAU/8;var b:=(i+1)*TAU/8
@@ -61,6 +64,23 @@ func tick(delta: float,daylight: float) -> void:
  drops.speed_scale=0 if Farm.paused else 1
  if Farm.paused:return
  wet_roofs=move_toward(wet_roofs,1.0 if Farm.weather=="rain" else 0.0,delta*(.75 if Farm.weather=="rain" else .22))
+ workshop_runoff.sync(self,get_parent().wetness)
+ # Moving or turning a building in F9 must relocate both runoff and shelter,
+ # without redrawing the whole heightfield each frame.
+ _layout_clock-=delta
+ if _layout_clock<=0. and Farm.weather=="rain":
+  _layout_clock=.70
+  var moved:=false
+  var latest:Dictionary={}
+  for edge in edges:
+   var anchor:Node3D=edge.get("anchor")
+   if not is_instance_valid(anchor):continue
+   var id:=anchor.get_instance_id()
+   if latest.has(id):continue
+   latest[id]=anchor.global_transform
+   if _anchors.has(id) and not _anchors[id].is_equal_approx(anchor.global_transform):moved=true
+  _anchors=latest
+  if moved:get_parent().refresh_collision()
  _carry+=delta*_rate*wet_roofs
  var angle:=deg_to_rad(clampf(Farm.rain_direction,-55,55))
  while _carry>=1:
@@ -71,7 +91,9 @@ func tick(delta: float,daylight: float) -> void:
    if choice<=0:edge=e;break
   var part:=_rng.randf()
   var point:Vector3=edge.a.lerp(edge.b,part)
-  if edge.has("anchor"):point=edge.anchor.to_global(edge.local_a.lerp(edge.local_b,part))
+  if edge.has("anchor"):
+   if not is_instance_valid(edge.anchor) or not edge.anchor.is_visible_in_tree():continue
+   point=edge.anchor.to_global(edge.local_a.lerp(edge.local_b,part))
   var velocity:=Vector3(sin(angle)*.32,-_rng.randf_range(.06,.22),_rng.randf_range(-.025,.045))
   drops.emit_particle(Transform3D(Basis.IDENTITY,point),velocity,Color.WHITE,Color(0,0,0,1),GPUParticles3D.EMIT_FLAG_POSITION|GPUParticles3D.EMIT_FLAG_VELOCITY)
   emitted_count+=1

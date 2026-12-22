@@ -10,6 +10,7 @@ const VIEW_SIZE = Layout.VIEW_SIZE
 const VIEW_YAW = Layout.VIEW_YAW
 const VIEW_PITCH = Layout.VIEW_PITCH
 const VIEW_FOV = Layout.VIEW_FOV
+var service_roads: Node3D
 var grass_material: ShaderMaterial
 var forest_grass_material: ShaderMaterial
 var forest_grass_contacts: RefCounted
@@ -112,6 +113,8 @@ var homestead: Node3D
 var pickup_model: Node3D
 var pickup_parking := Vector3.ZERO
 var pickup_uses_street:=true
+var _miniature:=false
+var _mini_bay_free:=true
 var _pickup_sample:=-1.
 var _pickup_eta:=0.
 var rabbit_enclosure: Node3D
@@ -449,6 +452,7 @@ func build(paced: bool = false) -> void:
  add_child(lapidary_workshop)
  lapidary_workshop.build(self)
  if lapidary_workshop.placed:expansion_nodes.append(lapidary_workshop)
+ service_roads=preload("res://scripts/farm_service_roads.gd").new();add_child(service_roads);service_roads.build(self)
  batch_static()
  if profile:print("STARTUP batch_static() ",Time.get_ticks_msec()-stamp," ms")
  stamp=Time.get_ticks_msec()
@@ -1039,7 +1043,9 @@ func _structures() -> void:
   windows.append(light)
 
 func walk_height_at(x: float,z: float) -> float:
- return buildings.walk_height(Vector2(x,z),height_at(x,z))
+ var p:=Vector2(x,z);var y:=height_at(x,z)
+ if service_roads and service_roads.installed and service_roads.visible and service_roads.edge(p)<=0.:y+=service_roads.LIFT
+ return buildings.walk_height(p,y)
 
 func walk_position(point: Vector2) -> Vector3:
  return Vector3(point.x,walk_height_at(point.x,point.y),point.y)
@@ -1962,6 +1968,10 @@ func _decorations() -> void:
  decoration_nodes["garden"] = garden_root
 
 func set_wilds_visible(enabled: bool) -> void:
+ _miniature=not enabled
+ if _miniature:_mini_bay_free=_compact_bay_clear()
+ if service_roads:service_roads.set_full_view(enabled)
+ _drive_pickup()
  for node in expansion_nodes:
   if is_instance_valid(node):node.visible=enabled
  if homestead:homestead.refresh()
@@ -2018,13 +2028,36 @@ func _update_pickup() -> void:
  pickup_model.show_load(count)
  _drive_pickup()
 
+func _compact_bay_clear()->bool:
+ # Full-world building placements and saves are never altered by a display toggle.
+ var bay:=Rect2(Layout.LEGACY_PICKUP-Vector2(1.12,2.03),Vector2(2.24,4.06))
+ if Farm.yard.overlaps(bay):return false
+ for d:Dictionary in Farm.progress_data.get("decor",[]):
+  var r:float=Farm.journey.DECOR.get(d.get("key",""),{}).get("radius",.4)
+  if bay.grow(r).has_point(Vector2(d.x,d.z)):return false
+ for id:String in buildings.sites:
+  if buildings.footprint(id).intersects(bay):return false
+ return true
+
+func _compact_vehicle_grounded(p:Vector2)->bool:
+ # Use the chosen vehicle's actual bumpers and cargo bed, not the largest tier's garage.
+ for hull:AABB in pickup_model.contact.boxes:
+  for x:float in [hull.position.x,hull.end.x]:
+   for z:float in [hull.position.z,hull.end.z]:
+    if not preload("res://scripts/compact_land.gd").contains(p+Vector2(x,z).rotated(.12)):return false
+ return true
+
 func _drive_pickup(delta: float=0.) -> void:
  if not pickup_model:return
+ var street:=pickup_uses_street and not _miniature
+ var base:=ground_position(Layout.LEGACY_PICKUP)-Vector3.UP*.075 if _miniature else pickup_parking
+ if _miniature and not _mini_bay_free:
+  pickup_model.hide();return
  if Farm.delivery.is_empty():
   _pickup_sample=-1.
   pickup_model.visible=true
-  pickup_model.position=pickup_parking
-  pickup_model.rotation.y=Layout.PICKUP_YAW if pickup_uses_street else -.12
+  pickup_model.position=base
+  pickup_model.rotation.y=Layout.PICKUP_YAW if street else -.12
   return
  var duration: float=Farm.pickup.duration(Farm.delivery)
  var sample:=clampf(float(Farm.delivery.get("seconds",0.)),0.,duration)
@@ -2043,11 +2076,14 @@ func _drive_pickup(delta: float=0.) -> void:
  if not pickup_model.visible:return
  var travel:=elapsed/entry if elapsed<entry else remaining/entry
  var offset:=6.*smoothstep(0.,1.,travel)
- var destination:=Vector2(pickup_parking.x,pickup_parking.z+offset)
- if pickup_uses_street:
+ var destination:=Vector2(base.x,base.z+offset)
+ if street:
   var pose:=pickup_street_pose(smoothstep(0.,1.,travel))
   destination=Vector2(pose.x,pose.y)
   pickup_model.rotation.y=pose.z
+ if not street:pickup_model.rotation.y=-.12
+ if _miniature and not _compact_vehicle_grounded(destination):
+  pickup_model.hide();return
  pickup_model.position=ground_position(destination)-Vector3.UP*.075
 
 func update_state() -> void:

@@ -27,12 +27,19 @@ var _collision_refresh:=0.0
 var _last_rain:=false
 var _sound_index:=0
 var _rng:=RandomNumberGenerator.new()
+# Session-only weather renderer; Farm.weather remains the sole simulation authority.
+var rain_field:=preload("res://scripts/j8_rain_field.gd").new()
+var _sent_surface:=Vector2(-1,-1)
+var _miniature:=-1
+var _outer_puddles:Array[MeshInstance3D]=[]
+const RAIN_RECEIVER:=1<<12
 var roof_drips: Node3D
 var water_impacts: Node3D
 
 func setup(land: Node3D,animals: Node3D) -> void:
 	world=land;residents=animals;name="WeatherEffects";_rng.seed=90017
 	_rain_particles()
+	add_child(rain_field);rain_field.setup(world,rain)
 	roof_drips=load("res://scripts/roof_drips.gd").new();add_child(roof_drips);roof_drips.setup(world,splashes)
 	_ripples()
 	water_impacts=load("res://scripts/water_rain.gd").new();add_child(water_impacts);water_impacts.setup(world,splashes)
@@ -52,6 +59,8 @@ func setup(land: Node3D,animals: Node3D) -> void:
 	world.rain=rain
 
 func shutdown() -> void:
+	RenderingServer.global_shader_parameter_set("farm_weather_compact",false)
+	RenderingServer.global_shader_parameter_set("farm_surface_weather",Vector2.ZERO)
 	if rain_audio:rain_audio.stop();rain_audio.stream=null
 	for player in steps:player.stop();player.stream=null
 
@@ -63,13 +72,15 @@ func _fade_curve(points: Array) -> CurveTexture:
 
 func _rain_particles() -> void:
 	impact_field=GPUParticlesCollisionHeightField3D.new();impact_field.name="RainTerrainAndRoofCollision"
-	impact_field.size=Vector3(46,18,43);impact_field.position=Vector3(-4,5,-7)
+	# One static height map for the complete playable island and outskirts.
+	impact_field.size=Vector3(132,26,118);impact_field.position=Vector3(-6,8,-10)
 	impact_field.resolution=GPUParticlesCollisionHeightField3D.RESOLUTION_1024
-	impact_field.heightfield_mask=1;impact_field.update_mode=GPUParticlesCollisionHeightField3D.UPDATE_MODE_WHEN_MOVED
+	_mark_receivers()
+	impact_field.heightfield_mask=RAIN_RECEIVER;impact_field.update_mode=GPUParticlesCollisionHeightField3D.UPDATE_MODE_WHEN_MOVED
 	add_child(impact_field)
 	splashes=GPUParticles3D.new();splashes.name="ImpactSubEmitter"
 	splashes.amount=1600;splashes.lifetime=.32;splashes.emitting=false
-	splashes.visibility_aabb=AABB(Vector3(-28,-2,-29),Vector3(50,18,47))
+	splashes.visibility_aabb=AABB(Vector3(-72,-6,-69),Vector3(132,30,118))
 	splashes.transform_align=GPUParticles3D.TRANSFORM_ALIGN_Z_BILLBOARD
 	var impact:=ParticleProcessMaterial.new();impact.direction=Vector3.UP;impact.spread=64
 	impact.initial_velocity_min=.35;impact.initial_velocity_max=1.15;impact.gravity=Vector3(0,-5,0)
@@ -95,6 +106,31 @@ func _rain_particles() -> void:
 	rain.draw_pass_1=quad;rain.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(rain)
 	rain.sub_emitter=rain.get_path_to(splashes)
+
+func _mark_receivers()->void:
+	# Do not render camera-facing tree/crop cards or other VFX as a solid
+	# top-down roof. Only real earth/water and architectural meshes catch rain.
+	for n:MeshInstance3D in world.ground_root.find_children("*","MeshInstance3D",true,false):
+		if n.material_override==world.ground_material:n.layers|=RAIN_RECEIVER
+	world.background_land.layers|=RAIN_RECEIVER
+	for name_ in ["WildsLake","PondSurface"]:
+		var water:MeshInstance3D=world.find_child(name_,true,false)
+		if water:water.layers|=RAIN_RECEIVER
+	var buildings:Array=world.shelter_nodes.values()+world.pet_home_nodes.values()
+	for name_ in ["Farmhouse","FarmWarehouse","Windmill"]:
+		var part:=world.get_node_or_null(name_)
+		if part:buildings.append(part)
+	for building:Node3D in buildings:
+		for n:MeshInstance3D in building.find_children("*","MeshInstance3D",true,false):
+			if n.mesh:n.layers|=RAIN_RECEIVER
+
+func refresh_collision()->void:
+	# Godot 4.7.2 exposes WHEN_MOVED but not a manual heightfield-update
+	# method. Alternate a submillimetre offset; absolute bounds never drift.
+	impact_field.position.y=8.0005 if impact_field.position.y==8.0 else 8.0
+
+func rain_layers()->Array[GeometryInstance3D]:
+	return rain_field.layers
 
 func _ripple_emitter(amount: int,manual: bool) -> GPUParticles2D:
 	var emitter:=GPUParticles2D.new();emitter.amount=amount;emitter.lifetime=.95
@@ -133,6 +169,8 @@ func _puddles() -> void:
 	puddle_material.set_shader_parameter("reflection_tex",reflection.viewport.get_texture())
 	puddle_material.set_shader_parameter("ripple_tex",ripple_view.get_texture())
 	patches.assign([Rect2(-1.15,1.6,1.3,2.8),Rect2(-1.18,5.6,1.36,3.5),Rect2(-1.15,-4.9,1.3,3.5),Rect2(-6.6,.42,3.6,.94),Rect2(2.0,.42,3.8,.94),Rect2(7.57,2.2,.76,4.8),Rect2(7.57,-5.3,.76,3.8),Rect2(-6.4,7.7,2.9,1.0),Rect2(1.35,-4.45,2.8,1.45),Rect2(1.55,2.4,2.5,1.45),Rect2(-2.5,-6.65,2.6,1.05)])
+	# Shallow dips beside the two new workshop entries and the freight approach.
+	patches.append_array([Rect2(7.15,13.42,.83,2.16),Rect2(7.21,18.70,.78,2.64),Rect2(7.53,25.1,.91,1.76)])
 	for i in patches.size():
 		var r:=patches[i]
 		var st:=SurfaceTool.new();st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -144,6 +182,7 @@ func _puddles() -> void:
 					st.set_uv(uv);st.set_normal(world.meadow_normal(p.x,p.y));st.add_vertex(world.ground_position(p)+Vector3(0,.017,0))
 		var mesh:=MeshInstance3D.new();mesh.name="RainPuddle%d"%i;mesh.mesh=st.commit();mesh.material_override=puddle_material
 		mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF;add_child(mesh)
+		if i>=11:_outer_puddles.append(mesh)
 
 func _audio() -> void:
 	rain_audio=AudioStreamPlayer.new();rain_audio.name="RainAmbience";rain_audio.stream=load("res://assets/audio/rain_loop.wav")
@@ -199,7 +238,7 @@ func tick(delta: float) -> void:
 		if raining!=_last_rain:_collision_refresh=1.35;_last_rain=raining
 		if _collision_refresh>0:
 			_collision_refresh-=delta
-			if _collision_refresh<=0:impact_field.position.y+=.001
+			if _collision_refresh<=0:refresh_collision()
 		_footstep_scan-=delta
 		if _footstep_scan<=0.0:
 			_footstep_scan=.12
@@ -210,7 +249,17 @@ func tick(delta: float) -> void:
 				elif not is_puddle(animal.position):_feet[id]=animal.position
 	var angle:=deg_to_rad(clampf(Farm.rain_direction,-55,55))
 	var direction:=Vector3(sin(angle),-cos(angle),.06).normalized()
-	drop_process.direction=direction;drop_material.set_shader_parameter("streak_direction",direction)
+	var mini:int=int(world._miniature)
+	if mini!=_miniature:
+		_miniature=mini
+		RenderingServer.global_shader_parameter_set("farm_weather_compact",bool(mini))
+		for pool in _outer_puddles:pool.visible=not bool(mini)
+		refresh_collision()
+	rain_field.track(get_viewport().get_camera_3d(),direction,raining,speed_scale)
+	var surface:=Vector2(wetness,1.0 if raining else 0.0)
+	if surface!=_sent_surface:
+		RenderingServer.global_shader_parameter_set("farm_surface_weather",surface)
+		_sent_surface=surface
 	var daylight:=Art.daylight(Farm.minute/60.0)
 	roof_drips.tick(delta,daylight)
 	water_impacts.tick(delta)

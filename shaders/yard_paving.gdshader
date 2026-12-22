@@ -1,5 +1,6 @@
 shader_type spatial;
-render_mode diffuse_lambert_wrap, specular_disabled;
+render_mode diffuse_lambert_wrap;
+global uniform vec2 farm_surface_weather;
 uniform float tile_size = 0.75;
 uniform int paving_kind = 0;
 varying vec2 world;
@@ -39,5 +40,13 @@ void fragment(){
   tone*=.91+.09*grain(world*5.)+.05*hash2(floor(world*127.));
  }
  ALBEDO=COLOR.rgb*tone;
- ROUGHNESS=.91;
+ // Only a saturated, irregular depression holds a film. Timber darkens but
+ // sheds water along the grain; stone retains small, non-uniform pools.
+ float wet=farm_surface_weather.x;
+ float basin=grain(world*.88)*.64+grain(world*2.62)*.36;
+ float pool=smoothstep(.76-wet*.27,.81-wet*.27,basin)*smoothstep(.34,.91,wet);
+ pool*=paving_kind==1?.15:1.;
+ ALBEDO*=1.-wet*(paving_kind==1?.23:.13)-pool*.10;
+ ROUGHNESS=mix(.91,.64-.43*pool,wet);
+ SPECULAR=mix(.04,.30+pool*.26,wet);
 }
