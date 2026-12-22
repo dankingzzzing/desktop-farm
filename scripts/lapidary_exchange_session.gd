@@ -199,7 +199,7 @@ func open_archive(player:Node3D)->bool:
 
 func open(player:Node3D,gallery:bool=false)->bool:
  if _active or not _available or not workshop.placed or not player.first_person.active:return false
- if not workshop.is_near(player.position) or is_instance_valid(workshop.desk_lens):return false
+ if (not workshop.is_near(player.position) or (workshop.large_hall and not player.can_reach(workshop.archive_entry_point() if gallery else entry_point(),player.REACH))) or is_instance_valid(workshop.desk_lens):return false
  if is_instance_valid(workshop.active_lapidary_station()):return false
  field=player
  field.velocity=Vector2.ZERO
@@ -214,7 +214,7 @@ func open(player:Node3D,gallery:bool=false)->bool:
  Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
  for node in [workshop.live_piece,workshop.mineral_study,entry,workshop.free_saw.entry,workshop.finishing.entry,
     workshop.plans.entry,workshop.get_node_or_null("AppraisalBase"),workshop.get_node_or_null("Velvet"),
-    field.game.hud.control_hint,field.first_person._reticle]:
+    workshop.get_node_or_null("IdleExchangeTools"),field.game.hud.control_hint,field.first_person._reticle]:
   if is_instance_valid(node):
    _visible_before[node]=node.visible
    node.hide()
@@ -235,7 +235,7 @@ func _frame()->void:
  if not is_instance_valid(eye):return
  var extent:=get_viewport().get_visible_rect().size
  eye.fov=55. if extent.y>0. and extent.x/extent.y<1.56 else 49.
- eye.look_at_from_position(to_global(OAK_AT+Vector3(.101,.742,1.20)),to_global(OAK_AT+Vector3(.012,.128,.035)))
+ eye.look_at_from_position(to_global(OAK_AT+Vector3(.101,.55 if workshop.large_hall else .742,1.20)),to_global(OAK_AT+Vector3(.012,.128,.035)))
 
 func close()->void:
  if not _active:return

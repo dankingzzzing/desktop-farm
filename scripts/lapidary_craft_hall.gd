@@ -24,6 +24,7 @@ static func wall_rects()->Array[Rect2]:
   Rect2(-3.30,-3.47,.16,5.26),Rect2(3.14,-3.47,.16,5.26),
   Rect2(-3.14,1.63,1.90,.16),Rect2(1.24,1.63,1.90,.16),
   Rect2(-2.73,-3.38,2.1,.65),Rect2(.63,-3.38,2.1,.65),
+  Rect2(-3.05,1.79,1.67,.383),Rect2(1.38,1.79,1.67,.383),
  ]
 
 static func reserve_at(at:Vector2,yaw:float)->Rect2:
@@ -98,6 +99,84 @@ static func _section(c,center:Vector3,length:float,axis_x:bool,tier:int)->void:
    for k in 2:
     _box(c,center+along*(x+(k-.5)*.23)+Vector3.UP*(b+.25),by*.038+along*.072+Vector3.UP*.45,"HoneyOak",OAK)
 
+## Overlapping individual slates: the nose hangs below its own upper edge.
+## Four triangles per tile, batched into three slate tones, not one box per tile.
+static func _slates(c,a:Vector2,b:Vector2,variant:int)->void:
+ var up_slope:=a if a.y>b.y else b
+ var down:=b if a.y>b.y else a
+ var delta:=down-up_slope
+ var size:=delta.length()
+ var rows:=maxi(1,ceili(size/.44))
+ var axis:=Vector3(delta.x,delta.y,0).normalized()
+ var n:=Vector3(-axis.y,axis.x,0.)
+ if n.y<0.:n=-n
+ var tools:Array[SurfaceTool]=[]
+ for k in 3:
+  var st:=SurfaceTool.new();st.begin(Mesh.PRIMITIVE_TRIANGLES);tools.append(st)
+ var start:=Vector3(up_slope.x,up_slope.y,-3.92)
+ for row in rows:
+  var tail:float=float(row+1)*size/rows
+  var head:=maxf(0.,float(row)*size/rows-.041)
+  for j in range(-1,16):
+   var offset:=.19 if row%2 else 0.
+   var l:=maxf(0.,float(j)*.38+offset)
+   var r:=minf(5.94,float(j+1)*.38+offset-.009)
+   if r-l<.03:continue
+   var base:=start+n*(.055+.004*float(posmod(j+3*row,4)))
+   var tl:=base+axis*head+Vector3.BACK*l
+   var tr:=base+axis*head+Vector3.BACK*r
+   var bl:=base+axis*tail+Vector3.BACK*l+n*.02
+   var br:=base+axis*tail+Vector3.BACK*r+n*.02
+   var st:SurfaceTool=tools[posmod(j*7+row*11+variant,3)]
+   _quad(st,tl,tr,br,bl,n)
+   _quad(st,bl,br,br-n*.03,bl-n*.03,axis)
+ for k in 3:
+  var tone:Color=[Color("596a6b"),Color("637675"),Color("52656b")][k]
+  c.add(tools[k].commit(),Transform3D.IDENTITY,"ShingleSlate"+str(k),tone)
+
+static func _quad(st:SurfaceTool,a:Vector3,b:Vector3,d:Vector3,e:Vector3,normal:Vector3)->void:
+ var v:=[a,b,d,a,d,e] if (d-a).cross(b-a).dot(normal)>0 else [a,d,b,a,e,d]
+ for q:Vector3 in v:
+  st.set_normal(normal);st.add_vertex(q)
+
+## Exterior handoff ledge and display vitrine occupy two separate bays on
+## the street face. Neither extends into the existing travelling lane.
+static func _street_face(c,tier:int)->void:
+ for side:float in [-1.,1.]:
+  var x:=side*2.22
+  for row in 2:
+   for i in 4:
+    var dx:float=(i-1.5)*.408
+    _box(c,Vector3(x+dx,.056+row*.099,1.96),Vector3(.398,.093,.375),"Limestone",PLINTH)
+  _box(c,Vector3(x,.73,1.90),Vector3(1.57,.10,.52),"HoneyOak",OAK)
+  for dx:float in [-.62,.62]:
+   _box(c,Vector3(x+dx,.41,1.90),Vector3(.090,.60,.32),"Timber",WOOD)
+   _rod(c,Vector3(x+dx,.43,1.78),Vector3(x+dx,.69,2.11),.035,"Timber",WOOD,5)
+   _rod(c,Vector3(x+dx,1.74,1.79),Vector3(x+dx,2.03,2.15),.043,"HoneyOak",OAK,5)
+  _box(c,Vector3(x,2.05,1.944),Vector3(1.83,.079,.54),"Timber",WOOD,Basis(Vector3.RIGHT,.10))
+  if side<0:
+   # Shallow live loading counter: split crate, grain battens and handcart
+   # runners hint at heavy rough stock without duplicating the inventory.
+   for j in 2:
+    var cc:=x+(float(j)-.5)*.62
+    _box(c,Vector3(cc,.803,1.91),Vector3(.56,.041,.36),"HoneyOak",OAK)
+    for xx:float in [-.268,.268]:_box(c,Vector3(cc+xx,.882,1.91),Vector3(.028,.16,.36),"Timber",WOOD)
+    for zz:float in [-.16,.16]:
+     for k in 2:_box(c,Vector3(cc,.85+k*.067,1.91+zz),Vector3(.54,.053,.028),"HoneyOak",OAK)
+    for k in 2:c.egg(Vector3(cc+(k-.5)*.22,.903,1.91),Vector3(.222,.171,.204),"RawSamples",PLINTH,Basis(Vector3.BACK,.24*k),5)
+  else:
+   _box(c,Vector3(x,.795,1.93),Vector3(1.47,.032,.38),"Enamel",TEAL)
+   for dx:float in [-.72,.72]:
+    _box(c,Vector3(x+dx,1.023,1.93),Vector3(.047,.44,.39),"HoneyOak",OAK)
+   _box(c,Vector3(x,1.242,1.932),Vector3(1.49,.044,.408),"HoneyOak",OAK)
+   if tier>=2:_box(c,Vector3(x,1.02,2.11),Vector3(1.41,.409,.009),"Glass",GLASS)
+   # Small textile-covered mounts hold actual sample nodes, not colored cards.
+   for j in 2:_box(c,Vector3(x+(j-.5)*.64,.837,1.942),Vector3(.442,.048,.306),"Enamel",TEAL)
+ for x:float in [-1.32,1.32]:
+  _rod(c,Vector3(x,2.07,1.79),Vector3(x,2.06,2.003),.030,"Hardware",BRASS)
+  _box(c,Vector3(x,1.921,2.003),Vector3(.135,.206,.134),"PorchLamp",Color("ffe4b5"))
+  for y:float in [1.806,2.035]:_box(c,Vector3(x,y,2.003),Vector3(.168,.034,.159),"Hardware",BRASS)
+
 static func _roof(c,tier:int)->void:
  # The section is assembled from real, distinct roof planes, not resized
  # template colours. Rear ridge is lower, front entry is crowned.
@@ -119,9 +198,7 @@ static func _roof(c,tier:int)->void:
   else:
    _box(c,center,Vector3(d.length()+.018,.075,5.94),"Roof",CLAY if tier<=2 else TEAL,tilt)
   if not strip:
-   for i in 11:
-    var ridge:=Vector3(0.,.055,-2.80+float(i)*.56)
-    _box(c,center+tilt*ridge,Vector3(d.length()+.05,.048,.062),"Seams",CLAY.lightened(.12) if tier<=2 else TEAL.lightened(.17),tilt)
+   _slates(c,a,b,j)
   for z:float in [1.97,-3.91]:
    _rod(c,Vector3(a.x,a.y,z),Vector3(b.x,b.y,z),.044,"Timber",WOOD)
    # Gable infill below the beams is structural air/clerestory, keeping the
@@ -138,22 +215,20 @@ static func _cabins(c,tier:int)->void:
  for side:float in [-1.,1.]:
   var x:=side*1.68
   # In use: broad rear benches/feet sit wholly inside the wall collision.
-  _box(c,Vector3(x,.73,-3.04),Vector3(2.07,.153,.61),"HoneyOak",OAK)
+  _box(c,Vector3(x,.7385,-3.04),Vector3(2.07,.153,.61),"HoneyOak",OAK)
   for edge:float in [-.92,.92]:
    _box(c,Vector3(x+edge,.36,-3.03),Vector3(.094,.72,.545),"Timber",WOOD)
   _box(c,Vector3(x,.177,-3.02),Vector3(1.87,.067,.55),"HoneyOak",OAK)
   for j in 3:
    var q:=Vector3(x+(j-1)*.58,.831,-3.05)
-   _box(c,q,Vector3(.428,.053,.413),"Enamel" if side<0 else "Limestone",TEAL if side<0 else PLINTH)
-   for s:float in [-1.,1.]:
-    _box(c,q+Vector3(s*.20,.042,0.),Vector3(.025,.074,.390),"Timber",WOOD)
-   if side<0:
-    for k:int in range(2+tier):
-     var p:=q+Vector3((k%3-1)*.083,.060,float(k/3)*.096-.039)
-     c.egg(p,Vector3(.11+.009*k,.073+.005*k,.101),"RawSamples",PLINTH, Basis(Vector3.UP,j*1.1+k*.6),5)
-   else:
-    _rod(c,q+Vector3(.018,.043,0),q+Vector3(.018,.087,0),.133,"Wheel",SLATE,10)
-    _rod(c,q+Vector3(.018,.084,0),q+Vector3(.018,.093,0),.082,"Hardware",BRASS,10)
+   # The two rear worktops now receive real moving mounts; keep the loading bin
+   # separate from either working surface and put spare wheels below the bench.
+   if side<0 and j==0:
+    _box(c,q,Vector3(.52,.045,.42),"Enamel",TEAL)
+    for s:float in [-1.,1.]:
+     _box(c,q+Vector3(s*.243,.068,0),Vector3(.028,.108,.41),"Timber",WOOD)
+   if side>0:
+    _rod(c,q+Vector3(0,-.61,0),q+Vector3(0,-.56,0),.119,"Wheel",SLATE,10)
    if tier>=3:
     _box(c,q+Vector3(0,.47,-.27),Vector3(.49,.13,.055),"Backboard",WOOD)
     for k in 3:
@@ -189,6 +264,40 @@ static func _footing(parent:Node3D,world:Node3D)->void:
    var normal:Vector3=(c-p).cross(q-p).normalized()
    for v:Vector3 in [p,q,c,q,d,c]:
     mesh.set_normal(normal);mesh.add_vertex(v)
+ # Raised ashlar courses follow the real grade instead of a tiled texture.
+ var visible_blocks:=0
+ var faces:=SurfaceTool.new();faces.begin(Mesh.PRIMITIVE_TRIANGLES)
+ for k in points.size():
+  if k==3:continue
+  var a:Vector2=points[k];var b:Vector2=points[(k+1)%points.size()]
+  var span:=a.distance_to(b)
+  var along:=(b-a).normalized()
+  var outside:=Vector3(along.y,0.,-along.x)
+  for row in 2:
+   var count:=ceili(span/.48)
+   var unit:=span/count
+   for block in range(-1,count):
+    var l:=maxf(0.,float(block)*unit+(unit*.5 if row else 0.))+.006
+    var r:=minf(span,float(block+1)*unit+(unit*.5 if row else 0.))-.006
+    if r-l<.05:continue
+    var p:=a+along*l;var q:=a+along*r
+    var v:=Vector3(p.x,-.043-row*.117,p.y)
+    var w:=Vector3(q.x,v.y,q.y)
+    var pv:=parent.to_global(v);var pw:=parent.to_global(w)
+    var ly:float=world.walk_height_at(pv.x,pv.z)-parent.global_position.y-.013
+    var ry:float=world.walk_height_at(pw.x,pw.z)-parent.global_position.y-.013
+    if maxf(ly,ry)>=v.y-.007:continue
+    visible_blocks+=1
+    var face:=outside*(.019+.003*float(posmod(block+k,3)))
+    _quad(faces,v+face,w+face,Vector3(w.x,maxf(ry,v.y-.107),w.z)+face,Vector3(v.x,maxf(ly,v.y-.107),v.z)+face,outside)
+    _quad(faces,v,w,w+face,v+face,Vector3.UP)
+ var stones:=MeshInstance3D.new();stones.name="CoursedFieldstone"
+ var stone_material:=StandardMaterial3D.new();stone_material.albedo_color=PLINTH;stone_material.roughness=.90
+ # Tiny or flat showroom previews need not emit any exposed blocks.
+ var count_faces:int=visible_blocks
+ if count_faces>0:
+  stones.mesh=faces.commit();stones.material_override=stone_material;parent.add_child(stones)
+ else:stones.free()
  var edge:=MeshInstance3D.new();edge.name="StoneFooting"
  edge.mesh=mesh.commit()
  var m:=StandardMaterial3D.new()
@@ -234,9 +343,15 @@ static func build(parent:Node3D,tier:int,world:Node3D)->void:
  for x:float in [-3.225,3.225]:_box(c,Vector3(x,2.45,-.939),Vector3(.161,.123,5.35),"Timber",WOOD)
  _roof(c,tier)
  _cabins(c,tier)
+ _street_face(c,tier)
  var brass:=StandardMaterial3D.new();brass.albedo_color=BRASS;brass.metallic=.40;brass.roughness=.41
- for n:MeshInstance3D in c.mount(parent,{"Glass":_glass(),"Hardware":brass}):
+ var lamp:=StandardMaterial3D.new();lamp.albedo_color=Color("fff0ca");lamp.emission_enabled=true;lamp.emission=Color("ffd3a1");lamp.emission_energy_multiplier=.61
+ for n:MeshInstance3D in c.mount(parent,{"Glass":_glass(),"Hardware":brass,"PorchLamp":lamp}):
+  if n.name=="Roof" or str(n.name).begins_with("ShingleSlate"):n.set_meta("weather_roof",true)
   if n.name=="Glass":n.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
  if is_instance_valid(world):
+  for j in 2:
+   var sample:=preload("res://scripts/lapidary_optical_samples.gd").node([0,1][j],[395281,102943][j],true)
+   sample.name="WindowStudy"+str(j);parent.add_child(sample);sample.position=Vector3(2.22+(j-.5)*.64,.861,1.941)
   _footing(parent,world)
   _threshold(parent,world)

@@ -89,7 +89,7 @@ func points()->Dictionary:
 func open(player:Node3D)->bool:
  if _active or not workshop.placed or not player.first_person.active:
   return false
- if not workshop.is_near(player.position) or is_instance_valid(workshop.desk_lens):
+ if (not workshop.is_near(player.position) or (workshop.large_hall and not player.can_reach(entry_point(),player.REACH))) or is_instance_valid(workshop.desk_lens):
   return false
  _view=Farm.lapidary.saw_view()
  if not _view.get("enabled",false):
@@ -141,7 +141,7 @@ func _frame_tool()->void:
  var span:=get_viewport().get_visible_rect().size
  var compact:=span.y>0. and span.x/span.y<1.55
  eye.fov=58. if compact else 53.
- eye.look_at_from_position(to_global(OAK_AT+Vector3(.050+float(_eye_side)*.38,.805,1.15)),
+ eye.look_at_from_position(to_global(OAK_AT+Vector3(.050+float(_eye_side)*.38,.59 if workshop.large_hall else .805,1.15)),
   to_global(OAK_AT+Vector3(.000,.145,.064)))
 
 func close()->void:

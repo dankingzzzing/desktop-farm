@@ -69,6 +69,28 @@ func rendered_caps()->void:
   print("RESULT J3_VISIBLE_CAP ",id," clipped_marker=",str(pos)," real_depth_pixels=",found)
   check(found>=8,"in-context visible physical legend "+id)
  await settle(21)
+# Walk through the customer's aisles, never through the island. Works with the
+# actual field movement/collision solver, including rotated hall world axes.
+func aisle_walk(end:Vector2)->bool:
+ var start:Vector3=bench.to_local(field.position)
+ var route:Array[Vector2]=[]
+ if bench.large_hall and ((start.z>.48 and end.y<-.9) or (start.z<-.9 and end.y>.48)):
+  var side:=2.56 if (end.x>0. or (absf(end.x)<.3 and start.x>0.)) else -2.56
+  route.append(Vector2(side,1.02 if start.z>.48 else -1.72))
+  route.append(Vector2(side,-1.72 if end.y<-.9 else 1.02))
+ route.append(end)
+ game._camera_yaw=0.;field.first_person.pitch=0.;game._update_camera()
+ for loc in route:
+  var target:Vector3=bench.to_global(Vector3(loc.x,0,loc.y))
+  for i in 350:
+   var d:=Vector2(target.x-field.position.x,target.z-field.position.z)
+   if d.length()<.055:break
+   field.step(Vector2(d.x,-d.y).normalized(),.023)
+  for i in 5:field.step(Vector2.ZERO,.025)
+  if Vector2(target.x-field.position.x,target.z-field.position.z).length()>.20:
+   print("J8_AISLE_MISS ",loc," got ",bench.to_local(field.position));return false
+ return true
+
 func enter_saw()->bool:
  if field.lapidary_desk.is_open():
   key(KEY_ESCAPE);await settle(4)
@@ -77,6 +99,7 @@ func enter_saw()->bool:
  var point:Vector3=bench.saw_entry_point()
  if not checked(point.is_finite(),"physical free-saw entry exists"):return false
  # Retain the real F7 path; only walk the final 0.38m using world solver.
+ if bench.large_hall and not aisle_walk(Vector2(.20,1.12)):return false
  var at:=bench.to_global(Vector3(.20,0,1.12))
  var target:=Vector2(at.x,at.z)
  game._camera_yaw=0.;field.first_person.pitch=0.;game._update_camera()

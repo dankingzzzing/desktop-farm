@@ -761,6 +761,12 @@ func _pick_observation(screen: Vector2) -> void:
   if world._geometry_bounds(prop).intersects_ray(origin,direction)==null:continue
   var hit_distance=preload("res://scripts/prop_picker.gd").distance(prop,origin,direction,prop_distance)
   if hit_distance<prop_distance:prop_distance=hit_distance;picked_prop=label
+ if world.service_roads and world.service_roads.yard:
+  var freight:Dictionary=world.service_roads.yard.offering()
+  if not freight.is_empty():
+   var half:=Vector3(.18,.105,.15);var hit:Variant=AABB(freight.point-half,half*2.).intersects_ray(origin,direction)
+   if hit!=null and origin.distance_to(hit)<prop_distance:
+    _select(null);hud._shop_tab=2;hud.toggle_shop();return
  if world.forge_workshop.selection_distance(origin,direction,prop_distance)<prop_distance:
   if forge_station.enter(true):_select(null)
   return
@@ -785,7 +791,7 @@ func _pick_observation(screen: Vector2) -> void:
  var point := _ground_pick(screen)
  if world.buildings.footprint("warehouse").has_point(Vector2(point.x,point.z)):
   _select(null);hud._shop_tab=2;hud.toggle_shop();return
- if Farm.delivery.is_empty() and point.is_finite() and Rect2(Vector2(world.pickup_parking.x,world.pickup_parking.z)-WorldScript.Layout.PICKUP_HALF,WorldScript.Layout.PICKUP_HALF*2.).has_point(Vector2(point.x,point.z)):
+ if world.pickup_model.is_visible_in_tree() and Farm.delivery.is_empty() and point.is_finite() and Rect2(Vector2(world.pickup_model.position.x,world.pickup_model.position.z)-WorldScript.Layout.PICKUP_HALF,WorldScript.Layout.PICKUP_HALF*2.).has_point(Vector2(point.x,point.z)):
   _select(null);hud.garage.open();return
  if world.gates and world.gates.pick(origin,direction):return
  var section: int=world.garden.field_fixture_hit(origin,direction)

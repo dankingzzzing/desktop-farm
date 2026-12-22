@@ -2,7 +2,7 @@ extends RefCounted
 ## Archived convex stock and versioned jade machining. Coordinates never move from the original specimen.
 ## The authoritative operation removes a 1 mm slab. The player's jig and
 ## animation may move both fragments; neither edits the solid nor awards value.
-const Jade=preload("res://scripts/lapidary_jade_rough_v2.gd")
+const Jade=preload("res://scripts/lapidary_jade_recipe.gd")
 const Rough=preload("res://scripts/lapidary_rough_v1.gd")
 const KERF_M:=.001
 const MIN_DEPTH_M:=.006
@@ -15,14 +15,14 @@ const _EPS_M:=.0000002
 const _MIN_AREA2:=1e-24
 
 static func root(seed:int,lot:String,version:int=1)->Dictionary:
- if version!=1 and (version!=2 or lot!="dew"):return {}
- var profile:=Jade.profile(seed,lot) if version==2 else Rough.profile(seed,lot)
+ if version!=1 and (version not in [2,3] or lot!="dew"):return {}
+ var profile:=Jade.profile(seed,lot,version) if version>=2 else Rough.profile(seed,lot)
  if profile.is_empty():return {}
  var indices:PackedInt32Array=profile.indices
  var surfaces:=PackedInt32Array()
  surfaces.resize(indices.size()/3)
  var piece:={"vertices":profile.vertices,"indices":indices,"volume":profile.volume,"surfaces":surfaces}
- if version==2:piece["geometry_version"]=2
+ if version>=2:piece["geometry_version"]=version
  return piece
 
 ## 'normal' defines the orientation; 'offset_m' is signed in meters along
@@ -136,14 +136,14 @@ static func _half(piece:Dictionary,n:Vector3,offset:float,keep_positive:bool)->D
   if contour.size()>1 and contour[0]==contour[-1]:contour.remove_at(contour.size()-1)
   for j in range(1,contour.size()-1):
    _triangle(indices,surfaces,points,contour[0],contour[j],contour[j+1],previous_surfaces[base/3])
- if int(piece.get("geometry_version",1))==2:
+ if int(piece.get("geometry_version",1))>=2:
   if not _cap_jade(points,indices,surfaces,n,offset,keep_positive):return {}
  elif not _cap(points,indices,surfaces,n,offset,keep_positive):return {}
  if points.size()>MAX_VERTICES or indices.size()>MAX_FACES*3:return {}
  var m3:=_solid_volume(points,indices)
  if m3<MIN_VOLUME_M3:return {}
  var half:={"vertices":points,"indices":indices,"volume":m3,"surfaces":surfaces}
- if int(piece.get("geometry_version",1))==2:half["geometry_version"]=2
+ if int(piece.get("geometry_version",1))>=2:half["geometry_version"]=int(piece.geometry_version)
  return half
 
 static func _push_distinct(ids:PackedInt32Array,i:int)->void:

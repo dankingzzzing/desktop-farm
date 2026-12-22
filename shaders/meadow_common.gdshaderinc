@@ -411,9 +411,22 @@ vec3 meadow_color(vec3 p){
 #ifdef MEADOW_INK
    grains*=1.-smoothstep(.03,.105,px);
 #endif
-   vec3 gravel=mix(vec3(.385,.316,.224),vec3(.447,.366,.255),wash*.35+grain*.65);
-   gravel+=grains*vec3(.052,.045,.031);
-   gravel*=1.-(.095+.07*wetness)*wheel;
+   // This is a working farm yard: compacted clay toward the hauling spur,
+   // cooler coarse shoulder on the east turn, and cart/foot scuff by the
+   // dispatch pallet. These are ground materials, not road lines or obstacles.
+   float fieldgrain=meadow_noise(p.xz*vec2(.44,.31)+vec2(31.6,9.8));
+   float braid=smoothstep(.12,.75,fieldgrain*.65+wash*.26+crumbs*.09);
+   float shoulderwear=smoothstep(1.03,1.95,centre+(fieldgrain-.50)*.79);
+   float settle=smoothstep(.31,.82,fieldgrain)*shoulderwear;
+   float loading=1.-smoothstep(.28,1.28,length((p.xz-vec2(13.10,23.35))/vec2(3.40,1.42))+.20*(wash-.5));
+   float exitsoil=1.-smoothstep(12.2,18.5,p.x+(fieldgrain-.5)*1.8);
+   vec3 gravel=mix(vec3(.226,.174,.109),vec3(.388,.313,.203),braid);
+   gravel=mix(gravel,vec3(.215,.221,.148)*(.90+.18*wash),settle*.78);
+   gravel=mix(gravel,mix(vec3(.268,.174,.098),vec3(.335,.243,.146),wash),.54*exitsoil);
+   gravel=mix(gravel,vec3(.191,.150,.108)*(.82+.40*wash),loading*.81);
+   gravel+=grains*vec3(.055,.049,.033);
+   gravel*=1.-(.15+.06*wetness)*wheel;
+   gravel*=1.-wetness*(.19+.11*fieldgrain);
    soil=mix(soil,gravel,(1.-smoothstep(-.19,.02,sd))*.90);
   }
   ground=mix(ground,soil,travelled*.98);

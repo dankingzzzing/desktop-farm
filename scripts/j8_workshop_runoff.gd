@@ -32,6 +32,7 @@ func sync(owner:Node3D,wet:float)->void:
 
 func _sample(owner:Node3D,root:Node3D,role:String,forge:bool)->void:
  var points:=PackedVector3Array()
+ var deck_faces:=PackedVector3Array()
  for node:Node in root.find_children("*","MeshInstance3D",true,false):
   var n:=node as MeshInstance3D
   var id:=String(n.name).to_lower()
@@ -40,6 +41,9 @@ func _sample(owner:Node3D,root:Node3D,role:String,forge:bool)->void:
   if not (n.get_meta("weather_roof",false) or id=="roof" or id.begins_with("shingle") or id.begins_with("roofclay") or id in ["roofpatina","rooftimber","rooftimberlight","vaultpatina","vaultclay"]):continue
   if not n.mesh:continue
   n.layers|=owner.get_parent().RAIN_RECEIVER
+  if not forge and id=="roof" and n.get_meta("weather_roof",false):
+   var relative:Transform3D=root.global_transform.affine_inverse()*n.global_transform
+   for v in n.mesh.get_faces():deck_faces.append(relative*v)
   for j in n.mesh.get_surface_count():
    var mat:=n.get_active_material(j) as StandardMaterial3D
    if mat:
@@ -58,6 +62,8 @@ func _sample(owner:Node3D,root:Node3D,role:String,forge:bool)->void:
    if p.z>1.65 and p.y<2.53:porch.append(p)
   _edge_at(owner,root,main,0,-1.,role);_edge_at(owner,root,main,0,1.,role)
   _edge_at(owner,root,porch,2,1.,role)
+ elif deck_faces.size() and _deck_eaves(owner,root,deck_faces,role):
+  pass
  else:
   var xx:=_edge_heights(points,0);var zz:=_edge_heights(points,2)
   var axis:=0 if minf(xx.x,xx.y)<=minf(zz.x,zz.y)+.05 else 2
@@ -65,6 +71,45 @@ func _sample(owner:Node3D,root:Node3D,role:String,forge:bool)->void:
   # The Level I shed only drains its low side.
   if hh.x<=hh.y+.30:_edge_at(owner,root,points,axis,-1.,role)
   if hh.y<=hh.x+.30:_edge_at(owner,root,points,axis,1.,role)
+
+## Use the continuous structural deck, not the scatter of decorative slate
+## nose tips. A gable spans the same bounding box as a gutter, but no *single
+## actual triangle edge* runs across its peaks or gaps. Keep each chosen
+## segment's exact XYZ endpoints (including slope) in the live roof frame.
+func _deck_eaves(owner:Node3D,root:Node3D,faces:PackedVector3Array,role:String)->bool:
+ var bounds:=AABB(faces[0],Vector3.ZERO)
+ for p in faces:bounds=bounds.expand(p)
+ var best:Array=[]
+ var best_span:=-1.
+ for ax:int in [0,2]:
+  var along:=2 if ax==0 else 0
+  var pair:Array=[[],[]]
+  var lowest:=[INF,INF]
+  for i in range(0,faces.size(),3):
+   for j in 3:
+    var a:=faces[i+j];var b:=faces[i+(j+1)%3]
+    if absf(a[ax]-b[ax])>.025 or absf(a.y-b.y)>.04:continue
+    if absf(a[along]-b[along])<bounds.size[along]*.64:continue
+    for side in 2:
+     var border:float=bounds.position[ax] if side==0 else bounds.end[ax]
+     if maxf(absf(a[ax]-border),absf(b[ax]-border))>.105:continue
+     var elevation:float=(a.y+b.y)*.5
+     if elevation<lowest[side]:lowest[side]=elevation;pair[side]=[a,b]
+  if pair[0].is_empty() or pair[1].is_empty():continue
+  var coverage:float=minf(pair[0][0].distance_to(pair[0][1]),pair[1][0].distance_to(pair[1][1]))/bounds.size[along]
+  if coverage>best_span:best=pair;best_span=coverage
+ if best.is_empty():return false
+ for k in 2:
+  var s:Array=best[k];var a:Vector3=s[0];var b:Vector3=s[1]
+  var other:Array=best[1-k]
+  if a.y+b.y>other[0].y+other[1].y+.60:continue
+  # Skip a few centimetres at each fascia end. Do not lower an entire edge
+  # to the minimum Y of unrelated corners as the old AABB fit did.
+  var x:=a.move_toward(b,.03)-Vector3.UP*.009
+  var z:=b.move_toward(a,.03)-Vector3.UP*.009
+  owner._edge(root.to_global(x),root.to_global(z),role)
+  owner.edges[-1].anchor=root;owner.edges[-1].local_a=x;owner.edges[-1].local_b=z
+ return true
 
 func _edge_heights(pts:PackedVector3Array,axis:int)->Vector2:
  var lo:=INF;var hi:=-INF

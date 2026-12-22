@@ -42,6 +42,7 @@ var simple_mode:=true
 var observation:Dictionary={}
 var _held_action:=""
 var _present_certificate:=false
+var _from_loupe:=false
 var _held:=""
 var _clock:=0.
 var _key_cursor:=-1
@@ -95,10 +96,11 @@ func points()->Dictionary:
   for action:String in _actions():result[action]=aim_point(action)
  return result
 
-func open(player:Node3D)->bool:
+func open(player:Node3D,appraise:bool=false)->bool:
  if _active or not _available or not workshop.placed or not player.first_person.active or workshop.free_saw.is_open():
   return false
- if not workshop.is_near(player.position) or is_instance_valid(workshop.desk_lens):
+ var station_point:Vector3=workshop.appraisal_entry_point() if appraise else entry_point()
+ if not workshop.is_near(player.position) or not player.can_reach(station_point,player.REACH) or is_instance_valid(workshop.desk_lens):
   return false
  view=Farm.lapidary.finish_view()
  if not view.get("enabled",false):return false
@@ -108,18 +110,19 @@ func open(player:Node3D)->bool:
  _active=true
  checkpoint_seconds=float(Farm.lapidary.workshop_tool_profile().get("finish_checkpoint_s",INTERVAL))
  face_index=-1
- viewing=false;lamp=false;simple_mode=true;observation={};_present_certificate=false
+ _from_loupe=appraise
+ viewing=appraise;lamp=appraise;simple_mode=true;observation={};_present_certificate=false
  _held="";_clock=0.;_key_cursor=-1;_note="";_mesh_key="";_certificate_key=""
  _contact=0.;_contact_reaching=false;_spin=0.;_pose_key=""
  _previous=get_viewport().get_camera_3d()
  _mouse=Input.mouse_mode
  Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
- for sibling in [workshop.live_piece,workshop.mineral_study,entry,workshop.free_saw.entry,
+ for sibling in [workshop.get_node_or_null("IdleFinishingTools"),workshop.appraisal_tab,workshop.live_piece,workshop.mineral_study,entry,workshop.free_saw.entry,
   workshop.get_node_or_null("AppraisalBase"),workshop.get_node_or_null("Velvet"),
   field.game.hud.control_hint,field.first_person._reticle]:
   if is_instance_valid(sibling):
    _visible_before[sibling]=sibling.visible;sibling.hide()
- rig=Rig.mount(self,true);rig.position=OAK_AT
+ rig=Rig.mount(self,true,Rig.HALL_APPRAISAL_OFFSET if workshop.large_hall else 0.);rig.position=OAK_AT
  piece=MeshInstance3D.new();piece.name="FinishingWorkpiece";piece.layers|=RIG_LIGHT_MASK;rig.add_child(piece)
  eye=Camera3D.new();eye.name="FinishingFirstPerson";eye.near=.045
  if is_instance_valid(_previous):
@@ -147,6 +150,14 @@ func _frame()->void:
   from=Vector3(.255,.717,.993)
   to=Vector3(.125,.204,.076)
   eye.fov=58. if compact else 52.
+  if workshop.large_hall:
+   # Keep the loupe/keypad in frame together; the grinder stays fixed.
+   from.x+=.26;to.x+=.25
+   if _from_loupe:
+    # Entering at D frames the actual finished facet, not the old C wheel.
+    # A mild shift keeps the same visible action buttons even on narrow windows.
+    from.x+=.105;to.x+=.12
+ if workshop.large_hall:from.y-=.22
  eye.look_at_from_position(to_global(OAK_AT+from),to_global(OAK_AT+to))
 
 func close()->void:
@@ -264,7 +275,7 @@ func _pose() -> void:
   for v:Vector3 in view.active.vertices:
    _cached_bottom=minf(_cached_bottom,(_cached_basis*(v-_cached_center)).y)
  piece.basis=_cached_basis
- var loc:Vector3=Rig.INSPECT_POINT if rest else Rig.PROCESS_POINT
+ var loc:Vector3=Rig.inspect_local(rig) if rest else Rig.PROCESS_POINT
  if rest:
   var seat_y:=clampf(loc.y+_cached_bottom,Rig.INSPECT_BED_Y,.175)
   loc.y=seat_y-_cached_bottom
@@ -453,7 +464,7 @@ func _click_sound(tone:float)->void:
  var chime:=AudioStreamPlayer3D.new()
  chime.stream=preload("res://assets/audio/harvest_soft.wav")
  chime.pitch_scale=tone;chime.volume_db=-22.
- rig.add_child(chime);chime.position=Rig.INSPECT_POINT if viewing else Rig.PROCESS_POINT
+ rig.add_child(chime);chime.position=Rig.inspect_local(rig) if viewing else Rig.PROCESS_POINT
  chime.finished.connect(chime.queue_free);chime.play()
 
 func _make_bar()->void:
@@ -502,7 +513,7 @@ func _report(hover:String="")->void:
 
 func _make_certificate()->void:
  _certificate=Node3D.new();_certificate.name="PhysicalFinishingCertificate";rig.add_child(_certificate)
- _certificate.position=Vector3(-.30,.273,-.245)
+ _certificate.position=Vector3(.155 if workshop.large_hall else -.30,.273,-.225 if workshop.large_hall else -.245)
  _certificate.rotation.x=-.18
  var oak:=StandardMaterial3D.new();oak.albedo_color=Color("776049");oak.roughness=.72
  var paper:=StandardMaterial3D.new();paper.albedo_color=Color("f2e1ae");paper.roughness=.82

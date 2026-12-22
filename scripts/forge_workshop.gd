@@ -147,6 +147,7 @@ func hold_tongs(enabled: bool) -> void:
  _cuff.global_transform=Transform3D(cuff_axis,wrist)
 
 func floor_at(point: Vector2,terrain: float) -> float:
+ if not is_visible_in_tree():return terrain
  var local:=to_local(Vector3(point.x,global_position.y,point.y))
  var floor_y:=global_position.y+FLOOR_Y
  if DECK.has_point(Vector2(local.x,local.z)):return maxf(terrain,floor_y)
@@ -161,6 +162,7 @@ func _ramp_height(z: float,terrain: float) -> float:
  return maxf(terrain,lerpf(global_position.y+FLOOR_Y,terrain,smoothstep(DECK.end.y,RAMP_END,z)))
 
 func can_use_from(at: Vector3) -> bool:
+ if not is_visible_in_tree():return false
  var point:=to_local(at)
  return absf(point.x)<1.06 and point.z>.08 and point.z<1.27 and point.y>-.22 and point.y<.53
 
@@ -178,6 +180,7 @@ func interaction_point() -> Vector3:
  return to_global(BENCH+Vector3.UP*.33)
 
 func selection_distance(origin: Vector3,direction: Vector3,nearest: float) -> float:
+ if not is_visible_in_tree():return nearest
  var inverse:=global_transform.affine_inverse()
  if PICK_AREA.intersects_ray(inverse*origin,inverse.basis*direction)==null:return nearest
  var distance:=Picker.distance(_roof,origin,direction,nearest)

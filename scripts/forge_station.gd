@@ -565,7 +565,7 @@ func _fit() -> void:
   guild_ledger.size=available/zoom
 
 func enter(from_panorama: bool=false) -> bool:
- if active:return false
+ if active or not workshop.is_visible_in_tree():return false
  var field: Node3D=game.field_control
  if from_panorama:
   if field.active:return false

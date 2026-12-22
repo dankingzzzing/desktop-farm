@@ -29,7 +29,7 @@ func camera_witness(marker:String,p:Vector3,t:Vector3,f:float,performance_:bool=
 
 func camera_on_material()->void:
  var base:=Vector3(-1.386,.8525,.073)+Vector3(0,.124,-.075)
- var target:=base+Vector3(0,.102,0)
+ var target:Vector3=base+Vector3(0,.102,0)+bench.intake.position
  await camera_witness("02-rind",target+Vector3(.28,.21,.40),target,38.,true)
 
 func purchase()->bool:
@@ -72,7 +72,7 @@ func purchase()->bool:
   await record("03-loupe")
   if not await service_click("Confirm",.07):return false
  source_id=ledger().get("specimen",{})
- if not checked(not source_id.is_empty() and source_id.seed==offered.seed and source_id.id==offered.id and source_id.version==(1 if before_j7 else 2) and farm.coins==held_wallet-8 and same_json(ledger(),disk_state().lapidary),"buy on native station binds same seed and v1/v2 with one actual debit"):return false
+ if not checked(not source_id.is_empty() and source_id.seed==offered.seed and source_id.id==offered.id and source_id.version==(1 if before_j7 else offered.version) and (before_j7 or source_id.version in [2,3]) and farm.coins==held_wallet-8 and same_json(ledger(),disk_state().lapidary),"buy on native station binds same seed and v1/v2 with one actual debit"):return false
  if station_session.is_open() and not await leave_service():return false
  var any_equal:=false
  for m:MeshInstance3D in bench.live_piece.find_children("*","MeshInstance3D",true,false):
@@ -110,7 +110,7 @@ func saw_it()->bool:
   var own:=saw.get("piece") as MeshInstance3D
   check(is_instance_valid(mate) and is_instance_valid(own) and mate.mesh!=null and mate.get_meta("workpiece_id","")!=own.get_meta("workpiece_id","") and w.pieces.has(mate.get_meta("workpiece_id","")) and w.pieces.has(own.get_meta("workpiece_id","")) and mate.position.distance_to(own.position)>.035,"two independently identified retained 3D child meshes separate on physical table")
  await record("05-after-cut")
- var cut_target:=Vector3(.22,1.015,.02)
+ var cut_target:Vector3=Vector3(.22,1.015,.02)+bench.free_saw.position
  await camera_witness("05-close-face",cut_target+Vector3(.12,.22,.47),cut_target,37.)
  if not before_j7 and Array(OS.get_cmdline_user_args()).has("--j7-multi"):
   if not await click_part("PieceNext") or not await click_part("Across"):return false
@@ -153,7 +153,7 @@ func finish_it()->bool:
  if not checked(completed.stage=="complete" and not completed.certificate.is_empty() and farm.coins==cert_wallet,"certified real descendant; no payout for appraisal"):return false
  print("J7_CERTIFICATE ",completed.certificate)
  await record("07-certificate")
- var aim:=Vector3(.468,1.0705,.002)
+ var aim:Vector3=bench.to_local(bench_finish.rig.to_global(bench_finish.Rig.inspect_local(bench_finish.rig)))
  var eye_at:=aim+Vector3(-.115,.23,.44)
  if not checked(bench_finish.get("lamp")==true,"both versions auto-light real engraved certificate"):return false
  await camera_witness("07-close-lit",eye_at,aim,37.)

@@ -14,6 +14,7 @@ const GATE:=[Vector3(17.1,13.75,.825),Vector3(18.85,13.28,.825)]
 const Yard=preload("res://scripts/farm_yard.gd")
 var installed:=false
 var withheld:=""
+var yard:Node3D
 var surface:ArrayMesh
 var region:NavigationRegion3D
 var body:StaticBody3D
@@ -110,6 +111,7 @@ func build(w:Node3D)->void:
  region.navigation_mesh=nav;region.use_edge_connections=false;add_child(region)
  _bind_meadow()
  installed=true;ids.clear()
+ yard=preload("res://scripts/freight_rain_garden.gd").new();add_child(yard);yard.build(world)
 func _bind_meadow()->void:
  var width:=168;var height:=114
  var data:=PackedByteArray();data.resize(width*height)
@@ -127,6 +129,7 @@ func _bind_meadow()->void:
 func set_full_view(enabled:bool)->void:
  visible=enabled
  if not installed:return
+ if yard:yard.set_full_view(enabled)
  region.enabled=enabled
  body.collision_layer=1 if enabled else 0
  # The compact floating island deliberately omits this part of the landscape.

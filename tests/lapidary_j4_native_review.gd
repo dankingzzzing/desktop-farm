@@ -31,6 +31,7 @@ func finish_view()->Dictionary:return farm.lapidary.finish_view()
 func open_finish()->bool:
  old_finish_eye=root.get_camera_3d()
  if not checked(old_finish_eye==game.world.camera and field.first_person.active,"first-person walk available before entering finishing"):return false
+ if bench.large_hall and not checked(aisle_walk(Vector2(1.36,-1.80)),"walk around real island to lap wheel"):return false
  var point:Vector3=bench.finish_entry_point()
  if not checked(point.is_finite(),"actual placed finishing entry exists"):return false
  await aim_world(point)

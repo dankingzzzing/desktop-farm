@@ -980,6 +980,7 @@ func _structures() -> void:
  forge_workshop=preload("res://scripts/forge_workshop.gd").new()
  add_child(forge_workshop)
  forge_workshop.build(self)
+ expansion_nodes.append(forge_workshop) # outside the compact island terrain
  dressing_clearance.append(Rect2(Layout.FORGE_PAD_CENTER-Layout.FORGE_PAD,Layout.FORGE_PAD*2.))
  dressing_clearance.append(Rect2(Layout.FORGE_APRON_CENTER-Layout.FORGE_APRON_HALF,Layout.FORGE_APRON_HALF*2.))
  for i in Layout.FORGE_TRAIL.size()-1:

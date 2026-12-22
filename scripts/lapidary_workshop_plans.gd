@@ -61,7 +61,7 @@ func points()->Dictionary:
  return out
 
 func open(player:Node3D)->bool:
- if _active or not workshop.placed or not player.first_person.active or not workshop.is_near(player.position):
+ if _active or not workshop.placed or not player.first_person.active or (not workshop.is_near(player.position) or (workshop.large_hall and not player.can_reach(entry_point(),player.REACH))):
   return false
  if is_instance_valid(workshop.active_lapidary_station()) or is_instance_valid(workshop.desk_lens):
   return false
@@ -157,7 +157,7 @@ func _frame()->void:
  var size:=get_viewport().get_visible_rect().size
  var compact:=size.y>0. and size.x/size.y<1.55
  eye.fov=55. if compact else 51.
- eye.look_at_from_position(to_global(DESK+Vector3(.16,.88,1.17)),to_global(DESK+Vector3(.035,.255,.041)))
+ eye.look_at_from_position(to_global(DESK+Vector3(.16,.66 if workshop.large_hall else .88,1.17)),to_global(DESK+Vector3(.035,.255,.041)))
 
 func _make_hud()->void:
  _hud=CanvasLayer.new();_hud.layer=98;add_child(_hud)

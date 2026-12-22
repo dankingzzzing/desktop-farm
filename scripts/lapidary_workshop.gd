@@ -4,8 +4,7 @@ extends Node3D
 # Retain all legacy fallback plots and their original orientation when blocked.
 const Cleave=preload("res://scripts/lapidary_cleave.gd")
 const Art = preload("res://scripts/lapidary_carpentry.gd")
-const JadeV2=preload("res://scripts/lapidary_jade_rough_v2.gd")
-const JadeField=preload("res://scripts/lapidary_jade_field_v2.gd")
+const Jade=preload("res://scripts/lapidary_jade_recipe.gd")
 const Rough = preload("res://scripts/lapidary_rough_v1.gd")
 const Mineral = preload("res://scripts/lapidary_mineral_field_v1.gd")
 const Study = preload("res://scripts/lapidary_mineral_study.gd")
@@ -24,6 +23,13 @@ const MarketIntake := preload("res://scripts/lapidary_market_intake.gd")
 const Exchange := preload("res://scripts/lapidary_exchange_session.gd")
 const STOCK_AT := Vector3(-.18,.978,.32)
 const OAK_TOP := .8525
+# World anchors are in hall-local metres. All existing compact homesteads keep legacy transforms.
+const FRONT_DROP := -.0375
+const GALLERY_SHIFT := Vector3(-1.56, -.0375, -2.95)
+const POLISH_SHIFT := Vector3(1.12, -.0375, -3.005)
+var storage_stone:MeshInstance3D
+var storage_tag:Label3D
+var appraisal_tab:Node3D
 const CANDIDATES := [Vector2(-4,19),Vector2(-8,18),Vector2(3,21),Vector2(10,23),Vector2(21,24),Vector2(31,13),Vector2(31,19)]
 # The forge ramp apron ends at x=6.80. Leave an unclaimed safety verge
 # at the existing path and align the centre of both entries at z=14.45.
@@ -88,6 +94,9 @@ func build(world:Node3D)->void:
   break
  if not placed:hide();return
  Art.build(self,false,true)
+ if large_hall:
+  for n in get_children():
+   if n is Node3D:n.position.y+=FRONT_DROP
  _mount_live_tier(Farm.lapidary.workshop_tier())
  mineral_study=Study.new()
  add_child(mineral_study)
@@ -101,6 +110,17 @@ func build(world:Node3D)->void:
  wheel=get_node("Wheel")
  intake=MarketIntake.new();add_child(intake);intake.install(self)
  settlement=Exchange.new();add_child(settlement);settlement.install(self)
+ if large_hall:
+  for n:Node3D in [mineral_study,free_saw,plans,live_piece,cabinet_piece,intake]:
+   n.position.y+=FRONT_DROP
+  finishing.position=POLISH_SHIFT
+  settlement.position=GALLERY_SHIFT
+  # Entry points mark the customer's edge of each physical worktop, rather than
+  # reusing the three overlapping J7 nameplates in the middle of the island.
+  settlement.entry.position.x=.13
+  finishing.entry.position.x=-.04
+  preload("res://scripts/lapidary_hall_tools.gd").fit(self,POLISH_SHIFT+Finishing.OAK_AT,GALLERY_SHIFT+Exchange.OAK_AT)
+  _install_aisle_controls()
  if Farm.get("lapidary")!=null:
   Farm.lapidary.updated.connect(_sync)
   _sync()
@@ -124,12 +144,19 @@ func floor_height(point:Vector2,terrain:float)->float:
 func mount_maquette(parent:Node3D,tier:int)->void:
  if large_hall:
   Art.build(parent,false,true)
+  for n in parent.get_children():
+   if n is Node3D:n.position.y+=FRONT_DROP
+  preload("res://scripts/lapidary_hall_tools.gd").fit(parent,POLISH_SHIFT+Finishing.OAK_AT,GALLERY_SHIFT+Exchange.OAK_AT)
   var body:=Node3D.new();body.name="HallPreview";parent.add_child(body)
   Hall.build(body,tier,null) # The tabletop model never queries farm height.
  else:
   Art.build(parent,tier==3,true)
   if tier!=3:Tiers.mount(parent,tier)
- if tier!=3:Fitout.build(parent,tier)
+ if tier!=3:
+  var furnishings:=Fitout.build(parent,tier)
+  if large_hall:
+   var cab:=furnishings.get_node_or_null("DisplayCabinet") as Node3D
+   if is_instance_valid(cab):cab.position+=GALLERY_SHIFT+Vector3(.36,0,.36)
  AtelierJ7.build(parent,tier,false) # The miniature has no extra point light.
 
 func _mount_live_tier(tier:int)->void:
@@ -149,6 +176,11 @@ func _mount_live_tier(tier:int)->void:
  # Ground-fit paving belongs to the installed compact site.
  if not large_hall and built_tier>=4:Forecourt.mount(architecture,land,built_tier)
  fitout=Fitout.build(self,built_tier) if built_tier!=3 else null
+ if large_hall and is_instance_valid(fitout):
+  var cab:=fitout.get_node_or_null("DisplayCabinet") as Node3D
+  if is_instance_valid(cab):cab.position+=GALLERY_SHIFT+Vector3(.36,0,.36)
+  var mark:=fitout.get_node_or_null("DisplayApproach") as Node3D
+  if is_instance_valid(mark):mark.position+=GALLERY_SHIFT+Vector3(.36,0,.36)
  AtelierJ7.build(architecture,built_tier)
  AtelierJ7.bind_receivers(self,fitout)
  var field:=land.get_parent().get_node_or_null("FieldFarmer") if is_instance_valid(land.get_parent()) else null
@@ -226,9 +258,34 @@ func active_lapidary_station()->Node3D:
 
 func inspection_point()->Vector3:return to_global(Vector3(1.05,1.05,.37))
 
+func _install_aisle_controls()->void:
+ # Storage is a ledger-backed rack, not a second raw piece or a second shop.
+ storage_stone=MeshInstance3D.new();storage_stone.name="RegisteredRawRack";add_child(storage_stone)
+ storage_tag=Label3D.new();storage_tag.name="RawWarehouseTag";add_child(storage_tag)
+ storage_tag.position=Vector3(-2.39,1.035,-2.69);storage_tag.font_size=40;storage_tag.pixel_size=.0017
+ storage_tag.modulate=Color("f5e2bb");storage_tag.outline_size=5
+ appraisal_tab=Node3D.new();appraisal_tab.name="LoupeAppraisalEntry";add_child(appraisal_tab)
+ appraisal_tab.position=Vector3(1.99,.951,-2.67)
+ var panel:=MeshInstance3D.new();var slab:=BoxMesh.new();slab.size=Vector3(.30,.105,.045)
+ panel.mesh=slab;var lacquer:=StandardMaterial3D.new();lacquer.albedo_color=Color("496863");panel.material_override=lacquer
+ appraisal_tab.add_child(panel)
+ var label:=Label3D.new();label.text="透光鉴定";label.font_size=32;label.pixel_size=.00165
+ label.position.z=.025;label.modulate=Color("ffefd0");appraisal_tab.add_child(label)
+func storage_entry_point()->Vector3:return storage_tag.global_position if is_instance_valid(storage_tag) else Vector3.INF
+func appraisal_entry_point()->Vector3:return appraisal_tab.global_position if is_instance_valid(appraisal_tab) else Vector3.INF
+func storage_note()->String:
+ var r:Dictionary=Farm.lapidary.snapshot()
+ var item:Dictionary=r.get("specimen",{})
+ if item.is_empty() or r.get("phase","empty")=="empty":return "原石仓 · 当前没有待加工原石；前台看料并购买后入账。"
+ # Disk stores cuts, not generated child meshes. Replay only on explicit E.
+ var pieces:Dictionary={}
+ if not r.get("saw",{}).get("history",[]).is_empty():
+  pieces=Farm.lapidary.saw_view().get("pieces",{})
+ return "原石仓 · %s · 种号 %s · %s"%[str({"dew":"溪露翡翠","apricot":"杏辉原石","violet":"紫影原石"}.get(r.get("lot",""),r.get("lot",""))),str(item.get("seed","—")),("保管切件 %d"%pieces.size()) if not pieces.is_empty() else "整料在册"]
 func is_near(feet:Vector3)->bool:
  if not placed or not is_visible_in_tree():return false
  var p:=to_local(feet)
+ if large_hall and absf(p.x)<2.95 and p.z>=-2.56 and p.z<=-1.34 and absf(p.y)<.52:return true
  return absf(p.x)<=1.95 and p.z>=.57 and p.z<=1.96 and absf(p.y)<.52
 
 func solid_rects()->Array[Rect2]:
@@ -277,11 +334,13 @@ func update_piece(raw_receipt:Dictionary)->void:
  if finished_steps>0:receipt["finished_steps"]=finished_steps
  if not saw.get("history",[]).is_empty():
   receipt["saw_piece"]=str(saw.get("selected",""))
- var eligible:bool=receipt.get("phase","")=="rough" and int(receipt.get("specimen",{}).get("version",-1)) in [1,2]
+ var eligible:bool=receipt.get("phase","")=="rough" and int(receipt.get("specimen",{}).get("version",-1)) in [1,2,3]
  var active_finish:bool=finished_steps>0 or not finish.get("draft",{}).is_empty()
  workflow_step=_workflow_tip(str(receipt.get("phase","")),eligible,saw,finish)
  if is_instance_valid(free_saw):free_saw.mark_owned(eligible and not active_finish)
  if is_instance_valid(finishing):finishing.mark_ready(eligible and not saw.get("history",[]).is_empty() and saw.get("draft",{}).is_empty())
+ if is_instance_valid(appraisal_tab):appraisal_tab.visible=finishing._available
+ if is_instance_valid(storage_tag):storage_tag.text="原石仓  ·  "+("空" if receipt.get("phase","empty")=="empty" else "在册")
  if receipt==_last_visual:return
  var previous_lot:=str(_last_visual.get("lot",""))
  var state:=str(receipt.get("phase","empty"));var lot:=str(receipt.get("lot",""))
@@ -307,6 +366,16 @@ func update_piece(raw_receipt:Dictionary)->void:
  elif state=="cut":
   Cleave.mount_cut(live_piece,lot,face,true,seed)
   Cleave.pose(live_piece,face,0. if play else 1.)
+ # The inventory observation keeps a reference to the exact mesh of the current
+ # physical stone, not a regenerated asset, a fake count or a grantable duplicate.
+ if is_instance_valid(storage_stone):
+  storage_stone.mesh=null;storage_stone.material_override=null
+  if state=="rough" and live_piece.get_child_count()>0:
+   var src:=live_piece.get_child(0) as MeshInstance3D
+   if is_instance_valid(src) and src.mesh!=null:
+    storage_stone.mesh=src.mesh;storage_stone.material_override=src.material_override
+    var bound:=storage_stone.get_aabb()
+    storage_stone.position=Vector3(-2.27-bound.get_center().x,.855-bound.position.y,-3.04-bound.get_center().z)
  var last:Dictionary=receipt.get("last",{})
  if not last.is_empty():
   var archived:Dictionary=receipt.get("specimens",{}).get(last.lot,{}).get(last.face,{})
@@ -332,11 +401,11 @@ func _mount_stock(parent:Node3D,lot:String,seed:int,on_saw:bool,version:int=1)->
  if seed<0:
   Art.stock(parent,Cleave.ROUGH if on_saw else STOCK_AT,Color("8e8270"),false,lot)
   return
- var profile:=JadeV2.profile(seed,lot) if version==2 else Rough.profile(seed,lot)
+ var profile:=Jade.profile(seed,lot,version) if version>=2 else Rough.profile(seed,lot)
  var shell:=MeshInstance3D.new()
  shell.name="RoughSpecimen"
- shell.mesh=JadeV2.mesh(profile) if version==2 else Rough.mesh(profile)
- shell.material_override=JadeField.material(seed,lot,profile.extent,0) if version==2 else Mineral.material(seed,lot,profile.extent,0)
+ shell.mesh=Jade.mesh(profile) if version>=2 else Rough.mesh(profile)
+ shell.material_override=Jade.material(profile,0) if version>=2 else Mineral.material(seed,lot,profile.extent,0)
  var bounds:AABB=profile.aabb
  parent.add_child(shell)
  shell.position=Cleave.specimen_rough_origin(profile) if on_saw else Vector3(STOCK_AT.x,OAK_TOP-bounds.position.y,STOCK_AT.z)
@@ -360,7 +429,7 @@ func _clear_cut_tool()->void:
  if is_instance_valid(wheel):wheel.rotation.x=0.
 
 func set_cut_stroke(face:String,t:float)->void:
- if int(_last_visual.get("specimen",{}).get("version",1))==2:return
+ if int(_last_visual.get("specimen",{}).get("version",1))>=2:return
  if not is_instance_valid(desk_lens) or _last_visual.get("phase","")!="rough" or face not in ["along","across"]:return
  var work:Dictionary=Farm.lapidary.snapshot().get("saw",{})
  if not work.get("draft",{}).is_empty() or not work.get("history",[]).is_empty():return
@@ -368,6 +437,7 @@ func set_cut_stroke(face:String,t:float)->void:
   _clear_cut_tool()
   var specimen:Dictionary=_last_visual.get("specimen",{})
   cut_tool=Cleave.tool(self,face,_specimen_seed(specimen),str(_last_visual.lot))
+  if large_hall:cut_tool.position.y+=FRONT_DROP
   tool_face=face
  stroke_progress=clampf(t,0.,1.)
  Cleave.stroke(cut_tool,face,stroke_progress)
@@ -415,6 +485,7 @@ func preview_desk(lot:String,face:String,phase:String)->void:
  if key==preview_key:return
  preview_key=key
  for c in sample.get_children():sample.remove_child(c);c.queue_free()
+ if large_hall:sample.position.y=FRONT_DROP
  if phase=="empty":_mount_stock(sample,lot,seed,false)
  if phase=="rough":set_cut_stroke(face,0.)
 # A leaning-over-the-tray view of the actual sample. All lots use the exact

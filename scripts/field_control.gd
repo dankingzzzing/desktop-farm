@@ -192,6 +192,7 @@ func can_reach(point: Vector3,distance: float=REACH) -> bool:
  return Vector2(point.x-position.x,point.z-position.z).length_squared()<=distance*distance
 
 func _clear(point: Vector2,previous: Vector2,feet_y: float=-INF,skip_pickup: bool=false) -> bool:
+ if world.service_roads and world.service_roads.yard and world.service_roads.yard.blocks(point,previous,feet_y,RADIUS):return false
  if not skip_pickup and is_instance_valid(story_pickup) and story_pickup.contact.top_at(point,RADIUS)>feet_y+SURFACE_SKIN:return false
  if world.lake_harbor.deck_height(point)>-INF:return true
  if not Wilds.contains(point) or Layout.pond_distance(point)<.11:return false
@@ -487,6 +488,10 @@ func _nearest_interaction() -> Dictionary:
   if not garage.is_empty() and first_person.target.reachable(garage):
    best=garage
    score=_rank(garage.point)-.24
+ if world.service_roads and world.service_roads.yard:
+  var freight:Dictionary=world.service_roads.yard.offering()
+  if not freight.is_empty() and first_person.target.reachable(freight) and _rank(freight.point)-.19<score:
+   best=freight;score=_rank(freight.point)-.19
  if is_instance_valid(mailbox) and can_reach(mailbox.position,1.64):
   # The mailbox and west door share a patch of road. Respect facing
   # and distance instead of overwriting a closer garage interaction.
@@ -678,6 +683,12 @@ func interact(pet_only: bool=false) -> void:
   if item.kind=="lapidary_free_saw":
    world.lapidary_workshop.free_saw.open(self)
    return
+  if item.kind=="lapidary_appraisal":
+   world.lapidary_workshop.finishing.open(self,true)
+   return
+  if item.kind=="lapidary_storage":
+   game.hud.show_toast(world.lapidary_workshop.storage_note())
+   return
   if item.kind=="lapidary_finishing":
    world.lapidary_workshop.finishing.open(self)
    return
@@ -733,6 +744,7 @@ func interact(pet_only: bool=false) -> void:
    if _queue_gather("gather",func():Farm.collect_nest(item["id"])):avatar.farm_gesture("gather",item.point)
   "fish":game.fishing.start(item["spot"])
   "mail":game.hud.town_ui.open_mailbox()
+  "freight_counter":game.hud._shop_tab=2;game.hud.toggle_shop()
   "garage":game.hud.garage.open()
   "kitchen":game.hud.kitchen_ui.open()
   "lapidary":

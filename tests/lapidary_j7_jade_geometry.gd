@@ -103,10 +103,10 @@ func custody()->void:
  initial.coins=1000
  if not ck(farm._write_save(initial,farm.SaveSlot.MAIN,true) and farm.load_game(false,false),"fresh fixture"):return
  var view:Dictionary=d.stock_view("dew")
- if not ck(view.version==2 and view.can_buy and d.buy_preview("dew",view.id,view.seed),"true version-locked purchase"):return
+ if not ck(view.version==3 and view.can_buy and d.buy_preview("dew",view.id,view.seed),"true version-locked purchase"):return
  var price:int=view.price
  var initial_piece:Dictionary=d.saw_view().active
- ck(same(initial_piece,Cut.root(view.seed,"dew",2)) and farm.coins==1000-price,"paid actual variant, ledger once")
+ ck(same(initial_piece,Cut.root(view.seed,"dew",3)) and farm.coins==1000-price,"paid actual variant, ledger once")
  var fake:Dictionary=d.snapshot();fake.phase="cut";fake.face="along"
  ck(not preload("res://scripts/lapidary_domain.gd").valid(fake),"cannot load a V2 fixed-cut receipt produced by no legitimate transaction")
  ck(not d.cut("along"),"legacy pseudo-cut blocked for v2")
@@ -135,7 +135,7 @@ func custody()->void:
  if not ck(offer.ready and d.settle_collect(offer.id),"collect authentic paid cut"):return
  if not ck(farm.load_game(false,false),"reload collected piece from JSON"):return
  var held:Dictionary=d.collection_item(offer.id)
- ck(not held.is_empty() and held.specimen.version==2 and same(held.active,item) and held.pieces.size()==3 and farm.coins==1000-price,"museum retains exact geometry, identity, siblings, money")
+ ck(not held.is_empty() and held.specimen.version==view.version and same(held.active,item) and held.pieces.size()==3 and farm.coins==1000-price,"museum retains exact geometry, identity, siblings, money")
 func _run()->void:
  farm=root.get_node("Farm");d=farm.lapidary
  var path:String=farm.save_dir

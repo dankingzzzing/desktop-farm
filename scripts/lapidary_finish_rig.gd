@@ -4,6 +4,7 @@ extends RefCounted
 const Craft=preload("res://scripts/mesh_craft.gd")
 const PROCESS_POINT:=Vector3(-.170,.113,-.044)
 const INSPECT_POINT:=Vector3(.248,.218,-.018)
+const HALL_APPRAISAL_OFFSET:=.40
 const INSPECT_NORMAL:=Vector3(0,.547,.837)
 const INSPECT_BED_Y:=.084
 const LAMP_LAYER:=1 << 18
@@ -147,7 +148,7 @@ static func _ring(c,at:Vector3,rad:float,width:float,key:String,col:Color,count:
  ring.index()
  c.add(ring.commit(),Transform3D.IDENTITY,key,col)
 
-static func _machine(rig:Node3D,guided:bool)->void:
+static func _machine(rig:Node3D,guided:bool,offset:float)->void:
  var p=Craft.new()
  for x in [-.343,.343]:
   for z in [-.206,.223]:
@@ -167,10 +168,10 @@ static func _machine(rig:Node3D,guided:bool)->void:
   var d:=Vector3(cos(a),0,sin(a))
   var inner:float=.193 if i%5==0 else .199
   _rod(p,axis+Vector3.UP*.111+d*inner,axis+Vector3.UP*.111+d*.207,.0016,"Trim",BRASS,5)
- _box(p,Vector3(.244,.060,-.025),Vector3(.279,.023,.252),"Enamel",ENAMEL)
- _rod(p,Vector3(.244,.070,-.025),Vector3(.244,.085,-.025),.111,"Graphite",INK,24)
- _box(p,Vector3(.237,.068,.168),Vector3(.207,.014,.060),"Trim",BRASS,-.09)
- _label(rig,"ToolReceipt","粗磨盘",Vector3(.237,.077,.165),.00095,-PI*.47)
+ _box(p,Vector3(.244+offset,.060,-.025),Vector3(.279,.023,.252),"Enamel",ENAMEL)
+ _rod(p,Vector3(.244+offset,.070,-.025),Vector3(.244+offset,.085,-.025),.111,"Graphite",INK,24)
+ _box(p,Vector3(.237+offset,.068,.168),Vector3(.207,.014,.060),"Trim",BRASS,-.09)
+ _label(rig,"ToolReceipt","粗磨盘",Vector3(.237+offset,.077,.165),.00095,-PI*.47)
  _controls(rig,guided)
  p.mount(rig,{"Trim":_mat(BRASS,.42,.48),"Enamel":_mat(ENAMEL,.42,.18),"CatchBasin":_mat(INK,.66,.24)})
 
@@ -265,7 +266,7 @@ static func _lamp(rig:Node3D)->void:
 
 static func _aim_lamp(rig:Node3D,face_in_rig:Vector3)->void:
  var head:=rig.get_node("RakingFixture/ShadePivot") as Node3D
- var n:=face_in_rig-head.position
+ var n:=face_in_rig-head.position-(head.get_parent() as Node3D).position
  if n.length_squared()>.00001 and absf(n.normalized().dot(Vector3.UP))<.9999:
   head.basis=Basis.looking_at(n,Vector3.UP)
 
@@ -286,13 +287,17 @@ static func _carriage(rig:Node3D)->void:
  _box(slide,Vector3(0,.057,.014),Vector3(.055,.019,.027),"Porcelain",IVORY)
  slide.mount(carriage,{"Rails":_mat(BRASS,.43,.39)})
 
-static func mount(parent:Node3D,guided:bool=false)->Node3D:
+static func mount(parent:Node3D,guided:bool=false,offset:float=0.)->Node3D:
  var rig:=_node(parent,"FinishingRig")
- _machine(rig,guided)
+ rig.set_meta("loupe_offset",offset)
+ _machine(rig,guided,offset)
  var hub:=_node(rig,"LapRotor",PROCESS_POINT)
  for key in ["coarse","fine","polish"]:_disc(hub,key)
  _rest(rig)
  _lamp(rig)
+ for key in ["InspectionTurntable","RestRiser","RakingFixture"]:
+  (rig.get_node(key) as Node3D).position.x+=offset
+ _aim_lamp(rig,inspect_local(rig))
  _carriage(rig)
  set_stage(rig,"coarse")
  set_progress(rig,0.,false)
@@ -307,8 +312,11 @@ static func marker(rig:Node3D,key:String)->Vector3:
 static func mount_point(rig:Node3D)->Vector3:
  return rig.to_global(PROCESS_POINT)
 
+static func inspect_local(rig:Node3D)->Vector3:
+ return INSPECT_POINT+Vector3.RIGHT*float(rig.get_meta("loupe_offset",0.))
+
 static func inspect_point(rig:Node3D)->Vector3:
- return rig.to_global(INSPECT_POINT)
+ return rig.to_global(inspect_local(rig))
 
 static func inspect_normal(rig:Node3D)->Vector3:
  return (rig.global_basis*INSPECT_NORMAL).normalized()

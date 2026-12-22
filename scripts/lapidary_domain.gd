@@ -80,7 +80,7 @@ static func valid(raw:Variant) -> bool:
  if raw.has("specimen"):
   var workpiece:Variant=raw.specimen
   if phase=="empty" or not _valid_specimen(workpiece):return false
-  if int(workpiece.version)==2 and (raw.lot!="dew" or phase!="rough" or not raw.has("intake")):return false
+  if int(workpiece.version)>=2 and (raw.lot!="dew" or phase!="rough" or not raw.has("intake")):return false
   if used.has(workpiece.id) or workpiece.id!="j1-%d"%(archived_count+1):return false
   if raw.has("intake") and int(workpiece.seed)!=Portfolio.seed_for(archived_count+1,raw.lot):return false
  if raw.has("saw"):
@@ -108,7 +108,7 @@ static func _whole_between(value:Variant,lo:int,hi:int)->bool:
 
 static func _valid_specimen(raw:Variant)->bool:
  if not raw is Dictionary or not raw.has_all(["version","id","seed"]):return false
- if not _whole_between(raw.version,SPECIMEN_VERSION,2) or not _whole_between(raw.seed,1,2147483647):return false
+ if not _whole_between(raw.version,SPECIMEN_VERSION,3) or not _whole_between(raw.seed,1,2147483647):return false
  if not raw.id is String or not raw.id.begins_with("j1-"):return false
  var suffix:String=raw.id.substr(3)
  return suffix.is_valid_int() and Portfolio.serial(raw.id)>0
@@ -194,7 +194,7 @@ func _issued_count()->int:
 
 func _fresh_specimen(lot:String,modern:bool=false)->Dictionary:
  var serial:=_issued_count()+1
- return {"version":2 if modern and lot=="dew" else SPECIMEN_VERSION,"id":"j1-%d"%serial,"seed":Portfolio.seed_for(serial,lot)}
+ return {"version":3 if modern and lot=="dew" else SPECIMEN_VERSION,"id":"j1-%d"%serial,"seed":Portfolio.seed_for(serial,lot)}
 
 func _stock_reason(lot:String,modern:bool)->String:
  if not LOTS.has(lot):return "请先选一份原石。"
@@ -471,7 +471,7 @@ func finish_certify()->bool:
 func cut(face:String) -> bool:
  if not _available():return false
  if _data.phase!="rough" or face not in FACES:return _block("请先选择原石及切面。")
- if int(_data.get("specimen",{}).get("version",1))==2:return _block("这块翡翠请在实体切割台加工，旧手记不会替换其真实几何。")
+ if int(_data.get("specimen",{}).get("version",1))>=2:return _block("这块翡翠请在实体切割台加工，旧手记不会替换其真实几何。")
  if _data.album.get(_data.lot,{}).has(face):return _block("这个切面已有标本，试试另一面。")
  var next:=snapshot()
  if _data.has("saw") and (not _data.saw.draft.is_empty() or not _data.saw.history.is_empty()):

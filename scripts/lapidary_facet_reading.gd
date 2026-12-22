@@ -2,8 +2,7 @@ extends RefCounted
 ## Optional workshop observations. Not serialized, not currency, not gemological certification.
 const LegacyShape=preload("res://scripts/lapidary_rough_v1.gd")
 const LegacyField=preload("res://scripts/lapidary_mineral_field_v1.gd")
-const JadeShape=preload("res://scripts/lapidary_jade_rough_v2.gd")
-const JadeField=preload("res://scripts/lapidary_jade_field_v2.gd")
+const Jade=preload("res://scripts/lapidary_jade_recipe.gd")
 const SAMPLES:=24
 
 static func inspect(data:Dictionary,face:Dictionary,lot:String,seed:int)->Dictionary:
@@ -24,8 +23,9 @@ static func inspect(data:Dictionary,face:Dictionary,lot:String,seed:int)->Dictio
   if maxf(absf(n.dot(a)-d),maxf(absf(n.dot(b)-d),absf(n.dot(c)-d)))>.000010:continue
   total+=cross.length();cum.append(total);ids.append(i)
  if ids.is_empty():return {}
- var jade:=int(data.get("geometry_version",1))==2 and lot=="dew"
- var shape:Dictionary=JadeShape.profile(seed,lot) if jade else LegacyShape.profile(seed,lot)
+ var version:=int(data.get("geometry_version",1))
+ var jade:=version>=2 and lot=="dew"
+ var shape:Dictionary=Jade.profile(seed,lot,version) if jade else LegacyShape.profile(seed,lot)
  if shape.is_empty():return {}
  var ext:Vector3=shape.extent
  var pigments:Array[Color]=[]
@@ -39,7 +39,7 @@ static func inspect(data:Dictionary,face:Dictionary,lot:String,seed:int)->Dictio
   var sr:=sqrt(fposmod(.33+.61803398875*j,1.));var r:=fposmod(.47+.41421356237*j,1.)
   var at:=p[ix[k]]*(1.-sr)+p[ix[k+1]]*(sr*(1.-r))+p[ix[k+2]]*(sr*r)
   var field:Dictionary
-  if jade:field=JadeField.evaluate(seed,lot,at,ext,JadeShape.depth(shape,at))
+  if jade:field=Jade.sample(shape,at)
   else:field=LegacyField.evaluate(seed,lot,at,ext,LegacyShape.depth(shape,at))
   var col:Color=field.color
   pigments.append(col)

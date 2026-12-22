@@ -71,7 +71,7 @@ static func _primitives_ok(row:Variant)->bool:
  var cost:int=V1_COST[row.lot]
  if not whole(row.cost,cost,cost) or not whole(row.credit,0,cost*2) or not row.specimen is Dictionary:return false
  var spec:Dictionary=row.specimen
- return spec.size()==3 and spec.has_all(["id","version","seed"]) and spec.id==row.id and whole(spec.version,1,2) and (int(spec.version)==1 or row.lot=="dew") and whole(spec.seed,1,2147483647) and int(spec.seed)==seed_for(serial(row.id),row.lot)
+ return spec.size()==3 and spec.has_all(["id","version","seed"]) and spec.id==row.id and whole(spec.version,1,3) and (int(spec.version)==1 or row.lot=="dew") and whole(spec.seed,1,2147483647) and int(spec.seed)==seed_for(serial(row.id),row.lot)
 
 static func _derive(row:Dictionary)->Dictionary:
  var seed:=int(row.specimen.seed)

@@ -31,7 +31,12 @@ func service_access(which:String)->bool:
  if not checked(station_eye==game.world.camera and field.first_person.active,"real first-person outside "+which):return false
  # Actual walking through the same open forecourt, never position teleport.
  var pt:=Vector2(-.78,1.39) if which=="intake" else (Vector2(-.155,.94) if which=="archive" else Vector2(.73,1.39))
- if not afoot(pt,.235):afoot(Vector2(0.,1.39),.23)
+ if bench.large_hall:
+  if which in ["archive","settlement"]:
+   var goal:Vector3=bench.to_local(bench.call(which+"_entry_point"))
+   pt=Vector2(goal.x,-1.98)
+  if not checked(aisle_walk(pt),"real walk via the aisle to "+which):return false
+ elif not afoot(pt,.235):afoot(Vector2(0.,1.39),.23)
  var p:Vector3=bench.call(which+"_entry_point")
  if which=="archive":
   var visible_sample:MeshInstance3D=bench.settlement.archive_mesh()

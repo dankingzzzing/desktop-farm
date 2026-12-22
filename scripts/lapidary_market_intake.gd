@@ -3,8 +3,7 @@ extends Node3D
 ## change a save. The held confirmation uses the exact visible footprint ID.
 const Rig=preload("res://scripts/lapidary_market_intake_rig.gd")
 const Domain=preload("res://scripts/lapidary_domain.gd")
-const JadeV2=preload("res://scripts/lapidary_jade_rough_v2.gd")
-const JadeField=preload("res://scripts/lapidary_jade_field_v2.gd")
+const Jade=preload("res://scripts/lapidary_jade_recipe.gd")
 const Rough=preload("res://scripts/lapidary_rough_v1.gd")
 const Mineral=preload("res://scripts/lapidary_mineral_field_v1.gd")
 const OAK_AT:=Vector3(-1.386,.8525,.073)
@@ -86,7 +85,7 @@ func aim_point(action:String)->Vector3:
 func open(player:Node3D)->bool:
  if _active or not is_instance_valid(workshop) or not workshop.placed or not is_instance_valid(player):
   return false
- if not player.first_person.active or not workshop.is_near(player.position) or is_instance_valid(workshop.desk_lens):
+ if not player.first_person.active or (not workshop.is_near(player.position) or (workshop.large_hall and not player.can_reach(entry_point(),player.REACH))) or is_instance_valid(workshop.desk_lens):
   return false
  if is_instance_valid(workshop.active_lapidary_station()):return false
  var found:=get_node_or_null("/root/Farm")
@@ -204,6 +203,7 @@ func _frame()->void:
  if not advanced_mode:eye.fov-=float(_zoom)*5.
  var from:=OAK_AT+Vector3(.015,.778,1.074)
  if _eye_close:from=OAK_AT+Vector3(.015,.729,1.014)
+ if workshop.large_hall:from.y-=.18
  eye.look_at_from_position(to_global(from),to_global(OAK_AT+Vector3(0,.143,.063)))
 
 func close()->void:
@@ -249,13 +249,13 @@ func _select()->void:
  var listed_seed:=int(_shown.get("seed",0))
  var candidate:=listed_seed>0
  var seed:=listed_seed if candidate else int(REFERENCE_SEEDS[_index])
- var v2:=int(_shown.get("version",1))==2
- var profile:=JadeV2.profile(seed,lot) if v2 else Rough.profile(seed,lot)
+ var version:=int(_shown.get("version",1)) if candidate else (3 if lot=="dew" else 1)
+ var profile:=Jade.profile(seed,lot,version) if version>=2 else Rough.profile(seed,lot)
  if is_instance_valid(sample):pivot.remove_child(sample);sample.queue_free()
  sample=MeshInstance3D.new()
  sample.name="MarketSeededStock"
- sample.mesh=JadeV2.mesh(profile) if v2 else Rough.mesh(profile)
- sample.material_override=JadeField.material(seed,lot,profile.extent,0) if v2 else Mineral.material(seed,lot,profile.extent,0)
+ sample.mesh=Jade.mesh(profile) if version>=2 else Rough.mesh(profile)
+ sample.material_override=Jade.material(profile,0) if version>=2 else Mineral.material(seed,lot,profile.extent,0)
  sample.layers|=Rig.LIGHT_LAYER
  sample.set_meta("specimen_id",str(_shown.get("id","")) if candidate else "")
  sample.set_meta("specimen_seed",seed)

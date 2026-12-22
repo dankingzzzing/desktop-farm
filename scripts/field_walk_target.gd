@@ -129,6 +129,9 @@ func _bedding()->void:
  _hit({"kind":"compost_yard","id":state.stage,"point":pnt,"reach":1.62,"enabled":state.enabled,"label":state.label},Vector3(.44,.42,.40))
 
 func _work() -> void:
+ if world.service_roads and world.service_roads.yard:
+  var freight:Dictionary=world.service_roads.yard.offering()
+  if not freight.is_empty():_hit(freight,Vector3(.18,.105,.15))
  var field_game: Node3D=field.game
  var yard: Node=field_game.decorating
  var depth: float=yard.flower_depth(_eye,_ray)
@@ -183,6 +186,13 @@ func _work() -> void:
   if is_instance_valid(finisher) and is_instance_valid(finisher.entry) and finisher.entry.is_visible_in_tree():
    var before:=_closest
    _hit_lapidary({"kind":"lapidary_finishing","id":"finishing","point":world.lapidary_workshop.finish_entry_point(),"label":"进入磨抛鉴定工位"},Vector3(.13,.043,.037))
+   on_entry=on_entry or _closest<before
+  var shop:Node3D=world.lapidary_workshop
+  if shop.large_hall:
+   var before:=_closest
+   _hit_lapidary({"kind":"lapidary_storage","id":"raw_stock","point":shop.storage_entry_point(),"label":"核对当前原石与切件"},Vector3(.25,.083,.028))
+   if is_instance_valid(shop.appraisal_tab) and shop.appraisal_tab.is_visible_in_tree():
+    _hit_lapidary({"kind":"lapidary_appraisal","id":"mineral_loupe","point":shop.appraisal_entry_point(),"label":"在透光台查看当前切件"},Vector3(.151,.075,.032))
    on_entry=on_entry or _closest<before
   var plans:Node3D=world.lapidary_workshop.plans
   if is_instance_valid(plans) and is_instance_valid(plans.entry) and plans.entry.is_visible_in_tree():
