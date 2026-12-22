@@ -2,6 +2,7 @@ extends RefCounted
 ## Optional field infrastructure, separate from livestock troughs and crop
 ## watering. Procurement and valve operation publish only after a slot write.
 const Layout := preload("res://scripts/ranch_layout.gd")
+const Supply=preload("res://scripts/field_hydraulics.gd")
 const COST := 80
 const Network := preload("res://scripts/farm_pipe_network.gd")
 
@@ -9,9 +10,11 @@ var farm: Node
 var _sections: Dictionary = {}
 var _graphs:Dictionary={}
 var _writing:=false
+var last_dose:Dictionary={}
 
 func setup(owner: Node,saved: Variant=null) -> void:
  farm=owner
+ last_dose.clear()
  _sections.clear()
  _graphs.clear()
  _writing=false
@@ -35,6 +38,8 @@ func setup(owner: Node,saved: Variant=null) -> void:
    var pipes:=Network.clean_cells(state.get("pipes"))
    data.pipes=pipes
    data.nozzles=Network.clean_nozzles(state.get("nozzles"),pipes,section,farm)
+   var supply:=Supply.clean(state.get("supply"),pipes)
+   if not supply.is_empty():data.supply=supply
   _sections[key]=data
 
 func settings() -> Dictionary:
@@ -65,12 +70,12 @@ func network_state(section: int) -> Dictionary:
   paths=graph.paths.duplicate(true)
  return {"active":active,"open":bool(state.get("open",false)),"editable":_operation_block(allowed).is_empty(),
   "source":Network.SOURCE,"pipes":pipes,"nozzles":nozzles,"connected":connected,"wet":wet,"paths":paths,
-  "pipe_cost":Network.PIPE_COST,"nozzle_cost":Network.NOZZLE_COST}
+  "supply":state.get("supply",{}).duplicate(true),"pipe_cost":Network.PIPE_COST,"nozzle_cost":Network.NOZZLE_COST}
 
 func _topology(section: int) -> Dictionary:
  if not _graphs.has(section):
   var state:Dictionary=_sections[str(section)]
-  _graphs[section]=Network.topology(section,state.pipes,state.nozzles)
+  _graphs[section]=Network.topology(section,state.pipes,state.nozzles,state.get("supply",{}).get("gates",{}))
  return _graphs[section]
 
 func custom_misses_plot(section: int,index: int) -> bool:
@@ -86,11 +91,12 @@ func quote(section: int,action: String,cell: String) -> Dictionary:
  var occupied:bool=cell in state.get("pipes",[])
  var nozzle:bool=cell in state.get("nozzles",[])
  if reason.is_empty():
-  if action not in ["pipe","nozzle","remove"]:reason="未知的铺管操作。"
+  if action not in ["pipe","nozzle","remove","branch"]:reason="未知的铺管操作。"
   elif cell==Network.SOURCE:reason="这里是固定的水源，不需要铺管，也不能拆除。"
   elif not Network.buildable(cell):reason="只能在田区内的通道或畦边铺管。"
   elif action=="pipe" and occupied:reason="这里已经铺有水管。"
   elif action=="remove" and not occupied:reason="这里没有可以拆除的管件。"
+  elif action=="branch" and (not state.has("supply") or not occupied):reason="请先安装泵站，然后在管段上设置分流方向。"
   elif action=="nozzle":
    var i:=Network.outlet_plot(section,cell)
    if i<0:reason="喷头只能装在田畦外缘的喷头位。"
@@ -99,7 +105,7 @@ func quote(section: int,action: String,cell: String) -> Dictionary:
    elif nozzle:reason="这里已经装有喷头。"
  if reason.is_empty() and farm.coins<cost:reason="需要 %d 金币，余额不足。"%cost
  if not reason.is_empty():return {"ok":false,"cost":cost,"reason":reason}
- var tip:String={"pipe":"铺设一节水管","nozzle":"在这节水管上装喷头","remove":"拆除水管和附带喷头，不返还金币"}.get(action,"")
+ var tip:String={"pipe":"铺设一节水管","nozzle":"在这节水管上装喷头","branch":"依次向东、南、西、北送水，再点回到贯通；免费","remove":"拆除水管和附带喷头，不返还金币"}.get(action,"")
  return {"ok":true,"cost":cost,"reason":tip}
 
 func edit(section: int,action: String,cell: String) -> bool:
@@ -118,11 +124,60 @@ func edit(section: int,action: String,cell: String) -> bool:
   "nozzle":
    state.nozzles.append(cell)
    state.nozzles.sort()
+  "branch":
+   var direction:int=int(state.supply.gates.get(cell,-1))+1
+   if direction>=4:state.supply.gates.erase(cell)
+   else:state.supply.gates[cell]=direction
   "remove":
+   if state.has("supply"):state.supply.gates.erase(cell)
    state.pipes.erase(cell)
    state.nozzles.erase(cell)
  draft[key]=state
  return _commit(section,draft,farm.coins-int(offer.cost))
+
+# A retrofit is opt-in for an authored network. Old automatic watering is untouched.
+func configure(section:int,action:String)->bool:
+ var key:=str(section)
+ var state:Dictionary=_sections.get(key,{})
+ if not _operation_block(farm.fields.is_open(section)).is_empty() or not state.get("custom",false):return false
+ var old:Dictionary=state.get("supply",{})
+ var cost:int=Supply.COSTS.get(action,-1)
+ if cost<0 or farm.coins<cost:return false
+ if (action=="install")!=old.is_empty():return false
+ var s:=Supply.fresh() if old.is_empty() else old.duplicate(true)
+ match action:
+  "upgrade":
+   if int(s.pump)>=3:return false
+   s.pump+=1
+  "service":
+   if int(s.wear)==0:return false
+   s.wear=0
+  "mode":s.drip=not bool(s.drip)
+ var draft:=_sections.duplicate(true)
+ draft[key].supply=s
+ return _commit(section,draft,farm.coins-cost)
+
+func catch_rain(delta:float,weather:String)->void:
+ # Online simulation only; normal farm saves persist this just like soil and growth.
+ if weather!="rain" or delta<=0. or not is_finite(delta) or farm.paused or _writing or farm.save_blocked():return
+ for data:Dictionary in _sections.values():
+  if data.has("supply"):data.supply.tank=minf(Supply.CAP,float(data.supply.tank)+delta*1.5)
+
+func delivery(section:int,indices:Array)->Dictionary:
+ var state:Dictionary=_sections.get(str(section),{})
+ if not state.has("supply"):return {}
+ if not state.open or farm.weather=="rain":return {"blocked":true}
+ var plan:=Supply.plan(section,state.supply,_topology(section),indices,farm.plots)
+ return {"blocked":true} if plan.is_empty() else plan
+
+func draft_delivery(section:int,batch:Dictionary)->Dictionary:
+ var draft:=settings()
+ draft.sections[str(section)].supply=batch.after
+ return draft
+
+func publish_delivery(section:int,batch:Dictionary)->void:
+ _sections[str(section)].supply=batch.after
+ last_dose[section]={"pressures":batch.pressures.duplicate(),"doses":batch.doses.duplicate(),"drip":batch.drip,"leak":batch.leak}
 
 func status(section: int) -> Dictionary:
  var field_open: bool=farm!=null and farm.fields.is_open(section)

@@ -6,7 +6,7 @@ const Graph := preload("res://scripts/farm_pipe_network.gd")
 const Toolbar := preload("res://scripts/farm_pipe_toolbar.gd")
 const RouteArt := preload("res://scripts/farm_pipe_route_preview.gd")
 const NONE := Vector2i(-1,-1)
-const ACTIONS := ["pipe","nozzle","remove"]
+const ACTIONS := ["pipe","nozzle","remove","branch"]
 
 var game: Node3D
 var active := false
@@ -44,6 +44,7 @@ func setup(host:Node3D) -> void:
  toolbar.tool_selected.connect(set_tool)
  toolbar.close_requested.connect(close)
  toolbar.valve_requested.connect(_toggle_valve)
+ toolbar.supply_requested.connect(_supply_action)
  _overlay.hide()
  get_viewport().size_changed.connect(_frame)
  Farm.changed.connect(_refresh_if_active)
@@ -168,9 +169,18 @@ func apply_cell(at:Vector2i) -> bool:
  if not Farm.edit_irrigation_network(section,action,id):
   _notice="这次施工未保存，没有扣款。";_refresh()
   return false
- _notice={"pipe":"水管已铺设","nozzle":"喷头已安装","remove":"管件已拆除"}[action]
+ _notice={"pipe":"水管已铺设","nozzle":"喷头已安装","remove":"管件已拆除","branch":"分水方向已更新"}[action]
  _refresh()
  return true
+
+func _supply_action(kind:String)->void:
+ if not active:return
+ if kind=="branch":
+  set_tool("branch")
+  return
+ var ok:bool=Farm.irrigation.configure(section,kind)
+ _notice="设备设置已保存。" if ok else "这次未能更改，没有扣款。"
+ _refresh()
 
 func _toggle_valve() -> void:
  if not active:return
@@ -188,7 +198,7 @@ func _refresh() -> void:
  var net:Dictionary=Farm.irrigation_network_state(section)
  # Farm.changed also covers the clock and wallet. Identical snapshots must not
  # traverse the graph again, rebuild a mesh or simulate an actual work order.
- var snapshot:Array=[section,action,cell,net.active,net.open,net.pipes,net.nozzles,bool(quote.get("ok",false))]
+ var snapshot:Array=[section,action,cell,net.active,net.open,net.pipes,net.nozzles,net.supply.get("gates",{}),bool(quote.get("ok",false))]
  if snapshot!=_diagnostic_key:
   _diagnostic_key=snapshot
   _diagnostic=Graph.diagnose_edit(net,cell,action,section,quote)
@@ -261,6 +271,7 @@ func _over_toolbar(pos:Vector2) -> bool:
 
 func handle_input(event:InputEvent) -> bool:
  if not active:return false
+ if toolbar.supply_menu.get_popup().visible:return false
  if event is InputEventMouseMotion:
   if _over_toolbar(event.position):
    select_cell(NONE)

@@ -168,7 +168,9 @@ func _sync_laid(section:int,state:Dictionary) -> void:
  var live:Dictionary=_pipes.get(section,{})
  # Farm.changed also fires on unrelated crop/economy updates. Meshes are
  # cached until the actual topology, or its world survey position, changes.
- if not live.get("laid",false) or live.get("pieces")!=state.pipes or live.get("heads")!=state.nozzles or live.get("anchor")!=source_point:
+ var s:Dictionary=state.get("supply",{})
+ var fittings:Array=[s.get("pump",0),s.get("drip",false),s.get("gates",{})]
+ if not live.get("laid",false) or live.get("fittings")!=fittings or live.get("pieces")!=state.pipes or live.get("heads")!=state.nozzles or live.get("anchor")!=source_point:
   if not live.is_empty():
    _remove_pipe(section)
    _pending.erase(_key(section,"water"))
@@ -179,8 +181,9 @@ func _sync_laid(section:int,state:Dictionary) -> void:
   add_child(actor)
   actor.global_transform=Transform3D(Basis.IDENTITY,source_point)
   actor.assemble(_world,section,state)
-  live={"actor":actor,"laid":true,"pieces":state.pipes.duplicate(),"heads":state.nozzles.duplicate(),"flows":{},"opened":null,"anchor":source_point}
+  live={"actor":actor,"laid":true,"pieces":state.pipes.duplicate(),"heads":state.nozzles.duplicate(),"flows":{},"opened":null,"anchor":source_point,"fittings":fittings}
   _pipes[section]=live
+ if is_instance_valid(live.actor.station):live.actor.station.sync(float(s.tank))
  live["paths"]=state.paths
  var opened:=bool(state.open)
  if live.opened!=opened:
@@ -359,7 +362,11 @@ func _play_laid(live:Dictionary,indices:Array) -> void:
    playback.name="CommittedOutlet%d"%i
    actor.add_child(playback)
    live.flows[i]=playback
-  if playback.present_laid_water(points,points[-1],_soil_point(i)):delivered.append(i)
+  var report:Dictionary=_farm.irrigation.last_dose.get(int(actor.get_meta("farm_field")),{})
+  var pressure:float=float(report.get("pressures",{}).get(i,1.))
+  if playback.present_laid_water(points,points[-1],_soil_point(i),bool(report.get("drip",false)),pressure):
+   delivered.append(i)
+   if report.get("leak",false) and is_instance_valid(actor.station):actor.station.leak_receipt()
  if not delivered.is_empty():
   delivered.sort()
   actor.set_meta("last_work_indices",delivered)

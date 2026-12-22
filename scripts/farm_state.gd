@@ -524,6 +524,7 @@ func advance(delta: float,tick_kitchen: bool=true) -> void:
    if float(a["progress"])>=1. and active_seconds-float(a.get("last_produced",-99999.))>=period:
     a["progress"]=0.;a["ready"]=1;a["produced_today"]=int(a.get("produced_today",0))+1;a["last_produced"]=active_seconds;a["yield_ready"]=cultivation.animal_result(a)
  _advance_eggs(delta)
+ irrigation.catch_rain(delta,weather)
  for p in plots:cultivation.tick(p,delta,weather)
  _save_timer += delta
  _weather_timer += delta
@@ -792,6 +793,9 @@ func _commit_automation_job(kind: String,indices: Array[int]) -> bool:
  if kind=="water" and irrigation.blocks_auto_water(Layout.field_for_plot(indices[0])):return false
  var verified: Array[int]=automation.job_indices(kind,indices[0])
  if verified!=indices or indices.any(func(i):return _harvesting.has(i)):return false
+ var section:=Layout.field_for_plot(indices[0])
+ var water_batch:Dictionary=irrigation.delivery(section,indices) if kind=="water" else {}
+ if water_batch.get("blocked",false):return false
  var before_plots: Dictionary={}
  for index in indices:before_plots[index]=plots[index].duplicate(true)
  var was_seeds:=seeds
@@ -814,7 +818,14 @@ func _commit_automation_job(kind: String,indices: Array[int]) -> bool:
  match kind:
   "water":
    for index in indices:
-    if _water_plot(index):completed.append(index)
+    if water_batch.is_empty():
+     if _water_plot(index):completed.append(index)
+    else:
+     var p:Dictionary=plots[index]
+     p.moisture=minf(100.,float(p.moisture)+float(water_batch.doses[index]))
+     p.watered=float(p.moisture)>8.
+     p.waters=int(p.get("waters",0))+1
+     completed.append(index)
    tasks["water"]=true
    _task_reward(false)
   "harvest":
@@ -859,7 +870,9 @@ func _commit_automation_job(kind: String,indices: Array[int]) -> bool:
    cultivation.care(plot)
    completed.append(index)
   _:return false
- var ok:=completed.size()==indices.size() and _save_slot.write(save_dir,_save_data(),SaveSlot.MAIN,true,_saved_data_valid)
+ var draft:=_save_data()
+ if not water_batch.is_empty():draft.irrigation=irrigation.draft_delivery(section,water_batch)
+ var ok:=completed.size()==indices.size() and _save_slot.write(save_dir,draft,SaveSlot.MAIN,true,_saved_data_valid)
  if not ok:
   for index in before_plots:
    plots[index].clear()
@@ -881,6 +894,7 @@ func _commit_automation_job(kind: String,indices: Array[int]) -> bool:
   _save_timer=0.
   # Publish before external observers run; a failed write never changes the
   # last completed work, and no animation can fabricate a receipt.
+  if not water_batch.is_empty():irrigation.publish_delivery(section,water_batch)
   _automation_receipts.publish(kind,completed,day,minute,product,amount,was_seeds-seeds if kind=="sow" else 0,resolved)
  # Observers of the first bed must see the same receipt as observers of
  # the second; a callback cannot publish a nested batch between notices.

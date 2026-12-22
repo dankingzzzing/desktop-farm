@@ -4,6 +4,10 @@ extends PanelContainer
 signal tool_selected(action: String)
 signal close_requested
 signal valve_requested
+signal supply_requested(action:String)
+var supply_menu:MenuButton
+var _supply_section:=-1
+const SUPPLY_ACTIONS:=["install","upgrade","service","mode","branch"]
 
 const Layout=preload("res://scripts/ranch_layout.gd")
 const Graph:=preload("res://scripts/farm_pipe_network.gd")
@@ -59,9 +63,31 @@ func setup(hud: CanvasLayer) -> void:
  _valve=hud.button(stack,"打开阀门",func():valve_requested.emit(),"",Vector2(0,32))
  _valve.name="PipeEditorValve"
  _dress_button(hud,_valve)
+ supply_menu=MenuButton.new();supply_menu.set_disable_shortcuts(true);supply_menu.name="FieldWaterworks";stack.add_child(supply_menu)
+ _dress_button(hud,supply_menu)
+ supply_menu.about_to_popup.connect(_water_menu)
+ supply_menu.get_popup().id_pressed.connect(func(i:int):
+  if i>=0 and i<SUPPLY_ACTIONS.size():supply_requested.emit(SUPPLY_ACTIONS[i]))
  _impact=_line(hud,stack,"PipeCoverageImpact",14)
  _impact.tooltip_text="○ 接到水源　× 喷头未接通　＋／− 预计接通／断开的田畦。只预览，不施工。"
  _status=_line(hud,stack,"PipeHoverQuote",15)
+
+func _water_menu()->void:
+ var menu:=supply_menu.get_popup()
+ menu.clear()
+ var net:Dictionary=Farm.irrigation_network_state(_supply_section)
+ var s:Dictionary=net.get("supply",{})
+ if s.is_empty():
+  menu.add_item("安装水泵、过滤器与雨桶   ·   45 金币",0,KEY_I)
+  menu.set_item_disabled(0,Farm.coins<45 or not net.editable)
+  return
+ menu.add_separator("水泵 %d/3  ·  密封磨损 %d/16"%[int(s.pump),int(s.wear)])
+ menu.add_item("升级泵头   ·   55 金币",1,KEY_U)
+ menu.set_item_disabled(menu.get_item_count()-1,int(s.pump)>=3 or Farm.coins<55 or not net.editable)
+ menu.add_item("修复密封 / 冲洗滤芯   ·   5 金币",2,KEY_R)
+ menu.set_item_disabled(menu.get_item_count()-1,int(s.wear)==0 or Farm.coins<5 or not net.editable)
+ menu.add_item("切换到%s   ·   免费"%("喷灌" if s.drip else "滴灌"),3,KEY_D)
+ menu.add_item("布置 / 旋转分水阀   ·   免费",4,KEY_V)
 
 func _line(hud: CanvasLayer,parent: Control,id: String,font_size: int) -> Label:
  var label: Label=hud.text(parent,"",font_size,MUTED)
@@ -95,7 +121,7 @@ func refresh(section: int,action: String,cell: String,quote: Dictionary={},notic
  var automation: Dictionary=Farm.automation_status(section)
  var pipe_cost:=int(net.get("pipe_cost",6))
  var nozzle_cost:=int(net.get("nozzle_cost",8))
- var tool_names:={"pipe":"铺管","nozzle":"装喷头","remove":"拆除"}
+ var tool_names:={"pipe":"铺管","nozzle":"装喷头","remove":"拆除","branch":"设置分流"}
  _area.text=str(Layout.FIELD_SECTIONS[section].name)+" · 铺管"
  _budget.text="钱袋  %d 金币"%Farm.coins
  _tools.pipe.text="1   铺管         %d 金币 / 段"%pipe_cost
@@ -103,6 +129,10 @@ func refresh(section: int,action: String,cell: String,quote: Dictionary={},notic
  _tools.remove.text="3   拆除         不退款"
  for id: String in _tools:
   _tools[id].set_pressed_no_signal(action==id)
+ _supply_section=section
+ var s:Dictionary=net.get("supply",{})
+ supply_menu.visible=net.active
+ supply_menu.text=("节水泵站…  ·  45 金币" if s.is_empty() else "泵站 %s · %s · 储水 %d/160%s ▾"%[["Ⅰ","Ⅱ","Ⅲ"][int(s.pump)-1],"滴灌" if s.drip else "喷灌",int(s.tank)," · 漏水" if int(s.wear)>=16 else ""])
  var active:=bool(net.get("active",false))
  var previous:=bool(existing.get("installed",false)) and not active
  var pipes: Array=net.get("pipes",[])
@@ -129,9 +159,15 @@ func refresh(section: int,action: String,cell: String,quote: Dictionary={},notic
  _valve.disabled=not existing.get("can_toggle",false)
  _valve.text="关闭阀门" if existing.get("open",false) else "打开阀门"
  var impact:=_impact_text(section,action,cell,net,diagnostic)
+ if not s.is_empty():
+  var bed:=Graph.outlet_plot(section,cell)
+  var last:Dictionary=Farm.irrigation.last_dose.get(section,{})
+  if last.get("doses",{}).has(bed):
+   impact+="\n上次：压力 %d%% · 土壤湿度 +%.1f"%[roundi(float(last.pressures[bed])*100.),float(last.doses[bed])]
  _impact.text=impact
  _impact.visible=not impact.is_empty()
  _impact.add_theme_color_override("font_color",WARN if not diagnostic.get("lost",[]).is_empty() else MUTED)
+ if action=="branch":_hint.text="单击管件：东 → 南 → 西 → 北 → 贯通；仅对应出口通水。"
  var blocked:=not bool(quote.get("ok",false))
  if not notice.is_empty():
   _status.text=notice
@@ -141,7 +177,7 @@ func refresh(section: int,action: String,cell: String,quote: Dictionary={},notic
   _status.text=str(quote.get("reason","此处无法施工"))
  else:
   var cost:=int(quote.get("cost",0))
-  _status.text="左键%s · %s（或回车）"%[tool_names.get(action,"施工"),("%d 金币"%cost) if cost>0 else "不退款"]
+  _status.text="左键%s · %s（或回车）"%[tool_names.get(action,"施工"),("%d 金币"%cost) if cost>0 else ("免费" if action=="branch" else "不退款")]
  _status.add_theme_color_override("font_color",WARN if not cell.is_empty() and not quote.is_empty() and blocked and notice.is_empty() else INK)
 
 # Topological reach is not a claim that the bed has already been watered.

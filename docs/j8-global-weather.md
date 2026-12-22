@@ -33,6 +33,13 @@
 
 Godot 4.7.2 / Forward+ / RTX 4060 Laptop；隔离的本地存档和私有桌面。主验证 PID 2772，自然退出，**51/51**，控制台无脚本或 Shader 报错；覆盖 5 机位×3 分区、打开和离开 F8、屋檐来源与屋面变湿/恢复、暂停、干燥。以 15 帧中位数比较同机同场景的 **GPU 渲染时间**；不把它称为系统整帧耗时或所有设备上锁 60 fps。最大观测差约 +0.27ms。雾本身没有算进可见雨滴信号。
 
+独立原生复跑同一套测试 **51/51**，PID 20588，零警告、零报错。另有一项材质验收：在隔离存档中按实价购买三种路面各三格，固定光照、机位并隐藏空中雨线，分别在完全干燥和完全湿润时拍摄同一瓦面和同一铺装。随后实际保存、重载，逐格核对材质与余额。窗口验收 **19/19**（PID 20516，正常退出），无窗口逻辑预验 15/15。没有把测试钱款或样例存档带回正式游戏。
+
+| 材料近景 | 干 | 湿 |
+|---|---|---|
+| 工坊的实际屋面 | [原始帧](screenshots/j8-global/weather/roof-dry.webp) | [原始帧](screenshots/j8-global/weather/roof-wet.webp) |
+| 石板 / 青石 / 鹅卵石 | [原始帧](screenshots/j8-global/weather/pavers-dry.webp) | [原始帧](screenshots/j8-global/weather/pavers-wet.webp) |
+
 ## 复核入口
 
 - 生产：`scripts/weather_effects.gd`、`scripts/j8_rain_field.gd`、`scripts/roof_drips.gd`、`scripts/j8_workshop_runoff.gd`；材质参数为 `farm_surface_weather` 和 `farm_weather_compact`，不是存档字段。

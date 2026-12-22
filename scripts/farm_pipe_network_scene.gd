@@ -8,6 +8,9 @@ const DEAD := Color("948272")
 const BEND := .105
 const R := .040
 
+const PumpArt=preload("res://scripts/field_pump_art.gd")
+var station:Node3D
+var _drip:Dictionary={}
 var _rails:Dictionary={}
 var _tips:Dictionary={}
 var _edges:Dictionary={}
@@ -42,6 +45,7 @@ func assemble(world:Node3D,section:int,state:Dictionary) -> void:
 				dirs.append(dir)
 		if dirs.size()==2 and dirs[0]!=-dirs[1] and key!=source and not _tips.has(key):_bends[key]=true
 	var kit:=Craft.new()
+	var supply:Dictionary=state.get("supply",{})
 	for key:String in pieces:
 		var at:Vector3=_rails[key]
 		var fed:bool=key==source or key in state.connected
@@ -62,14 +66,31 @@ func assemble(world:Node3D,section:int,state:Dictionary) -> void:
 			back.reverse()
 			_edges[other+">"+key]=back
 			_draw_tube(kit,line,mat_id,color)
+		if supply.get("gates",{}).has(key):
+			var d:Vector3=[Vector3.RIGHT,Vector3.BACK,Vector3.LEFT,Vector3.FORWARD][int(supply.gates[key])]
+			var hub:=at+Vector3.UP*.096
+			kit.rod(at,hub,.035,"ValveStem",DARK)
+			kit.rod(hub-d*.084,hub+d*.07,.035,"DirectionHandle",CLAY)
+			kit.rod(hub+d*.033,hub+d*.138,.063,"DirectionArrow",BRASS,.004,8)
 		if _tips.has(key):
 			var tip:Vector3=_tips[key]
+			if supply.get("drip",false):
+				var cc:=_xy(key)
+				var end:=to_local(Grid.point(world,section,Vector2i(cc.x,1 if cc.y==0 else 3)))+Vector3.UP*.185
+				var near:=end+(at-end)*.22
+				_drip[key]=[tip,tip.lerp(near,.42)-Vector3.UP*.04,near]
+				var h:Array=_drip[key]
+				for n in range(1,h.size()):kit.rod(h[n-1],h[n],.015,"DripHose",DARK,.015,7)
+				kit.egg(near,Vector3(.055,.05,.055),"ClayDripper",CLAY)
 			_build_nozzle(kit,at,tip,section,int(_xy(key).y)*7+int(_xy(key).x))
 			kit.rod(tip-Vector3.UP*.070,tip-Vector3.UP*.055,.060,"GlazedNozzleCollar",CLAY,.057,10)
 		if key==source:
 			_trunk=PackedVector3Array([at,at+Vector3.LEFT*.30])
 			_build_inlet()
 			_build_gate(at,Vector3.LEFT)
+			if not supply.is_empty():
+				station=PumpArt.new();station.name="Waterworks";station.position=at;add_child(station)
+				station.build(int(supply.pump));station.sync(float(supply.tank))
 			continue
 		if _bends.has(key):continue # finish when both incident edges exist
 		if neighbors.size()<=1:
@@ -171,6 +192,7 @@ func route_for(keys:Array) -> Array[Vector3]:
 			for point:Vector3 in _corner(a,str(keys[i-2]),b):_put(result,point)
 		for point:Vector3 in line:_put(result,point)
 	_put(result,_tips[str(keys[-1])])
+	for p:Vector3 in _drip.get(str(keys[-1]),[]):_put(result,p)
 	return result
 
 func _put(out:Array[Vector3],v:Vector3) -> void:

@@ -35,6 +35,8 @@ var _path_length := 0.
 var _elapsed := 0.
 var _arrive := .0
 var _active := false
+var _dripping:=false
+var _strength:=1.
 
 func _ready() -> void:
 	var box := BoxMesh.new()
@@ -66,10 +68,14 @@ func present_water(pipe: Array[Vector3], nozzle_to_plots: Array[Dictionary]) -> 
 
 ## A seven-by-five authored grid permits winding routes. Keep the original
 ## manifold budget for legacy callers; this bounded path is for one real lip.
-func present_laid_water(pipe:Array[Vector3],mouth:Vector3,bed:Vector3) -> bool:
+func present_laid_water(pipe:Array[Vector3],mouth:Vector3,bed:Vector3,drip:bool=false,pressure:float=1.) -> bool:
 	if pipe.is_empty() or not pipe[-1].is_equal_approx(mouth):return false
 	var one:Array[Dictionary]=[{"nozzle":mouth,"plot":bed}]
-	return _present(pipe,one,1024,128.)
+	var ok:=_present(pipe,one,1024,128.)
+	if ok:
+		_dripping=drip;_strength=clampf(pressure,.12,1.)
+		for j in _arc_heights.size():_arc_heights[j]*=(.08 if drip else lerpf(.35,1.,_strength))
+	return ok
 
 func _present(pipe:Array[Vector3],nozzle_to_plots:Array[Dictionary],point_limit:int,length_limit:float) -> bool:
 	if not is_inside_tree() or _pipe_fx==null or pipe.size()<2 or pipe.size()>point_limit 		or nozzle_to_plots.is_empty() or nozzle_to_plots.size()>MAX_PLOTS:return false
@@ -222,8 +228,9 @@ func _render_spray(spray_age: float, hit_age: float) -> void:
 				var tail := clampf((age-TRAIL_TIME)/JET_TRAVEL,0.,1.)
 				var lead := _jet_path(i,head)
 				if age<JET_TRAVEL:
-					_point(_drops,beads,lead,Vector3.ONE*.061,DROPLET_INK)
+					_point(_drops,beads,lead,Vector3.ONE*(.036 if _dripping else .061)*lerpf(.65,1.,_strength),DROPLET_INK)
 					beads += 1
+				if _dripping:continue
 				var start := _jet_path(i,tail)
 				for segment in STRAND_COUNT:
 					var t := lerpf(tail,head,float(segment+1)/STRAND_COUNT)
@@ -240,7 +247,7 @@ func _render_spray(spray_age: float, hit_age: float) -> void:
 				_point(_damp,patches,center+Vector3.UP*.034,Vector3(spread,.012,spread*.81),tint)
 				patches += 1
 				# One small fan of droplets per bed, not a field-wide fog.
-				for j in SPLASH_DROPS:
+				for j in (1 if _dripping else SPLASH_DROPS):
 					var t := (hit_age-float(j%3)*.039)/SPLASH_TIME
 					if t<0. or t>=1.:continue
 					var theta := float(j)*TAU/SPLASH_DROPS

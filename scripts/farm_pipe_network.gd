@@ -40,7 +40,7 @@ static func clean_nozzles(raw: Variant,pipes: Array[String],section: int,farm: N
   if plot>=0 and plot<farm.plots.size() and cell in pipes and farm.construction.plot_open(plot):nozzles.append(cell)
  return nozzles
 
-static func topology(section: int,pipes: Array,nozzles: Array) -> Dictionary:
+static func topology(section: int,pipes: Array,nozzles: Array,gates: Dictionary={}) -> Dictionary:
  var connected:Array[String]=[SOURCE]
  var parent:Dictionary={}
  parent[SOURCE]=""
@@ -52,6 +52,7 @@ static func topology(section: int,pipes: Array,nozzles: Array) -> Dictionary:
   var p:=position(from_cell)
   i+=1
   for step:Vector2i in STEPS:
+   if gates.has(from_cell) and step!=[Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT,Vector2i.UP][int(gates[from_cell])]:continue
    var n:=p+step
    var next:="%d:%d"%[n.x,n.y]
    if segments.has(next) and not parent.has(next):
@@ -99,7 +100,12 @@ static func diagnose_edit(network: Dictionary,cell: Vector2i,action: String,sect
  if not quote.get("ok",false) or not network.get("editable",false) or not buildable(key):return report
  if section<0 or section>=Layout.FIELD_SECTIONS.size():return report
  # Operate only on private arrays, precisely mirroring the accepted change.
+ var gates:Dictionary=network.get("supply",{}).get("gates",{}).duplicate()
  match action:
+  "branch":
+   var direction:int=int(gates.get(key,-1))+1
+   if direction>=4:gates.erase(key)
+   else:gates[key]=direction
   "pipe":
    if key in pipes:return report
    pipes.append(key)
@@ -111,7 +117,7 @@ static func diagnose_edit(network: Dictionary,cell: Vector2i,action: String,sect
    pipes.erase(key)
    nozzles.erase(key)
   _:return report
- var planned:=topology(section,pipes,nozzles)
+ var planned:=topology(section,pipes,nozzles,gates)
  report.preview=true
  report.custom_after=true
  report.valve_open_after=opened if custom else false
