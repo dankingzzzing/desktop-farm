@@ -146,7 +146,7 @@ func _reload_model()->void:
   board.remove_child(preview);preview.queue_free()
  preview=Node3D.new();preview.name="PreviewOnlyWorkshop"
  preview.position=Vector3(-.119,.161,-.103)
- preview.scale=Vector3.ONE*.168
+ preview.scale=Vector3.ONE*(.106 if workshop.large_hall else .168)
  preview.rotation.y=-.29
  board.add_child(preview)
  workshop.mount_maquette(preview,preview_tier)

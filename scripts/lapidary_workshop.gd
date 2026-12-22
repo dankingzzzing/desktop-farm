@@ -14,6 +14,7 @@ const Finishing = preload("res://scripts/lapidary_finish_session.gd")
 const PieceArt := preload("res://scripts/lapidary_free_piece_art.gd")
 const Tiers := preload("res://scripts/lapidary_workshop_tiers.gd")
 const Footprint := preload("res://scripts/lapidary_workshop_footprint.gd")
+const Hall := preload("res://scripts/lapidary_craft_hall.gd")
 const FarmLayout := preload("res://scripts/ranch_layout.gd")
 const Forecourt := preload("res://scripts/lapidary_workshop_forecourt.gd")
 const Fitout := preload("res://scripts/lapidary_workshop_fitout.gd")
@@ -26,12 +27,15 @@ const OAK_TOP := .8525
 const CANDIDATES := [Vector2(-4,19),Vector2(-8,18),Vector2(3,21),Vector2(10,23),Vector2(21,24),Vector2(31,13),Vector2(31,19)]
 # The forge ramp apron ends at x=6.80. Leave an unclaimed safety verge
 # at the existing path and align the centre of both entries at z=14.45.
-const FORGE_FACING_AT := Vector2(4.43,FarmLayout.FORGE_CENTER.y)
+const FORGE_FACING_AT := Vector2(4.15,FarmLayout.FORGE_CENTER.y)
+const COMPACT_FACING_AT := Vector2(4.43,FarmLayout.FORGE_CENTER.y)
 const FORGE_FACING_YAW := PI*.5
 const FORGE_SITE_ID := 7 # Existing save slots 0–6 stay unchanged.
 const COUNTER := Rect2(-1.97,-.92,3.94,1.36)
 const LOT_COLORS := {"dew":Color("66d5c4"),"apricot":Color("ffb166"),"violet":Color("b78be3")}
 var placed := false
+var large_hall:=false
+var _site_reserve:=Rect2()
 var live_piece:Node3D
 var cabinet_piece:Node3D
 var wheel:Node3D
@@ -61,13 +65,25 @@ func build(world:Node3D)->void:
  var preferred:int=int(Farm.progress_data.get("lapidary_site",-1))
  if preferred in range(CANDIDATES.size()):
   choices.erase(CANDIDATES[preferred]);choices.push_front(CANDIDATES[preferred])
+ choices.push_front(COMPACT_FACING_AT)
  choices.push_front(FORGE_FACING_AT)
  for at:Vector2 in choices:
-  if not _vacant(world,at):continue
-  var rect:=reservation(at)
-  position=world.ground_position(at);rotation.y=FORGE_FACING_YAW if at==FORGE_FACING_AT else PI
-  placed=true
-  Farm.progress_data["lapidary_site"]=FORGE_SITE_ID if at==FORGE_FACING_AT else CANDIDATES.find(at)
+  var expanded:=at==FORGE_FACING_AT
+  if not _vacant(world,at,expanded):continue
+  var facing:=expanded or at==COMPACT_FACING_AT
+  var rect:=Hall.reserve_at(at,FORGE_FACING_YAW) if expanded else reservation(at)
+  position=world.ground_position(at);rotation.y=FORGE_FACING_YAW if facing else PI
+  placed=true;large_hall=expanded;_site_reserve=rect
+  if large_hall:
+   # Keep a stable single level above existing soil; never flatten/rewrite
+   # the player's ground. The front ramp ties to the real landscape.
+   var floor_y:=position.y
+   for x in 11:
+    for z in 10:
+     var p:=to_global(Vector3(lerpf(Hall.DECK.position.x,Hall.DECK.end.x,x/10.),0.,lerpf(Hall.DECK.position.y,Hall.DECK.end.y,z/9.)))
+     floor_y=maxf(floor_y,world.walk_height_at(p.x,p.z))
+   global_position.y=floor_y+.009
+  Farm.progress_data["lapidary_site"]=FORGE_SITE_ID if facing else CANDIDATES.find(at)
   world.buildings.reserve_fixed(rect)
   break
  if not placed:hide();return
@@ -90,11 +106,29 @@ func build(world:Node3D)->void:
   _sync()
 
 static func reservation(at:Vector2)->Rect2:
- return Footprint.reservation(at,FORGE_FACING_YAW if at==FORGE_FACING_AT else PI)
+ if at==FORGE_FACING_AT:return Hall.reserve_at(at,FORGE_FACING_YAW)
+ return Footprint.reservation(at,FORGE_FACING_YAW if at==COMPACT_FACING_AT else PI)
+
+func installed_reservation()->Rect2:return _site_reserve
+
+func floor_height(point:Vector2,terrain:float)->float:
+ if not large_hall or not _site_reserve.has_point(point):return terrain
+ var loc:=to_local(Vector3(point.x,global_position.y,point.y))
+ if Hall.DECK.has_point(Vector2(loc.x,loc.z)):return maxf(terrain,global_position.y)
+ var blend:=Hall.ramp_distance(loc.x,loc.z)
+ if blend<=0.:return terrain
+ var tip:=to_global(Vector3(loc.x,0.,Hall.RAMP_END))
+ var ground:float=land.walk_height_at(tip.x,tip.z)+.005
+ return maxf(terrain,lerpf(ground,global_position.y,blend))
 
 func mount_maquette(parent:Node3D,tier:int)->void:
- Art.build(parent,tier==3,true)
- if tier!=3:Tiers.mount(parent,tier)
+ if large_hall:
+  Art.build(parent,false,true)
+  var body:=Node3D.new();body.name="HallPreview";parent.add_child(body)
+  Hall.build(body,tier,null) # The tabletop model never queries farm height.
+ else:
+  Art.build(parent,tier==3,true)
+  if tier!=3:Tiers.mount(parent,tier)
  if tier!=3:Fitout.build(parent,tier)
  AtelierJ7.build(parent,tier,false) # The miniature has no extra point light.
 
@@ -108,10 +142,12 @@ func _mount_live_tier(tier:int)->void:
  architecture.name="WorkshopExterior"
  architecture.set_meta("workshop_tier",tier)
  add_child(architecture)
- if built_tier==3:Art.build(architecture,true,false)
+ if large_hall:
+  Hall.build(architecture,built_tier,land)
+ elif built_tier==3:Art.build(architecture,true,false)
  else:Tiers.mount(architecture,built_tier)
- # Ground-fit paving belongs to the installed site, never the table maquette.
- if built_tier>=4:Forecourt.mount(architecture,land,built_tier)
+ # Ground-fit paving belongs to the installed compact site.
+ if not large_hall and built_tier>=4:Forecourt.mount(architecture,land,built_tier)
  fitout=Fitout.build(self,built_tier) if built_tier!=3 else null
  AtelierJ7.build(architecture,built_tier)
  AtelierJ7.bind_receivers(self,fitout)
@@ -120,12 +156,12 @@ func _mount_live_tier(tier:int)->void:
 
 func can_stand_for_tier(tier:int,feet:Vector3,radius:float)->bool:
  var at:=Vector2(global_position.x,global_position.z)
- for rect in Footprint.world_rects(at,tier,global_rotation.y):
+ for rect in _collision_for_tier(at,tier):
   if rect.grow(radius).has_point(Vector2(feet.x,feet.z)):return false
  return true
 
-func _vacant(w:Node3D,at:Vector2)->bool:
- var area:=reservation(at)
+func _vacant(w:Node3D,at:Vector2,expanded:=false)->bool:
+ var area:=Hall.reserve_at(at,FORGE_FACING_YAW) if expanded else reservation(at)
  if Farm.yard.overlaps(area):return false
  for prop:Dictionary in Farm.progress_data.get("decor",[]):
   var margin:float=Farm.journey.DECOR.get(prop.get("key",""),{}).get("radius",.4)
@@ -147,7 +183,7 @@ func _vacant(w:Node3D,at:Vector2)->bool:
 
 func approach_point()->Vector3:
  var p:=to_global(Vector3(0,0,1.48))
- p.y=land.walk_height_at(p.x,p.z)
+ p.y=floor_height(Vector2(p.x,p.z),land.walk_height_at(p.x,p.z))
  return p
 
 func interaction_point()->Vector3:return to_global(Vector3(0,1.03,.49))
@@ -197,8 +233,14 @@ func is_near(feet:Vector3)->bool:
 
 func solid_rects()->Array[Rect2]:
  var result:Array[Rect2]=[]
- if placed:
-  result=Footprint.world_rects(Vector2(global_position.x,global_position.z),built_tier,global_rotation.y)
+ if placed:result=_collision_for_tier(Vector2(global_position.x,global_position.z),built_tier)
+ return result
+
+func _collision_for_tier(at:Vector2,tier:int)->Array[Rect2]:
+ if not large_hall:return Footprint.world_rects(at,tier,global_rotation.y)
+ var result:Array[Rect2]=[Footprint.aligned_rect(at,Footprint.COUNTER,global_rotation.y)]
+ for rect:Rect2 in Hall.wall_rects():
+  result.append(Footprint.aligned_rect(at,rect,global_rotation.y))
  return result
 
 func _sync()->void:
@@ -403,7 +445,7 @@ func end_desk_preview()->void:
 func directions()->String:
  if not placed:return "南面草地的候选位置均被旧建筑或庭院占用；这里不会挪动你的布置。清出空地后重新进入农场再查看。"
  var at:=Vector2(position.x,position.z)
- var hint: String= "铸剑工坊正对面，隔路相向" if at.is_equal_approx(FORGE_FACING_AT) else ["沿皮卡旁的路向南，走出农场入口后向右看。","走出南门后沿西侧草地走，工坊在牧场南边。","走出南门后稍向东，在草地上找青绿色屋顶。","向南经过铸剑工坊，继续到南面开阔草地。","在南原牧场以南的草地，寻找青绿色屋顶。","沿东侧田地南边缘往东，到南原牧场东侧。","越过南原牧场，在东南侧草地寻找青绿色屋顶。"][CANDIDATES.find(at)]
+ var hint: String= "铸剑工坊正对面，隔路相向" if at.is_equal_approx(FORGE_FACING_AT) or at.is_equal_approx(COMPACT_FACING_AT) else ["沿皮卡旁的路向南，走出农场入口后向右看。","走出南门后沿西侧草地走，工坊在牧场南边。","走出南门后稍向东，在草地上找青绿色屋顶。","向南经过铸剑工坊，继续到南面开阔草地。","在南原牧场以南的草地，寻找青绿色屋顶。","沿东侧田地南边缘往东，到南原牧场东侧。","越过南原牧场，在东南侧草地寻找青绿色屋顶。"][CANDIDATES.find(at)]
  return hint+" 按 E 可查看旧手记与旧标本。第一人称走到柜台，瞄准左侧实体料架选同一块原石，再到「自由切割」「磨抛鉴定」。鉴定后到右侧办理收藏或出售；五级展柜可近看已收藏件。观察台可免费切换研究样本与背光；工坊蓝图免费查看，长按确认才会升级。"
 
 # Close reading is a camera pose, never a second stone or an appraisal. The

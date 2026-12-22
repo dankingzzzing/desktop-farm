@@ -53,9 +53,11 @@ func _space(p: Vector2,radius: float,road: bool) -> String:
   for row in Farm.progress_data.decor:
    if area.grow(Farm.journey.DECOR[row.key].radius).has_point(Vector2(row.x,row.z)):return "请先挪开装饰"
  else:
-  if p.distance_to(Layout.PICKUP)<radius+1.75:return "请留出车辆通道"
+  var vehicle:Vector3=game.world.pickup_parking
+  if p.distance_to(Vector2(vehicle.x,vehicle.z))<radius+1.75:return "请留出车辆通道"
   for gate in game.world.gates.entries:
    if p.distance_to(Vector2(gate.centre.x,gate.centre.z))<radius+.84:return "请给院门留出通路"
+  if p.distance_to(Geometry2D.get_closest_point_to_segment(p,Layout.PUBLIC_STREET_START,Layout.PUBLIC_STREET_END))<radius+Layout.PUBLIC_STREET_WIDTH*.5:return "这里是外侧街道的通行空间"
   for path in [Layout.MAIN_ROAD,Layout.CROSS_ROAD,Layout.GARDEN_ROAD,Layout.HOUSE_APPROACH]:
    for i in path.size()-1:
     if p.distance_to(Geometry2D.get_closest_point_to_segment(p,path[i],path[i+1]))<radius+.33:return "请留出主路的通行空间"

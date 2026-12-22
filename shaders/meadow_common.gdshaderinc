@@ -8,6 +8,17 @@ uniform sampler2D road_distance : filter_linear, repeat_disable;
 uniform vec4 forge_path[6];
 uniform float forge_path_half = .60;
 uniform vec4 forge_apron = vec4(7.82,14.45,1.02,1.52);
+uniform vec4 public_street;
+uniform float public_street_half;
+uniform vec4 pickup_bay;
+uniform vec4 pickup_drive;
+uniform float pickup_drive_half;
+
+float linked_road(vec2 p,vec4 segment,float half_width){
+ vec2 span=segment.zw-segment.xy;
+ float t=clamp(dot(p-segment.xy,span)/max(dot(span,span),.001),0.,1.);
+ return length(p-segment.xy-span*t)-half_width;
+}
 uniform float wetness = 0.0;
 uniform vec4 cultivated_beds[36];
 uniform float cultivated_yaws[36];
@@ -113,6 +124,12 @@ float road_edge(vec2 p){
    float t=clamp(dot(p-segment.xy,span)/max(dot(span,span),.001),0.,1.);
    edge=min(edge,length(p-segment.xy-span*t)-.39);
   }
+ }
+ if(p.x>5.8&&p.x<12.0&&p.y>12.1&&p.y<30.3){
+  edge=min(edge,linked_road(p,public_street,public_street_half));
+  edge=min(edge,linked_road(p,pickup_drive,pickup_drive_half));
+  vec2 bay=abs(p-pickup_bay.xy)-pickup_bay.zw;
+  edge=min(edge,max(bay.x,bay.y));
  }
  if(p.x<6.42||p.x>9.8||p.y<6.72||p.y>16.24)return edge;
  for(int i=0;i<6;i++){

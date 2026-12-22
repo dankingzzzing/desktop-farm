@@ -73,7 +73,7 @@ func _process(delta: float):
   icon.position=point-icon.size*.5;icon.scale=Vector2.ONE*(lerpf(.65,1.08,smoothstep(0.,.18,t))*(1.-smoothstep(.5,1.,t)*.60));icon.modulate.a=1.-smoothstep(.86,1.,t)
   if t>=1.:icon.hide();pool.append(icon);particles.remove_at(i);delivered_icons+=1;warehouse_pulse=.22
 func payment(_value: int):
- var p: Vector3=game.world.ground_position(Layout.PICKUP)+Vector3.UP;var start=_local_point(p).clamp(Vector2(45,80),size-Vector2(45,80))
+ var p: Vector3=game.world.pickup_parking+Vector3.UP;var start=_local_point(p).clamp(Vector2(45,80),size-Vector2(45,80))
  _burst("coin",start,get_global_transform().affine_inverse()*game.hud.money.get_global_rect().get_center(),4)
 func welcome(type: String):
  var start=size*.5+Vector2(0,20);_burst("animal_"+type,start,start+Vector2(0,-100),1);_burst("heart",start,start+Vector2(95,-105),3)

@@ -5,9 +5,20 @@ const HOUSE := Vector2(2.8,-9.70)
 const HOUSE_SCALE := 1.05
 const MILL := Vector2(-25.5,-17.4)
 const WAREHOUSE := Vector2(12.0,-10.25)
-# Even the 3.83 m cargo body at its parked yaw clears the poultry fence.
-const PICKUP := Vector2(2.6,9.90)
-const COURTYARD_LAMPS := [Vector2(-1.8,10.8),Vector2(6.1,10.8),Vector2(7.8,8.7),Vector2(1.10,8.13)]
+# Two finished street entrances remain aligned across the main road.
+const PUBLIC_STREET_START:=Vector2(7.57,13.55)
+const PUBLIC_STREET_END:=Vector2(7.57,28.55)
+const PUBLIC_STREET_WIDTH:=2.42
+const LEGACY_PICKUP:=Vector2(2.6,9.90)
+const PICKUP:=Vector2(10.08,21.58)
+const PICKUP_YAW:=0.
+const PICKUP_HALF:=Vector2(1.23,2.13)
+const PICKUP_DEPARTURE:=Vector2(10.08,27.58)
+const PICKUP_LINK:=Vector2(PICKUP_DEPARTURE.x,25.29)
+const PICKUP_EXIT_MOUTH:=Vector2(PUBLIC_STREET_START.x,27.95)
+const PICKUP_TRAVEL_WIDTH:=1.98
+const PICKUP_BAY_MARK:=Vector4(PICKUP.x,PICKUP.y,PICKUP_HALF.x,PICKUP_HALF.y)
+const COURTYARD_LAMPS := [Vector2(-1.8,10.8),Vector2(6.11,10.32),Vector2(7.8,8.7),Vector2(1.10,8.13)]
 const FORGE_CENTER := Vector2(12.25,14.45)
 const FORGE_DECK := Rect2(-3.30,-1.94,6.60,5.42)
 const FORGE_RAMP_HALF := 1.40
@@ -186,6 +197,9 @@ static func road_sections(include_forge: bool=true) -> Array:
  var sections := [[MAIN_ROAD,ROAD_WIDTH],[HOUSE_APPROACH,REAR_LANE_WIDTH],[REAR_LANE,REAR_LANE_WIDTH],[CROSS_ROAD,CROSS_ROAD_WIDTH],[GARDEN_ROAD,GARDEN_ROAD_WIDTH]]
  for lane in FARM_LANES:sections.append([lane,FIELD_LANE_WIDTH])
  if include_forge:sections.append([FORGE_TRAIL,FORGE_PATH_WIDTH])
+ sections.append([[PUBLIC_STREET_START,PUBLIC_STREET_END],PUBLIC_STREET_WIDTH])
+ sections.append([[PICKUP-Vector2(0.,.7),PICKUP_LINK,PICKUP_DEPARTURE],PICKUP_TRAVEL_WIDTH])
+ sections.append([[PICKUP_LINK,PICKUP_EXIT_MOUTH],PICKUP_TRAVEL_WIDTH])
  return sections
 const ZONES := {
  "rabbits":{"name":"兔子繁育小院","rect":Rect2(9.,-17.2,7.,4.6),"fence_height":.53,"gate_width":1.4,"gate_z":-14.0,"facility_scale":.42,"feed":Vector2(10.,-13.2),"water":Vector2(15.2,-13.2),"spawn":[Vector2(11.,-13.6),Vector2(13.5,-13.7),Vector2(11.5,-14.2),Vector2(14.2,-14.2)]},

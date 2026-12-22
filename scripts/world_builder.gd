@@ -111,6 +111,7 @@ var apiary: Node3D
 var homestead: Node3D
 var pickup_model: Node3D
 var pickup_parking := Vector3.ZERO
+var pickup_uses_street:=true
 var _pickup_sample:=-1.
 var _pickup_eta:=0.
 var rabbit_enclosure: Node3D
@@ -189,7 +190,7 @@ func _wilds_texel(x: int,y: int) -> float:
 
 func _prepare_facility_pads() -> void:
  _register_ground_pad(Layout.WAREHOUSE+Vector2(0,1.55),Vector2(2.55,1.90))
- _register_ground_pad(Layout.PICKUP,Vector2(.94,1.65))
+ _register_ground_pad(Layout.PICKUP,Layout.PICKUP_HALF-Vector2(.13,.14))
  _register_ground_pad(Layout.FORGE_PAD_CENTER,Layout.FORGE_PAD,_unleveled_height(Layout.FORGE_CENTER.x,Layout.FORGE_CENTER.y))
  var homestead_level := _unleveled_height(Layout.HOUSE.x,Layout.HOUSE.y)
  _register_ground_pad(Layout.HOUSE+Vector2(0,.25)*Layout.HOUSE_SCALE,Vector2(2.16,2.30)*Layout.HOUSE_SCALE,homestead_level)
@@ -443,6 +444,7 @@ func build(paced: bool = false) -> void:
  update_state()
  buildings.prepare_obstacles()
  buildings.restore()
+ _resolve_pickup_site()
  lapidary_workshop=preload("res://scripts/lapidary_workshop.gd").new()
  add_child(lapidary_workshop)
  lapidary_workshop.build(self)
@@ -887,6 +889,15 @@ func _configure_meadow(mat: ShaderMaterial) -> void:
   var end: Vector2=Layout.FORGE_TRAIL[i+1]
   forge_path.append(Vector4(start.x,start.y,end.x,end.y))
  mat.set_shader_parameter("forge_path",forge_path)
+ var street:Vector2=Layout.PUBLIC_STREET_START
+ var edge:Vector2=Layout.PUBLIC_STREET_END
+ mat.set_shader_parameter("public_street",Vector4(street.x,street.y,edge.x,edge.y))
+ mat.set_shader_parameter("public_street_half",Layout.PUBLIC_STREET_WIDTH*.5)
+ mat.set_shader_parameter("pickup_bay",Layout.PICKUP_BAY_MARK)
+ var head:Vector2=Layout.PICKUP_LINK
+ var end:Vector2=Layout.PICKUP_EXIT_MOUTH
+ mat.set_shader_parameter("pickup_drive",Vector4(head.x,head.y,end.x,end.y))
+ mat.set_shader_parameter("pickup_drive_half",Layout.PICKUP_TRAVEL_WIDTH*.5)
  mat.set_shader_parameter("forge_path_half",Layout.FORGE_PATH_WIDTH*.5)
  mat.set_shader_parameter("forge_apron",Vector4(Layout.FORGE_APRON_CENTER.x,Layout.FORGE_APRON_CENTER.y,
   Layout.FORGE_APRON_HALF.x,Layout.FORGE_APRON_HALF.y))
@@ -976,9 +987,9 @@ func _structures() -> void:
  add_child(pickup_model)
  pickup_parking=ground_position(Layout.PICKUP)-Vector3.UP*.075
  pickup_model.position=pickup_parking
- pickup_model.rotation.y=-.12
+ pickup_model.rotation.y=Layout.PICKUP_YAW
  _update_pickup()
- dressing_clearance.append(Rect2(Layout.PICKUP-Vector2(.99,1.72),Vector2(1.98,3.44)))
+ dressing_clearance.append(Rect2(Layout.PICKUP-Layout.PICKUP_HALF,Layout.PICKUP_HALF*2.))
  for zone in Layout.SHELTERS:
   var shelter := model("shelter_"+zone,ground_position(Layout.SHELTERS[zone]["position"]))
   shelter.name = "Shelter_"+zone
@@ -1955,6 +1966,48 @@ func set_wilds_visible(enabled: bool) -> void:
   if is_instance_valid(node):node.visible=enabled
  if homestead:homestead.refresh()
 
+func _pickup_street_safe()->bool:
+ # Inspect the final restored scene. Existing custom roads can remain on the
+ # public lane. Never place a parked truck over a user's structure/decor/tile.
+ var park:=Rect2(Layout.PICKUP-Layout.PICKUP_HALF,Layout.PICKUP_HALF*2.)
+ if Farm.yard.overlaps(park):return false
+ var drive_count:=16
+ for i in drive_count+1:
+  var pos:=pickup_street_pose(float(i)/drive_count)
+  var r:=Rect2(Vector2(pos.x,pos.y)-Vector2(1.18,1.94),Vector2(2.36,3.88))
+  for id in buildings.sites:
+   for part:Rect2 in buildings.sites[id].parts:
+    if buildings.translated_rect(id,part).intersects(r):return false
+  for decor:Dictionary in Farm.progress_data.get("decor",[]):
+   var p:=Vector2(decor.x,decor.z)
+   var radius:float=Farm.journey.DECOR.get(decor.get("key",""),{}).get("radius",.4)
+   if r.grow(radius).has_point(p):return false
+  for prop:Rect2 in buildings._obstacles:
+   if prop.has_point(Layout.PICKUP):continue # the initially indexed authored parking bay
+   if r.intersects(prop):return false
+ return true
+
+func _resolve_pickup_site()->void:
+ pickup_uses_street=_pickup_street_safe()
+ var pos:=Layout.PICKUP if pickup_uses_street else Layout.LEGACY_PICKUP
+ pickup_parking=ground_position(pos)-Vector3.UP*.075
+ if not pickup_uses_street:
+  # Preserve the longstanding visual delivery run when a player-owned bay
+  # forces the vehicle back. The expanded hall must not cut across that run.
+  buildings.reserve_fixed(Rect2(pos-Layout.PICKUP_HALF,Layout.PICKUP_HALF*2.+Vector2(0,6.)))
+ _drive_pickup()
+
+func pickup_street_pose(travel:float)->Vector3:
+ # Cubic curve makes the truck tangent to the parked bay and eventually
+ # joins the street on its underlying terrain, not by sliding sideways.
+ var a:=Layout.PICKUP;var d:=Layout.PICKUP_EXIT_MOUTH
+ var b:=Layout.PICKUP+Vector2(0,3.24)
+ var c:=Layout.PICKUP_EXIT_MOUTH-Vector2(0,1.60)
+ var t:=clampf(travel,0.,1.);var u:=1.-t
+ var p:=u*u*u*a+3.*u*u*t*b+3.*u*t*t*c+t*t*t*d
+ var slope:=u*u*(b-a)+2.*u*t*(c-b)+t*t*(d-c)
+ return Vector3(p.x,p.y,atan2(slope.x,slope.y))
+
 func _update_pickup() -> void:
  if not pickup_model:return
  var transport=Farm.pickup
@@ -1971,6 +2024,7 @@ func _drive_pickup(delta: float=0.) -> void:
   _pickup_sample=-1.
   pickup_model.visible=true
   pickup_model.position=pickup_parking
+  pickup_model.rotation.y=Layout.PICKUP_YAW if pickup_uses_street else -.12
   return
  var duration: float=Farm.pickup.duration(Farm.delivery)
  var sample:=clampf(float(Farm.delivery.get("seconds",0.)),0.,duration)
@@ -1990,6 +2044,10 @@ func _drive_pickup(delta: float=0.) -> void:
  var travel:=elapsed/entry if elapsed<entry else remaining/entry
  var offset:=6.*smoothstep(0.,1.,travel)
  var destination:=Vector2(pickup_parking.x,pickup_parking.z+offset)
+ if pickup_uses_street:
+  var pose:=pickup_street_pose(smoothstep(0.,1.,travel))
+  destination=Vector2(pose.x,pose.y)
+  pickup_model.rotation.y=pose.z
  pickup_model.position=ground_position(destination)-Vector3.UP*.075
 
 func update_state() -> void:

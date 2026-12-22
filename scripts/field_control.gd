@@ -272,6 +272,8 @@ func floor_height(point: Vector2) -> float:
  if Farm.construction.built("kitchen"):terrain=world.kitchen.walk_height(point,terrain)
  if Layout.FORGE_FLOOR_BOUNDS.has_point(point):
   terrain=world.forge_workshop.floor_at(point,terrain)
+ if is_instance_valid(world.lapidary_workshop):
+  terrain=world.lapidary_workshop.floor_height(point,terrain)
  var step_over:=0.
  for obstacle in _ground_obstacles(point):
   if obstacle["tree"] or float(obstacle["height"])>STEP_HEIGHT:continue

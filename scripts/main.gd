@@ -785,7 +785,7 @@ func _pick_observation(screen: Vector2) -> void:
  var point := _ground_pick(screen)
  if world.buildings.footprint("warehouse").has_point(Vector2(point.x,point.z)):
   _select(null);hud._shop_tab=2;hud.toggle_shop();return
- if Farm.delivery.is_empty() and point.is_finite() and Rect2(WorldScript.Layout.PICKUP-Vector2(.95,1.65),Vector2(1.9,3.3)).has_point(Vector2(point.x,point.z)):
+ if Farm.delivery.is_empty() and point.is_finite() and Rect2(Vector2(world.pickup_parking.x,world.pickup_parking.z)-WorldScript.Layout.PICKUP_HALF,WorldScript.Layout.PICKUP_HALF*2.).has_point(Vector2(point.x,point.z)):
   _select(null);hud.garage.open();return
  if world.gates and world.gates.pick(origin,direction):return
  var section: int=world.garden.field_fixture_hit(origin,direction)
