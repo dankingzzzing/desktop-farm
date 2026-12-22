@@ -106,3 +106,24 @@ static func mount_entry(parent:Node3D,at:Vector3)->Node3D:
  _box(marker,"Face",Vector3(.208,.070,.008),Vector3(0,0,.031),DEEP)
  label(marker,"Title","看料",Vector3(0,0,.036),28,.00172,PAPER)
  return marker
+
+## A matched pair of farm work gloves cups the lower sides only. Fingers sweep
+## underneath, leaving the rind and the inspection light's path visible.
+static func pickup_gloves(parent:Node3D)->Node3D:
+ var pair:=Node3D.new();pair.name="Turner'sGloves";parent.add_child(pair)
+ for side:float in [-1.,1.]:
+  var hand:=Node3D.new();hand.name="Left" if side<0. else "Right";pair.add_child(hand)
+  var leather:=Color("ac8366");var stitch:=Color("c8a88b");var cuff:=Color("5f7a70")
+  var c=Craft.new()
+  c.rod(Vector3(side*.067,-.018,.160),Vector3(side*.038,-.003,.088),.036,"Cuff",cuff,.032,10)
+  c.rod(Vector3(side*.047,-.006,.097),Vector3(side*.035,-.003,.083),.034,"Welt",stitch,.033,10)
+  c.egg(Vector3(side*.021,.003,.054),Vector3(.070,.043,.108),"Suede",leather,Basis(Vector3.UP,side*.28),10)
+  for finger in 4:
+   var k:=float(finger)
+   var x:=side*(.013-.012*k);var extra:=.006*absf(k-1.)
+   var a:=Vector3(x,.007,.042+k*.007);var b:=Vector3(x-side*.021,.012-.003*k,-.006+k*.009+extra)
+   c.rod(a,b,.009,"Suede",leather,.0065,7)
+   c.egg(b,Vector3(.014,.014,.018),"Suede",leather,Basis.IDENTITY,8)
+  c.rod(Vector3(side*.036,.008,.065),Vector3(side*.031,.035,.028),.012,"Suede",leather,.008,8)
+  c.mount(hand)
+ pair.hide();return pair

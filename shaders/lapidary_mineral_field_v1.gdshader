@@ -118,11 +118,12 @@ void fragment() {
     // A finished facet keeps identical pigment at every inherited 3D point.
     if (surface_mode == 1 && finish_stage > 0) {
         roughness = abrasion_roughness(finish_stage,blend_core,grain);
+        if (finish_stage == 2) roughness=mix(roughness,abrasion_roughness(3,blend_core,grain),finish_progress);
         if (finish_stage <= 2) {
             float across = dot(stone_position,finish_cross);
             float along = dot(stone_position,finish_along);
             float cadence = finish_stage == 1 ? 1120.0 : 2360.0;
-            float amplitude = finish_stage == 1 ? .10 : .033;
+            float amplitude = finish_stage == 1 ? .10 : .033*(1.0-finish_progress);
             float phase = across*cadence + .29*sin(along*58.0+.73*warp) + .33*(grain-.5);
             float coverage = 1.0-smoothstep(1.0,2.65,fwidth(phase));
             float secondary = 1.0-smoothstep(1.0,2.65,fwidth(phase*1.83));

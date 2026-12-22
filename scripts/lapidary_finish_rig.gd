@@ -74,23 +74,47 @@ static func _label(parent:Node3D,key:String,word:String,at:Vector3,scale_:float,
  parent.add_child(label)
  return label
 
-static func _controls(rig:Node3D,c)->void:
- var controls:=_node(rig,"Controls")
+const LIGHT_PLACES:Dictionary={"Coarse":Vector3(-.288,.073,.316),"Fine":Vector3(-.140,.073,.316),
+ "Polish":Vector3(.008,.073,.316),"Lamp":Vector3(.16,.073,.316),"Mode":Vector3(.309,.073,.316),
+ "Inspect":Vector3(.105,.060,.413),"Exit":Vector3(.263,.060,.413)}
+const LIGHT_NAMES:Dictionary={"Coarse":"粗磨","Fine":"细磨","Polish":"抛光","Lamp":"掠光","Mode":"专业","Inspect":"鉴定","Exit":"离台"}
+
+static func _controls(rig:Node3D,simple:bool)->void:
+ var controls:=_node(rig,"GuidedControls" if simple else "Controls")
+ var places:Dictionary=LIGHT_PLACES if simple else PLACES
+ var names:Dictionary=LIGHT_NAMES if simple else NAMES
  var found:Dictionary={}
- for key:String in PLACES:
-  var anchor:=_node(controls,key,PLACES[key])
+ var c=Craft.new()
+ for key:String in places:
+  var anchor:=_node(controls,key,places[key])
   anchor.set_meta("j4_finish_action",key)
   anchor.set_meta("j3_saw_action",key)
-  anchor.set_meta("j4_finish_hit_half",CONTROL_HALF)
-  anchor.set_meta("j3_saw_hit_half",CONTROL_HALF)
+  var wide:=simple and key not in ["Inspect","Exit"]
+  var half:=Vector3(.063,.026,.034) if wide else CONTROL_HALF
+  anchor.set_meta("j4_finish_hit_half",half)
+  anchor.set_meta("j3_saw_hit_half",half)
   found[key]=anchor
-  var at:Vector3=PLACES[key]
+  var at:Vector3=places[key]
   var color:Color=CLAY if key=="Feed" else (BRASS if key in ["Prepare","Inspect"] else IVORY)
-  _box(c,at-Vector3(0,.014,0),Vector3(.078,.022,.059),"Trim",BRASS)
-  _box(c,at-Vector3(0,.004,0),Vector3(.069,.011,.052),"Key"+color.to_html(false),color)
-  var label:=_label(anchor,"CapLegend",NAMES[key],Vector3.UP*.0035,.00075,-PI*.5)
-  if key=="Feed":label.modulate=IVORY
+  _box(c,at-Vector3(0,.014,0),Vector3(.120 if wide else .078,.022,.059),"Trim",BRASS)
+  _box(c,at-Vector3(0,.004,0),Vector3(.110 if wide else .069,.011,.052),"Trim" if color==BRASS else "Key"+color.to_html(false),color)
+  var cap:=_label(anchor,"CapLegend",names[key],Vector3.UP*.0045,.00088 if wide else .00075,-PI*.5)
+  if key in ["Feed","Inspect","Prepare"]:cap.modulate=Color("ffedc7")
+ if simple:
+  # One enamel indicator moves to the next real receipt; never an overlay or a fake progress bar.
+  var tab:=MeshInstance3D.new();tab.name="CurrentPassTab"
+  var form:=BoxMesh.new();form.size=Vector3(.061,.0025,.0065)
+  tab.mesh=form;tab.material_override=_mat(Color("27584d"),.53,.03);controls.add_child(tab)
+ c.mount(controls,{"Trim":_mat(BRASS,.42,.48)})
+ controls.set_meta("anchors",found)
  rig.set_meta("controls",found)
+
+static func set_guided(rig:Node3D,simple:bool)->void:
+ var selected:="GuidedControls" if simple else "Controls"
+ if not rig.has_node(selected):
+  var old:=rig.get_node_or_null("Controls" if simple else "GuidedControls")
+  if is_instance_valid(old):rig.remove_child(old);old.queue_free()
+  _controls(rig,simple)
 
 static func _ring(c,at:Vector3,rad:float,width:float,key:String,col:Color,count:int=28)->void:
  # Continuous gasket/groove tube, not a pile of capped miniature cylinders.
@@ -123,7 +147,7 @@ static func _ring(c,at:Vector3,rad:float,width:float,key:String,col:Color,count:
  ring.index()
  c.add(ring.commit(),Transform3D.IDENTITY,key,col)
 
-static func _machine(rig:Node3D)->void:
+static func _machine(rig:Node3D,guided:bool)->void:
  var p=Craft.new()
  for x in [-.343,.343]:
   for z in [-.206,.223]:
@@ -147,7 +171,7 @@ static func _machine(rig:Node3D)->void:
  _rod(p,Vector3(.244,.070,-.025),Vector3(.244,.085,-.025),.111,"Graphite",INK,24)
  _box(p,Vector3(.237,.068,.168),Vector3(.207,.014,.060),"Trim",BRASS,-.09)
  _label(rig,"ToolReceipt","粗磨盘",Vector3(.237,.077,.165),.00095,-PI*.47)
- _controls(rig,p)
+ _controls(rig,guided)
  p.mount(rig,{"Trim":_mat(BRASS,.42,.48),"Enamel":_mat(ENAMEL,.42,.18),"CatchBasin":_mat(INK,.66,.24)})
 
 static func _disc(hub:Node3D,key:String)->Node3D:
@@ -206,9 +230,13 @@ static func _lamp(rig:Node3D)->void:
  var light_origin:=Vector3(.349,.449,.237)
  var stand:=_node(rig,"RakingFixture")
  var c=Craft.new()
- _box(c,Vector3(.373,.055,.160),Vector3(.067,.020,.076),"Enamel",ENAMEL)
- _rod(c,Vector3(.373,.059,.160),Vector3(.375,.400,.170),.013,"Link",BRASS,9)
- _rod(c,Vector3(.375,.400,.170),light_origin,.012,"Link",BRASS,9)
+ # Rear-mounted goose-neck: leave the whole front of the sample clear,
+ # even when examining a wide face. Preserve emitter location and incidence.
+ var foot:=Vector3(.357,.054,-.177)
+ var elbow:=Vector3(.369,.466,-.168)
+ _box(c,foot,Vector3(.067,.020,.076),"Enamel",ENAMEL)
+ _rod(c,foot+Vector3.UP*.009,elbow,.012,"Link",BRASS,9)
+ _rod(c,elbow,light_origin,.010,"Link",BRASS,9)
  c.mount(stand,{"Link":_mat(BRASS,.39,.42)})
  var head:=_node(stand,"ShadePivot",light_origin)
  var dome=Craft.new()
@@ -258,9 +286,9 @@ static func _carriage(rig:Node3D)->void:
  _box(slide,Vector3(0,.057,.014),Vector3(.055,.019,.027),"Porcelain",IVORY)
  slide.mount(carriage,{"Rails":_mat(BRASS,.43,.39)})
 
-static func mount(parent:Node3D)->Node3D:
+static func mount(parent:Node3D,guided:bool=false)->Node3D:
  var rig:=_node(parent,"FinishingRig")
- _machine(rig)
+ _machine(rig,guided)
  var hub:=_node(rig,"LapRotor",PROCESS_POINT)
  for key in ["coarse","fine","polish"]:_disc(hub,key)
  _rest(rig)
@@ -291,6 +319,12 @@ static func set_stage(rig:Node3D,stage:String)->void:
  for disk:Node3D in hub.get_children():disk.visible=str(disk.name)==mode
  (rig.get_node("ToolReceipt") as Label3D).text=STAGE_NAMES.get(stage,"粗磨盘")
  rig.set_meta("finish_stage",stage)
+ var guide:=rig.get_node_or_null("GuidedControls") as Node3D
+ if is_instance_valid(guide):
+  var tab:=guide.get_node("CurrentPassTab") as MeshInstance3D
+  var action:=stage.capitalize() if stage in ["coarse","fine","polish"] else "Inspect"
+  tab.visible=stage!="complete"
+  tab.position=Vector3(LIGHT_PLACES[action])+Vector3(0,.004,.020)
 
 static func set_progress(rig:Node3D,progress:float,pressed:bool,world_point:Vector3=Vector3.INF)->void:
  var t:=clampf(progress,0.,1.)

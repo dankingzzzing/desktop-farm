@@ -3,6 +3,8 @@ extends Node3D
 ## change a save. The held confirmation uses the exact visible footprint ID.
 const Rig=preload("res://scripts/lapidary_market_intake_rig.gd")
 const Domain=preload("res://scripts/lapidary_domain.gd")
+const JadeV2=preload("res://scripts/lapidary_jade_rough_v2.gd")
+const JadeField=preload("res://scripts/lapidary_jade_field_v2.gd")
 const Rough=preload("res://scripts/lapidary_rough_v1.gd")
 const Mineral=preload("res://scripts/lapidary_mineral_field_v1.gd")
 const OAK_AT:=Vector3(-1.386,.8525,.073)
@@ -27,6 +29,13 @@ var _quote:Dictionary={}
 var _index:=0
 var _eye_close:=false
 var _yaw:=0.
+var advanced_mode:=false
+var lifted:=false
+var _drag:=false
+var _pitch:=0.
+var _zoom:=0
+var _lifting:Tween
+var gloves:Node3D
 var _spin:Tween
 var _active:=false
 var _held_by:=""
@@ -66,7 +75,7 @@ static func same_item(left:Dictionary,right:Dictionary)->bool:
 func points()->Dictionary:
  var result:Dictionary={}
  if is_instance_valid(rig):
-  for a:String in ACTIONS: result[a]=aim_point(a)
+  for a:String in _actions(): result[a]=aim_point(a)
  return result
 
 func aim_point(action:String)->Vector3:
@@ -87,6 +96,7 @@ func open(player:Node3D)->bool:
  field.velocity=Vector2.ZERO
  field.prompt.hide()
  _active=true
+ advanced_mode=false;lifted=false;_drag=false;_pitch=0.;_zoom=0
  _index=0;_eye_close=false;_yaw=0.;_note="";_marked=-1
  _quote={};last_purchase={}
  _held_by="";_time=0.
@@ -100,6 +110,7 @@ func open(player:Node3D)->bool:
  rig=Rig.mount(self)
  rig.position=OAK_AT
  pivot=rig.get_node("SamplePivot")
+ gloves=Rig.pickup_gloves(rig)
  side_light=rig.get_node("IntakeSideLight")
  eye=Camera3D.new();eye.name="MarketIntakeEye";eye.near=.045
  if is_instance_valid(_previous_camera):eye.cull_mask=_previous_camera.cull_mask
@@ -112,8 +123,72 @@ func open(player:Node3D)->bool:
   window.focus_exited.connect(_lost_focus)
  _make_status()
  _select()
+ _lift(true)
  set_process(true)
  return true
+
+func _actions()->Array:
+ return ACTIONS if (not _active or advanced_mode) else ["Previous","Next","Inspect","Lamp","Quote","Confirm","Exit"]
+
+func _layout()->void:
+ var controls:Dictionary=rig.get_meta("controls")
+ for id:String in controls:
+  var anchor:Node3D=controls[id]
+  anchor.visible=id in _actions()
+  var glyph:=anchor.get_node("Cap/Glyph") as Label3D
+  glyph.text=("精调" if id=="Quote" else ("放下" if lifted else "拿起")) if not advanced_mode and id in ["Quote","Inspect"] else str(Rig.CAPS[id])
+ _refresh_status()
+
+func _carry_y(y:float)->void:
+ var f:=clampf((y-Rig.SAMPLE_AT.y)/.077,0.,1.)
+ pivot.position=Rig.SAMPLE_AT+Vector3(0,.077*f,.036*f)
+ if is_instance_valid(gloves):
+  var bounds:=sample.get_aabb() if is_instance_valid(sample) else AABB(Vector3.ZERO,Vector3(.25,.2,.20))
+  gloves.position=pivot.position+Vector3(0,.015-.018*(1.-f),.033+(1.-f)*.145)
+  var spread:=clampf(bounds.size.x*.40,.072,.16)
+  gloves.get_node("Left").position.x=-spread
+  gloves.get_node("Right").position.x=spread
+  gloves.visible=f>.045
+
+func _recenter()->void:
+ if not is_instance_valid(sample) or not is_instance_valid(pivot):return
+ var b:=sample.get_aabb();var c:=b.get_center()
+ sample.position=pivot.basis.inverse()*(c+Vector3.UP*(-b.position.y))-c
+
+func _set_down()->void:
+ if not _active or lifted or not is_instance_valid(_farm):return
+ if not _farm.muted and DisplayServer.get_name()!="headless":
+  var sound:=AudioStreamPlayer3D.new();rig.add_child(sound);sound.position=Rig.SAMPLE_AT;sound.stream=preload("res://assets/audio/plant_soft.wav");sound.volume_db=-22.;sound.pitch_scale=.76;sound.finished.connect(sound.queue_free);sound.play()
+ if DisplayServer.accessibility_should_reduce_animation()==1:return
+ var felt:=rig.get_node_or_null("Felt") as MeshInstance3D
+ if felt:
+  var settle:=felt.create_tween();felt.position.y=-.0015;settle.tween_property(felt,"position:y",0.,.14).set_trans(Tween.TRANS_SINE)
+
+func _lift(yes:bool,animated:bool=true)->void:
+ var lowering:=lifted and not yes
+ lifted=yes;_drag=false
+ if _lifting and _lifting.is_valid():_lifting.kill()
+ if not yes:
+  pivot.rotation.x=0.;_pitch=0.;_recenter()
+ var dest:=Rig.SAMPLE_AT+Vector3(0,.077,.036) if yes else Rig.SAMPLE_AT
+ if not animated or DisplayServer.accessibility_should_reduce_animation()==1:
+  _carry_y(dest.y)
+  if lowering:_set_down()
+ else:
+  _lifting=create_tween()
+  _lifting.tween_method(_carry_y,pivot.position.y,dest.y,.23).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+  if lowering:_lifting.tween_callback(_set_down)
+ _layout()
+
+func _switch_mode()->void:
+ _cancel_hold(false);_drag=false;_quote={};_marked=-1;_note=""
+ advanced_mode=not advanced_mode;_zoom=0;_eye_close=false
+ _lift(not advanced_mode);_frame()
+
+func _stone_hit(screen:Vector2)->bool:
+ if not is_instance_valid(sample) or not is_instance_valid(eye):return false
+ var tr:=sample.global_transform.affine_inverse()
+ return sample.get_aabb().intersects_ray(tr*eye.project_ray_origin(screen),tr.basis*eye.project_ray_normal(screen))!=null
 
 func _stow(item:Variant)->void:
  if not is_instance_valid(item) or _visible_before.has(item):return
@@ -126,6 +201,7 @@ func _frame()->void:
  var viewport_size:=get_viewport().get_visible_rect().size
  var tight:=viewport_size.y>0. and viewport_size.x/viewport_size.y<1.6
  eye.fov=(52. if tight else 49.) if _eye_close else (59. if tight else 56.)
+ if not advanced_mode:eye.fov-=float(_zoom)*5.
  var from:=OAK_AT+Vector3(.015,.778,1.074)
  if _eye_close:from=OAK_AT+Vector3(.015,.729,1.014)
  eye.look_at_from_position(to_global(from),to_global(OAK_AT+Vector3(0,.143,.063)))
@@ -133,6 +209,9 @@ func _frame()->void:
 func close()->void:
  if not _active:return
  _active=false
+ _drag=false
+ if _lifting and _lifting.is_valid():_lifting.kill()
+ _lifting=null
  set_process(false)
  _cancel_hold(false)
  _quote={}
@@ -150,7 +229,7 @@ func close()->void:
  for node in [eye,rig,_bar]:
   if is_instance_valid(node):
    remove_child(node);node.queue_free()
- eye=null;rig=null;_bar=null;sample=null;pivot=null;side_light=null;_status=null
+ gloves=null;eye=null;rig=null;_bar=null;sample=null;pivot=null;side_light=null;_status=null
  if DisplayServer.get_name()!="headless" and is_instance_valid(window) and window.has_focus():
   Input.mouse_mode=_previous_mouse
  if is_instance_valid(field):
@@ -170,12 +249,13 @@ func _select()->void:
  var listed_seed:=int(_shown.get("seed",0))
  var candidate:=listed_seed>0
  var seed:=listed_seed if candidate else int(REFERENCE_SEEDS[_index])
- var profile:=Rough.profile(seed,lot)
+ var v2:=int(_shown.get("version",1))==2
+ var profile:=JadeV2.profile(seed,lot) if v2 else Rough.profile(seed,lot)
  if is_instance_valid(sample):pivot.remove_child(sample);sample.queue_free()
  sample=MeshInstance3D.new()
  sample.name="MarketSeededStock"
- sample.mesh=Rough.mesh(profile)
- sample.material_override=Mineral.material(seed,lot,profile.extent,0)
+ sample.mesh=JadeV2.mesh(profile) if v2 else Rough.mesh(profile)
+ sample.material_override=JadeField.material(seed,lot,profile.extent,0) if v2 else Mineral.material(seed,lot,profile.extent,0)
  sample.layers|=Rig.LIGHT_LAYER
  sample.set_meta("specimen_id",str(_shown.get("id","")) if candidate else "")
  sample.set_meta("specimen_seed",seed)
@@ -186,6 +266,7 @@ func _select()->void:
  # No centering/scaling of the geometric data. Only shift entire specimen
  # up so its bottom actually sits on the rotating felt round.
  sample.position.y=-bounds.position.y
+ if is_instance_valid(gloves):_recenter();_carry_y(pivot.position.y)
  var card:=rig.get_node("PriceCard") as Label3D
  card.text="%s\n%d 金币" % [Domain.LOTS[lot].name,int(_shown.get("price",Domain.LOTS[lot].cost))]
  _refresh_status()
@@ -233,6 +314,8 @@ func _refresh_confirm_cap()->void:
  if not _quote.is_empty():
   title="确认中" if not _held_by.is_empty() else "长按购买"
   tint=Color("e4b878")
+ if not advanced_mode and bool(_shown.get("can_buy",false)):
+  title="购买";tint=Color("e4b878")
  if glyph.text!=title:
   glyph.text=title
   (cap.material_override as StandardMaterial3D).albedo_color=tint
@@ -243,6 +326,10 @@ func _refresh_status(id:String="")->void:
  var lot:String=LOTS[_index]
  var prefix:="%s · %d 金币" % [Domain.LOTS[lot].name,int(_shown.get("price",Domain.LOTS[lot].cost))]
  if not bool(_shown.get("can_buy",false)):prefix+=" · 仅观察"
+ if not advanced_mode:
+  var tip:="拖动转石 · 滚轮放大 · F 照光 · 点购买扣款" if lifted else "E 拿起观察 · F 照光 · 点购买扣款"
+  _status.text=prefix+"\n"+(_note if not _note.is_empty() else tip)
+  return
  var line:="免费试转与照光。选定后先报价，长按购买才会扣款。"
  if _held_by!="":
   line="购买确认 %d%% · 松开不扣款" % clampi(int(confirm_progress()*100.),0,99)
@@ -252,6 +339,7 @@ func _refresh_status(id:String="")->void:
  _status.text=prefix+"\n"+line
 
 func _lost_focus()->void:
+ _drag=false
  if _held_by!="":
   _cancel_hold(true)
   _note="离开窗口，未扣款。"
@@ -293,10 +381,14 @@ func _process(delta:float)->void:
  _cancel_hold(false)
  var approved:=_quote.duplicate(true)
  _quote={}
+ _purchase(approved)
+
+func _purchase(approved:Dictionary)->void:
+ if not _active or not is_instance_valid(_farm):return
  var current:Dictionary=_farm.lapidary.stock_view(str(approved.get("lot","")))
  if not same_item(approved,_shown) or not same_item(approved,current) or not bool(current.get("can_buy",false)):
   _select()
-  _note="报价或石料已更新，未扣款。请重新报价。"
+  _note="报价或石料已更新，未扣款；请重新核对价签。"
   _refresh_status()
   return
  if not _farm.lapidary.buy_preview(str(approved.lot),str(approved.id),int(approved.seed)):
@@ -312,7 +404,7 @@ func hit_action(screen:Vector2)->String:
  var direction:=eye.project_ray_normal(screen)
  var controls:Dictionary=rig.get_meta("controls")
  var best:="";var dist:=INF
- for a:String in ACTIONS:
+ for a:String in _actions():
   var station:Node3D=controls[a]
   var half:Vector3=station.get_meta("half")
   var local:=station.global_transform.affine_inverse()
@@ -327,6 +419,13 @@ func _act(id:String,source:String)->void:
  if not _held_by.is_empty():return
  _note=""
  if id!="Confirm":_cap_feedback(id)
+ if not advanced_mode:
+  if id=="Confirm":
+   if bool(_shown.get("can_buy",false)):_purchase(_shown.duplicate(true))
+   else:_note=str(_shown.get("reason","仅供观察"));_refresh_status()
+   return
+  if id=="Quote":_switch_mode();return
+  if id=="Inspect":_lift(not lifted);return
  match id:
   "Previous","Next":
    _quote={}
@@ -361,25 +460,35 @@ func handle_input(event:InputEvent)->bool:
    return true
   if event.echo:return true
   match event.keycode:
+   KEY_F2:_switch_mode()
+   KEY_F:_act("Lamp","key")
    KEY_ESCAPE:close()
    KEY_TAB:
     if not _held_by.is_empty():_cancel_hold(true)
-    _marked=posmod(_marked+(-1 if event.shift_pressed else 1),ACTIONS.size()) if _marked>=0 else (ACTIONS.size()-1 if event.shift_pressed else 0)
-    _refresh_status(ACTIONS[_marked])
+    _marked=posmod(_marked+(-1 if event.shift_pressed else 1),_actions().size()) if _marked>=0 else (_actions().size()-1 if event.shift_pressed else 0)
+    _refresh_status(_actions()[_marked])
    KEY_ENTER,KEY_KP_ENTER,KEY_E:
-    if _marked>=0:_act(ACTIONS[_marked],"key")
+    if _marked>=0:_act(_actions()[_marked],"key")
+    elif not advanced_mode and event.keycode==KEY_E:_lift(not lifted)
   return true
  if event is InputEventMouseMotion:
+  if _drag and not advanced_mode and lifted:
+   _yaw=wrapf(_yaw-event.relative.x*.009,-PI,PI);_pitch=clampf(_pitch-event.relative.y*.007,-.76,.76)
+   pivot.rotation=Vector3(_pitch,_yaw,0.);_recenter();return true
   var over:=hit_action(event.position)
   if _held_by=="mouse" and over!="Confirm":_cancel_hold(true)
   _refresh_status(over)
   return true
  if event is InputEventMouseButton:
+  if not advanced_mode and event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP,MOUSE_BUTTON_WHEEL_DOWN]:
+   _zoom=clampi(_zoom+(1 if event.button_index==MOUSE_BUTTON_WHEEL_UP else -1),0,4);_frame();return true
   if event.button_index==MOUSE_BUTTON_LEFT:
+   if not event.pressed:_drag=false
    if event.pressed:
     _marked=-1
     var action:=hit_action(event.position)
     if action!="":_act(action,"mouse")
+    elif not advanced_mode and lifted and _stone_hit(event.position):_drag=true
    elif _held_by=="mouse":
     _cancel_hold(true);_refresh_status()
   return true

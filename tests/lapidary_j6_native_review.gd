@@ -43,6 +43,8 @@ func service_access(which:String)->bool:
  if not checked(field._interactable.get("kind","")==("lapidary_collection" if which=="archive" else "lapidary_"+which),"raw captured mouselook resolves physical "+which):return false
  key(KEY_E);await settle(6)
  station_session=bench.get("settlement" if which=="archive" else which) as Node3D
+ if which=="intake" and not Array(OS.get_cmdline_user_args()).has("--j7-light"):
+  key(KEY_F2);await settle(2)
  services_name=which
  return checked(is_instance_valid(station_session) and station_session.is_open() and root.get_camera_3d()==station_session.get("eye"),"actual E opens "+which+" bench")
 

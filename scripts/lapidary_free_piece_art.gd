@@ -1,6 +1,8 @@
 extends RefCounted
 ## Render a real free-cut piece without changing its stone coordinates or
 ## owning any construction state. FieldV1 samples the intact stone's depth.
+const JadeV2=preload("res://scripts/lapidary_jade_rough_v2.gd")
+const JadeField=preload("res://scripts/lapidary_jade_field_v2.gd")
 const Rough = preload("res://scripts/lapidary_rough_v1.gd")
 const Field = preload("res://scripts/lapidary_mineral_field_v1.gd")
 const SURFACE_NAMES := ["OriginalRind","SawnSection","FinishedFacet"]
@@ -10,13 +12,16 @@ const MAX_CUT_SUBDIVISION := 3
 
 static func _depth(profile:Dictionary,points:Dictionary,p:Vector3)->float:
  if not points.has(p):
-  points[p]=maxf(0.,Rough.depth(profile,p))
+  points[p]=JadeV2.depth(profile,p) if profile.version==2 else maxf(0.,Rough.depth(profile,p))
  return float(points[p])
 
 static func _face(st:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,normal:Vector3,
  profile:Dictionary,points:Dictionary,section:bool)->void:
  for p:Vector3 in [a,b,c]:
-  st.set_normal(normal)
+  if not section and profile.version==2:
+   if not profile.normal_by_vertex.has(p):profile.normal_by_vertex[p]=JadeV2.smooth_normal(profile.recipe,p)
+   st.set_normal(profile.normal_by_vertex[p])
+  else:st.set_normal(normal)
   st.set_uv2(Vector2(_depth(profile,points,p) if section else 0.,0.))
   st.add_vertex(p)
 
@@ -75,7 +80,8 @@ static func mesh(piece:Dictionary,seed:int,lot:String,finish:Dictionary={})->Arr
   if i<0 or i>=vertices.size():return result
  for tag:int in surfaces:
   if tag<0 or tag>1:return result
- var profile:=Rough.profile(seed,lot)
+ var v2:=int(piece.get("geometry_version",1))==2
+ var profile:=JadeV2.profile(seed,lot) if v2 else Rough.profile(seed,lot)
  if profile.is_empty():return result
  var phase:=_finish_stage(finish)
  var direction:Variant=finish.get("normal")
@@ -89,12 +95,12 @@ static func mesh(piece:Dictionary,seed:int,lot:String,finish:Dictionary={})->Arr
  else:
   phase=0
  var out:Array[SurfaceTool]=[]
- var basic:=Field.material(seed,lot,profile.extent,1,true)
+ var basic:=JadeField.material(seed,lot,profile.extent,1,true) if v2 else Field.material(seed,lot,profile.extent,1,true)
  for tag in (3 if phase>0 else 2):
   var tool:=SurfaceTool.new()
   tool.begin(Mesh.PRIMITIVE_TRIANGLES)
   if tag==0:
-   tool.set_material(Field.material(seed,lot,profile.extent,0))
+   tool.set_material(JadeField.material(seed,lot,profile.extent,0) if v2 else Field.material(seed,lot,profile.extent,0))
   elif tag==1:
    tool.set_material(basic)
   else:

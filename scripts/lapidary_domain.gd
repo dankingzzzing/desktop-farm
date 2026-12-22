@@ -74,22 +74,23 @@ static func valid(raw:Variant) -> bool:
   if not raw.album.has(lot) or not archive[lot] is Dictionary or archive[lot].is_empty():return false
   for face in archive[lot]:
    var record:Variant=archive[lot][face]
-   if not raw.album[lot].has(face) or not _valid_specimen(record):return false
+   if not raw.album[lot].has(face) or not _valid_specimen(record) or int(record.version)!=1:return false
    if used.has(record.id) or int(record.id.substr(3))>archived_count:return false
    used[record.id]=true
  if raw.has("specimen"):
   var workpiece:Variant=raw.specimen
   if phase=="empty" or not _valid_specimen(workpiece):return false
+  if int(workpiece.version)==2 and (raw.lot!="dew" or phase!="rough" or not raw.has("intake")):return false
   if used.has(workpiece.id) or workpiece.id!="j1-%d"%(archived_count+1):return false
   if raw.has("intake") and int(workpiece.seed)!=Portfolio.seed_for(archived_count+1,raw.lot):return false
  if raw.has("saw"):
   if phase!="rough" or not raw.has("specimen"):return false
-  if not Saw.valid(raw.saw,raw.specimen.id,int(raw.specimen.seed),raw.lot):return false
+  if not Saw.valid(raw.saw,raw.specimen.id,int(raw.specimen.seed),raw.lot,int(raw.specimen.version)):return false
  if raw.has("finish"):
   if not raw.has("saw") or raw.saw.history.is_empty():return false
   if not Finish.idle(raw.finish,raw.saw.selected):
    if not raw.saw.draft.is_empty():return false
-   var pieces:=Saw.replay(raw.saw.history,int(raw.specimen.seed),raw.lot)
+   var pieces:=Saw.replay(raw.saw.history,int(raw.specimen.seed),raw.lot,int(raw.specimen.version))
    var source:Dictionary=pieces.get(raw.saw.selected,{})
    if not Finish.valid(raw.finish,raw.specimen.id,raw.saw.selected,source):return false
  return true
@@ -107,7 +108,7 @@ static func _whole_between(value:Variant,lo:int,hi:int)->bool:
 
 static func _valid_specimen(raw:Variant)->bool:
  if not raw is Dictionary or not raw.has_all(["version","id","seed"]):return false
- if not _whole_between(raw.version,SPECIMEN_VERSION,SPECIMEN_VERSION) or not _whole_between(raw.seed,1,2147483647):return false
+ if not _whole_between(raw.version,SPECIMEN_VERSION,2) or not _whole_between(raw.seed,1,2147483647):return false
  if not raw.id is String or not raw.id.begins_with("j1-"):return false
  var suffix:String=raw.id.substr(3)
  return suffix.is_valid_int() and Portfolio.serial(raw.id)>0
@@ -191,9 +192,9 @@ func workshop_upgrade(expected_tier:int)->bool:
 func _issued_count()->int:
  return _album_count(_data.album)+(_data.get("portfolio",Portfolio.empty()).records as Array).size()
 
-func _fresh_specimen(lot:String)->Dictionary:
+func _fresh_specimen(lot:String,modern:bool=false)->Dictionary:
  var serial:=_issued_count()+1
- return {"version":SPECIMEN_VERSION,"id":"j1-%d"%serial,"seed":Portfolio.seed_for(serial,lot)}
+ return {"version":2 if modern and lot=="dew" else SPECIMEN_VERSION,"id":"j1-%d"%serial,"seed":Portfolio.seed_for(serial,lot)}
 
 func _stock_reason(lot:String,modern:bool)->String:
  if not LOTS.has(lot):return "请先选一份原石。"
@@ -209,8 +210,8 @@ func _stock_reason(lot:String,modern:bool)->String:
 
 func stock_view(lot:String)->Dictionary:
  var why:=_stock_reason(lot,true)
- var candidate:=_fresh_specimen(lot) if LOTS.has(lot) and _data.phase=="empty" and _issued_count()<Portfolio.MAX_SPECIMEN_SERIAL else {}
- return {"lot":lot,"id":candidate.get("id",""),"seed":int(candidate.get("seed",-1)),"price":int(LOTS.get(lot,{}).get("cost",0)),
+ var candidate:=_fresh_specimen(lot,true) if LOTS.has(lot) and _data.phase=="empty" and _issued_count()<Portfolio.MAX_SPECIMEN_SERIAL else {}
+ return {"lot":lot,"version":int(candidate.get("version",1)),"id":candidate.get("id",""),"seed":int(candidate.get("seed",-1)),"price":int(LOTS.get(lot,{}).get("cost",0)),
   "can_buy":why.is_empty(),"reason":why}
 
 func buy_preview(lot:String,expected_id:String,expected_seed:int)->bool:
@@ -218,7 +219,7 @@ func buy_preview(lot:String,expected_id:String,expected_seed:int)->bool:
  var view:=stock_view(lot)
  if not view.can_buy:return _block(view.reason)
  if expected_id!=view.id or expected_seed!=view.seed:return _block("这块原石的展示已更新，请重新观察并确认。")
- return _purchase(lot,_fresh_specimen(lot),true)
+ return _purchase(lot,_fresh_specimen(lot,true),true)
 
 func buy(lot:String)->bool:
  if not _available():return false
@@ -241,7 +242,7 @@ func exchange_view()->Dictionary:
  if not _data.has("finish") or not _data.finish.certified:return out
  var state:=finish_view()
  if not state.enabled or state.certificate.is_empty():return out
- var raw_pieces:=Saw.replay([],int(state.specimen.seed),state.lot)
+ var raw_pieces:=Saw.replay([],int(state.specimen.seed),state.lot,int(state.specimen.version))
  if not raw_pieces.has(Saw.ROOT_ID):return out
  var full_volume:float=raw_pieces[Saw.ROOT_ID].volume
  var credit:=Portfolio.price(state.lot,float(state.volume_m3),full_volume,state.history.size())
@@ -303,7 +304,7 @@ func saw_view()->Dictionary:
  var blank:={"enabled":false,"lot":"","specimen":{},"selected":"","pieces":{},"active":{},"draft":{},"history":[],"limit":Saw.MAX_CUTS,"remaining":0}
  if not _saw_enabled():return blank
  var state:Dictionary=_data.get("saw",Saw.empty())
- var pieces:=Saw.replay(state.history,int(_data.specimen.seed),_data.lot)
+ var pieces:=Saw.replay(state.history,int(_data.specimen.seed),_data.lot,int(_data.specimen.version))
  if not pieces.has(state.selected):return blank
  var current:Dictionary=state.draft.duplicate(true)
  if not current.is_empty():
@@ -330,7 +331,7 @@ func saw_prepare(normal:Vector3,offset_m:float)->bool:
  plane["parent"]=state.selected
  plane["progress_q"]=0
  state.draft=plane
- if not Saw.valid(state,_data.specimen.id,int(_data.specimen.seed),_data.lot):
+ if not Saw.valid(state,_data.specimen.id,int(_data.specimen.seed),_data.lot,int(_data.specimen.version)):
   return _block("锯缝没有形成两个有效工件，请调整角度或位置。")
  return _commit(next,int(_farm.coins))
 
@@ -470,6 +471,7 @@ func finish_certify()->bool:
 func cut(face:String) -> bool:
  if not _available():return false
  if _data.phase!="rough" or face not in FACES:return _block("请先选择原石及切面。")
+ if int(_data.get("specimen",{}).get("version",1))==2:return _block("这块翡翠请在实体切割台加工，旧手记不会替换其真实几何。")
  if _data.album.get(_data.lot,{}).has(face):return _block("这个切面已有标本，试试另一面。")
  var next:=snapshot()
  if _data.has("saw") and (not _data.saw.draft.is_empty() or not _data.saw.history.is_empty()):

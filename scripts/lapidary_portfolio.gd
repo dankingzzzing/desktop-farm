@@ -71,16 +71,16 @@ static func _primitives_ok(row:Variant)->bool:
  var cost:int=V1_COST[row.lot]
  if not whole(row.cost,cost,cost) or not whole(row.credit,0,cost*2) or not row.specimen is Dictionary:return false
  var spec:Dictionary=row.specimen
- return spec.size()==3 and spec.has_all(["id","version","seed"]) and spec.id==row.id and whole(spec.version,1,1) and whole(spec.seed,1,2147483647) and int(spec.seed)==seed_for(serial(row.id),row.lot)
+ return spec.size()==3 and spec.has_all(["id","version","seed"]) and spec.id==row.id and whole(spec.version,1,2) and (int(spec.version)==1 or row.lot=="dew") and whole(spec.seed,1,2147483647) and int(spec.seed)==seed_for(serial(row.id),row.lot)
 
 static func _derive(row:Dictionary)->Dictionary:
  var seed:=int(row.specimen.seed)
  var lot:String=row.lot
- var pieces:=Saw.replay(row.saw.history,seed,lot)
+ var pieces:=Saw.replay(row.saw.history,seed,lot,int(row.specimen.version))
  var selected:String=row.saw.selected
  var finish:=Finish.replay(pieces.get(selected,{}),row.finish.history)
  if finish.is_empty():return {}
- var raw:=Saw.replay([],seed,lot)
+ var raw:=Saw.replay([],seed,lot,int(row.specimen.version))
  if not raw.has(Saw.ROOT_ID):return {}
  var full_volume:float=raw[Saw.ROOT_ID].volume
  var final_volume:float=finish.piece.volume
@@ -100,12 +100,12 @@ static func checked_summary(row:Variant)->Dictionary:
  if not _primitives_ok(row):return {}
  var key:=var_to_bytes(row)
  if _summary_cache.has(key):return (_summary_cache[key] as Dictionary).duplicate(true)
- if not Saw.valid(row.saw,row.id,int(row.specimen.seed),row.lot) or not row.saw.draft.is_empty() or row.saw.history.is_empty():return {}
+ if not Saw.valid(row.saw,row.id,int(row.specimen.seed),row.lot,int(row.specimen.version)) or not row.saw.draft.is_empty() or row.saw.history.is_empty():return {}
  # Use the canonical integer events Saw.valid just checked. Replaying JSON
  # float-style events here would evict this very row from the geometry cache.
  var normalized:Dictionary=row.duplicate(true)
  Saw.normalize(normalized.saw)
- var source:Dictionary=Saw.replay(normalized.saw.history,int(row.specimen.seed),row.lot).get(row.saw.selected,{})
+ var source:Dictionary=Saw.replay(normalized.saw.history,int(row.specimen.seed),row.lot,int(row.specimen.version)).get(row.saw.selected,{})
  if not Finish.valid(row.finish,row.id,row.saw.selected,source) or not row.finish.certified:return {}
  _normalize_row(normalized)
  var derived:=_derive(normalized)

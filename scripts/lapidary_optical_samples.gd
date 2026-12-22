@@ -4,6 +4,7 @@ extends RefCounted
 ## specimen-local meters. These samples do not replace purchasable workpieces.
 
 const Optics := preload("res://scripts/lapidary_optics_v2.gd")
+const JadeV2 := preload("res://scripts/lapidary_jade_field_v2.gd")
 enum Kind {JADE, AMETHYST, AGATE, QUARTZ, AMBER, TURQUOISE}
 const THICKNESS := [.138,.130,.096,.152,.101,.132]
 const DIAMETERS := [
@@ -46,12 +47,14 @@ static func node(kind: int, seed: int, backlit: bool=false) -> Node3D:
 	var details := _surface()
 	var facets := _surface()
 	match kind:
+		Kind.JADE:
+			_jade_reference(rind,polished,seed)
 		Kind.AMETHYST:
-			_geode(rind,polished,facets)
+			_geode(rind,polished,facets,seed)
 		Kind.QUARTZ:
-			_quartz(polished,details)
+			_quartz(polished,details,seed)
 		_:
-			_sliver(kind,rind,polished)
+			_sliver(kind,rind,polished,seed)
 	if kind != Kind.QUARTZ:
 		_attach(result,rind,"WeatheredHost",true)
 	_attach(result,polished,"OpticalSurface",false)
@@ -62,7 +65,7 @@ static func node(kind: int, seed: int, backlit: bool=false) -> Node3D:
 	var box := bounds(result)
 	for part: MeshInstance3D in result.get_children():
 		part.position -= Vector3(0,box.position.y,0)
-	result.set_meta("physical_thickness_m",THICKNESS[kind])
+	result.set_meta("physical_thickness_m",box.size.z)
 	apply_lighting(result,backlit)
 	return result
 
@@ -78,6 +81,9 @@ static func apply_lighting(sample: Node3D, backlit: bool) -> void:
 		if bool(part.get_meta("fixed_inclusion",false)):
 			continue
 		var skin: bool = part.get_meta("weathered")
+		if kind == Kind.JADE:
+			part.material_override=JadeV2.material(seed,"dew",Vector3(.157,.095,.088),0 if skin else 1,not skin,backlit)
+			continue
 		part.material_override = (Optics.quartz_window(seed,THICKNESS[kind],backlit,
 			bool(sample.get_meta("quartz_opaque",false))) if kind == Kind.QUARTZ
 			else Optics.material(seed,kind,THICKNESS[kind],backlit,skin))
@@ -172,7 +178,55 @@ static func _cap(s: SurfaceTool, ring: Array[Vector3], center: Vector3, inside: 
 	for i in ring.size():
 		_tri(s,ring[i],ring[(i+1)%ring.size()],center,inside)
 
-static func _sliver(kind: int, rind: SurfaceTool, polished: SurfaceTool) -> void:
+static func _jade_point(i:int,z:float,scale:float,phase:float)->Vector3:
+	var t:=TAU*float(i)/22.
+	var a:=cos(t);var b:=sin(t)
+	var size:=1.+.077*sin(3.*t+phase)+.034*sin(7.*t+phase*.33)-.083*exp(-pow((cos(t+.50)-.93)/.14,2.))
+	return Vector3((.149*a*size+.009*b*b)*scale, (.093*b*size+.009*a*b)*scale,z)
+
+static func _jade_surface(s:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,depths:Vector3,rind:bool)->void:
+	# Ring tessellation is clockwise to Godot. Smooth the weathered rind only;
+	# the new plane is flat. UV2.x stores metres to the original uncut skin.
+	var normal:=(c-a).cross(b-a).normalized()
+	var mid:=(a+b+c)/3.
+	var flip:=normal.dot(mid)<0.
+	var pts:=[a,c,b] if flip else [a,b,c]
+	var dep:=Vector3(depths.x,depths.z,depths.y) if flip else depths
+	for k in 3:
+		var p:Vector3=pts[k]
+		var shape_n:=Vector3(p.x/.023,p.y/.009,p.z/.009).normalized()
+		s.set_normal(shape_n if rind else (normal*(-1. if flip else 1.)))
+		s.set_uv2(Vector2(dep[k],0.))
+		s.add_vertex(p)
+
+static func _jade_reference(rind:SurfaceTool,cut:SurfaceTool,seed:int)->void:
+	var phase:=float(posmod(seed,997))*.00630
+	var rings:Array=[]
+	for band in 7:
+		var ring:=PackedVector3Array()
+		for i in 22:
+			var a:=TAU*float(i)/22.
+			var factor:float=[.36,.79,1.,.86,.79,.59,.31][band]
+			var pt:=_jade_point(i,0.,factor,phase)
+			var plane:=.048+.12*pt.x-.08*pt.y
+			if band<3:
+				pt.z=float([-.084,-.060,-.006][band])+.006*cos(2.*a+phase)*(.25+factor)
+				pt.x-=.009*float(3-band)
+			else:
+				pt.z=plane
+			ring.append(pt)
+		rings.append(ring)
+	var d:=[0.,0.,0.,0.,.0055,.019,.041]
+	for i in 22:
+		var j:=(i+1)%22
+		_jade_surface(rind,rings[0][i],rings[0][j],Vector3(-.023,0.,-.088),Vector3.ZERO,true)
+		for r in 6:
+			var output:=rind if r<3 else cut
+			_jade_surface(output,rings[r][i],rings[r+1][i],rings[r][j],Vector3(d[r],d[r+1],d[r]),r<3)
+			_jade_surface(output,rings[r][j],rings[r+1][i],rings[r+1][j],Vector3(d[r],d[r+1],d[r+1]),r<3)
+		_jade_surface(cut,rings[6][i],rings[6][j],Vector3(0.,0.,.048),Vector3(.041,.041,.055),false)
+
+static func _sliver(kind: int, rind: SurfaceTool, polished: SurfaceTool, seed: int) -> void:
 	var h: float = THICKNESS[kind] * .5
 	var pinches := [.58,0.,.82,0.,.60,.71]
 	var lean := [Vector2(-.016,.008),Vector2.ZERO,Vector2(-.007,.005),Vector2.ZERO,
@@ -185,9 +239,49 @@ static func _sliver(kind: int, rind: SurfaceTool, polished: SurfaceTool) -> void
 	_side(rind,rear,shoulder,Vector3.ZERO)
 	_side(rind,shoulder,exposed,Vector3.ZERO)
 	_side(polished,exposed,edge,Vector3.ZERO)
-	_cap(polished,edge,Vector3(0,0,h),Vector3.ZERO)
+	# Original, seed-keyed study geometry. These unowned specimens never replace a saved stone.
+	var phase:=float(posmod(seed,997))/997.*TAU
+	var shift:=Vector2(cos(phase),sin(phase))*.006
+	var mid:Array[Vector3]=[]
+	var inner:Array[Vector3]=[]
+	match kind:
+		Kind.AGATE:
+			# An eccentric chalcedony eye, an actual shallow vug with a broken lip
+			# and recessed floor, rather than a flat dark circle painted on a slab.
+			var center:=Vector3(.030+shift.x,.007+shift.y,h)
+			for i in edge.size():
+				var ray:Vector3=edge[i]-Vector3(0,0,h)
+				var width:=.23+.036*sin(phase+2.2*i)
+				mid.append(center+ray*width+Vector3(0,0,.0028*sin(1.7*i+phase)))
+				inner.append(center+ray*width*.64+Vector3(.002,-.001,-.016))
+			_side(polished,edge,mid,Vector3.ZERO,true)
+			_side(polished,mid,inner,Vector3.ZERO,true)
+			_cap(polished,inner,center+Vector3(.002,-.001,-.019),Vector3.ZERO)
+		Kind.AMBER:
+			# Offset liquid-flow lobes petrified at two heights. Close-range
+			# glancing highlights break at a genuine ridge between their faces.
+			var center:=Vector3(-.016+shift.x,.009+shift.y,h+.004)
+			for i in edge.size():
+				var ray:Vector3=edge[i]-Vector3(0,0,h)
+				mid.append(center+ray*(.64+.045*sin(phase+2.7*i))+Vector3(0,0,.004*sin(phase+1.5*i)))
+				inner.append(center*.35+Vector3(.018,.002,h)*.65+ray*.27+Vector3(0,0,.009))
+			_side(polished,edge,mid,Vector3.ZERO,true)
+			_side(polished,mid,inner,Vector3.ZERO,true)
+			_cap(polished,inner,center+Vector3(.016,-.003,.008),Vector3.ZERO)
+		Kind.TURQUOISE:
+			# Broad lopsided knuckle with a shallow saddle; retain the real clay rind.
+			var center:=Vector3(.019+shift.x,-.006+shift.y,h+.002)
+			for i in edge.size():
+				var ray:Vector3=edge[i]-Vector3(0,0,h)
+				var at:=center+ray*.53
+				at.z+=.012*absf(ray.x)/.141-.007*exp(-absf(ray.x)/.03)
+				mid.append(at)
+			_side(polished,edge,mid,Vector3.ZERO,true)
+			_cap(polished,mid,center+Vector3(-.009,.003,-.003),Vector3.ZERO)
+		_:
+			_cap(polished,edge,Vector3(0,0,h),Vector3.ZERO)
 
-static func _geode(rind: SurfaceTool, shelf: SurfaceTool, crystals: SurfaceTool) -> void:
+static func _geode(rind: SurfaceTool, shelf: SurfaceTool, crystals: SurfaceTool, seed:int) -> void:
 	var back := _ring(Kind.AMETHYST,-.071,.55,Vector2(-.012,-.010))
 	var shoulder := _ring(Kind.AMETHYST,-.023,1.0,Vector2.ZERO,.49)
 	var forecast := _ring(Kind.AMETHYST,.065,.93,Vector2.ZERO,.57)
@@ -204,7 +298,9 @@ static func _geode(rind: SurfaceTool, shelf: SurfaceTool, crystals: SurfaceTool)
 		var form: Array = CLUSTER[i]
 		var base: Vector3 = form[0]
 		var axis: Vector3 = form[1]
-		_crystal(crystals,base,axis,form[2],form[3],float(i)*.47,6)
+		var jitter:=sin(float(posmod(seed,997))*.013+float(i)*2.37)
+		axis=(axis+Vector3(jitter*.054,.035*cos(float(i)*1.81+seed*.001),0.)).normalized()
+		_crystal(crystals,base,axis,form[2],float(form[3])*(1.+.083*jitter),float(i)*.47+.21*jitter,6)
 
 static func _crystal(s: SurfaceTool, base: Vector3, axis_in: Vector3, radius: float,
 		length: float, phase: float, segments: int=6) -> void:
@@ -226,7 +322,7 @@ static func _crystal(s: SurfaceTool, base: Vector3, axis_in: Vector3, radius: fl
 	_side(s,stem,crown,inside)
 	_cap(s,crown,pin,inside)
 
-static func _quartz(crystal: SurfaceTool, rutile: SurfaceTool) -> void:
+static func _quartz(crystal: SurfaceTool, rutile: SurfaceTool, seed:int) -> void:
 	# One single closed six-sided transparent option, no overlapping glass shells.
 	# Three inclusion caps replace true holes in the end facet rather than lying
 	# on top. Further inclusions are fully enclosed by the crystal body.
@@ -246,7 +342,8 @@ static func _quartz(crystal: SurfaceTool, rutile: SurfaceTool) -> void:
 			_exposed_needles(crystal,rutile,a,b,center)
 		else:
 			_tri(crystal,a,b,center,Vector3.ZERO)
-	_crystal(rutile,Vector3(-.053,-.032,-.035),Vector3(.63,.57,.45),.0021,.093,.12,4)
+	var swing:=sin(float(posmod(seed,8191))*.0021)
+	_crystal(rutile,Vector3(-.053,-.032,-.035),Vector3(.63,.57+.09*swing,.45),.0021,.093,.12,4)
 	_crystal(rutile,Vector3(-.031,-.035,-.025),Vector3(.57,.75,.35),.0016,.083,.71,4)
 	_crystal(rutile,Vector3(.026,-.040,-.022),Vector3(.23,.58,.76),.0014,.078,1.09,4)
 	_crystal(rutile,Vector3(-.030,.028,-.035),Vector3(.75,.13,.64),.0018,.069,.51,4)

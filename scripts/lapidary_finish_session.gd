@@ -7,12 +7,19 @@ const Geometry := preload("res://scripts/lapidary_finish_geometry.gd")
 const OAK_AT := Vector3(.22,.8525,.02)
 const ENTRY_AT := Vector3(.46,1.054,.45)
 const RIG_LIGHT_MASK := 1 << 18
+const FacetReading:=preload("res://scripts/lapidary_facet_reading.gd")
+const GAME_FONT=preload("res://assets/ui/fonts/LXGWWenKaiScreen.ttf")
+const LIGHT_ACTIONS:=["Coarse","Fine","Polish","Inspect","Lamp","Mode","Exit"]
+# Relative workshop resistance in play time; not Mohs values or an assay.
+const WORK_RESISTANCE:={"dew":1.07,"apricot":.91,"violet":1.15}
+const PASS_TIME:={"coarse":1.,"fine":.90,"polish":.77}
 const STEP := 125
 const INTERVAL := .24
 var checkpoint_seconds:=INTERVAL
 const ACTIONS := ["PiecePrev","PieceNext","FacePrev","FaceNext","Prepare","Feed","Lamp","Inspect","Exit"]
 const STEPS := {"coarse":"粗磨","fine":"细磨","polish":"抛光","inspect":"待鉴定","complete":"鉴定完成"}
-const LABELS := {"PiecePrev":"上一工件","PieceNext":"下一工件","FacePrev":"上一个真实切面","FaceNext":"下一个真实切面",
+const LABELS := {"Coarse":"按住粗磨 · 找平切面","Fine":"按住细磨 · 收细纹理","Polish":"按住抛光 · 提亮切面",
+ "Stone":"按住工件，使用当前磨盘","Mode":"专业模式：手动选工件和切面 · F2 返回","PiecePrev":"上一工件","PieceNext":"下一工件","FacePrev":"上一个真实切面","FaceNext":"下一个真实切面",
  "Prepare":"定位当前切面并准备磨盘","Feed":"按住磨盘进给 · 松开停机","Lamp":"切换斜光",
  "Inspect":"观察实际切面 / 鉴定","Exit":"离开工位"}
 
@@ -31,6 +38,10 @@ var _active:=false
 var _previous:Camera3D
 var _mouse:=Input.MOUSE_MODE_VISIBLE
 var _visible_before:Dictionary={}
+var simple_mode:=true
+var observation:Dictionary={}
+var _held_action:=""
+var _present_certificate:=false
 var _held:=""
 var _clock:=0.
 var _key_cursor:=-1
@@ -69,10 +80,19 @@ func is_open()->bool:
 func aim_point(action:String)->Vector3:
  return Rig.marker(rig,action) if is_instance_valid(rig) else Vector3.INF
 
+func _actions()->Array:return LIGHT_ACTIONS if simple_mode else ACTIONS
+
+func set_simple_mode(enabled:bool)->void:
+ _stop_feed()
+ simple_mode=enabled;_key_cursor=-1;_note=""
+ if is_instance_valid(rig):
+  Rig.set_guided(rig,enabled)
+  _sync(true)
+
 func points()->Dictionary:
  var result:Dictionary={}
  if is_instance_valid(rig):
-  for action:String in ACTIONS:result[action]=aim_point(action)
+  for action:String in _actions():result[action]=aim_point(action)
  return result
 
 func open(player:Node3D)->bool:
@@ -88,7 +108,7 @@ func open(player:Node3D)->bool:
  _active=true
  checkpoint_seconds=float(Farm.lapidary.workshop_tool_profile().get("finish_checkpoint_s",INTERVAL))
  face_index=-1
- viewing=false;lamp=false
+ viewing=false;lamp=false;simple_mode=true;observation={};_present_certificate=false
  _held="";_clock=0.;_key_cursor=-1;_note="";_mesh_key="";_certificate_key=""
  _contact=0.;_contact_reaching=false;_spin=0.;_pose_key=""
  _previous=get_viewport().get_camera_3d()
@@ -99,7 +119,7 @@ func open(player:Node3D)->bool:
   field.game.hud.control_hint,field.first_person._reticle]:
   if is_instance_valid(sibling):
    _visible_before[sibling]=sibling.visible;sibling.hide()
- rig=Rig.mount(self);rig.position=OAK_AT
+ rig=Rig.mount(self,true);rig.position=OAK_AT
  piece=MeshInstance3D.new();piece.name="FinishingWorkpiece";piece.layers|=RIG_LIGHT_MASK;rig.add_child(piece)
  eye=Camera3D.new();eye.name="FinishingFirstPerson";eye.near=.045
  if is_instance_valid(_previous):
@@ -166,10 +186,21 @@ func _sync(reset:bool=false)->void:
   face_index=indexed
  elif reset or face_index<0 or face_index>=selected_faces.size():
   face_index=0 if not selected_faces.is_empty() else -1
+  if simple_mode:
+   for i in selected_faces.size():
+    if float(selected_faces[i].area_m2)>float(selected_faces[face_index].area_m2):face_index=i
  var key:String="%s/%s/%d"%[view.specimen.id,view.selected,view.history.size()]
  if key!=_mesh_key:
   _mesh_key=key
   piece.mesh=PieceArt.mesh(view.active,int(view.specimen.seed),str(view.lot),view.get("facet",{}))
+ # PieceArt creates a separate material just for the actual worked plane.
+ # No shared stone/preview or sibling shader uniform is ever edited.
+ var work:=piece.mesh as ArrayMesh
+ if work!=null and str(view.stage)=="polish":
+  var idx:=work.surface_find_by_name("FinishedFacet")
+  if idx>=0:
+   var local_mat:=work.surface_get_material(idx) as ShaderMaterial
+   if local_mat:local_mat.set_shader_parameter("finish_progress",float(view.get("draft",{}).get("progress_q",0))*.001)
  _pose()
  _frame()
  _show_certificate()
@@ -253,7 +284,7 @@ func _focus_lost()->void:
  _report()
 
 func _stop_feed()->void:
- _held="";_clock=0.;_contact_reaching=false
+ _held="";_held_action="";_clock=0.;_contact_reaching=false
 
 func _process(delta:float)->void:
  if not _active:return
@@ -271,13 +302,18 @@ func _process(delta:float)->void:
  var draft:Dictionary=view.get("draft",{})
  if draft.is_empty():_stop_feed();_pose();return
  _clock+=minf(delta,.1)
- if _clock<checkpoint_seconds:return
- _clock-=checkpoint_seconds
+ var seconds:=checkpoint_seconds
+ if simple_mode:seconds*=float(WORK_RESISTANCE.get(str(view.lot),1.))*float(PASS_TIME.get(str(view.stage),1.))
+ if _clock<seconds:return
+ _clock-=seconds
  var progress:=mini(1000,int(draft.progress_q)+STEP)
  if not Farm.lapidary.finish_advance(int(draft.token),progress):
   _stop_feed();_note=Farm.lapidary.reason;_sync();return
  if progress>=1000:
   _stop_feed();_note="本步已存盘 · 提起石料后可查看切面"
+  _click_sound(1.20 if str(view.stage)=="polish" else .93)
+  if simple_mode and str(view.stage)=="polish":
+   viewing=true;lamp=true;_note="成品就位 · 按实体鉴定键记录观察"
  _sync()
 
 func handle_input(event:InputEvent)->bool:
@@ -290,16 +326,21 @@ func handle_input(event:InputEvent)->bool:
   if event.echo:return true
   match event.keycode:
    KEY_ESCAPE:close()
+   KEY_F2:set_simple_mode(not simple_mode)
+   KEY_F:
+    if simple_mode:_action("Lamp",key)
+   KEY_1,KEY_2,KEY_3:
+    if simple_mode:_action(LIGHT_ACTIONS[int(event.keycode)-KEY_1],key)
    KEY_TAB:
-    if _key_cursor<0:_key_cursor=ACTIONS.size()-1 if event.shift_pressed else 0
-    else:_key_cursor=posmod(_key_cursor+(-1 if event.shift_pressed else 1),ACTIONS.size())
+    if _key_cursor<0:_key_cursor=_actions().size()-1 if event.shift_pressed else 0
+    else:_key_cursor=posmod(_key_cursor+(-1 if event.shift_pressed else 1),_actions().size())
     _report()
    KEY_E,KEY_ENTER,KEY_KP_ENTER:
-    if _key_cursor>=0:_action(ACTIONS[_key_cursor],key)
+    if _key_cursor>=0:_action(_actions()[_key_cursor],key)
   return true
  if event is InputEventMouseMotion:
   var hover:=_target(event.position)
-  if _held=="mouse" and hover!="Feed":_stop_feed()
+  if _held=="mouse" and hover!=_held_action:_stop_feed()
   _report(hover)
   return true
  if event is InputEventMouseButton:
@@ -319,7 +360,7 @@ func _target(screen:Vector2)->String:
  var closest:=INF
  var result:=""
  var controls:Dictionary=rig.get_meta("controls",{})
- for action:String in ACTIONS:
+ for action:String in _actions():
   var anchor:Node3D=controls.get(action)
   if not is_instance_valid(anchor):continue
   var half:Vector3=anchor.get_meta("j4_finish_hit_half",anchor.get_meta("j3_saw_hit_half",Vector3(.036,.031,.032)))
@@ -328,6 +369,13 @@ func _target(screen:Vector2)->String:
   if hit is Vector3:
    var d:=origin.distance_squared_to(anchor.global_transform*Vector3(hit))
    if d<closest:result=action;closest=d
+ if result.is_empty() and simple_mode and str(view.get("stage","")) in ["coarse","fine","polish"] and is_instance_valid(piece) and piece.mesh!=null:
+  var inv:=piece.global_transform.affine_inverse()
+  var mesh_hit:Variant=piece.mesh.get_aabb().intersects_ray(inv*origin,inv.basis*direction)
+  if mesh_hit is Vector3:return "Stone"
+  inv=rig.global_transform.affine_inverse()
+  var a:Variant=Plane(Vector3.UP,Rig.PROCESS_POINT.y).intersects_ray(inv*origin,inv.basis*direction)
+  if a is Vector3 and Vector3(a).distance_to(Rig.PROCESS_POINT)<Rig.LAP_RADIUS:return "Stone"
  return result
 
 func _action(id:String,by:String)->void:
@@ -337,6 +385,22 @@ func _action(id:String,by:String)->void:
  var draft:Dictionary=view.draft
  var stage:String=view.stage
  match id:
+  "Mode":
+   set_simple_mode(not simple_mode);return
+  "Stone","Coarse","Fine","Polish":
+   if not simple_mode:return
+   if stage not in ["coarse","fine","polish"]:
+    _note="加工已完成 · 请查看鉴定台";_report();return
+   if id!="Stone" and id.to_lower()!=stage:
+    _note="当前请先"+str(STEPS[stage])+"，不会跳过或重新扣料";_report();return
+   if draft.is_empty():
+    if not Farm.lapidary.finish_prepare(face_index):
+     _note=Farm.lapidary.reason;_sync();return
+    _sync()
+   if not view.get("draft",{}).is_empty():
+    _held_action=id;_held=by;_clock=0.;_contact_reaching=true;viewing=false;lamp=false
+    _pose();_frame();_report(id)
+   return
   "PiecePrev","PieceNext":
    if view.get("locked",false) or not draft.is_empty():
     _note="已为本轮锁定这块工件"
@@ -367,7 +431,7 @@ func _action(id:String,by:String)->void:
   "Feed":
    if draft.is_empty():_note="请先定位实体切面"
    else:
-    viewing=false;_held=by;_clock=0.;_contact_reaching=true
+    viewing=false;_held_action="Feed";_held=by;_clock=0.;_contact_reaching=true
     _pose();_frame()
   "Lamp":
    lamp=not lamp
@@ -377,11 +441,20 @@ func _action(id:String,by:String)->void:
    viewing=not viewing
    if stage=="inspect":
     if Farm.lapidary.finish_certify():
-     viewing=true;lamp=true;_note="鉴定证卡已存盘，不产生收入"
+     _click_sound(1.42)
+     viewing=true;lamp=true;_present_certificate=true;_note="鉴定证卡已存盘，不产生收入"
     else:_note=Farm.lapidary.reason
     _sync();return
    _frame()
  _pose();_report(id)
+
+func _click_sound(tone:float)->void:
+ if Farm.muted or (not field.game.qa_mode and not get_window().has_focus()):return
+ var chime:=AudioStreamPlayer3D.new()
+ chime.stream=preload("res://assets/audio/harvest_soft.wav")
+ chime.pitch_scale=tone;chime.volume_db=-22.
+ rig.add_child(chime);chime.position=Rig.INSPECT_POINT if viewing else Rig.PROCESS_POINT
+ chime.finished.connect(chime.queue_free);chime.play()
 
 func _make_bar()->void:
  _bar=CanvasLayer.new();_bar.layer=98;add_child(_bar)
@@ -395,7 +468,8 @@ func _make_bar()->void:
  bar.add_theme_stylebox_override("panel",frame)
  _status=Label.new();_status.mouse_filter=Control.MOUSE_FILTER_IGNORE
  _status.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
- _status.add_theme_font_size_override("font_size",21)
+ _status.add_theme_font_override("font",GAME_FONT)
+ _status.add_theme_font_size_override("font_size",19)
  _status.add_theme_color_override("font_color",Color("fff2ce"))
  _status.clip_text=true
  bar.add_child(_status)
@@ -409,26 +483,35 @@ func _report(hover:String="")->void:
  var progress:String="已完成 %d/3"%view.get("history",[]).size() if view.get("draft",{}).is_empty() else "本步已存 %d%%"%percent
  var line:="%s · 切面 %d/%d · %.0f mm² · %s"%[ready,face_index+1,view.get("faces",[]).size(),mm2,progress]
  var note:="选实物切面 → 定位 → 按住进给 · Esc 离台"
+ if simple_mode:
+  note="按住工件或当前磨盘键；松手暂停 · 1/2/3 磨盘 · F2 专业"
+ else:note+=" · F2 轻操作"
  if ready=="待鉴定":note="按实体「鉴定」按钮签发此工件的实测证卡"
  if ready=="鉴定完成":note="证卡已保存 · 斜光下可以继续看实物"
  if not _held.is_empty():note="磨盘在接触原石 · 松手停机"
  elif not _note.is_empty():note=_note
- elif _key_cursor>=0:note=str(LABELS[ACTIONS[_key_cursor]])+" · E/Enter"
- elif not hover.is_empty():note=str(LABELS[hover])
+ elif _key_cursor>=0:note=str(LABELS[_actions()[_key_cursor]])+" · E/Enter"
+ elif LABELS.has(hover):note=str(LABELS[hover])
+ if not observation.is_empty() and not view.get("certificate",{}).is_empty():
+  var cert:Dictionary=view.certificate
+  line="工坊鉴定 · 三道完工 · %.1f g · %s · 透感：%s"%[float(cert.mass_mg)/1000.,observation.tone,observation.clarity]
+  if hover.is_empty() and _key_cursor<0:
+   var span:="局部明显" if float(observation.trace_peak)>=.31 else "轻微" if float(observation.trace_peak)>=.055 else "未见明显"
+   note="切面纹隙：%s · 加工磨耗 %.2f cm³ · 可收藏或出售"%[span,float(cert.dust_mm3)*.001]
  _status.text=line+"\n"+note
 
 func _make_certificate()->void:
  _certificate=Node3D.new();_certificate.name="PhysicalFinishingCertificate";rig.add_child(_certificate)
- _certificate.position=Vector3(-.30,.289,-.361)
+ _certificate.position=Vector3(-.30,.273,-.245)
  _certificate.rotation.x=-.18
  var oak:=StandardMaterial3D.new();oak.albedo_color=Color("776049");oak.roughness=.72
  var paper:=StandardMaterial3D.new();paper.albedo_color=Color("f2e1ae");paper.roughness=.82
  _box(_certificate,Vector3(.036,.21,.030),Vector3(0,-.174,-.017),oak)
  _box(_certificate,Vector3(.156,.024,.067),Vector3(0,-.282,-.038),oak)
- _box(_certificate,Vector3(.385,.197,.021),Vector3.ZERO,oak)
- _box(_certificate,Vector3(.362,.177,.003),Vector3(0,0,.012),paper)
+ _box(_certificate,Vector3(.400,.208,.021),Vector3.ZERO,oak)
+ _box(_certificate,Vector3(.382,.189,.003),Vector3(0,0,.012),paper)
  _label(_certificate,"工坊鉴定",Vector3(0,.060,.015),.00158,24,Color("284235"))
- _certificate_line=_label(_certificate,"",Vector3(0,-.023,.015),.00121,21,Color("473925"))
+ _certificate_line=_label(_certificate,"",Vector3(0,-.020,.015),.00103,21,Color("473925"))
  _certificate.hide()
 
 func _show_certificate()->void:
@@ -439,10 +522,24 @@ func _show_certificate()->void:
  var key:String=str(c.specimen_id)+"/"+str(c.piece_id)
  if key==_certificate_key:return
  _certificate_key=key
+ observation=FacetReading.inspect(view.active,_descriptor(),str(view.lot),int(view.specimen.seed))
  var mass_mg:float=float(c.mass_mg)
  var mass:="%.2f kg"%(mass_mg*.000001) if mass_mg>=1000000. else "%.1f g"%(mass_mg*.001)
  _certificate_line.text="体积  %.2f cm³\n重量  %s\n磨耗  %.2f cm³ · %d 道"%[
   float(c.volume_mm3)*.001,mass,float(c.dust_mm3)*.001,c.stages.size()]
+ if not observation.is_empty():
+  _certificate_line.text+="\n%s · 透感：%s"%[observation.tone,observation.clarity]
+  var palette:PackedStringArray=observation.swatches
+  for j in palette.size():
+   var pigment:=StandardMaterial3D.new();pigment.albedo_color=Color(palette[j]);pigment.roughness=.8
+   _box(_certificate,Vector3(.014,.021,.002),Vector3(-.171+j*.017,.063,.015),pigment)
+ if _present_certificate:
+  _present_certificate=false
+  if DisplayServer.accessibility_should_reduce_animation()!=1:
+   var settled:=_certificate.position
+   _certificate.position=settled+Vector3.DOWN*.032
+   var rise:=_certificate.create_tween()
+   rise.tween_property(_certificate,"position",settled,.30).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 
 func _box(parent:Node3D,dim:Vector3,at:Vector3,material:Material)->void:
  var obj:=MeshInstance3D.new();var form:=BoxMesh.new();form.size=dim
@@ -450,5 +547,5 @@ func _box(parent:Node3D,dim:Vector3,at:Vector3,material:Material)->void:
 
 func _label(parent:Node3D,copy:String,at:Vector3,size:float,font_size:int,tint:Color)->Label3D:
  var label:=Label3D.new();label.text=copy;label.position=at;label.pixel_size=size;label.font_size=font_size
- label.modulate=tint;label.outline_size=0;parent.add_child(label)
+ label.font=GAME_FONT;label.modulate=tint;label.outline_size=0;parent.add_child(label)
  return label

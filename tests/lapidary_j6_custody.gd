@@ -44,7 +44,7 @@ func same_solid(a:Dictionary,b:Dictionary)->bool:
  return not a.is_empty() and not b.is_empty() and a.vertices==b.vertices and a.indices==b.indices and a.surfaces==b.surfaces and is_equal_approx(float(a.volume),float(b.volume))
 
 func inspect_history(raw:Dictionary)->Dictionary:
- var verts:Dictionary={Saw.ROOT_ID:Cut.root(int(raw.specimen.seed),str(raw.lot))}
+ var verts:Dictionary={Saw.ROOT_ID:Cut.root(int(raw.specimen.seed),str(raw.lot),int(raw.specimen.version))}
  for evt:Dictionary in raw.saw.history:
   if not verts.has(evt.parent):return {}
   var pair:=Cut.split(verts[evt.parent],Saw.normal_of(evt),Saw.offset_of(evt))
@@ -73,7 +73,11 @@ func inspect_history(raw:Dictionary)->Dictionary:
 
 func produce(lot:String,axis:Vector3,offset:float,accept_next:bool=true,prior_midstroke:bool=false)->Dictionary:
  var candidate:Dictionary=domain.stock_view(lot)
- if not ck(candidate.can_buy and domain.buy_preview(lot,candidate.id,int(candidate.seed)),"actual preview-locked purchase "+lot):return {}
+ # A synthetic J4 file must start from its original v1 issuing desk; deleting
+ # metadata from new v2 jade would simulate a corrupted file rather than J4.
+ if prior_midstroke:
+  if not ck(domain.buy(lot) and int(record().specimen.version)==1,"original v1 purchase for J4 migration"):return {}
+ elif not ck(candidate.can_buy and domain.buy_preview(lot,candidate.id,int(candidate.seed)),"actual preview-locked purchase "+lot):return {}
  if not ck(domain.saw_prepare(axis,offset),"chosen free cutting plane"):return {}
  var token:int=int(domain.saw_view().draft.token)
  if not ck(domain.saw_advance(token,1000),"actual one completed cut"):return {}

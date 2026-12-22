@@ -3,6 +3,7 @@ extends RefCounted
 ## sits entirely in the existing counter footprint, behind all active tools.
 ## Tier III is the historic K36/J1–J4 workshop and never receives these props.
 const Craft = preload("res://scripts/mesh_craft.gd")
+const AtelierJ7 = preload("res://scripts/lapidary_atelier_j7.gd")
 const OAK_TOP := .8525
 const DISPLAY_AT := Vector3(-.155,1.182,-.538)
 const SHELF_AT := Vector3(0.,.096,.003)
@@ -130,7 +131,7 @@ static func _gallery_cabinet(parent:Node3D) -> void:
  var cabinet:=_group(parent,"DisplayCabinet",DISPLAY_AT)
  var c=Craft.new()
  # Two shallow cantilever brackets rise from the existing counter. The sides
- # and empty felt shelf provide a real enclosure, with no glass/alpha sorting.
+ # and empty felt shelf provide a real enclosure. Side glazing stays clear of the front.
  for x in [-.465,.465]:
   var post:=Vector3(x,OAK_TOP-DISPLAY_AT.y+.176,-.083)
   _box(c,post,Vector3(.054,.352,.124),"DarkWood",ENDGRAIN)
@@ -139,7 +140,7 @@ static func _gallery_cabinet(parent:Node3D) -> void:
  _box(c,Vector3(0,.362,-.122),Vector3(.922,.520,.016),"Felt",FELT)
  for side in [-1.,1.]:
   var x:float=.505*side
-  _box(c,Vector3(x,.328,.011),Vector3(.059,.674,.375),"Timber",CEDAR)
+  AtelierJ7.cabinet_wing(c,x,CEDAR)
   _box(c,Vector3(x,.335,.207),Vector3(.075,.686,.037),"HoneyWood",HONEY)
   c.rod(Vector3(x,.090,.231),Vector3(x,.617,.231),.007,"Brass",BRASS,-1.,6)
  _box(c,Vector3(0,.064,.003),Vector3(1.034,.061,.381),"HoneyWood",HONEY)
@@ -161,7 +162,7 @@ static func _gallery_cabinet(parent:Node3D) -> void:
  _marker(cabinet,"DisplayUpperShelf",Vector3(0,.469,.003))
  _marker(cabinet,"DisplayInteraction",PICK_AT)
  _marker(parent,"DisplayApproach",APPROACH_AT)
- c.mount(cabinet)
+ c.mount(cabinet,{"SideGlass":AtelierJ7.cabinet_glass()})
 
 static func build(parent:Node3D,tier:int) -> Node3D:
  var fit:=_group(parent,"WorkshopFitout")

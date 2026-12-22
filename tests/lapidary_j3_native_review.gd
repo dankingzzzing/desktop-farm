@@ -92,6 +92,8 @@ func enter_saw()->bool:
  if not checked(not saved_eyes.global_transform.is_equal_approx(original) and target_kind=="lapidary_free_saw","raw captured mouse aims at actual free-saw field target"):return false
  saved_world=saved_eyes.global_transform;saved_mouse=Input.mouse_mode
  key(KEY_E);await settle(5)
+ if not Array(OS.get_cmdline_user_args()).has("--j7-light"):
+  key(KEY_F2);await settle(2)
  saw=bench.get("free_saw") as Node3D
  if not checked(is_instance_valid(saw),"actual installed die-saw controller exists"):return false
  rig=saw.get("rig") as Node3D

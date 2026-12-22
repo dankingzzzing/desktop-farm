@@ -40,6 +40,9 @@ func open_finish()->bool:
  bench_finish=bench.get("finishing") as Node3D
  if not checked(is_instance_valid(bench_finish),"installed finishing session exists"):return false
  finish_rig=bench_finish.get("rig") as Node3D
+ # J4/J6 explicitly verify the optional advanced workface rather than assuming it is default.
+ if bench_finish.has_method("set_simple_mode") and bench_finish.get("simple_mode") and not "--j7-light" in OS.get_cmdline_user_args():
+  key(KEY_F2);await settle(2)
  return checked(bench_finish.is_open() and bench_finish.get("eye")==root.get_camera_3d() and is_instance_valid(finish_rig),"actual E anchors the finishing workbench camera")
 
 func finish_xy(action:String)->Vector2:

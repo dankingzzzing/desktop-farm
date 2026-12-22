@@ -4,6 +4,8 @@ extends Node3D
 # have been indexed. Never flatten old terrain, delete a road, or move a save.
 const Cleave=preload("res://scripts/lapidary_cleave.gd")
 const Art = preload("res://scripts/lapidary_carpentry.gd")
+const JadeV2=preload("res://scripts/lapidary_jade_rough_v2.gd")
+const JadeField=preload("res://scripts/lapidary_jade_field_v2.gd")
 const Rough = preload("res://scripts/lapidary_rough_v1.gd")
 const Mineral = preload("res://scripts/lapidary_mineral_field_v1.gd")
 const Study = preload("res://scripts/lapidary_mineral_study.gd")
@@ -14,6 +16,7 @@ const Tiers := preload("res://scripts/lapidary_workshop_tiers.gd")
 const Footprint := preload("res://scripts/lapidary_workshop_footprint.gd")
 const Forecourt := preload("res://scripts/lapidary_workshop_forecourt.gd")
 const Fitout := preload("res://scripts/lapidary_workshop_fitout.gd")
+const AtelierJ7 := preload("res://scripts/lapidary_atelier_j7.gd")
 const Plans := preload("res://scripts/lapidary_workshop_plans.gd")
 const MarketIntake := preload("res://scripts/lapidary_market_intake.gd")
 const Exchange := preload("res://scripts/lapidary_exchange_session.gd")
@@ -85,6 +88,7 @@ func mount_maquette(parent:Node3D,tier:int)->void:
  Art.build(parent,tier==3,true)
  if tier!=3:Tiers.mount(parent,tier)
  if tier!=3:Fitout.build(parent,tier)
+ AtelierJ7.build(parent,tier,false) # The miniature has no extra point light.
 
 func _mount_live_tier(tier:int)->void:
  if is_instance_valid(architecture) and built_tier==tier:return
@@ -101,6 +105,8 @@ func _mount_live_tier(tier:int)->void:
  # Ground-fit paving belongs to the installed site, never the table maquette.
  if built_tier>=4:Forecourt.mount(architecture,land,built_tier)
  fitout=Fitout.build(self,built_tier) if built_tier!=3 else null
+ AtelierJ7.build(architecture,built_tier)
+ AtelierJ7.bind_receivers(self,fitout)
  var field:=land.get_parent().get_node_or_null("FieldFarmer") if is_instance_valid(land.get_parent()) else null
  if is_instance_valid(field) and field.has_method("refresh_solids"):field.refresh_solids()
 
@@ -221,7 +227,7 @@ func update_piece(raw_receipt:Dictionary)->void:
  if finished_steps>0:receipt["finished_steps"]=finished_steps
  if not saw.get("history",[]).is_empty():
   receipt["saw_piece"]=str(saw.get("selected",""))
- var eligible:bool=receipt.get("phase","")=="rough" and int(receipt.get("specimen",{}).get("version",-1))==1
+ var eligible:bool=receipt.get("phase","")=="rough" and int(receipt.get("specimen",{}).get("version",-1)) in [1,2]
  var active_finish:bool=finished_steps>0 or not finish.get("draft",{}).is_empty()
  workflow_step=_workflow_tip(str(receipt.get("phase","")),eligible,saw,finish)
  if is_instance_valid(free_saw):free_saw.mark_owned(eligible and not active_finish)
@@ -247,7 +253,7 @@ func update_piece(raw_receipt:Dictionary)->void:
    var box:=shard.get_aabb()
    shard.position=Vector3(Cleave.ROUGH.x,Cleave.ROUGH.y-.10-box.position.y,Cleave.ROUGH.z)
    live_piece.add_child(shard)
-  else:_mount_stock(live_piece,lot,seed,true)
+  else:_mount_stock(live_piece,lot,seed,true,int(specimen.get("version",1)))
  elif state=="cut":
   Cleave.mount_cut(live_piece,lot,face,true,seed)
   Cleave.pose(live_piece,face,0. if play else 1.)
@@ -272,15 +278,15 @@ func _workflow_tip(phase:String,eligible:bool,saw:Dictionary,finish:Dictionary)-
 func _specimen_seed(specimen:Dictionary)->int:
  return int(specimen.get("seed",-1))
 
-func _mount_stock(parent:Node3D,lot:String,seed:int,on_saw:bool)->void:
+func _mount_stock(parent:Node3D,lot:String,seed:int,on_saw:bool,version:int=1)->void:
  if seed<0:
   Art.stock(parent,Cleave.ROUGH if on_saw else STOCK_AT,Color("8e8270"),false,lot)
   return
- var profile:=Rough.profile(seed,lot)
+ var profile:=JadeV2.profile(seed,lot) if version==2 else Rough.profile(seed,lot)
  var shell:=MeshInstance3D.new()
  shell.name="RoughSpecimen"
- shell.mesh=Rough.mesh(profile)
- shell.material_override=Mineral.material(seed,lot,profile.extent,0)
+ shell.mesh=JadeV2.mesh(profile) if version==2 else Rough.mesh(profile)
+ shell.material_override=JadeField.material(seed,lot,profile.extent,0) if version==2 else Mineral.material(seed,lot,profile.extent,0)
  var bounds:AABB=profile.aabb
  parent.add_child(shell)
  shell.position=Cleave.specimen_rough_origin(profile) if on_saw else Vector3(STOCK_AT.x,OAK_TOP-bounds.position.y,STOCK_AT.z)
@@ -304,6 +310,7 @@ func _clear_cut_tool()->void:
  if is_instance_valid(wheel):wheel.rotation.x=0.
 
 func set_cut_stroke(face:String,t:float)->void:
+ if int(_last_visual.get("specimen",{}).get("version",1))==2:return
  if not is_instance_valid(desk_lens) or _last_visual.get("phase","")!="rough" or face not in ["along","across"]:return
  var work:Dictionary=Farm.lapidary.snapshot().get("saw",{})
  if not work.get("draft",{}).is_empty() or not work.get("history",[]).is_empty():return

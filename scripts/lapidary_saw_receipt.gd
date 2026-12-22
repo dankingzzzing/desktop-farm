@@ -73,16 +73,16 @@ static func _event_valid(event:Variant,lo:int,hi:int,draft:bool)->bool:
  return event.has_all(["negative","positive"]) and event.negative==negative_id(int(event.token)) and event.positive==positive_id(int(event.token))
 
 ## Empty dictionary means the chronology is impossible or a plane made no cut.
-static func replay(history:Array,seed:int,lot:String)->Dictionary:
- var key:="%d/%s/%s"%[seed,lot,JSON.stringify(history)]
+static func replay(history:Array,seed:int,lot:String,version:int=1)->Dictionary:
+ var key:="%d/%d/%s/%s"%[version,seed,lot,JSON.stringify(history)]
  if _cache.has(key):return (_cache[key] as Dictionary).duplicate(true)
  var pieces:Dictionary={}
  if history.is_empty():
-  var stock:=Cut.root(seed,lot)
+  var stock:=Cut.root(seed,lot,version)
   if stock.is_empty():return {}
   pieces[ROOT_ID]=stock
  else:
-  pieces=replay(history.slice(0,-1),seed,lot)
+  pieces=replay(history.slice(0,-1),seed,lot,version)
   if pieces.is_empty():return {}
   var event:Dictionary=history.back()
   if not pieces.has(event.parent):return {}
@@ -95,7 +95,7 @@ static func replay(history:Array,seed:int,lot:String)->Dictionary:
  _cache[key]=pieces.duplicate(true)
  return pieces
 
-static func valid(raw:Variant,specimen_id:String,seed:int,lot:String)->bool:
+static func valid(raw:Variant,specimen_id:String,seed:int,lot:String,version:int=1)->bool:
  if not raw is Dictionary or raw.size()!=5 or not raw.has_all(["version","stroke_seq","selected","draft","history"]):return false
  if not whole(raw.version,VERSION,VERSION) or not whole(raw.stroke_seq,0,MAX_STROKES):return false
  if not raw.selected is String or not raw.draft is Dictionary or not raw.history is Array or raw.history.size()>MAX_CUTS:return false
@@ -110,10 +110,10 @@ static func valid(raw:Variant,specimen_id:String,seed:int,lot:String)->bool:
   if raw.draft.parent!=raw.selected or int(raw.draft.token)!=hi:return false
  var state:Dictionary=raw.duplicate(true)
  normalize(state)
- var pieces:=replay(state.history,seed,lot)
+ var pieces:=replay(state.history,seed,lot,version)
  if not pieces.has(state.selected):return false
  if not state.draft.is_empty():
   var test_history:Array=state.history.duplicate()
   test_history.append(completed(state.draft))
-  if replay(test_history,seed,lot).is_empty():return false
+  if replay(test_history,seed,lot,version).is_empty():return false
  return true
