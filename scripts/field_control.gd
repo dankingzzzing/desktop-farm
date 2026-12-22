@@ -57,6 +57,7 @@ var _follow_y := 0.
 var resource_work:=preload("res://scripts/homestead_gathering.gd").new()
 var encounter:=preload("res://scripts/field_encounter.gd").new()
 var rest:=preload("res://scripts/yard_rest.gd").new()
+var lapidary_desk:CanvasLayer
 
 func _exit_tree() -> void:
  first_person.animal_pose.dispose()
@@ -64,6 +65,8 @@ func _exit_tree() -> void:
 func setup(host: Node3D) -> void:
  game=host;world=game.world
  name="FieldFarmer"
+ lapidary_desk=preload("res://scripts/lapidary_desk.gd").new()
+ add_child(lapidary_desk)
  riding.field=self
  shore.field=self
  rest.field=self
@@ -91,6 +94,8 @@ func refresh_solids() -> void:
    _add_solid(Rect2(Vector2(bounds.position.x,bounds.position.z),Vector2(bounds.size.x,bounds.size.z)),bounds.end.y)
  # These footprints combine walls and surfaces at different heights.
  if Farm.construction.built("kitchen"):_add_solid(world.kitchen.worktop_footprint())
+ if world.lapidary_workshop:
+  for rect in world.lapidary_workshop.solid_rects():_add_solid(rect)
  for rect in world.forge_workshop.solid_rects(0.):
   _add_solid(rect)
  for zone in Layout.SHELTERS:
@@ -135,9 +140,17 @@ func setup_prompt() -> void:
  prompt_text.mouse_filter=Control.MOUSE_FILTER_IGNORE
  prompt.hide()
 
+func active_lapidary_station()->Node3D:
+ return world.lapidary_workshop.active_lapidary_station() if is_instance_valid(world.lapidary_workshop) else null
+
+func free_saw_active()->bool:
+ return is_instance_valid(active_lapidary_station())
+
 func set_active(enabled: bool) -> void:
  if active==enabled:return
  if not enabled:
+  var station:=active_lapidary_station()
+  if is_instance_valid(station):station.close()
   shore.return_to_bank()
   first_person.leave()
   avatar.clear_farm_gesture()
@@ -457,6 +470,8 @@ func _nearest_interaction() -> Dictionary:
  var jetty: Vector3=harbor.board_point()
  if can_reach(jetty,1.28) and position.y>jetty.y-.44:
   return {"kind":"boat","point":jetty+Vector3.UP*.42,"label":"登上划艇"}
+ if world.lapidary_workshop and world.lapidary_workshop.is_near(position):
+  return {"kind":"lapidary","id":"lapidary","point":world.lapidary_workshop.interaction_point(),"label":"进入原石切割工坊"}
  if world.forge_workshop.can_use_from(position):
   return {"kind":"forge","point":world.forge_workshop.interaction_point(),"label":"使用铸剑工位"}
  var best: Dictionary={}
@@ -591,6 +606,11 @@ func _rank(point: Vector3) -> float:
 
 func _update_prompt() -> void:
  if not prompt:return
+ # Fishing owns the inputs until disposition. A late world/boat refresh
+ # must not repaint the approach prompt above the reel or settlement.
+ if is_instance_valid(game.fishing) and game.fishing.stage!=game.fishing.Stage.IDLE:
+  prompt.hide()
+  return
  if first_person.active:
   _interactable=_nearest_interaction() if first_person.can_walk(true) else {}
   first_person.prompt(_interactable)
@@ -648,8 +668,31 @@ func interact(pet_only: bool=false) -> void:
     _update_prompt()
    else:rest.begin(item)
    return
+  if item.kind=="lapidary_optics":
+   # Aiming at a study switch never changes feet, heading, or camera.
+   var study:Node3D=world.lapidary_workshop.mineral_study
+   if is_instance_valid(study) and study.activate(item.id):_update_prompt()
+   return
+  if item.kind=="lapidary_free_saw":
+   world.lapidary_workshop.free_saw.open(self)
+   return
+  if item.kind=="lapidary_finishing":
+   world.lapidary_workshop.finishing.open(self)
+   return
+  if item.kind=="lapidary_plans":
+   world.lapidary_workshop.plans.open(self)
+   return
+  if item.kind=="lapidary_intake":
+   world.lapidary_workshop.intake.open(self)
+   return
+  if item.kind=="lapidary_settlement":
+   world.lapidary_workshop.settlement.open(self)
+   return
+  if item.kind=="lapidary_collection":
+   world.lapidary_workshop.settlement.open_archive(self)
+   return
   if pet_only:item.kind="pet"
-  if item.kind not in ["gate","irrigation_valve","plot","animal","pet","nest","care","hive","boat","boat_fish","fish","farmhouse","pen_litter","compost_yard"]:first_person.leave()
+  if item.kind not in ["gate","irrigation_valve","plot","animal","pet","nest","care","hive","boat","boat_fish","fish","farmhouse","pen_litter","compost_yard","lapidary"]:first_person.leave()
  _face(item["point"])
  match item["kind"]:
   "pen_litter","compost_yard":
@@ -690,6 +733,9 @@ func interact(pet_only: bool=false) -> void:
   "mail":game.hud.town_ui.open_mailbox()
   "garage":game.hud.garage.open()
   "kitchen":game.hud.kitchen_ui.open()
+  "lapidary":
+   if world.lapidary_workshop.is_near(position):
+    lapidary_desk.open(world.lapidary_workshop,game.hud)
   "forge":game.forge_station.enter()
   "hive":
    var index: int=item["id"]

@@ -245,10 +245,15 @@ func _sketch() -> void:
 
 func _roads() -> void:
  summary.text="自铺道路    %d / %d 格"%[Farm.yard.cells.size(),Yard.MAX_ROADS]
+ var widths:=_row(content)
+ var names:=["小径 0.75m","步道 1.5m","主街 2.25m"]
+ for i in names.size():
+  var width_button:=_button(widths,names[i],ui.brush_width.bind(i+1),ui.road_width==i+1,40)
+  width_button.name="RoadWidth%d"%(i+1)
  var mode:=_row(content)
  _button(mode,"自由绘制",_route.bind(false),not ui.automatic,40)
  _button(mode,"自动绕行",_route.bind(true),ui.automatic,40)
- var help: String="按住左键拖到终点，自动绕过障碍。" if ui.automatic else "按住左键画路，松手整笔施工。"
+ var help: String="拖到终点，按所选路宽绕开障碍。" if ui.automatic else "左键沿地面画路，松手整笔施工。"
  if ui.tool=="":help="按住左键擦除，只收起经过的路面。"
  _text(content,help+"红色表示有冲突，右键取消这笔规划。")
  for id in Yard.PAVING:
@@ -394,7 +399,35 @@ func _act(id: String) -> void:
  refresh()
  ui.say(error if error!="" else note,error!="",true)
 
+func _house_skins() -> void:
+ var built: bool=Farm.construction.built("house")
+ var wearing: String=Farm.yard.house_skin()
+ var chosen: String=ui.preview_skin
+ var owned: bool=Farm.yard.owns_house_skin()
+ var wearing_label: String="萤铃花窗" if wearing=="firefly" else "原有装修"
+ var chosen_label: String="萤铃花窗" if chosen=="firefly" else "原有装修"
+ summary.text="当前："+wearing_label if wearing==chosen else "当前："+wearing_label+"  ／  试装："+chosen_label
+ _button(content,"‹ 返回农舍精修",ui.close_house_skins,false,39.).name="CloseHouseSkins"
+ _text(content,"窗边的萤火小铺",22,GREEN)
+ _text(content,"薄荷瓦檐伸出东窗，两盏纸灯悬在花箱上；门楣的小木扇沿屋脊舒开。",16,MUTED)
+ _button(content,"原有装修",ui.preview_house_outfit.bind("base"),chosen=="base").name="PreviewBaseSkin"
+ _button(content,"萤铃花窗  ·  "+("已拥有" if owned else "%d 金币"%Yard.FIREFLY_PRICE),ui.preview_house_outfit.bind("firefly"),chosen=="firefly").name="PreviewFireflySkin"
+ var compare:=_button(content,"按住看当前装扮  ·  空格",func():pass,false,39.)
+ compare.name="CompareHouseSkin"
+ compare.button_down.connect(ui.compare_finish.bind(true))
+ compare.button_up.connect(ui.compare_finish.bind(false))
+ var reason: String=Farm.yard.house_skin_reason(chosen)
+ var active: bool=chosen==wearing
+ var caption: String="已穿戴" if active else ("购买并装上 · %d 金币"%Yard.FIREFLY_PRICE if chosen=="firefly" and not owned else "免费换装")
+ var commit:=_button(content,caption,ui.buy_house_outfit,true,48.)
+ commit.name="ConfirmHouseSkin"
+ commit.disabled=not built or active or reason!=""
+ _text(content,reason if reason!="" else ("先建成一级杉木小屋。" if not built else "一次购买，之后可免费换回。保留原有精修，不影响工期、收益或庭院评分。"),16,RUST if reason!="" or not built else MUTED)
+
 func _finishes() -> void:
+ if ui.skin_page and ui.site=="house":
+  _house_skins()
+  return
  var build: RefCounted=Farm.construction
  var info: Dictionary=Farm.yard.finish(ui.site)
  var id: String=ui.site
@@ -405,6 +438,8 @@ func _finishes() -> void:
   var b:=_button(grid,"%s   %d / 2"%[build.site_name(key),Farm.yard.finish(key).tier],ui.pick_site.bind(key),key==id,41.)
   b.name="Finish_"+key
  _button(grid,"开荒手账  B",_build_site,false,41.)
+ if id=="house":
+  _button(content,"农舍外观  ›",ui.open_house_skins,false,43.).name="OpenHouseSkins"
  var compare:=_button(content,"按住看原貌  ·  空格",func():pass,false,38.)
  compare.name="CompareYardFinish"
  compare.button_down.connect(ui.compare_finish.bind(true))

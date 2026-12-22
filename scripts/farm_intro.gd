@@ -9,14 +9,13 @@ var film: Control
 var enter_button: Button
 var sound_button: Button
 var score: AudioStreamPlayer
-var grain: ColorRect
 var _saved_pause=false
 var _saved_world=true
 var _saved_animals=true
 var _elapsed=0.
 var _entering=false
 var _tween: Tween
-var duration=9.
+var duration=6.05
 var menu_ready:=false
 var start_button: Button
 var guide: Label
@@ -28,13 +27,19 @@ func setup(owner_game: Node3D):
  screen=Control.new();screen.mouse_filter=Control.MOUSE_FILTER_STOP;add_child(screen)
  var backdrop=ColorRect.new();backdrop.color=Color("1e2b28");backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);screen.add_child(backdrop)
  stage=Control.new();stage.custom_minimum_size=Vector2(1920,1080);stage.size=Vector2(1920,1080);screen.add_child(stage)
+ stage.clip_contents=true
  film=preload("res://scripts/intro_canvas.gd").new();film.size=Vector2(1920,1080);stage.add_child(film)
- grain=ColorRect.new();grain.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);grain.mouse_filter=Control.MOUSE_FILTER_IGNORE
- var paint=ShaderMaterial.new();paint.shader=load("res://shaders/intro_film.gdshader");grain.material=paint;stage.add_child(grain)
- enter_button=_button("跳到开始界面",Vector2(1660,13),Vector2(220,46),show_menu);enter_button.name="SkipPrologue"
- sound_button=_button("静音" if Farm.muted else "声音开",Vector2(1525,13),Vector2(145,46),_toggle_sound);sound_button.name="PrologueSound"
- start_button=_button("开始游戏",Vector2(805,634),Vector2(310,72),enter);start_button.name="StartGame";start_button.hide();start_button.add_theme_font_size_override("font_size",34)
- guide=Label.new();guide.text="Esc / Enter 跳到开始界面 · 约 9 秒";guide.position=Vector2(68,1048);guide.size=Vector2(1000,28);guide.add_theme_font_override("font",load("res://assets/ui/fonts/LXGWWenKaiScreen.ttf"));guide.add_theme_font_size_override("font_size",20);guide.add_theme_color_override("font_color",Color("78866e"));stage.add_child(guide)
+ enter_button=_button("跳到开始界面",Vector2(1650,22),Vector2(220,46),show_menu);enter_button.name="SkipPrologue"
+ sound_button=_button("静音" if Farm.muted else "声音开",Vector2(1495,22),Vector2(145,46),_toggle_sound);sound_button.name="PrologueSound"
+ start_button=_button("进入农场　›",Vector2(114,686),Vector2(270,74),enter);start_button.name="StartGame";start_button.hide();start_button.add_theme_font_size_override("font_size",32)
+ for state in ["normal","hover","pressed","focus"]:
+  var face:=StyleBoxFlat.new()
+  face.bg_color=Color("efd5a1") if state=="normal" else (Color("fff1d1") if state=="hover" else Color("dcb97f"))
+  face.set_corner_radius_all(12);face.set_border_width_all(2 if state=="focus" else 0);face.border_color=Color("ffffff")
+  start_button.add_theme_stylebox_override(state,face)
+ for ink in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
+  start_button.add_theme_color_override(ink,Color("213b31"))
+ guide=Label.new();guide.text="Esc / Enter  跳过片头";guide.position=Vector2(112,1018);guide.size=Vector2(1000,28);guide.add_theme_font_override("font",load("res://assets/ui/fonts/LXGWWenKaiScreen.ttf"));guide.add_theme_font_size_override("font_size",20);guide.add_theme_color_override("font_color",Color("fff3d5"));guide.add_theme_color_override("font_outline_color",Color("1e382fea"));guide.add_theme_constant_override("outline_size",4);stage.add_child(guide)
  score=AudioStreamPlayer.new();score.stream=load("res://assets/intro/prologue_score.wav");score.volume_db=-8.;add_child(score);score.play();score.finished.connect(func():
   if active and not _entering:score.play())
  get_viewport().size_changed.connect(_fit);_fit();film.seek(0.)
@@ -55,7 +60,7 @@ func _process(delta: float):
  if game.music:game.music.volume_db=-80.
  if _entering:return
  score.volume_db=-80. if Farm.muted else -8.
- _elapsed+=delta;film.seek(_elapsed);grain.material.set_shader_parameter("film_time",_elapsed)
+ _elapsed+=delta;film.seek(_elapsed)
  if _elapsed>=duration and not menu_ready:show_menu()
 func _toggle_sound():
  Farm.muted=not Farm.muted;sound_button.text="静音" if Farm.muted else "声音开";Farm.save_game()
@@ -67,7 +72,8 @@ func _input(event: InputEvent):
 func show_menu():
  if not active or _entering or menu_ready:return
  menu_ready=true;_elapsed=maxf(_elapsed,duration);film.seek(_elapsed);start_button.show();enter_button.hide()
- guide.text="第 %d 天 · %d 位伙伴在等你 · 点击开始或按 Enter"%[Farm.day,Farm.animals.size()]
+ guide.position=Vector2(114,784)
+ guide.text="第 %d 天　·　%d 位伙伴　｜　Enter 进入"%[Farm.day,Farm.animals.size()]
  preload("res://scripts/ui_motion.gd").reveal(start_button)
 
 func enter():

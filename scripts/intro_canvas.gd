@@ -1,7 +1,7 @@
 extends Control
-# A nine-second prologue resolves into a held, animated manga title page.
-const CUTS=[0.,1.65,3.20,4.95,6.65,9.0]
-const SCENES=[0,1,4,5,7]
+# A short memory of the valley resolves into a living landscape cover.
+const CUTS=[0.,1.58,3.12,4.68,6.05]
+const SCENES=[0,4,5,1]
 var elapsed:=0.
 var shot:=0
 var progress:=0.
@@ -23,11 +23,11 @@ func seek(time: float) -> void:
  progress=clampf(inverse_lerp(CUTS[shot],CUTS[shot+1],elapsed),0.,1.)
  if not is_instance_valid(current_layer):return
  var alpha=smoothstep(0.,.52,elapsed-CUTS[shot])
- current_layer.visible=elapsed<9.;previous_layer.visible=shot>0 and alpha<1. and elapsed<9.
+ current_layer.visible=elapsed<CUTS[-1];previous_layer.visible=shot>0 and alpha<1. and elapsed<CUTS[-1]
  if current_layer.visible:current_layer.seek_scene(SCENES[shot],progress,elapsed);current_layer.modulate.a=1. if shot==0 else alpha
  if previous_layer.visible:previous_layer.seek_scene(SCENES[shot-1],1.,CUTS[shot])
- manga.visible=elapsed>=7.10
- if manga.visible:manga.modulate.a=smoothstep(7.10,8.68,elapsed);manga.seek(elapsed,smoothstep(7.10,9.,elapsed))
- caption.visible=elapsed<6.65
- caption.text=["一封旧信，把我们带回溪谷。","沿着旧水渠，找回溪谷的生机。","带上第一篮收成。","让炊烟和笑声，一起回来。",""][shot]
+ manga.visible=elapsed>=4.68
+ if manga.visible:manga.modulate.a=smoothstep(4.68,5.9,elapsed);manga.seek(elapsed,smoothstep(4.68,6.05,elapsed))
+ caption.visible=elapsed<4.68
+ caption.text=["雾散了，山谷醒来。","田里等着第一篮收成。","窗下升起了炊烟。",""][shot]
  caption.modulate.a=smoothstep(0.,.2,progress)*(1.-smoothstep(.82,1.,progress))

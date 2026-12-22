@@ -63,7 +63,7 @@ func setup(host: Node3D) -> void:
  Farm.changed.connect(_refresh)
 
 func open(candidates: Array, empty: bool = false) -> bool:
- if active or not game._world_ready or game.desktop_mode or is_instance_valid(game.casino_visit):return false
+ if active or not game._world_ready or game.desktop_mode:return false
  if game.pipe_editor.active or (game.intro and game.intro.active) or game.forge_station.active or game.building_editor.active or game.decorating.active or game.fishing.stage!=game.fishing.Stage.IDLE:return false
  var field:Node3D=game.field_control
  if field.airborne or field.riding.busy() or is_instance_valid(field.held) or field.resource_work.active():return false

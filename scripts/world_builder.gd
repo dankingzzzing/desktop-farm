@@ -97,6 +97,7 @@ var aquatic_obstacles: Array[Rect2]=[]
 var basking_stones: Array[Dictionary]=[]
 var kitchen: Node3D
 var forge_workshop: Node3D
+var lapidary_workshop: Node3D
 var lake_harbor: Node3D
 var _plot_positions := PackedVector3Array()
 var _facilities_by_zone: Dictionary = {}
@@ -442,6 +443,10 @@ func build(paced: bool = false) -> void:
  update_state()
  buildings.prepare_obstacles()
  buildings.restore()
+ lapidary_workshop=preload("res://scripts/lapidary_workshop.gd").new()
+ add_child(lapidary_workshop)
+ lapidary_workshop.build(self)
+ if lapidary_workshop.placed:expansion_nodes.append(lapidary_workshop)
  batch_static()
  if profile:print("STARTUP batch_static() ",Time.get_ticks_msec()-stamp," ms")
  stamp=Time.get_ticks_msec()

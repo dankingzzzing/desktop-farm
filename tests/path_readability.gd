@@ -61,6 +61,13 @@ func _mean_shift(before: Image,after: Image,region: Rect2) -> float:
    shift+=delta.get_luminance()*255.
  return shift/(9*23)
 
+func _band(lo:float,hi:float) -> Rect2:
+ # Read the wheel grooves and their outer lips in lane-relative coordinates;
+ # the shader measures these positions as fractions of the authored width.
+ var r:=Layout.ROAD_WIDTH*.5
+ var centre:Vector2=Layout.MAIN_ROAD[0]
+ return Rect2(centre.x+lo*r,2.78,(hi-lo)*r,2.10)
+
 func _grade() -> void:
  # Freeze the scene and remove only the road grade for the control frame.
  # Use broad patches so the result does not depend on individual TAA samples.
@@ -73,16 +80,16 @@ func _grade() -> void:
  mat.set_shader_parameter("cart_lane",main)
  mat.set_shader_parameter("cross_lane",side)
  var after:=await _capture("cross")
- var left:=_mean_shift(before,after,Rect2(-1.00,2.78,.16,2.10))
- var right:=_mean_shift(before,after,Rect2(-.16,2.78,.16,2.10))
+ var left:=_mean_shift(before,after,_band(-.625,-.425))
+ var right:=_mean_shift(before,after,_band(.425,.625))
  var side_tone:=_mean_shift(before,after,Rect2(-4.5,.70,1.55,.34))
  var outside:=_mean_shift(before,after,Rect2(1.4,3.1,.8,1.5))
  # The rebuilt pressed clay runs are darker than the untreated surface.
  # Also require both shoulders to separate from the darker wheel grooves;
  # changing only the sign would allow a uniformly dark road to pass.
- var shoulder_l:=_mean_shift(before,after,Rect2(-1.12,2.78,.08,2.10))
- var shoulder_r:=_mean_shift(before,after,Rect2(.04,2.78,.08,2.10))
- var crown:=_mean_shift(before,after,Rect2(-.57,2.78,.14,2.10))
+ var shoulder_l:=_mean_shift(before,after,_band(-.775,-.675))
+ var shoulder_r:=_mean_shift(before,after,_band(.675,.775))
+ var crown:=_mean_shift(before,after,_band(-.0875,.0875))
  print("PATH_LUMA left=",left," right=",right," left_shoulder=",shoulder_l," right_shoulder=",shoulder_r," central_camber=",crown," cross=",side_tone," grass=",outside)
  check(maxf(left,right)<-3.,"paired pressed clay tracks darken the main lane")
  check(shoulder_l-left>3. and shoulder_r-right>3.,"separate lighter shoulders on both sides, not whole-road darkening")

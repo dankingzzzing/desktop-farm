@@ -49,7 +49,6 @@ var _loading: CanvasLayer
 var _ssil_on: int = -1
 var _residents_cache: Array = []
 var _residents_dirty:=true
-var casino_visit: CanvasLayer
 
 func _ready() -> void:
  if not _check_animal_models():return
@@ -121,8 +120,6 @@ func _ready() -> void:
  hud.pet_requested.connect(_pet)
  hud.companion_requested.connect(_companion_action)
  hud.collect_requested.connect(_collect)
- hud.casino_requested.connect(_visit_casino)
- hud.casino_cycle_requested.connect(_visit_casino.bind(true))
  harvest_fx=preload("res://scripts/harvest_fx.gd").new();hud.root.add_child(harvest_fx);harvest_fx.setup(self)
  Farm.harvested.connect(harvest_fx.launch)
  recipe_discovery=preload("res://scripts/recipe_discovery.gd").new()
@@ -156,30 +153,6 @@ func _ready() -> void:
   intro.completed.connect(_show_farm_arrival.bind(creator_reload),CONNECT_ONE_SHOT)
  else:_show_farm_arrival(creator_reload)
 
-func _visit_casino(cycle:=false) -> void:
- if not _world_ready or is_instance_valid(casino_visit) or farmhouse_visit.active or desktop_mode:return
- if (intro and intro.active) or forge_station.active or fishing.stage!=fishing.Stage.IDLE or building_editor.active or decorating.active:return
- if cycle and (Farm.paused or pipe_editor.active or order_field_locator.active or field_control.airborne or field_control.shore.wet() or field_control.riding.busy() or is_instance_valid(field_control.held)):
-  hud.show_toast("先结束手边动作，回到干地后再骑车。")
-  return
- field_control.first_person.leave()
- hud.close_modals()
- hud.hide()
- world.hide()
- residents.hide()
- casino_visit=load("res://scripts/casino_visit.gd").new()
- casino_visit.use_cycle=cycle
- casino_visit.name="CasinoVisit"
- casino_visit.returned.connect(_return_from_casino)
- add_child(casino_visit)
-
-func _return_from_casino() -> void:
- casino_visit=null
- world.show()
- residents.show()
- hud.show()
- hud.show_toast("已回到农场 · 当前钱包 %d 金币"%Farm.coins+(" · %d 筹码仍在会馆，可稍后兑回"%Farm.casino_chips if Farm.casino_chips>0 else ""))
-
 func _show_farm_arrival(creator_reload: bool) -> void:
  if creator_reload:hud.show_toast("创建者数据已保存并加载。")
  elif Farm.offline_report != "":hud.show_toast(Farm.offline_report)
@@ -209,28 +182,23 @@ func _show_loading() -> void:
  _loading.layer=19
  add_child(_loading)
  var paper:=ColorRect.new()
- paper.color=Color("f4eedb")
+ paper.color=Color("1e2b28")
  _loading.add_child(paper)
  paper.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
- var centre:=CenterContainer.new()
- paper.add_child(centre)
- centre.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
- var card:=VBoxContainer.new()
- card.add_theme_constant_override("separation",16)
- centre.add_child(card)
- for line in [["桌面农场",46],["溪谷正在醒来",24]]:
-  var label:=Label.new()
-  label.text=line[0]
-  label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-  label.add_theme_font_override("font",preload("res://assets/ui/fonts/LXGWWenKaiScreen.ttf"))
-  label.add_theme_font_size_override("font_size",line[1])
-  label.add_theme_color_override("font_color",Color("405a49"))
-  card.add_child(label)
- var bar:=ProgressBar.new()
- bar.custom_minimum_size=Vector2(310,9)
- bar.show_percentage=false
- bar.indeterminate=true
- card.add_child(bar)
+ var cover:=preload("res://scripts/intro_manga.gd").new()
+ cover.name="FarmLoadingCover"
+ cover.loading_page=true
+ cover.size=Vector2(1920,1080)
+ paper.add_child(cover)
+ var fit:=func():
+  var extent:=paper.size
+  if extent.x<1. or extent.y<1.:return
+  var factor:=minf(extent.x/1920.,extent.y/1080.)
+  cover.scale=Vector2.ONE*factor
+  cover.position=(extent-cover.size*factor)*.5
+ paper.resized.connect(fit)
+ fit.call()
+ cover.seek(0.,1.)
 
 func _state_changed() -> void:
  _sync_animals()
@@ -429,11 +397,10 @@ func toggle_fullscreen() -> void:
 func _process(delta: float) -> void:
  _apply_frame_limit()
  if not _world_ready:return
- if is_instance_valid(casino_visit):return
- if not farmhouse_visit.active and not order_field_locator.active and field_control.first_person.active and not field_control.first_person.can_walk(true):
+ if not field_control.free_saw_active() and not field_control.lapidary_desk.is_open() and not farmhouse_visit.active and not order_field_locator.active and field_control.first_person.active and not field_control.first_person.can_walk(true):
   field_control.first_person.leave()
  if (intro and intro.active) or forge_station.active:return
- if farmhouse_visit.active or pipe_editor.active or order_field_locator.active:
+ if field_control.free_saw_active() or field_control.lapidary_desk.is_open() or farmhouse_visit.active or pipe_editor.active or order_field_locator.active:
   pass # Keep time, weather and automation running, but never move/aim the player.
  elif field_control.active:
   var axis:=Vector2.ZERO
@@ -499,7 +466,11 @@ func reload_after_creator() -> void:
   hud.show_toast("数据已保存。重新启动游戏即可加载。")
 
 func _input(event: InputEvent) -> void:
- if not _world_ready:return
+ if not _world_ready or field_control.lapidary_desk.is_open():return
+ var lapidary_station:Node3D=field_control.active_lapidary_station()
+ if is_instance_valid(lapidary_station):
+  if lapidary_station.handle_input(event):get_viewport().set_input_as_handled()
+  return
  if farmhouse_visit.active:
   if farmhouse_visit.handle_input(event):get_viewport().set_input_as_handled()
   return
@@ -508,12 +479,6 @@ func _input(event: InputEvent) -> void:
   return
  if pipe_editor.active:
   if pipe_editor.handle_input(event):get_viewport().set_input_as_handled()
-  return
- if is_instance_valid(casino_visit):
-  if event is InputEventKey and event.pressed and not event.echo and event.keycode==KEY_F11:
-   toggle_fullscreen()
-   get_viewport().set_input_as_handled()
-  elif casino_visit.handle_input(event):get_viewport().set_input_as_handled()
   return
  var walk=field_control.first_person
  if walk.active and not walk.can_walk(true):walk.leave()
@@ -540,11 +505,14 @@ func _input(event: InputEvent) -> void:
   return
  if intro and intro.active:return
  if fishing.stage!=fishing.Stage.IDLE:
-  if event is InputEventKey and fishing.stage==fishing.Stage.PREP and event.keycode in [KEY_E,KEY_ENTER] and not event.echo:
-   if event.pressed:fishing.begin_charge()
-   else:fishing.release_cast()
-   get_viewport().set_input_as_handled()
-   return
+  if event is InputEventKey:
+   # Keep keyboard navigation and confirmations in the game's visible fishing controls.
+   # OptionButton popups own their keys first, including Esc; don't end the session.
+   if fishing.ui.picker_open():return
+   if fishing.ui.handle_charge_key(event) or fishing.ui.move_keyboard_focus(event):
+    get_viewport().set_input_as_handled()
+    return
+   if event.is_action("ui_accept",true) and fishing.ui.has_focused_action():return
   if event is InputEventKey and event.pressed and not event.echo:
    match event.keycode:
     KEY_ESCAPE:fishing.stop()
@@ -557,18 +525,23 @@ func _input(event: InputEvent) -> void:
       return
      fishing.stop()
      if fishing.stage==fishing.Stage.IDLE:toggle_desktop()
-    KEY_E,KEY_ENTER:
+    KEY_E,KEY_ENTER,KEY_KP_ENTER:
      if fishing.stage==fishing.Stage.RESULT:fishing.stop()
     KEY_F7:
      fishing.stop()
      if fishing.stage==fishing.Stage.IDLE:toggle_field_mode()
     KEY_F11:toggle_fullscreen()
+    KEY_V:
+     if not (event.ctrl_pressed or event.alt_pressed or event.meta_pressed):fishing.framing.toggle_observation(fishing)
     KEY_R:fishing.pay_out()
     KEY_Q:fishing.nudge_bait()
     KEY_SPACE:fishing.pump_rod()
+    _:return
+   get_viewport().set_input_as_handled()
+  elif event is InputEventMouseMotion and fishing.rod_motion(event):
    get_viewport().set_input_as_handled()
   elif event is InputEventMouseButton and fishing.stage not in [fishing.Stage.PREP,fishing.Stage.RESULT]:
-   if event.button_index==MOUSE_BUTTON_LEFT:fishing.handle_mouse(event.pressed)
+   if event.button_index==MOUSE_BUTTON_LEFT:fishing.handle_mouse(event.pressed,event.position)
    elif event.button_index==MOUSE_BUTTON_RIGHT and event.pressed:fishing.stop()
    get_viewport().set_input_as_handled()
   return
@@ -680,7 +653,10 @@ func _input(event: InputEvent) -> void:
     field_control.riding.toggle()
     get_viewport().set_input_as_handled()
    KEY_Q:
-    if walk.active:return
+    if walk.active:
+     if not (event.ctrl_pressed or event.alt_pressed or event.meta_pressed) and walk.cycle_seed(-1 if event.shift_pressed else 1):
+      get_viewport().set_input_as_handled()
+     return
     _camera_yaw-=7.5
     _camera_dirty=true
    KEY_E:
@@ -698,7 +674,7 @@ func _input(event: InputEvent) -> void:
   get_window().position = _window_origin+DisplayServer.mouse_get_position()-_drag_origin
 
 func _unhandled_input(event: InputEvent) -> void:
- if not _world_ready or farmhouse_visit.active or pipe_editor.active or order_field_locator.active or is_instance_valid(casino_visit) or field_control.first_person.active:return
+ if not _world_ready or field_control.free_saw_active() or field_control.lapidary_desk.is_open() or farmhouse_visit.active or pipe_editor.active or order_field_locator.active or field_control.first_person.active:return
  if forge_station.active:
   forge_station.click_bench(event)
   return

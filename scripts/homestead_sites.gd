@@ -60,6 +60,7 @@ var obstacles: Array[Dictionary]=[]
 var revision := 0
 var _signature := ""
 var _try_on: Dictionary={}
+var _skin_preview: String=""
 var _foreground:=preload("res://scripts/farm_foreground.gd").new()
 var _progress_badge: Label3D
 var _exclude: Array[Rect2]=[]
@@ -154,11 +155,21 @@ func setup() -> void:
  refresh()
 
 func try_finish(id: String="",tier: int=0,color: String="sage") -> void:
+ _skin_preview=""
  var update_soil: bool=id=="fields" or _try_on.has("fields")
  _try_on.clear()
  if id!="":_try_on[id]={"tier":tier,"color":color}
  refresh()
  if update_soil:world.garden.preview_soil(Rules.FIELD_COUNTS[visual_level("fields")])
+
+# Never project a level or a finish for a cosmetic purchase preview.
+func preview_house_skin(skin: String) -> void:
+ if skin not in ["base","firefly"]:return
+ var reset_soil:=_try_on.has("fields")
+ _try_on.clear()
+ _skin_preview=skin
+ refresh()
+ if reset_soil:world.garden.preview_soil(Rules.FIELD_COUNTS[visual_level("fields")])
 
 # A projection only changes geometry. Prices, plot access and collisions always
 # come from the built site, including while a higher tier is on screen.
@@ -178,7 +189,7 @@ func refresh() -> void:
  var active: String=job.get("id","")
  var waiting: bool=rules.awaiting_materials()
  var phase:=_phase(rules.progress()) if active!="" and not waiting else 0
- var stamp:=str([rules.data()["levels"],active,phase,world.background_land.visible,Farm.yard.state().finishes,_try_on])
+ var stamp:=str([rules.data()["levels"],active,phase,world.background_land.visible,Farm.yard.state().finishes,_try_on,Farm.yard.house_skin(),_skin_preview])
  if stamp!=_signature:
   _signature=stamp
   _apply_structure_visibility()
@@ -187,7 +198,7 @@ func refresh() -> void:
   for row in gather_sites.values():
    # This anchor already includes the F9 elevation; never sample the old terrain.
    var at: Vector3=row.node.position
-   var half: Vector2=row.half
+   var half: Vector2=world.buildings.oriented_half(row.node.get_meta("ranch_building",""),row.half)
    var top: float=row.loaded if row.stock.visible else row.empty
    obstacles.append({"rect":Rect2(Vector2(at.x,at.z)-half,half*2.),"top_y":at.y+top})
   workstations.refresh(obstacles)
@@ -234,7 +245,8 @@ func _update_site(id: String,active: String,phase: int) -> void:
  var parent: Node3D=spec["variants"]
  parent.visible=id!="mill" or world.background_land.visible
  var finish: Dictionary=_try_on.get(id,Farm.yard.finish(id))
- var current:=str([tier,step,finish,preview])
+ var skin: String=(_skin_preview if _skin_preview!="" else Farm.yard.house_skin()) if id=="house" and tier>=1 else "base"
+ var current:=str([tier,step,finish,preview,skin])
  if spec["stamp"]!=current:
   spec["stamp"]=current
   for child in parent.get_children():
@@ -242,11 +254,18 @@ func _update_site(id: String,active: String,phase: int) -> void:
    child.queue_free()
   var blocks: Array=[] if preview else spec["blockers"]
   blocks.clear()
-  parent.position=Vector3.ZERO if id=="barns" else world.buildings.displacement(building_id(id))
+  var building:=building_id(id)
+  parent.transform=Transform3D.IDENTITY if id=="barns" else world.buildings.pose_for(building)
   _compose(parent,blocks,id,tier,step)
   trades.fit(world,parent,id,tier+int(step==3))
   YardTrim.new().apply(world,parent,id,finish)
-  if not preview:_shift_blocks(blocks,0,parent.position)
+  if skin=="firefly":preload("res://scripts/house_firefly_window.gd").fit(parent,world.ground_position(Layout.HOUSE))
+  if not preview:
+   if world.buildings.turns(building)==0:_shift_blocks(blocks,0,parent.position)
+   else:
+    for block in blocks:
+     block.rect=world.buildings.translated_rect(building,block.rect)
+     block.top_y+=world.buildings.displacement(building).y
  if parent.visible:obstacles.append_array(spec["blockers"])
 
 func _compose(parent: Node3D,blocks: Array,id: String,tier: int,phase: int) -> void:
@@ -915,21 +934,24 @@ func interaction(id: String) -> Dictionary:
   if not entry.is_finite():return {}
   var actor: Node3D=world.get_parent().get("field_control")
   if not is_instance_valid(actor) or not farmhouse_door.approach(actor.global_position):return {}
-  return {"kind":"farmhouse","id":id,"point":entry,"half":Vector3(.45,.60,.105),"reach":1.47,"label":"推门进农舍"}
+  var radius:Vector2=world.buildings.oriented_half("farmhouse",Vector2(.45,.105))
+  return {"kind":"farmhouse","id":id,"point":entry,"half":Vector3(radius.x,.60,radius.y),"reach":1.47,"label":"推门进农舍"}
  if Workstations.STATIONS.has(id):return workstations.interaction(id)
  if gather_sites.has(id):
   var spec: Dictionary=Rules.GATHER_NODES[id]
   var remaining: float=Farm.construction.ready_in(id)
   var label: String=("%s · %s"%[spec["name"],"劈木" if spec["material"]=="wood" else "凿石"]) if remaining<=0. else "%s待更新 · %d 秒"%[spec["name"],ceili(remaining)]
   var row: Dictionary=gather_sites[id]
-  var radius: Vector2=row.half+Vector2.ONE*.018
+  var radius: Vector2=world.buildings.oriented_half(row.node.get_meta("ranch_building",""),row.half)+Vector2.ONE*.018
   var height: float=maxf(.12,(row.loaded if row.stock.visible else row.empty)*.5)
   return {"kind":"material","id":id,"point":point(id)+Vector3.UP*(height+.15),"label":label,"half":Vector3(radius.x,height+.015,radius.y)}
  if not MARKS.has(id):return {}
  if not sites[id]["marker"].visible:return {}
  if id=="house" and Farm.construction.awaiting_materials():
-  return {"kind":"farm_work","id":"foundation_delivery","point":point(id)+Vector3.UP*.57,"label":"交付建材","half":Vector3(.32,.31,.24)}
- return {"kind":"construction","id":id,"point":point(id)+Vector3.UP*.57,"label":"查看%s工地"%Rules.SITES[id]["name"],"half":Vector3(.32,.31,.24)}
+  var half:Vector2=world.buildings.oriented_half("farmhouse",Vector2(.32,.24))
+  return {"kind":"farm_work","id":"foundation_delivery","point":point(id)+Vector3.UP*.57,"label":"交付建材","half":Vector3(half.x,.31,half.y)}
+ var marker_half:Vector2=world.buildings.oriented_half(building_id(id),Vector2(.32,.24))
+ return {"kind":"construction","id":id,"point":point(id)+Vector3.UP*.57,"label":"查看%s工地"%Rules.SITES[id]["name"],"half":Vector3(marker_half.x,.31,marker_half.y)}
 
 func hit(origin: Vector3,direction: Vector3,before: float=INF) -> Dictionary:
  var nearest:=before

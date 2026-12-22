@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode blend_mix, depth_draw_never, cull_disabled, diffuse_burley, specular_disabled;
 
 #include "res://shaders/lake_swell.gdshaderinc"
+#include "res://shaders/fishing_contact.gdshaderinc"
 uniform float breeze_time = 0.0;
 uniform float wind_strength = 1.0;
 uniform float daylight = 1.0;
@@ -41,7 +42,12 @@ void fragment() {
  float power = mix(.40,1.25,smoothstep(.24,.78,weather.r)) * (.66 + deep*.52);
  vec2 slopes = vec2((broad.r-.5)*.17*mix(1.0,.67,across_lake)+chop*.065*mix(1.0,.32,across_lake),
                      (fine.g-.5)*.12*short_ripple+swell*.05*mix(1.0,.76,across_lake));
- vec3 n = normalize(vec3(slopes.x*power*wind_strength,1.,slopes.y*power*wind_strength));
+ vec2 base_xz=slopes*power*wind_strength;
+ vec3 base_n=normalize(vec3(base_xz.x,1.,base_xz.y));
+ float footprint=max(length(dFdx(p)),length(dFdy(p)));
+ vec2 touch=fishing_contact_slope(p,footprint);
+ // base_xz is already a normal component, whereas touch is dh/d(x,z).
+ vec3 n = normalize(vec3(base_xz.x-touch.x,1.,base_xz.y-touch.y));
  NORMAL = normalize((VIEW_MATRIX * vec4(n,0.)).xyz);
  float fresnel = pow(1.0-clamp(dot(n,eye),0.,1.),3.);
  float ripples = smoothstep(.67,.91,fine.b)*smoothstep(.28,.69,broad.a)*smoothstep(.28,.75,weather.a)*short_ripple;
@@ -50,6 +56,13 @@ void fragment() {
  float foam = mouth * smoothstep(.63,.88,fine.r) * (.2+broad.b*.8);
  vec3 reflection = mix(vec3(.15,.26,.224),vec3(.40,.62,.63),smoothstep(.27,.79,weather.g + swell*.13));
  body = mix(body,reflection,fresnel*(.32+daylight*.24));
+ // Tilt the same soft sky/horizon reflection, leaving bank, wildlife, wind
+ // and material unchanged at rest. No opaque-screen copy or extra depth pass.
+ if(dot(touch,touch)>.00000001){
+  float a0=reflect(-eye,base_n).y,a1=reflect(-eye,n).y;
+  float response=smoothstep(-.18,.92,a1)-smoothstep(-.18,.92,a0);
+  body+=response*vec3(.24,.32,.34)*(.50+.50*fresnel)*(.50+.50*daylight);
+ }
  float sparkle = smoothstep(.81,.97,broad.r + fine.b*.16 + swell*.06)*fresnel*daylight*power*mix(1.0,.48,across_lake);
  // Lake crests run in long spans across the available wind fetch, not
  // in the downstream arcs used by the creek. Preserve the shared displaced

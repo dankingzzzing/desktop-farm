@@ -37,7 +37,7 @@
 | [Quaternius ChickenCoop](https://poly.pizza/m/DM0F8siLam) | 47,872 B，单节点、1 网格、5 个材质、0 动画。 | 坡板和围笼是固定几何；不能同时吻合本作垫台、加坡方向和鸡群通行脚点。独立读取并实查，未导入。 |
 | [Quaternius 官方 Farm Buildings Pack](https://quaternius.com/packs/farmbuildings.html)／[创作者发布](https://quaternius.itch.io/lowpoly-farm-buildings) | 公开 13 件、CC0；上列条目是其中可逐件查验的同作者发布，未整体导入。 | 后续如试用独立谷仓或水塔，也须逐件比对尺度、角色净空、来源和运行时材质。 |
 
-现有基础建筑优先保留。仓库、畜棚的新升阶外装按本作尺寸制作；农舍工作间复用项目内已有的 [Kenney Workbench（CC0）](../assets/casino_open/CREDITS.md#workbench--service_bench)，仅运行时处理这个展示实例的退化三角形，原文件不变。不新增外部建筑壳文件；资产结构、真实尺寸与施工兼容性优先于直接换包。
+现有基础建筑优先保留。仓库、畜棚的新升阶外装按本作尺寸制作；农舍工作间复用项目内已有的 [Kenney Workbench（CC0）](../assets/farm_workbench/CREDITS.md)，仅运行时处理这个展示实例的退化三角形，原文件不变。不新增外部建筑壳文件；资产结构、真实尺寸与施工兼容性优先于直接换包。
 
 ## 游戏内实拍
 

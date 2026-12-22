@@ -14,6 +14,7 @@ var cultivation=preload("res://scripts/farm_cultivation.gd").new()
 var fields=preload("res://scripts/farm_fields.gd").new()
 var automation=preload("res://scripts/farm_automation.gd").new()
 var irrigation=preload("res://scripts/farm_irrigation.gd").new()
+var lapidary=preload("res://scripts/lapidary_domain.gd").new()
 var compost=preload("res://scripts/farm_compost.gd").new()
 var _automation_receipts:=preload("res://scripts/farm_automation_receipts.gd").new()
 var outposts=preload("res://scripts/farm_outposts.gd").new()
@@ -268,9 +269,6 @@ const CROP_DATA = CropCatalog.DATA
 const PLOT_COUNT := Layout.STARTING_PLOTS
 const SAVE_SCHEMA := 14
 var coins: int = 260
-var casino_chips: int = 0
-const CasinoEconomy:=preload("res://scripts/casino_economy.gd")
-var casino_membership_tier: int = CasinoEconomy.PUBLIC_MEMBERSHIP
 var feed: int = 120
 var seeds: int = 24
 var food: float = 75.0:
@@ -299,6 +297,7 @@ var tasks: Dictionary = {"feed":false,"water":false,"harvest":false,"reward":fal
 var decorations: Dictionary = {"lanterns":false,"garden":false}
 var save_dir: String
 var primary_save_dir: String
+var single_debug_slot := false
 var skip_next_intro := false
 var test_mode: bool = false
 var offline_report: String = ""
@@ -341,15 +340,17 @@ func _ready() -> void:
   if arg.begins_with("--save-dir="):
    save_dir = arg.trim_prefix("--save-dir=")
  primary_save_dir=save_dir
- if "--homestead" in options:save_dir=save_dir.path_join("homestead")
+ single_debug_slot=FileAccess.file_exists(primary_save_dir.path_join("single-debug-slot"))
+ if "--homestead" in options and not single_debug_slot:save_dir=save_dir.path_join("homestead")
  DirAccess.make_dir_recursive_absolute(save_dir)
  if not load_game():
-  new_farm()
+  new_farm(true,_save_slot.status==SaveSlot.Status.EMPTY)
 
 func homestead_slot() -> bool:
  return save_dir==primary_save_dir.path_join("homestead")
 
 func switch_homestead_slot() -> void:
+ if single_debug_slot:return
  var previous:=save_dir
  var target:=primary_save_dir if homestead_slot() else primary_save_dir.path_join("homestead")
  if not save_game():
@@ -368,7 +369,7 @@ func switch_homestead_slot() -> void:
  save_dir=target
  _adopt_slot(slot,data,true)
  if data.is_empty():
-  new_farm(false)
+  new_farm(false,true)
   if not save_game():
    save_dir=previous
    if load_game() and not save_blocked():offline_report=original_report
@@ -385,7 +386,9 @@ func switch_homestead_slot() -> void:
   load_game()
   changed.emit()
 
-func new_farm(announce: bool=true) -> void:
+# Only an explicitly empty slot starts a new Tier I workshop. Unreadable
+# existing saves still get the protected legacy default, never overwritten.
+func new_farm(announce: bool=true, fresh_slot:bool=false) -> void:
  _automation_receipts.clear()
  dish_mail.data.clear()
  recipe_mastery.clear()
@@ -394,7 +397,7 @@ func new_farm(announce: bool=true) -> void:
  progress_data.clear();market_data.clear();kitchen_data.clear();apiary_data.clear();recipe_book.clear();cooking_trials.clear();rabbit_breed_day=-1
  animals.clear();wild_residents.clear();discovered_coats.clear();delivery.clear()
  pen_supplies.clear();food=75.;water=80.;coat_samples.clear();active_seconds=0.
- coins=100;casino_chips=0;casino_membership_tier=CasinoEconomy.PUBLIC_MEMBERSHIP;feed=24;seeds=8;day=1;minute=620.;weather="sun";weather_mode="auto";paused=false
+ coins=100;feed=24;seeds=8;day=1;minute=620.;weather="sun";weather_mode="auto";paused=false
  tasks={"feed":false,"water":false,"harvest":false,"reward":false}
  decorations={"lanterns":false,"garden":false}
  selected_crop="carrot"
@@ -415,6 +418,7 @@ func new_farm(announce: bool=true) -> void:
  automation.setup(self)
  outposts.setup(self)
  compost.setup(self)
+ lapidary.setup(self,null,fresh_slot and _save_slot.status==SaveSlot.Status.EMPTY)
  journey.setup(self)
  yard.setup(self)
  campaign.setup(self)
@@ -1144,37 +1148,7 @@ func ready_count() -> int:
  return n
 
 func _save_data() -> Dictionary:
- return {"schema":SAVE_SCHEMA,"automation":automation.settings(),"irrigation":irrigation.settings(),"compost":compost.settings(),"dish_mail":dish_mail.data,"recipe_mastery":recipe_mastery,"inventory_lots":inventory_lots,"planting_mode":planting_mode,"plant_serial":plant_serial,"cooking_best":cooking_best,"apiary_data":apiary_data,"recipe_book":recipe_book,"cooking_trials":cooking_trials,"kitchen_data":kitchen_data,"market_data":market_data,"rabbit_breed_day":rabbit_breed_day,"progress_data":progress_data,"active_seconds":active_seconds,"market_seed":market_seed,"pen_supplies":pen_supplies,"coat_samples":coat_samples,"coins":coins,"casino_chips":casino_chips,"casino_membership_tier":casino_membership_tier,"feed":feed,"seeds":seeds,"food":food,"water":water,"minute":minute,"day":day,"weather":weather,"weather_mode":weather_mode,"quality":quality,"muted":muted,"animals":animals,"plots":plots,"inventory":inventory,"tasks":tasks,"decorations":decorations,"next_id":next_id,"selected_crop":selected_crop,"discovered_animals":discovered_animals,"discovered_crops":discovered_crops,"harvest_records":harvest_records,"discovered_coats":discovered_coats,"wild_residents":wild_residents,"delivery":delivery,"gates":gates,"rain_direction":rain_direction,"frame_limit":frame_limit,"saved_at":Time.get_unix_time_from_system()}
-
-# Gold and chips must be committed in the same slot write. A failed save
-# leaves both balances unchanged, including after switching slots.
-func set_casino_wallet(next_coins:int,next_chips:int) -> bool:
- if next_coins<0 or next_chips<0 or next_coins>9007199254740991-next_chips:return false
- var old_coins:=coins
- var old_chips:=casino_chips
- coins=next_coins
- casino_chips=next_chips
- if not save_game():
-  coins=old_coins
-  casino_chips=old_chips
-  return false
- changed.emit()
- return true
-
-# The caller must be at the front desk with the matching affirmative action.
-# Checking financial eligibility again here avoids relying on a cached UI offer.
-func issue_casino_membership(target_tier: int) -> bool:
- if target_tier not in [2,3] or target_tier<=casino_membership_tier:return false
- if not CasinoEconomy.meets_membership_assets(target_tier,coins,casino_chips) or save_blocked():return false
- lots.reconcile()
- var draft:=_save_data()
- draft["casino_membership_tier"]=target_tier
- # Never publish an optimistic card through the save-status callback. On
- # write failure both the current entitlement and wallet are untouched.
- if not _write_save(draft,SaveSlot.MAIN,true):return false
- casino_membership_tier=target_tier
- changed.emit()
- return true
+ return {"schema":SAVE_SCHEMA,"lapidary":lapidary.snapshot(),"automation":automation.settings(),"irrigation":irrigation.settings(),"compost":compost.settings(),"dish_mail":dish_mail.data,"recipe_mastery":recipe_mastery,"inventory_lots":inventory_lots,"planting_mode":planting_mode,"plant_serial":plant_serial,"cooking_best":cooking_best,"apiary_data":apiary_data,"recipe_book":recipe_book,"cooking_trials":cooking_trials,"kitchen_data":kitchen_data,"market_data":market_data,"rabbit_breed_day":rabbit_breed_day,"progress_data":progress_data,"active_seconds":active_seconds,"market_seed":market_seed,"pen_supplies":pen_supplies,"coat_samples":coat_samples,"coins":coins,"feed":feed,"seeds":seeds,"food":food,"water":water,"minute":minute,"day":day,"weather":weather,"weather_mode":weather_mode,"quality":quality,"muted":muted,"animals":animals,"plots":plots,"inventory":inventory,"tasks":tasks,"decorations":decorations,"next_id":next_id,"selected_crop":selected_crop,"discovered_animals":discovered_animals,"discovered_crops":discovered_crops,"harvest_records":harvest_records,"discovered_coats":discovered_coats,"wild_residents":wild_residents,"delivery":delivery,"gates":gates,"rain_direction":rain_direction,"frame_limit":frame_limit,"saved_at":Time.get_unix_time_from_system()}
 
 func save_snapshot() -> Dictionary:
  return _save_data().duplicate(true)
@@ -1239,11 +1213,11 @@ func _saved_data_valid(data: Variant) -> bool:
  if data.has("muted") and not data.muted is bool:return false
  if not _save_numbers_valid(data,["saved_at","coins","day","minute","active_seconds","market_seed","food","water",
   "feed","seeds","quality","rain_direction","plant_serial","planting_mode","rabbit_breed_day","next_id"]):return false
+ if data.has("lapidary") and not lapidary.valid(data.lapidary):return false
  var raw_chips:Variant=data.get("casino_chips",0)
  if not (raw_chips is int or raw_chips is float) or not is_finite(float(raw_chips)) or raw_chips<0 or raw_chips>9007199254740991 or raw_chips!=int(raw_chips):return false
- # Schema 14 saves predating cards omit this additive field.
- var raw_tier:Variant=data.get("casino_membership_tier",CasinoEconomy.PUBLIC_MEMBERSHIP)
- if not (raw_tier is int or raw_tier is float) or not is_finite(float(raw_tier)) or raw_tier<1 or raw_tier>3 or raw_tier!=int(raw_tier):return false
+ # Old wallets represented coins and redeemable chips separately. Refuse lossy JSON totals.
+ if raw_chips>0 and (data.get("coins",260)<0 or data.get("coins",260)>9007199254740991-int(raw_chips)):return false
  for key in ["weather","weather_mode","selected_crop"]:
   if data.has(key) and not data[key] is String:return false
  var plot_count: int=data["plots"].size()
@@ -1302,8 +1276,8 @@ func _restore_save(data: Dictionary,simulate_offline: bool) -> void:
   "inventory":{},"next_id":1,"selected_crop":"carrot","discovered_animals":{},"discovered_crops":{},
   "harvest_records":{},"discovered_coats":{},"wild_residents":[],"gates":{},"rain_direction":-22.}
  for key in defaults:set(key,data.get(key,defaults[key]))
- casino_chips=int(data.get("casino_chips",0))
- casino_membership_tier=int(data.get("casino_membership_tier",CasinoEconomy.PUBLIC_MEMBERSHIP))
+ # Legacy exchange was 1:1. _save_data writes only coins; loading again cannot double-credit.
+ coins+=int(data.get("casino_chips",0))
  animals=data.animals
  plots=data.plots
  tasks={"feed":false,"water":false,"harvest":false,"reward":false}
@@ -1349,6 +1323,7 @@ func _restore_save(data: Dictionary,simulate_offline: bool) -> void:
  _upgrade_ranch(int(data.get("schema",0)))
  outposts.setup(self)
  compost.setup(self,data.get("compost"))
+ lapidary.setup(self,data.get("lapidary"))
  _sync_supplies()
  journey.setup(self)
  yard.setup(self)

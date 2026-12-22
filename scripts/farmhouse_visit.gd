@@ -83,7 +83,7 @@ func can_enter() -> bool:
  var field:Node3D=game.field_control
  if not field.active or not field.first_person.can_walk() or field.airborne or field.shore.wet() or field._pending.is_valid():return false
  if game.world.lake_harbor.field==field or game.pipe_editor.active or game.order_field_locator.active:return false
- if is_instance_valid(game.casino_visit) or game.hud.management_scroll.visible:return false
+ if game.hud.management_scroll.visible:return false
  return door.approach(field.global_position)
 
 func enter() -> bool:

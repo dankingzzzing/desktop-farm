@@ -4,6 +4,8 @@ const Layout=preload("res://scripts/ranch_layout.gd")
 const Wilds=preload("res://scripts/wilds_terrain.gd")
 const Stream=preload("res://scripts/valley_stream.gd")
 const SAVE_KEY:="building_offsets"
+const TURN_KEY:="building_turns"
+const ROTATABLE:=["farmhouse","warehouse"]
 const PENS:=["cattle","sheep","pigs","poultry","rabbits"]
 const FOUNDATION_EDGE:=.68
 const CLEARANCE:=.11
@@ -11,6 +13,7 @@ const CLEARANCE:=.11
 var world: Node3D
 var sites: Dictionary={}
 var _offsets: Dictionary={}
+var _turns: Dictionary={}
 var _obstacles: Array[Rect2]=[]
 var _fixed_clearance: Array[Rect2]=[]
 var _owned_clearance: Array[Dictionary]=[]
@@ -37,7 +40,7 @@ func track(id: String,node: Node3D) -> void:
  if not sites.has(id):return
  node.set_meta("ranch_building",id)
  node.set_meta("batchable",false)
- sites[id].members.append({"node":node,"position":node.position})
+ sites[id].members.append({"node":node,"position":node.position,"basis":node.basis})
 
 func displacement(id: String) -> Vector3:
  return _offsets.get(id,Vector3.ZERO)
@@ -47,7 +50,36 @@ func horizontal(id: String) -> Vector2:
  return Vector2(shift.x,shift.z)
 
 func translated_rect(id: String,rect: Rect2) -> Rect2:
- return Rect2(rect.position+horizontal(id),rect.size)
+ return proposed_rect(id,rect,horizontal(id),turns(id))
+
+func turns(id:String)->int:
+ return int(_turns.get(id,0))
+
+# Positions, bounds, models and pickers all use the same quarter-turn pivot.
+func pose(id:String,shift:Vector3,q:int)->Transform3D:
+ if q==0 or not sites.has(id):return Transform3D(Basis.IDENTITY,shift)
+ var p:Vector2=sites[id].rect.get_center()
+ var center:=Vector3(p.x,0.,p.y)
+ var axis:=Basis(Vector3.UP,(q%4)*PI*.5)
+ return Transform3D(axis,center+shift-axis*center)
+
+func pose_for(id:String)->Transform3D:
+ return pose(id,displacement(id),turns(id))
+
+func map_point(id:String,p:Vector2)->Vector2:
+ var result:=pose_for(id)*Vector3(p.x,0.,p.y)
+ return Vector2(result.x,result.z)
+
+func proposed_rect(id:String,rect:Rect2,target:Vector2,q:int)->Rect2:
+ if q==0:return Rect2(rect.position+target,rect.size)
+ var transform:=pose(id,Vector3(target.x,0,target.y),q)
+ var mid:=rect.get_center()
+ var centre:=transform*Vector3(mid.x,0,mid.y)
+ var size:=Vector2(rect.size.y,rect.size.x) if q%2 else rect.size
+ return Rect2(Vector2(centre.x,centre.z)-size*.5,size)
+
+func oriented_half(id:String,half:Vector2)->Vector2:
+ return Vector2(half.y,half.x) if turns(id)%2 else half
 
 func footprint(id: String) -> Rect2:
  return translated_rect(id,sites[id].footprint)
@@ -67,7 +99,9 @@ func prepare_obstacles() -> void:
  # Preserve authored furniture footprints alongside the building they serve.
  for site in sites.values():
   for member in site.members:
-   if is_instance_valid(member.node):member.position=member.node.position
+   if is_instance_valid(member.node):
+    member.position=member.node.position
+    member.basis=member.node.basis
  for area in world.dressing_clearance:
   var id: String=world.homestead.clearance_owner.get(area,authored_site_at(area.get_center()))
   if not sites.has(id):_fixed_clearance.append(area)
@@ -106,6 +140,10 @@ func prepare_obstacles() -> void:
  for animal in world.details.wildlife.animals:
   _obstacles.append(_circle_box(animal.home,.80))
 
+func reserve_fixed(area:Rect2)->void:
+ _obstacles.append(area)
+ _fixed_clearance.append(area)
+
 func clearance_rects() -> Array[Rect2]:
  var result:=_fixed_clearance.duplicate()
  for entry in _owned_clearance:result.append(translated_rect(entry.id,entry.rect))
@@ -133,29 +171,32 @@ func yard_space(p: Vector2,radius: float,road: bool) -> String:
  if not road and Farm.yard.overlaps(area):return "请给小路留出空间"
  return ""
 
-func _valid_saved_offset(value: Variant) -> Vector3:
+func _valid_saved_offset(value: Variant, allow_rotation_y:=false) -> Vector3:
  if not value is Array or value.size()!=3:return Vector3.ZERO
  for coordinate in value:
   if not (coordinate is int or coordinate is float) or not is_finite(float(coordinate)):return Vector3.ZERO
  var delta:=Vector3(value[0],value[1],value[2])
  if absf(delta.x)>120. or absf(delta.z)>120. or absf(delta.y)>16.:return Vector3.ZERO
- if delta.x==0. and delta.z==0.:return Vector3.ZERO
+ if not allow_rotation_y and delta.x==0. and delta.z==0.:return Vector3.ZERO
  return delta
 
 func restore() -> void:
  var saved: Variant=Farm.progress_data.get(SAVE_KEY,{})
+ var orientations:Variant=Farm.progress_data.get(TURN_KEY,{})
  if saved is Dictionary:
   for id in sites:
-   var delta:=_valid_saved_offset(saved.get(id))
-   if delta==Vector3.ZERO:continue
+   var raw:Variant=orientations.get(id,0) if orientations is Dictionary and id in ROTATABLE else 0
+   var q:=int(raw) if (raw is int or raw is float) and is_finite(float(raw)) and float(raw)>=0. and float(raw)<=3. and float(raw)==floorf(float(raw)) else 0
+   var delta:=_valid_saved_offset(saved.get(id),q!=0)
+   if delta==Vector3.ZERO and q==0:continue
    var center: Vector2=sites[id].rect.get_center()+Vector2(delta.x,delta.z)
-   if Wilds.contains(center):_apply(id,delta)
+   if Wilds.contains(center):_apply(id,delta,q)
  if not _offsets.is_empty():world.homestead.sync_layout()
  _update_ground_materials()
 
-func _decor_changes(id: String,target: Vector2) -> Dictionary:
+func _decor_changes(id: String,target: Vector2,q:int) -> Dictionary:
  var source:=footprint(id)
- var delta:=target-horizontal(id)
+ var tx:=pose(id,Vector3(target.x,displacement(id).y,target.y),q)*pose_for(id).affine_inverse()
  var rows: Array=Farm.progress_data.get("decor",[])
  var carried: Dictionary={}
  var updated:=rows.duplicate(true)
@@ -163,24 +204,29 @@ func _decor_changes(id: String,target: Vector2) -> Dictionary:
   var row: Dictionary=rows[i]
   if not source.has_point(Vector2(row.x,row.z)):continue
   carried[i]=true
-  updated[i].x=float(row.x)+delta.x
-  updated[i].z=float(row.z)+delta.y
+  var at:=tx*Vector3(row.x,0.,row.z)
+  updated[i].x=at.x
+  updated[i].z=at.z
+  if q!=turns(id):updated[i].yaw=wrapf(float(row.get("yaw",0.))+(q-turns(id))*PI*.5,-PI,PI)
  return {"carried":carried,"rows":updated}
 
-func check(id: String,target: Vector2,residents: Node3D=null) -> Dictionary:
+func check(id: String,target: Vector2,residents: Node3D=null,requested_turn:int=-1) -> Dictionary:
  if not sites.has(id) or not target.is_finite():return {"error":"无法定位建筑"}
+ var q:=turns(id) if requested_turn<0 else posmod(requested_turn,4)
+ if q and id not in ROTATABLE:return {"error":"连续田区与牧圈只可整体搬迁"}
+ var authored:=target==Vector2.ZERO and q==0
  var source: Rect2=sites[id].foundation_rect
- var area:=Rect2(source.position+target,source.size)
+ var area:=proposed_rect(id,source,target,q)
  if target.abs().x>120. or target.abs().y>120.:return {"error":"超出可建设的陆地"}
- if target.is_equal_approx(horizontal(id)):return {"shift":displacement(id)}
- var decor:=_decor_changes(id,target)
+ if target.is_equal_approx(horizontal(id)) and q==turns(id):return {"shift":displacement(id)}
+ var decor:=_decor_changes(id,target,q)
  for index in decor.carried:
   var row: Dictionary=decor.rows[index]
   var radius: float=Farm.journey.DECOR[row.key].radius
   area=area.merge(_circle_box(Vector2(row.x,row.z),radius))
  var moving: Array[Rect2]=[]
  if Farm.yard.overlaps(area):return {"error":"与自铺道路重叠，请先收起路面"}
- for part in sites[id].parts:moving.append(Rect2(part.position+target,part.size).grow(CLEARANCE))
+ for part in sites[id].parts:moving.append(proposed_rect(id,part,target,q).grow(CLEARANCE))
  for index in decor.carried:
   var row: Dictionary=decor.rows[index]
   moving.append(_circle_box(Vector2(row.x,row.z),Farm.journey.DECOR[row.key].radius+CLEARANCE))
@@ -188,10 +234,10 @@ func check(id: String,target: Vector2,residents: Node3D=null) -> Dictionary:
   for other in sites:
    if other==id:continue
    # Hand-placed neighbours were composed together. Still test relocated neighbours.
-   if target==Vector2.ZERO and not _offsets.has(other):continue
+   if authored and not _offsets.has(other):continue
    for part in sites[other].parts:
     if rect.intersects(translated_rect(other,part)):return {"error":"与%s重叠"%sites[other].title}
-  if target!=Vector2.ZERO:
+  if not authored:
    for obstacle in _obstacles:
     if rect.intersects(obstacle):return {"error":"目标有树木、岩石或固定设施"}
    for row in _owned_clearance:
@@ -218,55 +264,67 @@ func check(id: String,target: Vector2,residents: Node3D=null) -> Dictionary:
   var node: Node3D=wild.node
   if node.is_visible_in_tree() and area.grow(float(wild.radius)).has_point(Vector2(node.global_position.x,node.global_position.z)):
    return {"error":"目标有野生动物"}
- if target==Vector2.ZERO:return {"shift":Vector3.ZERO}
- return _check_ground(Rect2(area.position-target,area.size),target)
+ if authored:return {"shift":Vector3.ZERO}
+ return _check_ground(id,area,target,q)
 
-func _check_ground(source: Rect2,target: Vector2) -> Dictionary:
- var area:=source.grow(.18)
+func _check_ground(id:String,destination: Rect2,target: Vector2,q:int) -> Dictionary:
+ var area:=destination.grow(.18)
+ var inverse:=pose(id,Vector3(target.x,0.,target.y),q).affine_inverse()
  var columns:=ceili(area.size.x/.68)
  var rows:=ceili(area.size.y/.68)
  var low:=INF
  var high:=-INF
  for j in rows+1:
   for i in columns+1:
-   var base:=area.position+area.size*Vector2(float(i)/columns,float(j)/rows)
-   var point:=base+target
+   var point:=area.position+area.size*Vector2(float(i)/columns,float(j)/rows)
+   var base:=inverse*Vector3(point.x,0.,point.y)
    if not Wilds.contains(point):return {"error":"超出可建设的陆地"}
    if Wilds.in_lake_margin(point,.60) or Layout.pond_distance(point)<.36 or Stream.sample(point).x<.34 or Stream.inlet_distance(point)<.34:
     return {"error":"目标与水域重叠"}
-   var height_difference: float=world.height_at(point.x,point.y)-world.height_at(base.x,base.y)
+   var height_difference: float=world.height_at(point.x,point.y)-world.height_at(base.x,base.z)
    low=minf(low,height_difference)
    high=maxf(high,height_difference)
  if high-low>.83:return {"error":"地面落差太大"}
  return {"shift":Vector3(target.x,high+.014,target.y)}
 
-func commit(id: String,target: Vector2,game: Node3D) -> Dictionary:
- var result:=check(id,target,game.residents)
+func commit(id: String,target: Vector2,game: Node3D,requested_turn:int=-1) -> Dictionary:
+ var q:=turns(id) if requested_turn<0 else posmod(requested_turn,4)
+ var result:=check(id,target,game.residents,q)
  if result.has("error"):return result
  var shift: Vector3=result.shift
  var delta:=shift-displacement(id)
- if delta.is_zero_approx():return {"unchanged":true}
+ if delta.is_zero_approx() and q==turns(id):return {"unchanged":true}
+ var tx:=pose(id,shift,q)*pose_for(id).affine_inverse()
  var source:=footprint(id)
  var previous: Variant=Farm.progress_data.get(SAVE_KEY)
  var offsets: Dictionary=previous.duplicate(true) if previous is Dictionary else {}
  if shift==Vector3.ZERO:offsets.erase(id)
  else:offsets[id]=[shift.x,shift.y,shift.z]
- var decor:=_decor_changes(id,target)
+ var decor:=_decor_changes(id,target,q)
  var old_decor: Variant=Farm.progress_data.get("decor")
+ var before_turns:Variant=Farm.progress_data.get(TURN_KEY)
+ var orientations:Dictionary=before_turns.duplicate(true) if before_turns is Dictionary else {}
+ if q:orientations[id]=q
+ else:orientations.erase(id)
+ if orientations.is_empty():Farm.progress_data.erase(TURN_KEY)
+ else:Farm.progress_data[TURN_KEY]=orientations
  Farm.progress_data[SAVE_KEY]=offsets
  if not decor.carried.is_empty():Farm.progress_data["decor"]=decor.rows
  if not Farm.save_game():
+  if before_turns==null:Farm.progress_data.erase(TURN_KEY)
+  else:Farm.progress_data[TURN_KEY]=before_turns
   if previous==null:Farm.progress_data.erase(SAVE_KEY)
   else:Farm.progress_data[SAVE_KEY]=previous
   if not decor.carried.is_empty():Farm.progress_data["decor"]=old_decor
   return {"error":"存档写入失败，建筑仍在原位"}
- _apply(id,shift)
+ _apply(id,shift,q)
+ if id=="farmhouse" and is_instance_valid(world.homestead.farmhouse_door):world.homestead.farmhouse_door.sync()
  world.homestead.sync_layout()
  _update_ground_materials()
  for actor in game.residents.get_children():
   if world.animal_zone(actor.habitat_key)==id:actor.relocate_habitat(delta)
  var player: Node3D=game.field_control
- if source.has_point(Vector2(player.position.x,player.position.z)):player.position+=delta
+ if source.has_point(Vector2(player.position.x,player.position.z)):player.position=tx*player.position
  player.refresh_solids()
  game.roof_visibility.relocate(id,delta)
  if Rect2(preload("res://scripts/duck_waterways.gd").BOUNDS).intersects(source.merge(footprint(id))):world.duck_waterways.grids.clear()
@@ -276,14 +334,19 @@ func commit(id: String,target: Vector2,game: Node3D) -> Dictionary:
  Farm.changed.emit()
  return result
 
-func _apply(id: String,shift: Vector3) -> void:
+func _apply(id: String,shift: Vector3,q:int=0) -> void:
  var delta:=shift-displacement(id)
- if shift==Vector3.ZERO:_offsets.erase(id)
+ if q:_turns[id]=q
+ else:_turns.erase(id)
+ if shift==Vector3.ZERO and q==0:_offsets.erase(id)
  else:_offsets[id]=shift
+ var tx:=pose(id,shift,q)
  for member in sites[id].members:
   if not is_instance_valid(member.node):continue
   var node: Node3D=member.node
-  if not node.is_queued_for_deletion():node.position=member.position+shift
+  if node.is_queued_for_deletion():continue
+  if id in ROTATABLE:node.transform=tx*Transform3D(member.basis,member.position)
+  else:node.position=member.position+shift
  for entry in world.gates.entries:
   if entry.get("building")==id:entry.centre+=delta
  for facility in world._facilities_by_zone.get(id,[]):
@@ -293,8 +356,10 @@ func _apply(id: String,shift: Vector3) -> void:
  _build_foundation(id)
 
 func _foundation_height(id: String,point: Vector2,terrain: float) -> float:
- var delta:=horizontal(id)
- var base:=point-delta
+ var base:=point-horizontal(id)
+ if turns(id)!=0:
+  var local:=pose_for(id).affine_inverse()*Vector3(point.x,0.,point.y)
+  base=Vector2(local.x,local.z)
  var rect: Rect2=sites[id].foundation_rect
  var distance:=base.distance_to(base.clamp(rect.position,rect.end))
  var height: float=world.height_at(base.x,base.y)+displacement(id).y

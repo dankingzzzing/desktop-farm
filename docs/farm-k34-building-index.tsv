@@ -1,0 +1,20 @@
+id	场所	游戏状态键	升级或出现条件	基础模型	源码(相对scripts)	函数	检查的真实动作	已有图片(相对docs/screenshots)	图证范围	选型组
+A01	农舍与附属木工间	house	0／I–III；另有萤铃花窗皮肤	cottage.glb	farmhouse_visit.gd	enter	玩家开正门进入独立室内，再由同门返回；核满级工作厢侧面	k33-farm-buildings/house-tiers.webp	外观分档	QH
+A02	仓库、卸货雨棚与分拣厢	warehouse	0／I–III	farm_warehouse.glb	homestead_sites.gd	_stockyard	前场预留与出货；看得见仓门不等于有可走入的室内	building-q-01b-warehouse-annex.jpg	旧档附厢	QH
+A03	庭院厨房及设备厢	kitchen	0／I–III	程序	garden_kitchen.gd	fit_interior	踏上平台到操作台，下厨看同一空间中的炉具；不切到虚构的屋内	kitchen-shell-3.jpg	III级旧图	QS
+A04	风车磨坊与粮塔	mill	0／I–III	windmill.glb	homestead_sites.gd	_utility_tower	从坡路抵磨台；让叶轮运行，磨台与附属粮仓同时可见	k34-building-catalog/A04-mill-3.webp	K34 实景，I–III 见下	QM
+A05	可搬花房	nursery.level	单座 I–III；可收起	程序	flower_house.gd	parcel	在朝向改变的位置种花、成熟、采收；种植前不能显示盛花	flower-house-botany-exterior.jpg	现存外观	QF
+A06	鸡舍与育雏厢	coop	0／I–III；独立鸡舍等级	shelter_poultry.glb	rain_shelters.gd	_sync_roosts	鸡走坡道、归巢与外侧收蛋；查接地点、坡道及檐高	k34-farm-buildings/coop-after-3.webp	K34 三级巢窗	QU
+A07	奶牛棚	barns/cattle	0／I–III；共享畜棚等级	shelter_cattle.glb	homestead_sites.gd	_barn	牛饮水与入棚，站在正门和侧面看出干草棚用途；不另造喂料触发	k34-farm-buildings/cattle-tiers.webp	K34 三档实景	QC
+A08	绵羊棚	barns/sheep	0／I–III；共享畜棚等级	shelter_sheep.glb	homestead_sites.gd	_barn	回到各自卧位；侧墙不能盖住羊毛轮廓	building-q-05-sheep.jpg	旧等级图	QU
+A09	猪棚	barns/pigs	0／I–III；共享畜棚等级	shelter_pigs.glb	homestead_sites.gd	_barn	离开泥地转回低檐休息位，不能穿前墙	building-q-06-pigs.jpg	旧等级图	QU
+A10	兔棚	barns/rabbits	0／I–III；共享畜棚等级	shelter_rabbits.glb	homestead_sites.gd	_barn	以兔的眼高看入口与落脚，再以玩家眼高看低檐；不堵原先避雨槽位	k34-farm-buildings/rabbit-yard-after.webp	K34 院外实景	QR
+A11	草地棚（羊驼棚）	barns/meadow	0／I–III；共享畜棚等级	shelter_meadow.glb	homestead_sites.gd	_barn	长颈动物抬头和转身时不碰新增构件；保护高檐与通道	building-q-08-meadow.jpg	旧等级图	QU
+B01	独立铸剑坊	forge	固定开放棚	程序	forge_workshop.gd	can_use_from	从实路进棚，走到工作台使用；台面、熔炉与淬水区可区分	forge_first_person.jpg	第一人称旧图	QS
+B02	仓后奶山羊牧场棚	warehouse_pasture	未开／开垦；共用基础棚壳	shelter_meadow.glb	outpost_view.gd	developed_root	核地块服务柜、入口与奶山羊饮水位；未开垦仅见未开发物	k34-building-catalog/B02-warehouse_pasture.webp	K34 仓后棚现场	QP
+B03	南原牛牧场棚	south_pasture	未开／开垦；共用基础棚壳	shelter_meadow.glb	outpost_view.gd	developed_root	从南原本区入口走到牛饮水处，勿用奶山羊照片代替	k34-building-catalog/B03-south_pasture.webp	K34 南原棚现场	QP
+B04	东坡绵羊牧场棚	east_pasture	未开／开垦；共用基础棚壳	shelter_meadow.glb	outpost_view.gd	developed_root	从东坡门口观察实际归棚路径；不把同壳记成第四种模型	k34-building-catalog/B04-east_pasture.webp	K34 东坡棚现场	QP
+B05	猫窝	companions/cat	固定	home_cat.glb	world_builder.gd	_structures	由门前伴宠区拍猫到自己休息位的动作；不属于玩家可进室内	k34-building-catalog/B05-cat.webp	K34 猫窝近景	QP
+B06	犬舍	companions/dog	固定	home_dog.glb	world_builder.gd	_structures	单独拍犬转身、归窝；不拿猫窝截图充数	k34-building-catalog/B06-dog.webp	K34 犬舍近景	QP
+B07	岸边鸭舍及便道	pond/duck	固定	home_duck.glb	world_builder.gd	_duck_walkway	鸭子游近、落脚、上岸入舍；贴水与坡面不断层	k34-building-catalog/B07-duck.webp	K34 岸边鸭舍	QP
+B09	玉石切割工坊	lapidary_site	固定，七个候选落点	程序	lapidary_workshop.gd	build	沿实际道路走到棚台看石、切割、鉴定；没空地则隐藏，不强挤	k33-farm-buildings/05-workshop-appraised.webp	棚台动作	QJ

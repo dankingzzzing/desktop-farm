@@ -4,6 +4,28 @@ var world: Node3D
 var occluders: Array[Dictionary]=[]
 var masked: Array[Dictionary]=[]
 var _hidden_parts: Dictionary={}
+# An optical look at the existing float, never a fish finder or a new cast target.
+var observing_float:=false
+var _lens_mix:=0.
+var _lens_frame:=-1
+const NORMAL_FOV:=66.
+const FLOAT_FOV:=46.
+
+func can_observe(session: Node3D) -> bool:
+ return session.first_person and session.method=="float" and session.stage in [session.Stage.WAIT,session.Stage.BITE]
+
+func toggle_observation(session: Node3D) -> void:
+ if not can_observe(session) or Farm.paused:return
+ observing_float=not observing_float
+ session.ui.update_signal()
+
+func _observation_fov(session: Node3D) -> float:
+ if not can_observe(session):observing_float=false
+ var frame:=Engine.get_process_frames()
+ if frame!=_lens_frame:
+  _lens_frame=frame
+  _lens_mix=move_toward(_lens_mix,float(observing_float),minf(.05,session.get_process_delta_time())/.26)
+ return lerpf(NORMAL_FOV,FLOAT_FOV,smoothstep(0.,1.,_lens_mix))
 var _arms:=preload("res://scripts/water_sleeves.gd").new()
 
 # Keep the actual rod, guides, hands and bending rig. Do not hide the entire
@@ -13,6 +35,9 @@ func set_angler(avatar: Node3D,enabled: bool) -> void:
   for piece in _hidden_parts:
    if is_instance_valid(piece):piece.layers=_hidden_parts[piece]
   _hidden_parts.clear()
+  observing_float=false
+  _lens_mix=0.
+  _lens_frame=-1
   _arms.hide()
   return
  if not _hidden_parts.is_empty():return
@@ -34,10 +59,23 @@ func angler_view(session: Node3D) -> void:
  # at right for the tackle drawer and tension meter without chasing the float.
  var dip:=atan2(eye.y-spot.y,maxf(.2,(spot-eye).dot(forward)))
  var yaw:=atan2(-forward.x,-forward.z)
- camera.fov=66.
+ camera.fov=_observation_fov(session)
  camera.near=.04
  camera.size=session.farmer.FOLLOW_SIZE
  camera.global_transform=Transform3D(Basis(Vector3.UP,yaw-.12)*Basis(Vector3.RIGHT,-clampf(dip*.79+.075,.16,.94)),eye)
+ # On compact windows the actual tackle drawer can occupy nearly half the view.
+ # Keep the selected point at least a thumb-width outside its real left edge;
+ # correct only when needed, not according to where a moving fish happens to be.
+ if session.stage==session.Stage.PREP and session.ui.tackle.is_visible_in_tree():
+  var view_rect:=camera.get_viewport().get_visible_rect()
+  var margin:=maxf(24.,view_rect.size.x*.055)
+  var edge: Vector2=session.ui.tackle.get_global_transform_with_canvas()*Vector2.ZERO
+  var safe_x:=maxf(view_rect.size.x*.19,edge.x-margin)
+  var screen:=camera.unproject_position(spot)
+  if screen.x>safe_x and view_rect.size.y>0.:
+   var focal:=view_rect.size.y*.5/tan(deg_to_rad(camera.fov)*.5)
+   var turn:=atan((screen.x-view_rect.size.x*.5)/focal)-atan((safe_x-view_rect.size.x*.5)/focal)
+   camera.global_basis=Basis(Vector3.UP,-clampf(turn,0.,.26))*camera.global_basis
  session.game._camera_dirty=false
  var avatar: Node3D=session.farmer.avatar
  if avatar.rod.visible:_arms.pose(avatar,avatar.hands,session.farmer.global_transform)
