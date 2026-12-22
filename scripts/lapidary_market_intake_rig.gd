@@ -40,12 +40,12 @@ static func _control(parent:Node3D,key:String,at:Vector3)->Node3D:
  button.name=key;button.position=at
  parent.add_child(button)
  button.set_meta("half",CONTROL_HALF)
- _box(button,"Housing",Vector3(.145,.029,.083),Vector3(0.,-.011,0.),INNER)
- var color:=PAPER
- if key=="Quote":color=Color("c7d6a3")
- if key=="Confirm":color=Color("e4b878")
- var top:=_box(button,"Cap",Vector3(.131,.015,.069),Vector3(0.,.005,0.),color)
- label(top,"Glyph",CAPS[key],Vector3(0,.010,.013),22 if key=="Confirm" else 24,.00123,DEEP,-1.10)
+ _box(button,"Housing",Vector3(.134,.010,.073),Vector3(0.,-.003,0.),WALNUT)
+ var color:=Color("61746b")
+ if key=="Quote":color=Color("6d7568")
+ if key=="Confirm":color=Color("8d6b42")
+ var top:=_box(button,"Cap",Vector3(.128,.011,.066),Vector3(0.,.005,0.),color)
+ label(top,"Glyph",CAPS[key],Vector3(0,.010,.013),22 if key=="Confirm" else 24,.00123,Color("fff4d7"),-1.10)
  return button
 
 static func mount(parent:Node3D)->Node3D:
@@ -53,7 +53,7 @@ static func mount(parent:Node3D)->Node3D:
  var c=Craft.new()
  c.box(Vector3(0,.025,.044),Vector3(.922,.050,.658),"Oak",WALNUT)
  c.box(Vector3(0,.051,-.063),Vector3(.878,.012,.411),"Enamel",TEAL)
- c.box(Vector3(0,.053,.256),Vector3(.894,.016,.178),"CounterControlRail",DEEP)
+ c.box(Vector3(0,.062,.257),Vector3(.894,.036,.201),"CounterControlRail",WALNUT)
  for x in [-.389,.389]:
   c.rod(Vector3(x,.044,-.256),Vector3(x,.044,.088),.020,"Brass",BRASS,-1.,8)
  # A real felt turntable and indexed brass edge. Sample origin is at felt top.
@@ -79,6 +79,23 @@ static func mount(parent:Node3D)->Node3D:
  # Price card on a little permanent bracket, not a button or hidden fee.
  c.box(Vector3(-.302,.128,-.137),Vector3(.148,.15,.034),"Oak",WALNUT)
  c.box(Vector3(-.302,.130,-.117),Vector3(.136,.121,.009),"Paper",PAPER)
+ # A draped grey-linen sweep curves out of the sample tray. Not a vertical
+ # rectangular frame: station hardware and high-contrast labels stay secondary.
+ var st:=SurfaceTool.new();st.begin(Mesh.PRIMITIVE_TRIANGLES)
+ var sections:=[Vector2(-.20,.059),Vector2(-.265,.068),Vector2(-.284,.093),
+  Vector2(-.306,.145),Vector2(-.329,.250),Vector2(-.370,.332),Vector2(-.420,.371)]
+ for j in sections.size()-1:
+  var p:Vector2=sections[j];var q:Vector2=sections[j+1]
+  var wa:=.400-float(j)*.004;var wb:=wa-.004
+  var a:=Vector3(-wa,p.y,p.x);var b:=Vector3(wa,p.y,p.x)
+  var d:=Vector3(wb,q.y,q.x);var e:=Vector3(-wb,q.y,q.x)
+  var n:Vector3=(b-a).cross(d-a).normalized()
+  for v:Vector3 in [a,d,b,a,e,d]:
+   st.set_normal(n);st.add_vertex(v)
+ c.add(st.commit(),Transform3D.IDENTITY,"LinenSweep",Color("bcb49b"))
+ for side:float in [-1.,1.]:
+  c.rod(Vector3(side*.294,.061,-.267),Vector3(side*.367,.357,-.423),.008,"Frame",WALNUT,-1.,7)
+ c.rod(Vector3(-.380,.372,-.425),Vector3(.380,.372,-.425),.013,"Frame",WALNUT,-1.,8)
  c.mount(rig)
  label(rig,"PriceCard","",Vector3(-.302,.126,-.110),22,.00140,DEEP)
  var pivot:=Node3D.new();pivot.name="SamplePivot";pivot.position=SAMPLE_AT;rig.add_child(pivot)

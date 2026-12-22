@@ -120,13 +120,13 @@ void sky() {
 
 		// A slow bank of clouds with a second lit edge, thinner towards the zenith.
 		vec2 uv = d.xz / (h + 0.26) * 2.6 + vec2(breeze * 0.013, 0.0);
-		float cloud = grain(uv) * 0.59 + grain(uv * 2.3 + 3.7) * 0.29 + grain(uv * 5.1) * 0.12;
+		float cloud = grain(uv * .92) * 0.53 + grain(uv * 2.6 + 3.7) * 0.34 + grain(uv * 5.9) * 0.13;
 		cloud += rain * 0.18 - high * 0.055;
-		float density = smoothstep(0.53, 0.60, cloud) * smoothstep(0.075, 0.20, h);
+		float density = smoothstep(0.535, 0.635, cloud) * smoothstep(0.075, 0.20, h);
 		float edge = 1.0 - smoothstep(0.56, 0.63, cloud);
-		vec3 vapour = mix(vec3(0.055, 0.090, 0.19), vec3(0.82, 0.96, 1.03), day);
+		vec3 vapour = mix(vec3(0.055, 0.090, 0.19), vec3(0.58, 0.72, 0.78), day);
 		vapour = mix(vapour, vec3(0.72, 0.34, 0.32), warm);
-		vapour += mix(vec3(0.035, 0.041, 0.08), vec3(0.58, 0.44, 0.26), day) *
+		vapour += mix(vec3(0.035, 0.041, 0.08), vec3(0.30, 0.24, 0.16), day) *
 			edge * (0.38 + sun_glow * 0.91 + warm * 0.26);
 		vapour = mix(vapour, mix(vec3(0.014, 0.030, 0.063), vec3(0.16, 0.23, 0.32), day) *
 			(1.65 - cloud), rain);
@@ -138,9 +138,9 @@ void sky() {
 		float hem = smoothstep(0.543 - cloud_aa, 0.543 + cloud_aa, cloud) *
 			(1.0 - smoothstep(0.571 - cloud_aa, 0.571 + cloud_aa, cloud));
 		float paper_core = smoothstep(0.625 - cloud_aa, 0.625 + cloud_aa, cloud);
-		vapour = mix(vapour, vec3(0.37, 0.43, 0.53), hem * paper_air * (0.50 - warm * 0.13));
-		vapour += mix(vec3(0.20, 0.18, 0.15), vec3(0.26, 0.13, 0.07), warm) * paper_core * paper_air;
-		float cover = mix(0.50, 0.90, day) * (1.0 - 0.52 * sun_glow * sunshine);
+		vapour = mix(vapour, vec3(0.37, 0.43, 0.53), hem * paper_air * (0.16 - warm * 0.05));
+		vapour += mix(vec3(0.075, 0.073, 0.06), vec3(0.13, 0.07, 0.038), warm) * paper_core * paper_air;
+		float cover = mix(0.50, 0.79, day) * (1.0 - 0.52 * sun_glow * sunshine);
 		col = mix(col, vapour, density * mix(cover, 0.87, rain));
 		if (h < 0.2) {
 			col = ridges(col, d, day, warm);

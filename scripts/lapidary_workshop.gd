@@ -93,7 +93,7 @@ func build(world:Node3D)->void:
   world.buildings.reserve_fixed(rect)
   break
  if not placed:hide();return
- Art.build(self,false,true)
+ Art.build(self,false,true,large_hall)
  if large_hall:
   for n in get_children():
    if n is Node3D:n.position.y+=FRONT_DROP
@@ -334,7 +334,7 @@ func update_piece(raw_receipt:Dictionary)->void:
  if finished_steps>0:receipt["finished_steps"]=finished_steps
  if not saw.get("history",[]).is_empty():
   receipt["saw_piece"]=str(saw.get("selected",""))
- var eligible:bool=receipt.get("phase","")=="rough" and int(receipt.get("specimen",{}).get("version",-1)) in [1,2,3]
+ var eligible:bool=receipt.get("phase","")=="rough" and int(receipt.get("specimen",{}).get("version",-1)) in [1,2,3,4]
  var active_finish:bool=finished_steps>0 or not finish.get("draft",{}).is_empty()
  workflow_step=_workflow_tip(str(receipt.get("phase","")),eligible,saw,finish)
  if is_instance_valid(free_saw):free_saw.mark_owned(eligible and not active_finish)

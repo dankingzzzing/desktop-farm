@@ -23,7 +23,6 @@ const MESH_SCALE := 1.06
 const GRID_MIN := Vector2(-59.0, -57.0)
 const GRID_MAX := Vector2(47.0, 35.0)
 const SURFACE_DROP := .03
-const RIM_DEPTH := 2.80
 const SHORE_STEPS := 256
 const LANDING_ANGLE := 1.22
 
@@ -208,42 +207,12 @@ static func build(world: Node3D) -> void:
  node.material_override = world.ground_material
  node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
  world.ground_root.add_child(node)
- _rim_wall(world,outline,outside_heights)
+ # J9: carry the full-mode ground into real rolling hills, instead of ending
+ # the camera view at the playable map's sheer cutaway.
+ preload("res://scripts/j9_valley_apron.gd").build(world,outline,outside_heights,CENTRE)
+ world.creek_crossing=preload("res://scripts/j9_creek_crossing.gd").new()
+ world.ground_root.add_child(world.creek_crossing);world.creek_crossing.build(world)
  _lake(world,vertices)
-
-static func _rim_wall(world: Node3D,outline: PackedVector2Array,heights: PackedFloat32Array) -> void:
- var tool:=SurfaceTool.new()
- tool.begin(Mesh.PRIMITIVE_TRIANGLES)
- var arc:=0.
- # Grass lip, weathered soil, exposed rock and a wide foot.
- var profile: Array[Vector2]=[Vector2.ZERO,Vector2(.36,.16),Vector2(.82,.49),Vector2(1.34,1.04),Vector2(1.90,1.85),Vector2(2.63,RIM_DEPTH)]
- for i in outline.size():
-  var next:=(i+1)%outline.size()
-  var a:=outline[i]
-  var b:=outline[next]
-  var da:=(a-CENTRE).normalized()
-  var db:=(b-CENTRE).normalized()
-  var span:=a.distance_to(b)
-  for k in profile.size()-1:
-   var top:=profile[k];var bottom:=profile[k+1]
-   var a0:=a+da*top.x;var a1:=a+da*bottom.x
-   var b0:=b+db*top.x;var b1:=b+db*bottom.x
-   var points: Array[Vector3]=[
-    Vector3(a0.x,heights[i]-top.y,a0.y),Vector3(b0.x,heights[next]-top.y,b0.y),
-    Vector3(b1.x,heights[next]-bottom.y,b1.y),Vector3(a1.x,heights[i]-bottom.y,a1.y)]
-   var coords: Array[Vector2]=[Vector2(arc,top.y),Vector2(arc+span,top.y),Vector2(arc+span,bottom.y),Vector2(arc,bottom.y)]
-   for j in [0,1,2,0,2,3]:
-    tool.set_uv(coords[j]);tool.add_vertex(points[j])
-  arc+=span
- tool.generate_normals()
- var edge:=MeshInstance3D.new()
- edge.name="WildsRim"
- edge.mesh=tool.commit()
- var soil:=ShaderMaterial.new()
- soil.shader=preload("res://shaders/wilds_edge.gdshader")
- edge.material_override=soil
- edge.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
- world.ground_root.add_child(edge)
 
 static func _lake_bank(theta: float,offset: float) -> Vector2:
  return LAKE_CENTRE+Vector2.from_angle(theta)*(lake_radius(theta)+offset)

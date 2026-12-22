@@ -192,11 +192,13 @@ func can_reach(point: Vector3,distance: float=REACH) -> bool:
  return Vector2(point.x-position.x,point.z-position.z).length_squared()<=distance*distance
 
 func _clear(point: Vector2,previous: Vector2,feet_y: float=-INF,skip_pickup: bool=false) -> bool:
+ if world.service_roads and world.service_roads.orchard and world.service_roads.orchard.blocks(point,previous,RADIUS):return false
  if world.service_roads and world.service_roads.yard and world.service_roads.yard.blocks(point,previous,feet_y,RADIUS):return false
  if not skip_pickup and is_instance_valid(story_pickup) and story_pickup.contact.top_at(point,RADIUS)>feet_y+SURFACE_SKIN:return false
  if world.lake_harbor.deck_height(point)>-INF:return true
  if not Wilds.contains(point) or Layout.pond_distance(point)<.11:return false
- if (Wilds.in_lake_margin(point,.48) or Stream.sample(point).x<.10) and not shore.permits(point):return false
+ if (Wilds.in_lake_margin(point,.48) or Stream.sample(point).x<.10) and not shore.permits(point):
+  if not is_instance_valid(world.creek_crossing) or world.creek_crossing.deck_height(point)==-INF:return false
  for obstacle in _ground_obstacles(point):
   if not obstacle["tree"] and float(obstacle["height"])<=STEP_HEIGHT:continue
   var rect: Rect2=Rect2(obstacle["rect"]).grow(RADIUS)
@@ -269,6 +271,9 @@ func _ground_obstacles(point: Vector2) -> Array:
 func floor_height(point: Vector2) -> float:
  var deck: float=world.lake_harbor.deck_height(point)
  if deck>-INF:return deck
+ if is_instance_valid(world.creek_crossing):
+  var bridge_y:float=world.creek_crossing.deck_height(point)
+  if bridge_y>-INF:return bridge_y
  var terrain: float=world.walk_height_at(point.x,point.y)
  if Farm.construction.built("kitchen"):terrain=world.kitchen.walk_height(point,terrain)
  if Layout.FORGE_FLOOR_BOUNDS.has_point(point):

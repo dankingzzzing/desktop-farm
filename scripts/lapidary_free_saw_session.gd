@@ -141,7 +141,7 @@ func _frame_tool()->void:
  var span:=get_viewport().get_visible_rect().size
  var compact:=span.y>0. and span.x/span.y<1.55
  eye.fov=58. if compact else 53.
- eye.look_at_from_position(to_global(OAK_AT+Vector3(.050+float(_eye_side)*.38,.59 if workshop.large_hall else .805,1.15)),
+ eye.look_at_from_position(to_global(OAK_AT+Vector3((.245 if workshop.large_hall else .050)+float(_eye_side)*.38,.618 if workshop.large_hall else .805,1.15)),
   to_global(OAK_AT+Vector3(.000,.145,.064)))
 
 func close()->void:

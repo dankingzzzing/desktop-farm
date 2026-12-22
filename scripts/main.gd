@@ -145,8 +145,8 @@ func _ready() -> void:
  if _loading:_loading.queue_free()
  if creator_reload:
   if resume_desktop:toggle_desktop()
- elif not Farm.skip_next_intro and (not Farm.test_mode or "--intro-test" in OS.get_cmdline_user_args()):
-  play_prologue()
+ elif not Farm.skip_next_intro and (not Farm.test_mode or "--intro-test" in OS.get_cmdline_user_args()) and not FileAccess.file_exists(Farm.primary_save_dir.path_join("arrival-j9-seen")):
+  play_prologue(true)
  Farm.skip_next_intro=false
  await get_tree().process_frame
  if intro and intro.active:
@@ -185,30 +185,24 @@ func _show_loading() -> void:
  paper.color=Color("1e2b28")
  _loading.add_child(paper)
  paper.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
- var cover:=preload("res://scripts/intro_manga.gd").new()
- cover.name="FarmLoadingCover"
- cover.loading_page=true
- cover.size=Vector2(1920,1080)
- paper.add_child(cover)
- var fit:=func():
-  var extent:=paper.size
-  if extent.x<1. or extent.y<1.:return
-  var factor:=minf(extent.x/1920.,extent.y/1080.)
-  cover.scale=Vector2.ONE*factor
-  cover.position=(extent-cover.size*factor)*.5
- paper.resized.connect(fit)
- fit.call()
- cover.seek(0.,1.)
+ var label:=Label.new()
+ label.text="溪谷生活手记  /  正在准备田野"
+ label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+ label.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+ label.add_theme_font_override("font",preload("res://assets/ui/fonts/LXGWWenKaiScreen.ttf"))
+ label.add_theme_font_size_override("font_size",27)
+ label.add_theme_color_override("font_color",Color("e4dcc6"))
+ paper.add_child(label);label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
 func _state_changed() -> void:
  _sync_animals()
  world.update_state()
  field_control.refresh_homestead_bounds()
 
-func play_prologue():
+func play_prologue(first_visit:bool=false):
  if intro and intro.active:return
  if intro:intro.queue_free()
- intro=preload("res://scripts/farm_intro.gd").new();add_child(intro);intro.setup(self)
+ intro=preload("res://scripts/farm_intro.gd").new();add_child(intro);intro.setup(self,first_visit)
 
 func fit_window_to_screen() -> void:
  var window:=get_window()

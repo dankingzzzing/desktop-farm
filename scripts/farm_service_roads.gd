@@ -1,7 +1,7 @@
 extends Node3D
 ## Freight court with one source for visual footprint, physical pavement and navigation.
 const LEFT:=18.0
-const RIGHT:=27.0
+const RIGHT:=23.8
 const Z:=22.9
 const RADIUS:=3.3
 const HALF:=2.1
@@ -15,6 +15,7 @@ const Yard=preload("res://scripts/farm_yard.gd")
 var installed:=false
 var withheld:=""
 var yard:Node3D
+var orchard:Node3D
 var surface:ArrayMesh
 var region:NavigationRegion3D
 var body:StaticBody3D
@@ -112,6 +113,7 @@ func build(w:Node3D)->void:
  _bind_meadow()
  installed=true;ids.clear()
  yard=preload("res://scripts/freight_rain_garden.gd").new();add_child(yard);yard.build(world)
+ orchard=preload("res://scripts/j9_orchard_court.gd").new();add_child(orchard);orchard.build(world)
 func _bind_meadow()->void:
  var width:=168;var height:=114
  var data:=PackedByteArray();data.resize(width*height)

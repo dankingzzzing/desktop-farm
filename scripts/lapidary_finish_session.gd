@@ -268,6 +268,15 @@ func _pose() -> void:
  var normal:Vector3=Rig.INSPECT_NORMAL if rest else Vector3.DOWN
  var key:="%s:%s:%s"%[_mesh_key,fac.key,str(rest)]
  if key!=_pose_key:
+  # At a hand-sized working distance the old inspection beam clipped a freshly polished V4 facet.
+  var light:=rig.get_node("RakingFixture/ShadePivot/RakingLamp") as SpotLight3D
+  var modern:=int(view.active.get("geometry_version",1))==4
+  light.light_energy=.17 if modern else .88
+  var final_jade:=modern and stage in ["inspect","complete"]
+  light.light_specular=(.020 if final_jade else .24) if modern else .85
+  # The existing 88 mm diffuser is not a point source. The engine's actual
+  # light controls the moving reflection; never paint a highlight into jade.
+  light.light_size=(.022 if final_jade else .038) if modern else 0.
   _pose_key=key
   _cached_center=_center(view.active,fac)
   _cached_basis=_axes(normal)*_axes(Vector3(fac.normal)).transposed()

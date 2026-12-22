@@ -200,7 +200,7 @@ func _frame()->void:
  var viewport_size:=get_viewport().get_visible_rect().size
  var tight:=viewport_size.y>0. and viewport_size.x/viewport_size.y<1.6
  eye.fov=(52. if tight else 49.) if _eye_close else (59. if tight else 56.)
- if not advanced_mode:eye.fov-=float(_zoom)*5.
+ if not advanced_mode:eye.fov-=3.0+float(_zoom)*4.3
  var from:=OAK_AT+Vector3(.015,.778,1.074)
  if _eye_close:from=OAK_AT+Vector3(.015,.729,1.014)
  if workshop.large_hall:from.y-=.18
@@ -249,7 +249,7 @@ func _select()->void:
  var listed_seed:=int(_shown.get("seed",0))
  var candidate:=listed_seed>0
  var seed:=listed_seed if candidate else int(REFERENCE_SEEDS[_index])
- var version:=int(_shown.get("version",1)) if candidate else (3 if lot=="dew" else 1)
+ var version:=int(_shown.get("version",1)) if candidate else (Jade.LATEST if lot=="dew" else 1)
  var profile:=Jade.profile(seed,lot,version) if version>=2 else Rough.profile(seed,lot)
  if is_instance_valid(sample):pivot.remove_child(sample);sample.queue_free()
  sample=MeshInstance3D.new()
@@ -310,12 +310,12 @@ func _refresh_confirm_cap()->void:
  var cap:=c.get_node("Cap") as MeshInstance3D
  var glyph:=cap.get_node("Glyph") as Label3D
  var title:="仅观察" if not bool(_shown.get("can_buy",false)) else "先报价"
- var tint:=Color("c5beb0")
+ var tint:=Color("676b60")
  if not _quote.is_empty():
   title="确认中" if not _held_by.is_empty() else "长按购买"
-  tint=Color("e4b878")
+  tint=Color("8d6b42")
  if not advanced_mode and bool(_shown.get("can_buy",false)):
-  title="购买";tint=Color("e4b878")
+  title="购买";tint=Color("8d6b42")
  if glyph.text!=title:
   glyph.text=title
   (cap.material_override as StandardMaterial3D).albedo_color=tint

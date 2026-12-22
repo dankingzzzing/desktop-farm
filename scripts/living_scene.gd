@@ -101,7 +101,7 @@ func _bedding_top(zone: String,x: float,z: float,width: float,depth: float,top: 
  var worn=1.-smoothstep(depth*.76,depth+.10,z)
  return top+.014+bank*worn+.003*sin(x*9.+z*12.)*worn
 
-static func build_pickup(truck: Node3D) -> void:
+static func build_pickup(truck: Node3D, rolling_axles:bool=false) -> void:
  var c=Craft.new();var teal=Color("5f9693");var cream=Color("e4e1ce");var chrome=Color("b4beb1");var rubber=Color("34403b");var glass=Color("476a72")
  c.rounded_box(Vector3(0,.40,0),Vector3(1.48,.22,2.99),.07,"PickupChassis",Color("435852"))
  c.rounded_box(Vector3(0,.77,.50),Vector3(1.48,.73,1.18),.10,"PickupPaint",teal)
@@ -120,14 +120,19 @@ static func build_pickup(truck: Node3D) -> void:
   c.rounded_box(Vector3(side*.689,.73,-.86),Vector3(.103,.37,1.38),.032,"PickupPaint",teal)
   c.box(Vector3(side*.70,.931,-.86),Vector3(.13,.025,1.38),"PickupChrome",chrome)
   for z in [.99,-1.03]:
-   c.rod(Vector3(side*.63,.32,z),Vector3(side*.84,.32,z),.282,"PickupTyres",rubber,.282,24)
-   c.rod(Vector3(side*.835,.32,z),Vector3(side*.851,.32,z),.172,"PickupRims",cream,.172,20)
-   c.rod(Vector3(side*.852,.32,z),Vector3(side*.865,.32,z),.070,"PickupChrome",chrome,.070,16)
+   var wc=Craft.new() if rolling_axles else c
+   wc.rod(Vector3(side*.63,.32,z),Vector3(side*.84,.32,z),.282,"PickupTyres",rubber,.282,24)
+   wc.rod(Vector3(side*.835,.32,z),Vector3(side*.851,.32,z),.172,"PickupRims",cream,.172,20)
+   wc.rod(Vector3(side*.852,.32,z),Vector3(side*.865,.32,z),.070,"PickupChrome",chrome,.070,16)
    for lug in 5:
-    var a=lug*TAU/5.;c.egg(Vector3(side*.87,.32+cos(a)*.10,z+sin(a)*.10),Vector3(.014,.022,.022),"PickupTyres",rubber,Basis.IDENTITY,6)
+    var a=lug*TAU/5.;wc.egg(Vector3(side*.87,.32+cos(a)*.10,z+sin(a)*.10),Vector3(.014,.022,.022),"PickupTyres",rubber,Basis.IDENTITY,6)
    for tread in 26:
     var a=tread*TAU/26.;var p=Vector3(side*.744,.32+cos(a)*.280,z+sin(a)*.280)
-    var m=BoxMesh.new();m.size=Vector3(.18,.009,.025);c.add(m,Transform3D(Basis(Vector3.RIGHT,-a),p),"PickupTread",Color("414c43"))
+    var m=BoxMesh.new();m.size=Vector3(.18,.009,.025);wc.add(m,Transform3D(Basis(Vector3.RIGHT,-a),p),"PickupTread",Color("414c43"))
+   if rolling_axles:
+    var pivot:=Node3D.new();pivot.name="RollingAxle%d"%truck.get_child_count();truck.add_child(pivot)
+    pivot.position=Vector3(side*.744,.32,z);pivot.set_meta("tyre_radius",.282)
+    for part in wc.mount(pivot):part.position=-pivot.position
   c.rounded_box(Vector3(side*.54,.64,1.559),Vector3(.21,.17,.035),.045,"PickupLights",Color("f1e4b4"))
   c.rounded_box(Vector3(side*.58,.69,-1.568),Vector3(.12,.14,.025),.015,"PickupTailLights",Color("ba6751"))
  c.box(Vector3(0,.58,-.86),Vector3(1.27,.075,1.35),"PickupBedFloor",Color("72938a"))

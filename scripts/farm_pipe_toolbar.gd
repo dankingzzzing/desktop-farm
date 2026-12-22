@@ -164,6 +164,7 @@ func refresh(section: int,action: String,cell: String,quote: Dictionary={},notic
   var last:Dictionary=Farm.irrigation.last_dose.get(section,{})
   if last.get("doses",{}).has(bed):
    impact+="\n上次：压力 %d%% · 土壤湿度 +%.1f"%[roundi(float(last.pressures[bed])*100.),float(last.doses[bed])]
+ if active:impact+=("\n" if not impact.is_empty() else "")+"短虚线：埋地主干 · 不表示正在通水"
  _impact.text=impact
  _impact.visible=not impact.is_empty()
  _impact.add_theme_color_override("font_color",WARN if not diagnostic.get("lost",[]).is_empty() else MUTED)

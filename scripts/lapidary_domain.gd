@@ -108,7 +108,7 @@ static func _whole_between(value:Variant,lo:int,hi:int)->bool:
 
 static func _valid_specimen(raw:Variant)->bool:
  if not raw is Dictionary or not raw.has_all(["version","id","seed"]):return false
- if not _whole_between(raw.version,SPECIMEN_VERSION,3) or not _whole_between(raw.seed,1,2147483647):return false
+ if not _whole_between(raw.version,SPECIMEN_VERSION,4) or not _whole_between(raw.seed,1,2147483647):return false
  if not raw.id is String or not raw.id.begins_with("j1-"):return false
  var suffix:String=raw.id.substr(3)
  return suffix.is_valid_int() and Portfolio.serial(raw.id)>0
@@ -194,7 +194,7 @@ func _issued_count()->int:
 
 func _fresh_specimen(lot:String,modern:bool=false)->Dictionary:
  var serial:=_issued_count()+1
- return {"version":3 if modern and lot=="dew" else SPECIMEN_VERSION,"id":"j1-%d"%serial,"seed":Portfolio.seed_for(serial,lot)}
+ return {"version":4 if modern and lot=="dew" else SPECIMEN_VERSION,"id":"j1-%d"%serial,"seed":Portfolio.seed_for(serial,lot)}
 
 func _stock_reason(lot:String,modern:bool)->String:
  if not LOTS.has(lot):return "请先选一份原石。"

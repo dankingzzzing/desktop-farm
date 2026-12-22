@@ -32,6 +32,13 @@ static func draw(world:Node3D,section:int,valve:Vector2,lane_z:float,open_beds:P
  var pivots:Array[Vector2]=[]
  for z:float in ends:pivots.append(Vector2(valve.x,z))
  var trunk:=_sample(world,anchor,pivots,[lane_z],false)
+ # Keep only the source, service valve and tee shoulders at accessible
+ # level. The middle of each main span is installed below natural grade.
+ for i in trunk.size():
+  var wp:=anchor+trunk[i]
+  var nearest:float=minf(absf(wp.z-ends[0]),absf(wp.z-valve.y))
+  for j:float in junctions:nearest=minf(nearest,absf(wp.z-j))
+  trunk[i].y-=.205*smoothstep(.10,.47,nearest)
  var valve_index:=_find(trunk,Vector2(valve.x-anchor.x,valve.y-anchor.z))
  var branches:Array[PackedVector3Array]=[]
  var nozzles:Array[PackedVector3Array]=[]

@@ -2,6 +2,8 @@ extends RefCounted
 ## Fixed hall dimensions in local metres. The old tool bench, cameras and
 ## specimens are not scaled or moved. The doorway faces the existing forge.
 const Craft:=preload("res://scripts/mesh_craft.gd")
+const ArtBible:=preload("res://scripts/art_direction.gd")
+const Joinery:=preload("res://scripts/lapidary_joinery_j9.gd")
 const DECK:=Rect2(-3.30,-3.63,6.60,5.42)
 const RESERVE:=Rect2(-3.49,-3.71,6.98,5.95)
 const RAMP_END:=2.23
@@ -52,7 +54,7 @@ static func _glass()->StandardMaterial3D:
  return m
 
 static func _floor(c)->void:
- _wall_box(c,DECK,-.067,.12,"FloorUnderside",PLINTH)
+ _wall_box(c,DECK,-.067,.12,"Limestone",PLINTH)
  for row in 16:
   var y:=DECK.position.y+.17+row*.339
   # Alternating timber shades and two believable butt joints per board.
@@ -62,9 +64,9 @@ static func _floor(c)->void:
    _wall_box(c,r,-.019,.033,"Board"+str(row%3),OAK.lerp(WOOD,float(row%3)*.073))
  # Inlaid pale-green approach strips separate the aisle from work surfaces.
  for x:float in [-.96,.96]:
-  _box(c,Vector3(x,-.001,1.23),Vector3(.027,.006,1.06),"Enamel",TEAL)
+  _box(c,Vector3(x,-.001,1.23),Vector3(.027,.006,1.06),"Timber",WOOD)
  for x:float in [-2.60,2.60]:
-  _box(c,Vector3(x,-.001,-.81),Vector3(.022,.006,3.53),"Enamel",TEAL)
+  _box(c,Vector3(x,-.001,-.81),Vector3(.022,.006,3.53),"Timber",WOOD)
 
 static func _post(c,x:float,z:float,h:float)->void:
  _box(c,Vector3(x,.137,z),Vector3(.23,.274,.23),"Limestone",PLINTH)
@@ -187,6 +189,7 @@ static func _roof(c,tier:int)->void:
   3:xs=[-3.51,-1.10,1.10,3.51];ys=[2.67,3.83,3.83,2.67]
   4:xs=[-3.51,-1.22,-1.22,1.62,3.51];ys=[2.70,3.37,3.96,3.61,2.67]
   _:xs=[-3.51,-2.87,-1.97,-.86,.86,1.97,2.87,3.51];ys=[2.70,3.30,3.74,4.02,4.02,3.74,3.30,2.70]
+ Joinery.gable_and_soffit(c,xs,ys,tier)
  for j in xs.size()-1:
   var a:=Vector2(xs[j],ys[j]);var b:=Vector2(xs[j+1],ys[j+1]);var d:=b-a
   var center:=Vector3((a.x+b.x)*.5,(a.y+b.y)*.5,-.95)
@@ -230,19 +233,19 @@ static func _cabins(c,tier:int)->void:
    if side>0:
     _rod(c,q+Vector3(0,-.61,0),q+Vector3(0,-.56,0),.119,"Wheel",SLATE,10)
    if tier>=3:
-    _box(c,q+Vector3(0,.47,-.27),Vector3(.49,.13,.055),"Backboard",WOOD)
+    _box(c,q+Vector3(0,.47,-.27),Vector3(.49,.13,.055),"Timber",WOOD)
     for k in 3:
      _rod(c,q+Vector3((k-1)*.09,.47,-.237),q+Vector3((k-1)*.09,.368,-.223),.011,"Hardware",BRASS,5)
   if tier>=4:
-   _box(c,Vector3(x,1.26,-3.36),Vector3(1.89,.06,.28),"HoneyOak",OAK)
-   for idx in 5:
-    _box(c,Vector3(x-.77+.265*idx,1.365,-3.34),Vector3(.195,.155,.171),"FeltPouch",FELT)
- # A stepped engraved gable emblem (ornament, no fake clickable text).
- for i in 5:
-  var a:=Vector3(sin(float(i)*TAU/5.)*.219,2.61+cos(float(i)*TAU/5.)*.182,1.883)
-  var j:=float(i+1)*TAU/5.
-  _rod(c,a,Vector3(sin(j)*.219,2.61+cos(j)*.182,1.883),.016,"Hardware",BRASS,6)
-
+   # Short side shelf stays outside the working window. A cloth and a pair
+   # of actual measuring cups replace five copy-pasted rectangular pouches.
+   var shelf_x:=x+side*.75
+   _box(c,Vector3(shelf_x,1.255,-3.36),Vector3(.48,.049,.24),"HoneyOak",OAK)
+   _box(c,Vector3(shelf_x+side*.06,1.291,-3.33),Vector3(.19,.022,.15),"LinenRest",Color("b2a589"))
+   for jj in 2:
+    var cup:=Vector3(shelf_x+side*(-.13+.19*jj),1.284+jj*.020,-3.37)
+    _rod(c,cup,cup+Vector3.UP*.065,.044,"GlazedCup",Color("897968"),10)
+    _rod(c,cup+Vector3.UP*.066,cup+Vector3.UP*.068,.035,"Wheel",SLATE,10)
 static func _footing(parent:Node3D,world:Node3D)->void:
  var mesh:=SurfaceTool.new()
  mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -332,7 +335,8 @@ static func build(parent:Node3D,tier:int,world:Node3D)->void:
  var c=Craft.new()
  _floor(c)
  var walls:=wall_rects()
- for j in 5:
+ Joinery.rear_wall(c,tier)
+ for j in range(1,5):
   var r:=walls[j]
   _section(c,_wall_point(r,0.),r.size.x if j in [0,3,4] else r.size.y,j in [0,3,4],tier)
  for x:float in [-3.22,-1.30,1.30,3.22]:_post(c,x,1.704,2.45)
@@ -343,10 +347,17 @@ static func build(parent:Node3D,tier:int,world:Node3D)->void:
  for x:float in [-3.225,3.225]:_box(c,Vector3(x,2.45,-.939),Vector3(.161,.123,5.35),"Timber",WOOD)
  _roof(c,tier)
  _cabins(c,tier)
+ Joinery.bench_cabinets(c,tier)
  _street_face(c,tier)
- var brass:=StandardMaterial3D.new();brass.albedo_color=BRASS;brass.metallic=.40;brass.roughness=.41
+ var brass:=ArtBible.family_material("brass",1)
+ # A thin physical pane is not a cloudy block. One outward layer gives a
+ # gentle grazing glint without dimming the two real specimens in the vitrine.
+ var glass:=ArtBible.family_material("glass",1)
+ glass.cull_mode=BaseMaterial3D.CULL_BACK
+ glass.albedo_color=Color(.83,.91,.87,.049)
+ glass.metallic_specular=.43
  var lamp:=StandardMaterial3D.new();lamp.albedo_color=Color("fff0ca");lamp.emission_enabled=true;lamp.emission=Color("ffd3a1");lamp.emission_energy_multiplier=.61
- for n:MeshInstance3D in c.mount(parent,{"Glass":_glass(),"Hardware":brass,"PorchLamp":lamp}):
+ for n:MeshInstance3D in c.mount(parent,{"Glass":glass,"Hardware":brass,"HoneyOak":Joinery.board_material(),"PorchLamp":lamp,"Timber":ArtBible.family_material("oak",0)}):
   if n.name=="Roof" or str(n.name).begins_with("ShingleSlate"):n.set_meta("weather_roof",true)
   if n.name=="Glass":n.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
  if is_instance_valid(world):

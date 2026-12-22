@@ -7,6 +7,8 @@ const EASE:=.48
 # on -Z, the seat top is .527 m above its origin, and +Z faces the view.
 const SEAT_EYE:=Vector3(0.,1.045,.17)
 const SEAT_BOUNDS:=AABB(Vector3(-.81,.26,-.28),Vector3(1.62,.79,.55))
+const CREEK_SEAT_ID:=-907
+const COURT_SEAT_ID:=-908
 var field:Node3D
 var _seat:Node3D
 var _where:=Vector3.INF
@@ -23,15 +25,28 @@ func active()->bool:
 func allowed()->bool:
  return field.first_person.active and field.first_person.can_walk() and not field.shore.wet() and not field.airborne and not field._pending.is_valid() and field.world.lake_harbor.field!=field and not field.game.pipe_editor.active and not field.game.order_field_locator.active
 
+func _node(id:Variant)->Node3D:
+ if id==COURT_SEAT_ID:
+  var roads:Node3D=field.world.service_roads
+  if is_instance_valid(roads) and is_instance_valid(roads.orchard) and roads.orchard.open and roads.orchard.is_visible_in_tree():return roads.orchard.seat
+  return null
+ if id==CREEK_SEAT_ID:
+  var b:Node3D=field.world.creek_crossing
+  if is_instance_valid(b) and b.owner_clear and b.is_visible_in_tree():return b.seat
+  return null
+ return field.game.decorating.nodes.get(id)
+
 func trace(origin:Vector3,direction:Vector3)->Dictionary:
  if not allowed():return {}
  var decorating=field.game.decorating
  if not is_instance_valid(decorating):return {}
  var result:Dictionary={}
  var closest:=INF
+ var candidates:Array=[CREEK_SEAT_ID,COURT_SEAT_ID]
  for row:Dictionary in Farm.progress_data.decor:
-  if row.key!="bench":continue
-  var node:Node3D=decorating.nodes.get(row.id)
+  if row.key=="bench":candidates.append(row.id)
+ for id:Variant in candidates:
+  var node:Node3D=_node(id)
   if not is_instance_valid(node) or not node.is_visible_in_tree() or not field.can_reach(node.global_position,REACH):continue
   var inverse:=node.global_transform.affine_inverse()
   # Only enter from the open front, not through the backrest or a fence.
@@ -41,13 +56,13 @@ func trace(origin:Vector3,direction:Vector3)->Dictionary:
   var distance:=origin.distance_to(node.to_global(hit))
   if distance>=closest:continue
   var focus:=node.to_global(Vector3(0.,.65,.10))
-  result={"kind":"yard_rest","point":focus,"label":"坐下看风景","id":row.id,"reach":REACH,"distance":distance}
+  result={"kind":"yard_rest","point":focus,"label":"坐下看风景","id":id,"reach":REACH,"distance":distance}
   closest=distance
  return result
 
 func begin(item:Dictionary)->bool:
  if active() or not allowed() or item.get("kind","")!="yard_rest":return false
- var node:Node3D=field.game.decorating.nodes.get(item.id)
+ var node:Node3D=_node(item.id)
  if not is_instance_valid(node) or not node.is_visible_in_tree() or not field.can_reach(node.global_position,REACH):return false
  var view=field.first_person
  if not view.target.reachable(item):return false

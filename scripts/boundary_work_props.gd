@@ -16,8 +16,19 @@ static func irrigation(parent: Node3D,tint: Color) -> Node3D:
  parent.add_child(anchor)
  anchor.position.y=.40
  var c:=Craft.new()
- for i in 3:
-  c.box(Vector3((i-1)*.20,-.36,.045),Vector3(.192,.085,.39),"StonePlinth",STONE)
+ # Keep the actual field-management pick point and its bounds unchanged.
+ # The narrow cast-iron fitting rises from buried local supply; it is not
+ # the neighbour's paid pump outlet. Seat its drain flush with turf.
+ var slab:=Color("73766a")
+ c.rod(Vector3(-.025,-.425,.046),Vector3(-.025,-.369,.046),.224,"StonePlinth",slab,.211,10)
+ c.rod(Vector3(-.053,-.369,.076),Vector3(-.053,-.36,.076),.124,"StonePlinth",slab,.113,10)
+ c.mount(anchor);c=Craft.new()
+ var casting_scale:=Vector3(.85,.64,.85)
+ var casting_offset:=Vector3(-.01,-.112,.006)
+ # Drain slots share the iron batch: three draw groups, as on the old fixture.
+ for i in 4:
+  var at:=(Vector3(-.096+i*.029,-.356,.091)-casting_offset)/casting_scale
+  c.box(at,Vector3(.011,.006,.075)/casting_scale,"CastIron",HARDWARE)
  c.rod(Vector3(-.09,-.33,0),Vector3(-.09,.182,0),.057,"CastIron",HARDWARE,.049)
  c.rod(Vector3(-.09,.14,0),Vector3(-.09,.14,.157),.052,"CastIron",HARDWARE,.037)
  c.rod(Vector3(-.09,.15,.135),Vector3(-.09,.065,.151),.039,"CastIron",HARDWARE,.034)
@@ -29,8 +40,8 @@ static func irrigation(parent: Node3D,tint: Color) -> Node3D:
   var b:=Vector3(-.09,.275,0)+Vector3(.122,0,0).rotated(Vector3.UP,float(i+1)*TAU/8.)
   c.rod(a,b,.015,"ValveEnamel",tint,.015,5)
   if i%2==0:c.rod((a+Vector3(-.09,.275,0))*.5,Vector3(-.09,.275,0),.012,"ValveEnamel",tint,.012,5)
- c.box(Vector3(.202,-.197,.096),Vector3(.23,.166,.204),"StonePlinth",STONE)
- c.mount(anchor)
+ for part:MeshInstance3D in c.mount(anchor):
+  part.scale=casting_scale;part.position=casting_offset
  return anchor
 
 static func pasture(parent: Node3D,tint: Color) -> Node3D:

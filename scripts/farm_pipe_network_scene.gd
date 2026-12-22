@@ -11,6 +11,7 @@ const R := .040
 const PumpArt=preload("res://scripts/field_pump_art.gd")
 var station:Node3D
 var _drip:Dictionary={}
+var _service_route:Array[Vector3]=[]
 var _rails:Dictionary={}
 var _tips:Dictionary={}
 var _edges:Dictionary={}
@@ -68,7 +69,7 @@ func assemble(world:Node3D,section:int,state:Dictionary) -> void:
 			_draw_tube(kit,line,mat_id,color)
 		if supply.get("gates",{}).has(key):
 			var d:Vector3=[Vector3.RIGHT,Vector3.BACK,Vector3.LEFT,Vector3.FORWARD][int(supply.gates[key])]
-			var hub:=at+Vector3.UP*.096
+			var hub:=Vector3(at.x,maxf(at.y,to_local(Grid.point(world,section,_xy(key))).y)+.083,at.z)
 			kit.rod(at,hub,.035,"ValveStem",DARK)
 			kit.rod(hub-d*.084,hub+d*.07,.035,"DirectionHandle",CLAY)
 			kit.rod(hub+d*.033,hub+d*.138,.063,"DirectionArrow",BRASS,.004,8)
@@ -87,9 +88,25 @@ func assemble(world:Node3D,section:int,state:Dictionary) -> void:
 		if key==source:
 			_trunk=PackedVector3Array([at,at+Vector3.LEFT*.30])
 			_build_inlet()
-			_build_gate(at,Vector3.LEFT)
-			if not supply.is_empty():
-				station=PumpArt.new();station.name="Waterworks";station.position=at;add_child(station)
+			if supply.is_empty():_build_gate(at,Vector3.LEFT)
+			else:
+				# Put the motor wholly outside the perimeter fence while its service
+				# connection goes beneath the fence/ground, rather than through the rail.
+				var offset:=Vector3(.405,0.,-.075)
+				var canonical:=Grid._xz(section,Grid.SOURCE)
+				var seat:=Vector3(at.x+offset.x,at.y-Grid.LIFT+float(world.height_at(canonical.x+offset.x,canonical.y+offset.z))-float(world.height_at(canonical.x,canonical.y)),at.z+offset.z)
+				var under:=at+Vector3.DOWN*.21
+				var gate_center:=seat+Vector3(0.,.05,-.205)
+				var entry:=gate_center+Vector3.BACK*.20
+				var exit:=gate_center+Vector3.FORWARD*.20
+				var rise:=Vector3(exit.x,under.y,exit.z)
+				_build_gate(gate_center,Vector3.FORWARD)
+				_service_route=[seat,entry,gate_center,exit,rise,under,at]
+				kit.rod(at,under,.027,"BuriedIntake",DARK,.027,10)
+				kit.rod(under,rise,.027,"BuriedIntake",DARK,.027,10)
+				kit.rod(rise,exit,.027,"BuriedIntake",DARK,.027,10)
+				kit.rod(entry,seat,.027,"BuriedIntake",DARK,.027,10)
+				station=PumpArt.new();station.name="Waterworks";station.position=seat;add_child(station)
 				station.build(int(supply.pump));station.sync(float(supply.tank))
 			continue
 		if _bends.has(key):continue # finish when both incident edges exist
@@ -183,6 +200,7 @@ func nozzle_tip(key:String) -> Vector3:
 func route_for(keys:Array) -> Array[Vector3]:
 	var result:Array[Vector3]=[]
 	if keys.size()<2 or keys[0]!=Network.SOURCE or not _tips.has(str(keys[-1])):return result
+	for service_point:Vector3 in _service_route:_put(result,service_point)
 	for i in range(1,keys.size()):
 		var a:=str(keys[i-1])
 		var b:=str(keys[i])

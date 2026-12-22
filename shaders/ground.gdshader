@@ -6,6 +6,14 @@ varying vec3 world;
 varying float terrain_up;
 void vertex(){world=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;terrain_up=normalize(MODEL_NORMAL_MATRIX*NORMAL).y;}
 void fragment(){
+ // Only scenic foothill vertices carry this optional second UV. Beyond the valley
+ // we need a horizon, not each of the interactive near-field bed and rut textures.
+ float far_air=(UV2.y>8.0)?clamp(UV2.x,0.0,1.0):0.0;
+ float ridge=0.;
+ if(far_air>0.){ridge=meadow_noise(world.xz*.046)*.68+meadow_noise(world.xz*.087)*.32;}
+ vec3 far_tone=mix(vec3(.200,.278,.187),vec3(.268,.322,.301),ridge);
+ far_tone=mix(far_tone,vec3(.301,.359,.348),smoothstep(15.,36.,world.y)*.47);
+ if(far_air>=.999){ALBEDO=far_tone;ROUGHNESS=1.;AO=1.;}else{
  // Use the actual rolling terrain normal, not the decorative colour field's RGB.
  float pixel_span=max(length(dFdx(world.xz)),length(dFdy(world.xz)));
  float near_paper=1.-smoothstep(.012,.06,pixel_span);
@@ -47,4 +55,6 @@ void fragment(){
  if(abs(det)>.0000001)NORMAL=normalize(abs(det)*NORMAL-sign(det)*(slope.x*r1+slope.y*r2));
  ROUGHNESS=mix(1.0,.63,wetness*max(habitat.r,craft.r));
  AO=1.0-craft.a*.22;
+ ALBEDO=mix(ALBEDO,far_tone,far_air);
+ }
 }

@@ -41,8 +41,18 @@ func install(owner:Node3D)->void:
  workshop=owner
  name="WorkshopPlans"
  entry=Node3D.new();entry.name="WorkshopPlanPhysicalEntry";entry.position=ENTRY_AT;add_child(entry)
- _box(entry,Vector3(.265,.111,.038),Vector3.ZERO,Color("46554a"))
- _label(entry,"工坊蓝图",Vector3(0,.002,.021),26,.0018,Color("ffeab4"))
+ if owner.large_hall:
+  # A small tilted enamel strip stands on the counter itself. Its aim point is
+  # the centre of the actual sign; the walk-up input/capability remains live.
+  entry.position=Vector3(ENTRY_AT.x,.900,ENTRY_AT.z)
+  entry.rotation.y=-.16
+  _box(entry,Vector3(.174,.012,.055),Vector3(0,-.041,-.003),Color("70634d"))
+  _box(entry,Vector3(.197,.070,.018),Vector3.ZERO,Color("71816d"))
+  var text_plate:=_label(entry,"工坊蓝图",Vector3(0,.001,.0105),24,.00132,Color("c6c0a3"))
+  text_plate.shaded=true
+ else:
+  _box(entry,Vector3(.265,.111,.038),Vector3.ZERO,Color("46554a"))
+  _label(entry,"工坊蓝图",Vector3(0,.002,.021),26,.0018,Color("ffeab4"))
  set_process(false)
 
 func is_open()->bool:

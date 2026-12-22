@@ -70,20 +70,24 @@ void fragment() {
  // Wind changes strength, not the elapsed phase. Differentiate the
  // continuous phase before taking sine; at a crest fwidth(sin) can be
  // zero even when its projected wavelength is smaller than a pixel.
- float phase = across.x*1.76 + .51*sin(across.y*.31) + weather.r*2.0 - t*.53;
+ // Irregular patches of short ripples interleave with quiet water. At map
+ // scale they must not become a recurring diagonal white zebra pattern.
+ // The second crossing set changes direction gradually, not time phase.
+ float phase = across.x*1.76 + 1.28*sin(across.y*.31+weather.g*1.9) + weather.r*4.4 + broad.g*1.8 - t*.53;
  float angular_footprint = fwidth(phase);
  float ribbon_form = .5+.5*sin(phase);
- float crest = smoothstep(.87,.992,ribbon_form)*(1.0-smoothstep(.45,1.53,angular_footprint));
- vec4 fetch_patch = texture(water_flow,across*vec2(.248,.047)+vec2(t*-.008,.19));
- float fetch_length = smoothstep(.16,1.05,depth)*smoothstep(.20,.70,fetch_patch.a)*(1.-mouth*.84);
- float wind_ribbon = crest*fetch_length*clamp(wind_strength*.78,.4,1.)*mix(1.0,.55,across_lake);
+ float crest = smoothstep(.70,.98,ribbon_form)*(1.0-smoothstep(.45,1.53,angular_footprint));
+ vec4 fetch_patch = texture(water_flow,across*vec2(.184,.181)+vec2(t*-.008,.19)+weather.rg*.65);
+ float fetch_length = smoothstep(.16,1.05,depth)*smoothstep(.30,.79,fetch_patch.a)*(1.-mouth*.84);
+ float scattered = smoothstep(.43,.82,fetch_patch.b + broad.a*.15);
+ float wind_ribbon = crest*fetch_length*scattered*clamp(wind_strength*.78,.4,1.)*mix(1.0,.55,across_lake);
  // Feather the slate band into the visible stone shallows with the shipped
  // depth samples, not a painted polygon flying above the shoreline.
  float shelf = smoothstep(.045,.19,depth)*(1.-smoothstep(.48,.83,depth));
  body = mix(body,vec3(.206,.431,.373),shelf*.24*(.57+.43*weather.b));
  ALBEDO = body + vec3(.18,.23,.20)*(ripples*.42+shore*fine.a*(.15+.42*swell*swell)+foam*.9+sparkle*.41);
- ALBEDO += vec3(.104,.165,.164)*wind_ribbon*(.43+daylight*.47);
- EMISSION = vec3(.13,.24,.22)*(ripples*.15+foam*.20+wind_ribbon*.12)*daylight;
+ ALBEDO += vec3(.046,.076,.071)*wind_ribbon*(.43+daylight*.47);
+ EMISSION = vec3(.13,.24,.22)*(ripples*.15+foam*.20+wind_ribbon*.045)*daylight;
  // Paint two receding brush marks directly on the displaced surface.
  if (darter_ring.w > 0.0) {
   float age = darter_ring.z;

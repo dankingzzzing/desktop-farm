@@ -65,6 +65,7 @@ var outpost_view: Node3D
 var pet_home_nodes: Dictionary = {}
 var path_curves: Array = []
 var garden: Node3D
+var creek_crossing: Node3D
 var gates: Node3D
 var island_edges: Array[GeometryInstance3D] = []
 var rain_shelters: Node3D
@@ -515,12 +516,12 @@ func _adapt_materials(node: Node,pond_plant: bool = false) -> void:
     var albedo: Color = source.albedo_color
     if not foliage:
      # Shared, restrained material families connect the cottage and farm buildings.
-     if "oak" in lower or "wood" in lower:albedo=Color("b2986b") if "fresh" in lower else Color("92744f")
-     if "endgrain" in lower:albedo=Color("ba9c6e")
+     if "oak" in lower or "wood" in lower:albedo=Art.family_color("oak",2) if "fresh" in lower else Art.family_color("oak",1)
+     if "endgrain" in lower:albedo=Art.family_color("end_grain",1)
      if "terracotta" in lower:albedo=Color("b36e4e") if "light" in lower else (Color("95543b") if "old" in lower else Color("a85f43"))
      if "sage_roof" in lower:albedo=Color("74866a")
      if "plaster" in lower:albedo=Color("ded4b4")
-     if "limestone" in lower:albedo=Color("aaa58a")
+     if "limestone" in lower:albedo=Art.family_color("stone",2)
      if "bark" in lower:albedo=Art.BARK_LIGHT if "birch" in lower else Art.BARK
     if foliage:
      albedo = Art.leaves(lower) if "crown" in lower else (Color("6a8a58") if "sunlit" in lower else Color("608154"))
@@ -688,18 +689,18 @@ func _lighting() -> void:
  environment.ambient_light_color = Color("cbdcdb")
  environment.ambient_light_energy = 0.44
  environment.tonemap_mode = Environment.TONE_MAPPER_ACES
- environment.tonemap_exposure = 0.97
+ environment.tonemap_exposure = 0.94
  environment.ssao_enabled = true
  environment.ssao_radius = .24
- environment.ssao_intensity = .85
+ environment.ssao_intensity = .91
  environment.ssao_detail = .36
  environment.ssao_light_affect = .09
  environment.ssil_enabled = true
  environment.ssil_radius = 2.0
  environment.ssil_intensity = .24
  environment.glow_enabled = true
- environment.glow_intensity = .26
- environment.glow_bloom = .035
+ environment.glow_intensity = .20
+ environment.glow_bloom = .024
  environment.glow_hdr_threshold = 1.25
  environment.fog_enabled = true
  environment.fog_density = .0011
@@ -725,7 +726,7 @@ func _lighting() -> void:
  sun.directional_shadow_blend_splits = true
  sun.directional_shadow_fade_start = .88
  sun.shadow_blur = 1.0
- sun.light_angular_distance = .9
+ sun.light_angular_distance = 1.15
  sun.shadow_bias = .035
  sun.shadow_normal_bias = .32
  add_child(sun)
@@ -2182,18 +2183,18 @@ func _apply_sky(hour: float,daylight: float,cloud: float) -> void:
  var dawn:=smoothstep(5.5,6.85,hour)*(1.-smoothstep(6.85,9.,hour))
  var honey:=smoothstep(15.8,18.25,hour)*(1.-smoothstep(18.25,19.85,hour))
  var blue:=smoothstep(18.6,19.8,hour)*(1.-smoothstep(19.8,21.7,hour))
- var direct:=Color("b4c6f7").lerp(Color("fff1d0"),daylight)
- direct=direct.lerp(Color("ffdcc5"),dawn).lerp(Color("ffbf7b"),honey)
+ var direct:=Color("b4c6f7").lerp(Art.DAY_KEY,daylight)
+ direct=direct.lerp(Art.DAWN_KEY,dawn).lerp(Color("ffbf7b"),honey)
  sun.light_color=direct.lerp(Color("b2bdfa"),blue).lerp(Color("ceddee"),cloud*daylight)
  sun.light_energy=(lerpf(.27,1.38,daylight)+.10*dawn+.19*honey)*lerpf(1.,.63,cloud)
  sun.shadow_opacity=lerpf(1.,.69,cloud)
- var fill:=Color("96a9c9").lerp(Color("d3e1d8"),daylight)
- fill=fill.lerp(Color("b6cfe8"),dawn).lerp(Color("babbda"),honey).lerp(Color("a2b4de"),blue)
+ var fill:=Color("96a9c9").lerp(Art.DAY_FILL,daylight)
+ fill=fill.lerp(Art.DAWN_FILL,dawn).lerp(Color("babbda"),honey).lerp(Color("a2b4de"),blue)
  environment.ambient_light_color=fill.lerp(Color("c2d7e7"),cloud*daylight)
  environment.ambient_light_energy=lerpf(.375,.38,daylight)+.07*dawn+.06*honey+.08*cloud
  moon_fill.light_energy=.075*(1.-daylight)
- var mist:=Color("2f506e").lerp(Color("9db6a4"),daylight)
- mist=mist.lerp(Color("e7c5ba"),dawn).lerp(Color("e79463"),honey).lerp(Color("747eb6"),blue)
+ var mist:=Color("2f506e").lerp(Art.HOUR_HAZE,daylight)
+ mist=mist.lerp(Art.DAWN_HAZE,dawn).lerp(Color("e79463"),honey).lerp(Color("747eb6"),blue)
  var sky:=mist.lerp(Color("344e6e").lerp(Color("829cb8"),daylight),cloud)
  environment.fog_light_color=sky
  environment.fog_density=lerpf(.0011+.0012*dawn+.00055*honey+.0007*blue,.00255,cloud)

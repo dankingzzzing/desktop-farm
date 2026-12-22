@@ -2,7 +2,7 @@ extends Node3D
 ## Rain swale and public dispatch counter. Neither is a source of farm inventory.
 const DESK:=Vector2(12.,23.55)
 const FURNITURE:=Rect2(11.61,23.20,.78,.70)
-const BED:=Rect2(17.49,22.01,10.02,1.78)
+const BED:=Rect2(17.49,22.01,6.82,1.78)
 const Yard=preload("res://scripts/farm_yard.gd")
 const SWALE=preload("res://shaders/freight_rain_garden.gdshader")
 var land:Node3D
@@ -81,6 +81,8 @@ func _loading()->void:
  physics_body=StaticBody3D.new();physics_body.name="PalletBody";desk.add_child(physics_body)
  var collider:=CollisionShape3D.new();collider.shape=shape;physics_body.add_child(collider);collider.position.y=.285
 func _ground(x:float,z:float,lift:float)->Vector3:
+ # The swale is laid out in metres then fitted to the reclaimed shorter bed.
+ x=17.49+(x-17.49)*(6.82/10.02)
  return Vector3(x,land.height_at(x,z)+lift,z)
 func _face(st:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,col:Color)->void:
  var n:=(c-a).cross(b-a)

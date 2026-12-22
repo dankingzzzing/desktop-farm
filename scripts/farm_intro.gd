@@ -1,97 +1,144 @@
 extends CanvasLayer
 signal completed
-
-var active=true
-var game: Node3D
-var screen: Control
-var stage: Control
-var film: Control
-var enter_button: Button
-var sound_button: Button
-var score: AudioStreamPlayer
-var _saved_pause=false
-var _saved_world=true
-var _saved_animals=true
-var _elapsed=0.
-var _entering=false
-var _tween: Tween
-var duration=6.05
+const BodyFace=preload("res://assets/ui/fonts/LXGWWenKaiScreen.ttf")
+const LogoFace=preload("res://assets/ui/fonts/ZCOOLKuaiLe-Regular.ttf")
+var active:=true
+var game:Node3D
+var screen:=Control.new()
+var stage:=Control.new()
+var film=preload("res://scripts/farm_arrival_film.gd").new()
+var sound=preload("res://scripts/farm_arrival_audio.gd").new()
+var enter_button:Button
+var sound_button:Button
+var start_button:Button
+var logo:=Control.new()
+var duration:=22.
 var menu_ready:=false
-var start_button: Button
-var guide: Label
+var _elapsed:=0.
+var _entering:=false
+var _saved_pause:=false
+var _first_visit:=false
+var _was_first_person:=false
+var _hud_was_visible:=true
+var _field_prompt_visible:=false
+var _restore_yaw:=0.
+var _restore_pitch:=0.
+var _previous_camera:Camera3D
+var _controls_awake_until:=1.1
+var _bars:Array[ColorRect]=[]
 
-func setup(owner_game: Node3D):
- game=owner_game;layer=20;name="HandDrawnPrologue"
- _saved_pause=Farm.paused;_saved_world=game.world.visible;_saved_animals=game.residents.visible
- Farm.paused=true;game.hud.close_modals();game.hud.root.modulate.a=0.;game.world.hide();game.residents.hide()
- screen=Control.new();screen.mouse_filter=Control.MOUSE_FILTER_STOP;add_child(screen)
- var backdrop=ColorRect.new();backdrop.color=Color("1e2b28");backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);screen.add_child(backdrop)
- stage=Control.new();stage.custom_minimum_size=Vector2(1920,1080);stage.size=Vector2(1920,1080);screen.add_child(stage)
- stage.clip_contents=true
- film=preload("res://scripts/intro_canvas.gd").new();film.size=Vector2(1920,1080);stage.add_child(film)
- enter_button=_button("跳到开始界面",Vector2(1650,22),Vector2(220,46),show_menu);enter_button.name="SkipPrologue"
- sound_button=_button("静音" if Farm.muted else "声音开",Vector2(1495,22),Vector2(145,46),_toggle_sound);sound_button.name="PrologueSound"
- start_button=_button("进入农场　›",Vector2(114,686),Vector2(270,74),enter);start_button.name="StartGame";start_button.hide();start_button.add_theme_font_size_override("font_size",32)
- for state in ["normal","hover","pressed","focus"]:
-  var face:=StyleBoxFlat.new()
-  face.bg_color=Color("efd5a1") if state=="normal" else (Color("fff1d1") if state=="hover" else Color("dcb97f"))
-  face.set_corner_radius_all(12);face.set_border_width_all(2 if state=="focus" else 0);face.border_color=Color("ffffff")
-  start_button.add_theme_stylebox_override(state,face)
- for ink in ["font_color","font_hover_color","font_pressed_color","font_focus_color"]:
-  start_button.add_theme_color_override(ink,Color("213b31"))
- guide=Label.new();guide.text="Esc / Enter  跳过片头";guide.position=Vector2(112,1018);guide.size=Vector2(1000,28);guide.add_theme_font_override("font",load("res://assets/ui/fonts/LXGWWenKaiScreen.ttf"));guide.add_theme_font_size_override("font_size",20);guide.add_theme_color_override("font_color",Color("fff3d5"));guide.add_theme_color_override("font_outline_color",Color("1e382fea"));guide.add_theme_constant_override("outline_size",4);stage.add_child(guide)
- score=AudioStreamPlayer.new();score.stream=load("res://assets/intro/prologue_score.wav");score.volume_db=-8.;add_child(score);score.play();score.finished.connect(func():
-  if active and not _entering:score.play())
- get_viewport().size_changed.connect(_fit);_fit();film.seek(0.)
+func setup(owner_game:Node3D,first_visit:bool=false)->void:
+ game=owner_game;layer=20;name="ValleyArrival";_first_visit=first_visit
+ _saved_pause=Farm.paused;_was_first_person=game.field_control.first_person.active
+ _restore_yaw=game._camera_yaw;_restore_pitch=game.field_control.first_person.pitch
+ _previous_camera=get_viewport().get_camera_3d()
+ if _was_first_person:game.field_control.first_person.leave()
+ Farm.paused=true;game.hud.close_modals()
+ _hud_was_visible=game.hud.root.visible;game.hud.root.hide()
+ _field_prompt_visible=game.field_control.prompt.visible;game.field_control.prompt.hide()
+ game.add_child(film);film.setup(game)
+ add_child(sound);sound.setup(game.music)
+ add_child(screen);screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+ screen.mouse_filter=Control.MOUSE_FILTER_STOP
+ screen.add_child(stage);stage.size=Vector2(1920.,1080.);stage.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ for lower in [false,true]:
+  var bar:=ColorRect.new();bar.color=Color("182221");bar.mouse_filter=Control.MOUSE_FILTER_IGNORE
+  screen.add_child(bar);_bars.append(bar)
+ stage.add_child(logo);logo.position=Vector2(102,683);logo.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ var eyebrow:=_label("溪  谷  生  活  手  记",Vector2(4,0),24,BodyFace);logo.add_child(eyebrow)
+ var title:=_label("桌面农场",Vector2(0,42),98,LogoFace);logo.add_child(title)
+ var line:=ColorRect.new();line.color=Color("e2ca92");line.position=Vector2(4,37);line.size=Vector2(81,2);logo.add_child(line)
+ logo.modulate.a=0.
+ enter_button=_button("跳过片头  Esc",Vector2(1630,64),Vector2(210,54),show_menu)
+ sound_button=_button("声音关闭" if Farm.muted else "声音开启",Vector2(1442,64),Vector2(172,54),_toggle_sound)
+ start_button=_button("进入农场   ›",Vector2(106,893),Vector2(219,65),_start_from_button);start_button.hide()
+ for b in [enter_button,sound_button]:
+  b.flat=true;b.modulate.a=.82
+  b.mouse_entered.connect(_wake_controls);b.focus_entered.connect(_wake_controls)
+ start_button.add_theme_font_size_override("font_size",32)
+ start_button.size=Vector2(277,76);start_button.position=Vector2(103,875)
+ get_viewport().size_changed.connect(_fit);_fit()
+ # UI is drawn in screen space; there is no 2D scenery behind the title.
+ sound.seek(0.,Farm.muted)
 
-func _button(label: String,p: Vector2,s: Vector2,callback: Callable) -> Button:
- var b=Button.new();b.text=label;b.position=p;b.size=s;b.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
- b.add_theme_font_override("font",load("res://assets/ui/fonts/LXGWWenKaiScreen.ttf"));b.add_theme_font_size_override("font_size",23)
+func _label(caption:String,at:Vector2,size_px:int,font:Font)->Label:
+ var l:=Label.new();l.text=caption;l.position=at;l.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ l.add_theme_font_override("font",font);l.add_theme_font_size_override("font_size",size_px)
+ l.add_theme_color_override("font_color",Color("fff2d6"));l.add_theme_color_override("font_shadow_color",Color("142825d9"))
+ l.add_theme_constant_override("shadow_offset_x",2);l.add_theme_constant_override("shadow_offset_y",3)
+ return l
+func _button(caption:String,at:Vector2,extent:Vector2,action:Callable)->Button:
+ var b:=Button.new();stage.add_child(b);b.text=caption;b.position=at;b.size=extent
+ b.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND;b.add_theme_font_override("font",BodyFace);b.add_theme_font_size_override("font_size",23)
  for state in ["normal","hover","pressed","focus"]:
-  var style=StyleBoxFlat.new();style.bg_color=Color("40534a") if state=="hover" else Color("293c34");style.corner_radius_top_left=10;style.corner_radius_top_right=10;style.corner_radius_bottom_left=10;style.corner_radius_bottom_right=10
+  var style:=StyleBoxFlat.new();style.bg_color=Color("213b32cf") if state=="normal" else Color("385447")
+  style.set_corner_radius_all(9);style.set_border_width_all(2 if state=="focus" else 1);style.border_color=Color("d6cbaa85")
   b.add_theme_stylebox_override(state,style)
- stage.add_child(b);b.pressed.connect(callback);return b
-func _fit():
- if not active or not is_instance_valid(stage):return
- var viewport_size=get_viewport().get_visible_rect().size;screen.size=viewport_size
- var factor=minf(viewport_size.x/1920.,viewport_size.y/1080.);stage.scale=Vector2.ONE*factor;stage.position=(viewport_size-Vector2(1920,1080)*factor)*.5
-func _process(delta: float):
+ b.pressed.connect(action);return b
+func _fit()->void:
  if not active:return
- if game.music:game.music.volume_db=-80.
- if _entering:return
- score.volume_db=-80. if Farm.muted else -8.
- _elapsed+=delta;film.seek(_elapsed)
- if _elapsed>=duration and not menu_ready:show_menu()
-func _toggle_sound():
- Farm.muted=not Farm.muted;sound_button.text="静音" if Farm.muted else "声音开";Farm.save_game()
-func _input(event: InputEvent):
- if active and event is InputEventKey and event.pressed and not event.echo and event.keycode in [KEY_ENTER,KEY_ESCAPE]:
-  if menu_ready and event.keycode==KEY_ENTER:enter()
-  elif not menu_ready:show_menu()
-  get_viewport().set_input_as_handled()
-func show_menu():
- if not active or _entering or menu_ready:return
- menu_ready=true;_elapsed=maxf(_elapsed,duration);film.seek(_elapsed);start_button.show();enter_button.hide()
- guide.position=Vector2(114,784)
- guide.text="第 %d 天　·　%d 位伙伴　｜　Enter 进入"%[Farm.day,Farm.animals.size()]
- preload("res://scripts/ui_motion.gd").reveal(start_button)
-
-func enter():
+ var extent:=get_viewport().get_visible_rect().size
+ var factor:=minf(extent.x/1920.,extent.y/1080.)
+ stage.scale=Vector2.ONE*factor;stage.position=(extent-Vector2(1920,1080)*factor)*.5
+ for i in _bars.size():
+  var h:=maxf(0.,(extent.y-extent.x/1.91)*.5)
+  _bars[i].size=Vector2(extent.x,h);_bars[i].position=Vector2(0.,extent.y-h if i==1 else 0.)
+func _process(delta:float)->void:
+ if not active or menu_ready or _entering:return
+ _elapsed=minf(duration,_elapsed+delta);film.seek(_elapsed,delta);sound.seek(_elapsed,Farm.muted)
+ var alpha:=1.-smoothstep(_controls_awake_until,_controls_awake_until+.55,_elapsed)
+ enter_button.modulate.a=alpha*.82;sound_button.modulate.a=alpha*.82
+ logo.modulate.a=smoothstep(19.98,20.83,_elapsed)
+ if _elapsed>=20.72:
+  start_button.show();start_button.modulate.a=smoothstep(20.72,21.06,_elapsed)
+ if _elapsed>=duration:show_menu()
+func _wake_controls()->void:
+ _controls_awake_until=_elapsed+2.4
+ if is_instance_valid(enter_button):enter_button.modulate.a=.82
+ if is_instance_valid(sound_button):sound_button.modulate.a=.82
+func _input(event:InputEvent)->void:
  if not active or _entering:return
+ if event is InputEventMouseMotion and event.relative.length_squared()>3.:_wake_controls()
+ if event is InputEventKey and event.keycode==KEY_TAB:_wake_controls()
+ if event is InputEventKey and event.pressed and not event.echo:
+  if event.keycode in [KEY_ESCAPE,KEY_ENTER,KEY_KP_ENTER]:
+   if not menu_ready:show_menu()
+   elif event.keycode!=KEY_ESCAPE:enter()
+   get_viewport().set_input_as_handled()
+func _toggle_sound()->void:
+ Farm.muted=not Farm.muted;sound_button.text="声音关闭" if Farm.muted else "声音开启"
+ sound.seek(_elapsed,Farm.muted)
+ # Explicit settings edits are distinct from the cinematic; no new save
+ # schema. A playback or skip alone never writes farm.json.
+ Farm.save_game()
+func show_menu()->void:
+ if not active or _entering or menu_ready:return
+ menu_ready=true;_elapsed=duration;film.seek(duration,0.);sound.silence()
+ logo.modulate.a=1.;start_button.modulate.a=1.;start_button.show();enter_button.hide();sound_button.modulate.a=.82
+ start_button.grab_focus()
+func _start_from_button()->void:
+ if not menu_ready:show_menu()
+ enter()
+func enter()->void:
  if not menu_ready:show_menu();return
- _entering=true;enter_button.disabled=true;start_button.disabled=true
- game.world.visible=_saved_world;game.residents.visible=_saved_animals
- var camera: Camera3D=game.world.camera;var destination=camera.global_transform;var from=destination;from.origin+=camera.global_basis.z*1.4+Vector3.UP*.45;camera.global_transform=from
- _tween=create_tween().set_parallel(true)
- _tween.tween_property(screen,"modulate:a",0.,.75).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
- _tween.tween_property(score,"volume_db",-80.,.75)
- _tween.tween_property(camera,"global_transform",destination,1.05).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
- _tween.tween_property(game.hud.root,"modulate:a",1.,.75).set_delay(.20)
- _tween.chain().tween_callback(finish)
-func finish():
+ if not active or _entering:return
+ _entering=true;start_button.disabled=true
+ var fade:=create_tween();fade.tween_property(screen,"modulate:a",0.,.28).set_trans(Tween.TRANS_SINE)
+ fade.tween_callback(finish)
+func finish()->void:
  if not active:return
  active=false
- if _tween:_tween.kill()
- score.stop();game.world.visible=_saved_world;game.residents.visible=_saved_animals;game.hud.root.modulate.a=1.;Farm.paused=_saved_pause
- game._update_camera();game._audio();game.hud.refresh();screen.queue_free();set_process(false)
- completed.emit()
+ var aim:float=film.end_yaw;var tilt:float=film.end_pitch
+ sound.silence();film.teardown();Farm.paused=_saved_pause
+ if is_instance_valid(_previous_camera):_previous_camera.current=true
+ game.hud.root.visible=_hud_was_visible;game.field_control.prompt.visible=_field_prompt_visible
+ if _first_visit:
+  var marker:=FileAccess.open(Farm.primary_save_dir.path_join("arrival-j9-seen"),FileAccess.WRITE)
+  if marker:marker.store_line("j9.1");marker.close()
+  else:push_warning("Opening preference could not be saved; the next visit can still skip.")
+ if (_first_visit or _was_first_person) and not _saved_pause and game.field_control.active and not game.desktop_mode:
+  game.field_control.first_person.toggle()
+  if game.field_control.first_person.active:
+   game._camera_yaw=aim if _first_visit else _restore_yaw
+   game.field_control.first_person.pitch=tilt if _first_visit else _restore_pitch
+ game._update_camera();game._audio();game.hud.refresh();screen.queue_free();set_process(false);completed.emit()

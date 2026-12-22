@@ -291,8 +291,8 @@ vec3 meadow_color(vec3 p){
  float tooth=meadow_noise(axes*vec2(6.1,9.7));
  float sweep=meadow_noise(p.xz*vec2(.44,.32)+vec2(3.7,1.3));
  float bloom=meadow_noise(axes*vec2(.31,.55))*.56+sweep*.16+daub*.19+tooth*.09;
- float cool=1.-smoothstep(.335,.378,bloom);
- float sun=smoothstep(.59,.644,bloom);
+ float cool=1.-smoothstep(.27,.46,bloom);
+ float sun=smoothstep(.535,.738,bloom);
  float patches=.50+(meadow_field(p).a-.5)*.21+daub*.048+tooth*.022;
  vec3 grass=mix(meadow_dark.rgb,meadow_light.rgb,patches+sun*.21-cool*.16);
  grass*=vec3(.90,1.09,1.035);
@@ -427,7 +427,31 @@ vec3 meadow_color(vec3 p){
    gravel+=grains*vec3(.055,.049,.033);
    gravel*=1.-(.15+.06*wetness)*wheel;
    gravel*=1.-wetness*(.19+.11*fieldgrain);
-   soil=mix(soil,gravel,(1.-smoothstep(-.19,.02,sd))*.90);
+   // The whole banked turning envelope stays rollable but the unused
+   // shoulders grow back into meadow. Derive both wheel lines from the
+   // actual shortened path; junctions and loading pads stay hard-wearing.
+   float irregular=(fieldgrain-.5)*.81+(sweep-.5)*.26;
+   float treadblend=smoothstep(.29,.80,abs(centre-.72)+irregular);
+   float middle=(1.-smoothstep(.23,.63,centre))*smoothstep(.31,.69,fieldgrain);
+   float regrowth=max(treadblend*.95,middle*.73);
+   // Bed-side lane stays a dependable swept work surface. Toward the far
+   // meadow a hay cart only presses two broken, narrow wheel bands.
+   float fieldside=smoothstep(23.0,25.8,p.z+(fieldgrain-.5)*1.4);
+   float tracks=(1.-smoothstep(.052,.18,abs(centre-.72)+.040*sin(p.x*1.6)))*(.38+.52*fieldgrain);
+   regrowth=mix(regrowth,1.-tracks,max(fieldside,smoothstep(21.7,24.9,p.x))*.93);
+   float shared=smoothstep(13.3,17.4,p.x+(sweep-.5)*.97);
+   float ringzone=1.-smoothstep(2.1,2.43,centre);
+   vec3 meadow_cover=mix(grass*.86,grass*vec3(1.03,.99,.88),smoothstep(.25,.66,fieldgrain));
+   vec3 lane=mix(gravel,meadow_cover,regrowth*shared*ringzone*(1.-loading));
+   soil=mix(mix(soil,ground,shared*ringzone*(1.-loading)),lane,(1.-smoothstep(-.08,.11,sd))*.99);
+   pencil*=1.-shared*ringzone;lip*=1.-shared*ringzone;
+  }
+  // Raised bed margin: mossy shoulders blend back into the living field.
+  // This shading follows the actual repositionable plot; no extra path is authored.
+  vec2 local_plot=p.xz-garden_shift;
+  if(local_plot.x>8.45&&local_plot.x<16.43&&local_plot.y>-3.70&&local_plot.y<7.82){
+   float fringe=smoothstep(-.32,-.018,edge+(daub-.5)*.13);
+   soil=mix(soil,mix(ground,vec3(.296,.276,.153),.19),fringe*.47);
   }
   ground=mix(ground,soil,travelled*.98);
   ground*=1.-pencil*.33;

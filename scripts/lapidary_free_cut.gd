@@ -15,7 +15,7 @@ const _EPS_M:=.0000002
 const _MIN_AREA2:=1e-24
 
 static func root(seed:int,lot:String,version:int=1)->Dictionary:
- if version!=1 and (version not in [2,3] or lot!="dew"):return {}
+ if version!=1 and (version not in [2,3,4] or lot!="dew"):return {}
  var profile:=Jade.profile(seed,lot,version) if version>=2 else Rough.profile(seed,lot)
  if profile.is_empty():return {}
  var indices:PackedInt32Array=profile.indices

@@ -1,6 +1,7 @@
 extends RefCounted
 ## Render a real free-cut piece without changing its stone coordinates or
 ## owning any construction state. FieldV1 samples the intact stone's depth.
+const Thickness=preload("res://scripts/lapidary_jade_thickness.gd")
 const Jade=preload("res://scripts/lapidary_jade_recipe.gd")
 const Rough = preload("res://scripts/lapidary_rough_v1.gd")
 const Field = preload("res://scripts/lapidary_mineral_field_v1.gd")
@@ -21,7 +22,8 @@ static func _face(st:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,normal:Vector3,
    if not profile.normal_by_vertex.has(p):profile.normal_by_vertex[p]=Jade.normal(profile,p)
    st.set_normal(profile.normal_by_vertex[p])
   else:st.set_normal(normal)
-  st.set_uv2(Vector2(_depth(profile,points,p) if section else 0.,0.))
+  var through:float=points["optics"].measure(p) if section and points.has("optics") and (points["optics"].normal as Vector3).dot(normal)>.99998 else 0.
+  st.set_uv2(Vector2(_depth(profile,points,p) if section else 0.,through))
   st.add_vertex(p)
 
 static func _section(st:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,normal:Vector3,
@@ -57,6 +59,11 @@ static func _finish_material(base:ShaderMaterial,n:Vector3,stage:int)->ShaderMat
  var along:=(reference-n*reference.dot(n)).normalized()
  var cross:=n.cross(along).normalized()
  var m:=base.duplicate() as ShaderMaterial
+ if stage==3 and base.shader==preload("res://shaders/lapidary_jade_field_v4.gdshader"):
+  m.shader=preload("res://shaders/lapidary_jade_polished_v4.gdshader")
+  for prop:Dictionary in base.shader.get_shader_uniform_list():
+   var val=base.get_shader_parameter(prop.name)
+   if val!=null:m.set_shader_parameter(prop.name,val)
  m.resource_name="Finished stone facet · stage %d" % stage
  m.set_shader_parameter("finish_stage",stage)
  m.set_shader_parameter("finish_along",along)
@@ -106,6 +113,8 @@ static func mesh(piece:Dictionary,seed:int,lot:String,finish:Dictionary={})->Arr
    tool.set_material(_finish_material(basic,facet_normal,phase))
   out.append(tool)
  var points:Dictionary={}
+ if version==4 and phase>0:
+  var optics:=Thickness.new();optics.setup(piece,facet_normal);points["optics"]=optics
  var seen:=PackedByteArray([0,0,0])
  var cut_depth_step_sq:=CUT_DEPTH_STEP_M*CUT_DEPTH_STEP_M
  for index:int in surfaces.size():

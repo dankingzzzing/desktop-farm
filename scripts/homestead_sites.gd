@@ -755,24 +755,43 @@ func _fields(parent: Node3D,blocks: Array,tier: int,phase: int) -> void:
  var connected:=tier>=3
  var woodwork:=_at(Vector2(15.88,.81),"GardenIrrigation",parent)
  var c:=Craft.new()
- var width:=.50 if connected else .44
+ # The old elevated, ten-metre open race competed with both crops and pump.
+ # Keep both sluice leases; their supply is now a shallow covered field drain.
  if tier>0 or phase>=2:
-  for i in (8 if top_stage else 3):
-   var point:=Vector2(15.88,-2.87+float(i)*1.24)
-   var ground: Vector3=world.ground_position(point)-woodwork.position
+  var n:=8 if top_stage else 3
+  for i in n:
+   var point:=Vector2(15.88,-2.87+i*1.24)
+   var ground:Vector3=world.ground_position(point)-woodwork.position
    if i==4:
-    # Pass the water underneath the east gate. Keep a full gate-width walking path.
-    for j in 7:
-     var board:=ground+Vector3(0,.027,(j-3)*.174)
-     c.box(board,Vector3(.68,.058,.163),"CanalCrossing",PALE)
-     for side in [-1.,1.]:c.box(board+Vector3(side*.274,.032,0),Vector3(.021,.009,.024),"Peg",WOOD)
+    for j in 5:
+     var board:=ground+Vector3(0,.024,(j-2)*.24)
+     c.box(board,Vector3(.48,.055,.229),"CanalCrossing",PALE)
     continue
-   c.box(ground+Vector3.UP*.16,Vector3(.26,.32,.18),"IrrigationStands",WOOD)
-   c.box(ground+Vector3(0,.34,.01),Vector3(width,.075,1.23),"WaterChannel",STONE if top_stage else WOOD)
-   for side in [-1.,1.]:
-    c.box(ground+Vector3(side*(width-.06)*.5,.43,.01),Vector3(.059,.149,1.24),"ChannelWalls",STONE if top_stage else PALE)
-   if top_stage:c.box(ground+Vector3(0,.381,.008),Vector3(.318,.012,1.20),"ChannelWater",Color("82b9b4"))
-   _surface_block(blocks,point,Vector2(width*.5,.61),.48)
+   for j in 4:
+    # Individually follow the grade at both ends; never bridge the slope
+    # with a level trough that has a floating uphill/downhill end.
+    var z:=point.y+(j-1.5)*.31
+    var q:=Vector2(point.x,z)
+    var base:Vector3=world.ground_position(q)-woodwork.position
+    var next:Vector3=world.ground_position(q+Vector2(0,.155))-woodwork.position
+    var prev:Vector3=world.ground_position(q-Vector2(0,.155))-woodwork.position
+    var axis:Vector3=prev.direction_to(next)
+    var up:=axis.cross(Vector3.RIGHT).normalized()
+    var basis:=Basis(Vector3.RIGHT,up,axis)
+    var service:=absf(z+1.13)<.54 or absf(z-4.14)<.54 or absf(z+2.26)<.34 or absf(z-5.85)<.34
+    var half_width:=.154 if top_stage else .132
+    var clay:=Color("a28668") if top_stage else Color("80684d")
+    c.rod(prev+Vector3.DOWN*.10,next+Vector3.DOWN*.10,.055,"BuriedRace",Color("504e44"),.055,8)
+    if service:
+     # Matte empty bed when shut; the moving water belongs to the operating gate.
+     c.box(base+up*.032,Vector3(half_width*2.,.062,.321),"RaceBed",clay.darkened(.24))
+     for side:float in [-1.,1.]:
+      var mesh:=BoxMesh.new();mesh.size=Vector3(.044,.095,prev.distance_to(next)+.006)
+      c.add(mesh,Transform3D(basis,base+Vector3.RIGHT*side*half_width+up*.066),"RaceStone",clay)
+    elif j==1 and i%2==0:
+     var lid:=CylinderMesh.new();lid.top_radius=.119;lid.bottom_radius=.128;lid.height=.035;lid.radial_segments=12;lid.rings=0
+     c.add(lid,Transform3D(basis,base+up*.026),"ServicePlugs",Color("677069"))
+     c.rod(base-Vector3.RIGHT*.032+up*.049,base+Vector3.RIGHT*.032+up*.049,.006,"LiftSlots",Color("424f47"))
  c.mount(woodwork)
  if connected or tier==2 and phase>0:_specialize("fields",parent,blocks,3 if connected else phase)
 
@@ -883,7 +902,9 @@ func _utility_tower(parent: Node3D,blocks: Array,at: Vector2,asset: PackedScene,
    for z in [.57,1.15]:
     craft.rod(Vector3(.26,.78,z),Vector3(.26,.78,z+.041),.071,"FeedSpout",BLUE)
  craft.mount(anchor)
- _surface_block(blocks,at,half+Vector2(.06,.06),height+.16 if phase>=3 else (1.11 if phase==2 else .13))
+ var size_factor:=.72 if water else 1.
+ anchor.scale=Vector3.ONE*size_factor
+ _surface_block(blocks,at,(half+Vector2(.06,.06))*size_factor,(height+.16 if phase>=3 else (1.11 if phase==2 else .13))*size_factor)
 
 func _barn_water(parent: Node3D,blocks: Array,at: Vector2,phase: int) -> void:
  var anchor:=_at(at,"SteadyFlowTrough",parent)

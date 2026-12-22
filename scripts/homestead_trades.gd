@@ -115,16 +115,18 @@ func _sluice(parent: Node3D,at: Vector3,side: String,full: bool) -> void:
  frame.position=at
  parent.add_child(frame)
  var c:=Craft.new()
- var p:=Vector3.UP*.791
+ var p:=Vector3.UP*.266
  for s in [-1.,1.]:
-  var bearing: Vector3=p+Vector3.RIGHT*.203*s
-  for foot in [-.26,.26]:
-   c.rod(bearing,Vector3(bearing.x,.479,foot),.047,"AFrame",OAK,-1.,4)
-  c.box(bearing,Vector3(.075,.14,.19),"Bearing",TEAL if full else IRON)
+  var bearing: Vector3=p+Vector3.RIGHT*.139*s
+  for foot in [-.159,.159]:
+   c.rod(bearing,Vector3(bearing.x,.041,foot),.026,"AFrame",OAK,-1.,4)
+  c.box(bearing,Vector3(.058,.082,.102),"Bearing",TEAL if full else IRON)
   c.rod(bearing,bearing+Vector3.RIGHT*s*.065,.048,"Pin",HONEY)
  c.rod(p-Vector3.RIGHT*.202,p+Vector3.RIGHT*.202,.034,"Axle",IRON)
  Trim._mount(frame,c,"WheelStand")
- _wheel(frame,p,.362,side)
+ _wheel(frame,p,.255,side)
+ var rotor:Node3D=wheels[side]
+ rotor.scale=Vector3.ONE*.75
 
 static func _header(anchor: Node3D) -> void:
  var c:=Craft.new()

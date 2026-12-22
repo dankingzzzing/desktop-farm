@@ -19,6 +19,7 @@ var survey: MeshInstance3D
 var preview: Node3D
 var coverage_marks: MeshInstance3D
 var route_art:MeshInstance3D
+var buried_art:MeshInstance3D
 var _coverage_ink: StandardMaterial3D
 var _diagnostic: Dictionary={}
 var _diagnostic_key: Array=[]
@@ -88,6 +89,7 @@ func open(field:int) -> bool:
  add_child(survey)
  route_art=RouteArt.new()
  add_child(route_art)
+ buried_art=preload("res://scripts/field_buried_survey.gd").new();add_child(buried_art)
  coverage_marks=MeshInstance3D.new()
  coverage_marks.name="PipeCoverageMarks"
  coverage_marks.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -114,11 +116,12 @@ func close() -> void:
  # Select the old lens before removing the temporary one: Godot may otherwise
  # auto-select an unrelated gameplay camera, especially after a window resize.
  if is_instance_valid(_original_camera):_original_camera.make_current()
- for child:Node in [preview,survey,coverage_marks,route_art,camera]:
+ for child:Node in [preview,survey,coverage_marks,route_art,buried_art,camera]:
   if is_instance_valid(child):
    remove_child(child)
    child.queue_free()
  camera=null;preview=null;survey=null;coverage_marks=null;route_art=null;_coverage_ink=null;section=-1;cell=NONE
+ buried_art=null
  _diagnostic.clear();_diagnostic_key.clear();_mark_key.clear()
  if not _had_first_person or game.field_control.first_person.active:
   if _original_mouse!=Input.MOUSE_MODE_CAPTURED or game.get_window().has_focus():Input.mouse_mode=_original_mouse
@@ -202,6 +205,7 @@ func _refresh() -> void:
  if snapshot!=_diagnostic_key:
   _diagnostic_key=snapshot
   _diagnostic=Graph.diagnose_edit(net,cell,action,section,quote)
+ if is_instance_valid(buried_art):buried_art.refresh(game.world,section,net)
  if is_instance_valid(route_art):route_art.refresh(game.world,section,id,_diagnostic,net)
  _paint_coverage(_diagnostic)
  if is_instance_valid(preview):

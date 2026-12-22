@@ -1,6 +1,7 @@
 extends RefCounted
 # Original open-front farm carpentry. Fixed joinery is grouped by material;
 # functional stone & one moving wheel are not baked into the station mesh.
+const AtelierJ9:=preload("res://scripts/lapidary_joinery_j9.gd")
 const DaylightBay=preload("res://scripts/lapidary_daylight_bay.gd")
 const Optics=preload("res://scripts/lapidary_optics.gd")
 const Craft=preload("res://scripts/mesh_craft.gd")
@@ -25,16 +26,31 @@ static func post(c,x:float,z:float,height:float)->void:
 static func shelf(c,x:float,y:float,z:float,w:float,d:float)->void:
  bb(c,Vector3(x,y,z),Vector3(w,.075,d),"HoneyOak",PINE)
  bb(c,Vector3(x,y-.042,z+d*.5-.02),Vector3(w,.035,.04),"CedarFrame",OAK)
-static func build(root:Node3D,shell:bool=true,tools:bool=true)->void:
+static func build(root:Node3D,shell:bool=true,tools:bool=true,full_hall:bool=false)->void:
  var c=Craft.new()
  if shell:
   # Rubble foundation deliberately extends below gently rolling terrain.
   for i in 10:
    bb(c,Vector3(-1.76+i*.391,-.015,-.19),Vector3(.383,.37,1.23),"WarmLimestone" if i%3 else "StoneFoot",LIME if i%3 else SHALE)
  if tools:
-  bb(c,Vector3(0,.43,-.25),Vector3(3.90,.72,1.17),"HoneyOak",PINE)
-  for k in 21:
-   bb(c,Vector3(-1.86+k*.185,.45,.355),Vector3(.161,.60,.036),"HoneyOak" if k%4 else "CedarFrame",PINE if k%4 else OAK)
+  if full_hall:
+   # A real recessed knee bay divides the two stations. The old monolithic
+   # carcass actually projected beyond the counter lip on the room-facing side.
+   for side:float in [-1.,1.]:
+    var x:=side*1.235
+    bb(c,Vector3(x,.111,-.12),Vector3(1.31,.16,.83),"CedarFrame",OAK)
+    bb(c,Vector3(x,.476,-.12),Vector3(1.42,.58,1.015),"HoneyOak",PINE)
+    for z:float in [-.637,.397]:
+     for dx:float in [-.35,.35]:
+      bb(c,Vector3(x+dx,.46,z),Vector3(.665,.475,.020),"HoneyOak",PINE)
+     bb(c,Vector3(x,.708,z),Vector3(1.39,.035,.027),"CedarFrame",OAK)
+   # A recessed centre stretcher joins the two load-bearing cabinets. Nothing
+   # protrudes into player travel; the working surface, colliders and Y stay.
+   bb(c,Vector3(0,.681,-.34),Vector3(1.22,.145,.17),"CedarFrame",OAK)
+  else:
+   bb(c,Vector3(0,.43,-.25),Vector3(3.90,.72,1.17),"HoneyOak",PINE)
+   for k in 21:
+    bb(c,Vector3(-1.86+k*.185,.45,.355),Vector3(.161,.60,.036),"HoneyOak" if k%4 else "CedarFrame",PINE if k%4 else OAK)
   shelf(c,0.,.815,-.12,4.,1.28)
  if shell:
   DaylightBay.rear_wall(c)
@@ -76,16 +92,19 @@ static func build(root:Node3D,shell:bool=true,tools:bool=true)->void:
     if i%2==0:c.egg(tip,Vector3(.052,.05,.052),"CreamFlowers",Color("f1c685"),Basis.IDENTITY,6)
  if tools:
   # Left bed: distinct wheel carriage with a rounded hood enclosing the upper semicircle.
-  bb(c,Vector3(-.98,.885,-.04),Vector3(1.06,.10,.73),"Iron",INK)
-  bb(c,Vector3(-.72,.96,-.02),Vector3(.28,.19,.49),"MachineEnamel",TILE)
-  for x in [-1.20,-1.06]:
-   for i in range(10):
+  if full_hall:
+   AtelierJ9.motor_base(c)
+  else:
+   bb(c,Vector3(-.98,.885,-.04),Vector3(1.06,.10,.73),"Iron",INK)
+   bb(c,Vector3(-.72,.96,-.02),Vector3(.28,.19,.49),"MachineEnamel",TILE)
+   for x in [-1.20,-1.06]:
+    for i in range(10):
+     var a:=i*PI/10.;var b:float=(i+1)*PI/10.
+     c.rod(Vector3(x,1.13+sin(a)*.32,-.04+cos(a)*.32),Vector3(x,1.13+sin(b)*.32,-.04+cos(b)*.32),.038,"MachineEnamel",TILE,-1.,6)
+   for i in 10:
     var a:=i*PI/10.;var b:float=(i+1)*PI/10.
-    c.rod(Vector3(x,1.13+sin(a)*.32,-.04+cos(a)*.32),Vector3(x,1.13+sin(b)*.32,-.04+cos(b)*.32),.038,"MachineEnamel",TILE,-1.,6)
-  for i in 10:
-   var a:=i*PI/10.;var b:float=(i+1)*PI/10.
-   bb(c,Vector3(-1.13,1.13+sin((a+b)*.5)*.325,-.04+cos((a+b)*.5)*.325),Vector3(.17,.06,.115),"MachineEnamel",TILE,0.,-((a+b)*.5))
-  c.rod(Vector3(-1.32,1.13,-.04),Vector3(-.73,1.13,-.04),.037,"Brass",BRASS,-1.,8)
+    bb(c,Vector3(-1.13,1.13+sin((a+b)*.5)*.325,-.04+cos((a+b)*.5)*.325),Vector3(.17,.06,.115),"MachineEnamel",TILE,0.,-((a+b)*.5))
+   c.rod(Vector3(-1.32,1.13,-.04),Vector3(-.73,1.13,-.04),.037,"Brass",BRASS,-1.,8)
   # Right: inspection felt, brass tilting loupe and a shadowed display ledge.
   # Give this single legacy pad its own batch so opening the saw can clear the overlap only.
   bb(c,Vector3(1.02,.879,.13),Vector3(1.15,.044,.70),"AppraisalBase",INK)
@@ -100,8 +119,11 @@ static func build(root:Node3D,shell:bool=true,tools:bool=true)->void:
   shelf(c,1.17,1.47,-.59,.97,.31)
   for x in [.81,1.53]:
    c.rod(Vector3(x,1.30,-.69),Vector3(x,1.45,-.47),.025,"Brass",BRASS)
-  for x in [-.57,-.27,0.]:
-   c.egg(Vector3(x,1.00,-.49),Vector3(.23,.20+(x+.6)*.1,.2),"UncutStock",Color("a09378"),Basis(Vector3.UP,x*2.),7)
+  # Full hall uses the intake sample / actual custody rack; a line of round
+  # inert stones on this worktop implied alternative, unselectable offers.
+  if not full_hall:
+   for x in [-.57,-.27,0.]:
+    c.egg(Vector3(x,1.00,-.49),Vector3(.23,.20+(x+.6)*.1,.2),"UncutStock",Color("a09378"),Basis(Vector3.UP,x*2.),7)
  var mats:={}
  for key in ["Brass","Iron","MintLens"]:
   var m:=StandardMaterial3D.new();m.albedo_color=BRASS if key=="Brass" else LENS if key=="MintLens" else INK;m.metallic=.42 if key!="MintLens" else .15;m.roughness=.32
@@ -110,15 +132,22 @@ static func build(root:Node3D,shell:bool=true,tools:bool=true)->void:
    m.albedo_color=Color(LENS,.15);m.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA
    m.roughness=.18;m.metallic=0.;m.cull_mode=BaseMaterial3D.CULL_BACK
   mats[key]=m
+ if full_hall:
+  mats["HoneyOak"]=AtelierJ9.board_material()
+  bb(c,Vector3(0,.797,.520),Vector3(3.94,.030,.014),"BenchApron",OAK)
  mats["AppraisalBase"]=mats["Iron"]
  c.mount(root,mats)
  if tools:
   var wheel:=Node3D.new();wheel.name="Wheel";wheel.position=Vector3(-1.13,1.13,-.04);root.add_child(wheel)
   var spin=Craft.new()
-  spin.rod(Vector3(-.037,0,0),Vector3(.037,0,0),.257,"AbrasiveStone",Color("8d9c98"),-1.,24)
-  for i in 5:
-   var a:=TAU*i/5.;spin.rod(Vector3(-.04,sin(a)*.065,cos(a)*.065),Vector3(-.041,sin(a)*.197,cos(a)*.197),.011,"WheelMarks",Color("71827e"),-1.,5)
-  spin.mount(wheel)
+  if full_hall:
+   wheel.position=Vector3(-1.131,1.029,-.119)
+   AtelierJ9.idle_disk(spin)
+  else:
+   spin.rod(Vector3(-.037,0,0),Vector3(.037,0,0),.257,"AbrasiveStone",Color("8d9c98"),-1.,24)
+   for i in 5:
+    var a:=TAU*i/5.;spin.rod(Vector3(-.04,sin(a)*.065,cos(a)*.065),Vector3(-.041,sin(a)*.197,cos(a)*.197),.011,"WheelMarks",Color("71827e"),-1.,5)
+  spin.mount(wheel,{"AbrasiveStone":preload("res://scripts/art_direction.gd").family_material("iron",2)} if full_hall else {})
 static func stock(parent:Node3D,at:Vector3,col:Color,cut:bool,lot:String,face:String="")->void:
  var c=Craft.new();var seed:=maxi(0,NAMES.find(lot))
  var rough:Color=[Color("858777"),Color("a18468"),Color("857b82")][seed]

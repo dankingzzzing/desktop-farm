@@ -3,7 +3,8 @@ extends SceneTree
 ## and player-requested sitting, not spawned furniture or a manipulated save.
 const Yard=preload("res://scripts/farm_yard.gd")
 const Land=preload("res://scripts/compact_land.gd")
-const SLOT:=Vector2i(0,22)
+# The J8 enlarged lapidary hall now occupies the old first suggestion (0,22).
+const SLOT:=Vector2i(-6,22)
 const START:=Vector2(-.50,11.6)
 var farm:Node
 var game:Node3D
@@ -111,7 +112,7 @@ func run()->void:
  game.set_process(false)
  walk=game.field_control;camera=game.world.camera;studio=game.building_editor.yard
  var footprint:=Yard.center(SLOT)
- check(footprint==Vector2(0.,16.5) and not Land.contains(footprint),"actual south meadow candidate is outside the desktop-only island")
+ check(footprint==Vector2(-4.5,16.5) and not Land.contains(footprint),"actual south meadow candidate is outside the desktop-only island")
  check(farm.yard.check_space.call(footprint,.375,true)=="" and farm.save_game(),"empty southern grass exists in the shipped world")
  review(true);await snap("01-empty-meadow");review(false)
  var cost:int=Yard.Plans.layout(farm.yard,"seat",SLOT,0).cost
@@ -146,7 +147,7 @@ func run()->void:
  if not check(walk.first_person.active,"first person enters near the real approach from the old spine"):quit(5);return
  look(bench.global_position+Vector3.UP*.60)
  check(walk._interactable.get("kind","")!="yard_rest","not offered from the back or distant road")
- if not check(travel(Vector2(-2.92,12.52)) and travel(Vector2(-3.10,16.03)) and travel(bpos+Vector2(0.,1.34)),"walk from old path around bench and flowers without a jump: "+str(flat())):quit(5);return
+ if not check(travel(Vector2(-.53,16.48)) and travel(footprint) and travel(bpos+Vector2(0.,1.34)),"walk from old path around bench and flowers without a jump: "+str(flat())):quit(5);return
  var stance:=walk.global_position
  look(bench.to_global(Vector3(0.,.60,.13)))
  if not check(walk._interactable.get("kind","")=="yard_rest" and walk._interactable.get("id",-1)==bought.id,"target the actual placed bench, not set dressing"):quit(5);return

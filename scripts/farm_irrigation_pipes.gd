@@ -2,6 +2,7 @@ extends Node3D
 ## Installed irrigation hardware only. Every fitting is placed on paths from the
 ## farm scene. No gameplay, timers, collision bodies or reason to process frames.
 
+const Art := preload("res://scripts/art_direction.gd")
 const Craft := preload("res://scripts/mesh_craft.gd")
 const Flow := preload("res://scripts/farm_irrigation_flow.gd")
 const Regulator := preload("res://scripts/farm_irrigation_regulator.gd")
@@ -264,6 +265,23 @@ func _build_gate(at: Vector3, direction: Vector3) -> void:
 		gate.add_child(source)
 		_hide_piece(source,"handwheel")
 		_hide_piece(source,"stem")
+		# The original author supplies one unpainted white palette. Retain its
+		# geometry, dress the cast enamel housing and the genuinely metal unions.
+		var enamel:=Art.family_material("painted_pump",1)
+		var graphite:=Art.family_material("iron",0)
+		var brass:=Art.family_material("brass",0)
+		for part:MeshInstance3D in source.find_children("*","MeshInstance3D",true,false):
+			var id:=String(part.name).to_lower().replace("_","-")
+			part.material_override=graphite if id.contains("pipe") or id.contains("foot") else (brass if id.contains("bonnet") else enamel)
+		var ferrules:=Craft.new()
+		for side:float in [-1.,1.]:
+			var end:=Vector3(0.,.004,.195*side)
+			ferrules.rod(end,end+Vector3.BACK*side*.014,.067,"Gland",BRASS,.065,12)
+			for i in 4:
+				var angle:=TAU*.25*i+PI*.25
+				var p:=end+Vector3(cos(angle)*.053,sin(angle)*.053,side*.009)
+				ferrules.rod(p,p+Vector3.BACK*side*.011,.007,"Bolts",DARK,.007,6)
+		ferrules.mount(gate,{"Gland":brass,"Bolts":graphite})
 	else:
 		# If original imports are unavailable, the grip and serviced valve
 		# remain readable; this does not fall back to any external runtime.

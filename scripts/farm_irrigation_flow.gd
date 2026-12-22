@@ -16,11 +16,11 @@ const RELEASES := 3
 const STRAND_COUNT := 5
 const TRAIL_TIME := .172
 const SPLASH_TIME := .40
-const SPLASH_DROPS := 7
-const JET_INK := Color(.48,.79,.86,.71)
-const DROPLET_INK := Color(.64,.86,.89,.82)
+const SPLASH_DROPS := 3
+const JET_INK := Color(.37,.55,.56,.52)
+const DROPLET_INK := Color(.51,.66,.65,.60)
 const PIPE_INK := Color(.48,.76,.77,.72)
-const DAMP_INK := Color(.29,.50,.43,.48)
+const DAMP_INK := Color(.30,.20,.12,.52)
 
 var _pipe_fx: MultiMeshInstance3D
 var _jets: MultiMeshInstance3D
@@ -46,17 +46,21 @@ func _ready() -> void:
 	drop.height = 1.
 	drop.radial_segments = 6
 	drop.rings = 3
-	var patch := CylinderMesh.new()
-	patch.top_radius = .5
-	patch.bottom_radius = .5
-	patch.height = 1.
-	patch.radial_segments = 14
-	patch.rings = 0
-	patch.cap_bottom = false
+	# Soil contact is a feathered, irregular absorption footprint, not a 3D
+	# disc. Explicit UVs span the whole square (cylinder endcap UVs do not).
+	var patch_builder:=SurfaceTool.new()
+	patch_builder.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for uv:Vector2 in [Vector2.ZERO,Vector2.RIGHT,Vector2.DOWN,Vector2.RIGHT,Vector2.ONE,Vector2.DOWN]:
+		patch_builder.set_uv(uv);patch_builder.set_normal(Vector3.UP)
+		patch_builder.add_vertex(Vector3(uv.x-.5,0.,uv.y-.5))
+	var patch:=patch_builder.commit()
 	_pipe_fx = _pool("PipeFlow",box,4)
 	_jets = _pool("JetStrands",box,MAX_PLOTS*RELEASES*STRAND_COUNT)
 	_drops = _pool("WaterBeads",drop,MAX_PLOTS*(RELEASES+SPLASH_DROPS))
 	_damp = _pool("WetSplash",patch,MAX_PLOTS)
+	var earth:=ShaderMaterial.new()
+	earth.shader=preload("res://assets/farm_irrigation/soil_absorption.gdshader")
+	_damp.material_override=earth
 	set_process(false)
 
 ## The polyline follows the real pipe to the furthest used mouth on one
@@ -215,6 +219,12 @@ func _sample_pipe(distance: float) -> Vector3:
 func _jet_path(i: int, t: float) -> Vector3:
 	return _nozzles[i].lerp(_centers[i],t) + Vector3.UP*(4.*t*(1.-t)*_arc_heights[i])
 
+func _strand_path(i:int,t:float,release:int)->Vector3:
+	var p:=_jet_path(i,t)
+	if _dripping or release==0:return p
+	var side:=(_centers[i]-_nozzles[i]).cross(Vector3.UP).normalized()
+	return p+side*(1. if release==1 else -1.)*.095*_strength*sin(PI*t)
+
 func _render_spray(spray_age: float, hit_age: float) -> void:
 	var strands := 0
 	var beads := 0
@@ -226,21 +236,24 @@ func _render_spray(spray_age: float, hit_age: float) -> void:
 				if age<=0. or age>=JET_TRAVEL+TRAIL_TIME:continue
 				var head := minf(age/JET_TRAVEL,1.)
 				var tail := clampf((age-TRAIL_TIME)/JET_TRAVEL,0.,1.)
-				var lead := _jet_path(i,head)
+				var lead := _strand_path(i,head,release)
 				if age<JET_TRAVEL:
-					_point(_drops,beads,lead,Vector3.ONE*(.036 if _dripping else .061)*lerpf(.65,1.,_strength),DROPLET_INK)
+					_point(_drops,beads,lead,Vector3.ONE*(.022 if _dripping else .021)*lerpf(.65,1.,_strength),DROPLET_INK)
 					beads += 1
 				if _dripping:continue
-				var start := _jet_path(i,tail)
+				var start := _strand_path(i,tail,release)
 				for segment in STRAND_COUNT:
 					var t := lerpf(tail,head,float(segment+1)/STRAND_COUNT)
-					var end := _jet_path(i,t)
-					_thread(_jets,strands,start,end,.035 if release==0 else .023,JET_INK)
+					var end := _strand_path(i,t,release)
+					var ink:=JET_INK
+					# Tangential thin filaments; the tip atomizes rather than ending in a white rod.
+					ink.a*=lerpf(1.,.44,t)
+					_thread(_jets,strands,start,end,(.011 if release==0 else .007)*lerpf(1.,.50,t),ink)
 					strands += 1
 					start = end
 			if hit_age>=0.:
 				var ripple_age := hit_age/(SPLASH_TIME+float(RELEASES-1)*RELEASE_STEP)
-				var spread := lerpf(.13,.39,smoothstep(0.,.8,ripple_age))
+				var spread := lerpf(.065,.14,smoothstep(0.,.8,ripple_age)) if _dripping else lerpf(.13,.36,smoothstep(0.,.8,ripple_age))
 				var center := _centers[i]
 				var tint := DAMP_INK
 				tint.a *= 1.-smoothstep(.51,1.,ripple_age)
@@ -248,13 +261,13 @@ func _render_spray(spray_age: float, hit_age: float) -> void:
 				patches += 1
 				# One small fan of droplets per bed, not a field-wide fog.
 				for j in (1 if _dripping else SPLASH_DROPS):
-					var t := (hit_age-float(j%3)*.039)/SPLASH_TIME
+					var t := (hit_age-float(j%3)*.021)/(.105 if _dripping else .19)
 					if t<0. or t>=1.:continue
 					var theta := float(j)*TAU/SPLASH_DROPS
 					var outward := Vector3(cos(theta),0.,sin(theta))
-					var tip := center + outward*(.052+.18*t)
-					tip.y += .039 + sin(PI*t)*(.12+float(j%2)*.05)
-					_point(_drops,beads,tip,Vector3.ONE*lerpf(.043,.019,t),DROPLET_INK)
+					var tip := center + outward*((.013+.035*t) if _dripping else (.035+.10*t))
+					tip.y += .037 + sin(PI*t)*(.028 if _dripping else (.068+float(j%2)*.022))
+					_point(_drops,beads,tip,Vector3.ONE*lerpf(.024,.009,t),DROPLET_INK)
 					beads += 1
 	_jets.multimesh.visible_instance_count = strands
 	_drops.multimesh.visible_instance_count = beads
@@ -273,6 +286,10 @@ func _pool(label: String, mesh: Mesh, capacity: int) -> MultiMeshInstance3D:
 	var paint := StandardMaterial3D.new()
 	paint.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	paint.vertex_color_use_as_albedo = true
+	# Forward+ reads per-instance colors in linear space. Clamp the base
+	# reflectance and opacity as well: backlit spray is not an emissive stripe.
+	if label in ["WaterBeads","JetStrands"]:
+		paint.albedo_color = Color(.61,.73,.74,.77)
 	paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	n.material_override = paint
 	add_child(n)

@@ -41,8 +41,8 @@ func run()->void:
   if NavigationServer3D.map_get_closest_point_owner(map,origin).is_valid():break
   await physics_frame
  print("J82_NAV ",NavigationServer3D.map_get_iteration_id(map)," active=",NavigationServer3D.map_is_active(map)," region=",NavigationServer3D.region_get_map(net.region.get_rid())," closest=",NavigationServer3D.map_get_closest_point(map,origin))
- var nav_path:=NavigationServer3D.map_get_path(map,game.world.walk_position(Vector2(8.,27.95)),game.world.walk_position(Vector2(29.8,22.9)),true)
- check(nav_path.size()>=2 and Vector2(nav_path[-1].x,nav_path[-1].z).distance_to(Vector2(29.8,22.9))<.2,"Godot query finds a joined path from shipping drive to far turn")
+ var nav_path:=NavigationServer3D.map_get_path(map,game.world.walk_position(Vector2(8.,27.95)),game.world.walk_position(Vector2(Network.RIGHT+Network.RADIUS-.5,Network.Z)),true)
+ check(nav_path.size()>=2 and Vector2(nav_path[-1].x,nav_path[-1].z).distance_to(Vector2(Network.RIGHT+Network.RADIUS-.5,Network.Z))<.2,"Godot query finds a joined path from shipping drive to far turn")
  var hit_count:=0
  for p:Vector2 in Network.loop_points():
   var at:Vector3=game.world.walk_position(p)
@@ -50,7 +50,7 @@ func run()->void:
   var hit:Dictionary=game.world.get_world_3d().direct_space_state.intersect_ray(query)
   if hit.get("collider")==net.body and absf(at.y-hit.position.y)<.04:hit_count+=1
  check(hit_count==Network.loop_points().size(),"independent physics ray verifies every ring station and actual terrain height: "+str(hit_count))
- for x in [19.,21.,24.,26.]:
+ for x in [Network.LEFT+1.35,lerpf(Network.LEFT,Network.RIGHT,.35),lerpf(Network.LEFT,Network.RIGHT,.66),Network.RIGHT-.4]:
   check(absf(Network.edge(Vector2(x,17.5)))<.02 and absf(Network.edge(Vector2(x,21.7)))<.02,"main straight is actually 4.20m wide at X="+str(x))
  print("J82_MESH ",net.vertices.size()," vertices; ",net.indices.size()/3," triangles; nav cells ",net.region.navigation_mesh.get_polygon_count()," nav path ",nav_path.size())
  if not field.active:key(KEY_F7);await settle(3)

@@ -65,7 +65,11 @@ static func _rail_lift(section:int,p:Vector2) -> float:
 		var gap:=minf(absf(p.x-Layout.FARM_LANES[3][0].x),absf(p.x-Layout.FARM_LANES[4][0].x))
 		cross_x=1.-smoothstep(.15,.35,gap)
 	var source_exempt:=smoothstep(.18,.46,p.distance_to(Vector2(far_x+END_MARGIN,_lane(section))))
-	return LIFT+.113*bed-.074*maxf(cross_x,cross_z)*source_exempt
+	# A buried perimeter main joins surface laterals at each shoulder. The stem
+	# at the service valve stays exposed; the connected teeth approach from below.
+	var axial:=1.-smoothstep(.13,.58,absf(p.x-(far_x+END_MARGIN)))
+	var buried:=.235*axial*smoothstep(.12,.58,absf(p.y-_lane(section)))
+	return LIFT+.113*bed-.074*maxf(cross_x,cross_z)*source_exempt-buried
 
 static func rail(world:Node3D,section:int,cell:Vector2i) -> Vector3:
 	if not is_instance_valid(world) or not _section_ok(section) or not contains(cell):return Vector3.INF
