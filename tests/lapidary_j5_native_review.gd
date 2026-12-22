@@ -56,7 +56,8 @@ func launch_world()->bool:
  if not checked(field.active and field.first_person.active,"uses normal F7 and C controls"):return false
  game._camera_yaw=0.;field.first_person.pitch=0.;game._update_camera()
  var p:Vector3=bench.approach_point()
- var route:Array[Vector2]=[Vector2(-.50,10.70),Vector2(-.50,13.70),Vector2(-2.90,15.80),Vector2(p.x,p.z)]
+ var route:Array[Vector2]=preload("res://tests/lapidary_walk_route.gd").to_workshop(bench)
+ route[route.size()-1]=Vector2(p.x,p.z)
  for point in route:
   for i in 320:
    var drift:=point-Vector2(field.position.x,field.position.z)

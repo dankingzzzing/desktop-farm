@@ -156,7 +156,8 @@ func fresh_world_at_entry()->bool:
  if not field.first_person.active:key(KEY_C);await settle(3)
  game._camera_yaw=0.;field.first_person.pitch=0.;game._update_camera()
  var p:Vector3=bench.to_global(Vector3(.2,0,1.12))
- var route:Array[Vector2]=[Vector2(-.50,10.70),Vector2(-.50,13.70),Vector2(-2.90,15.80),Vector2(p.x,p.z)]
+ var route:Array[Vector2]=preload("res://tests/lapidary_walk_route.gd").to_workshop(bench)
+ route[route.size()-1]=Vector2(p.x,p.z)
  for point in route:
   for i in 320:
    var diff:=point-Vector2(field.position.x,field.position.z)

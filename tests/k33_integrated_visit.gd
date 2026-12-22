@@ -89,7 +89,7 @@ func enter_station(station:Node3D)->bool:
  game._update_camera()
  var start:=Vector2(field.position.x,field.position.z)
  var walked:=0.0
- var path:Array[Vector2]=[Vector2(-.50,10.70),Vector2(-.50,13.70),Vector2(-2.90,15.80),p]
+ var path:Array[Vector2]=preload("res://tests/lapidary_walk_route.gd").to_workshop(station)
  for target:Vector2 in path:
   for i in 320:
    var curr:=Vector2(field.position.x,field.position.z)

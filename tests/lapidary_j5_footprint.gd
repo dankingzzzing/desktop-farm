@@ -96,9 +96,10 @@ func world_fixture()->void:
  if not ck(is_instance_valid(shop) and shop.placed,"placed on real land"):return
  var origin:Vector3=shop.global_position
  var site:int=int(farm.progress_data.get("lapidary_site",-1))
- if not ck(site>=0 and site<CANDIDATES.size(),"chosen position is from untouched original table"):return
+ if not ck(site>=0 and site<=shop_script.FORGE_SITE_ID,"chosen position is a valid old or facing-forge site"):return
  var at:=Vector2(origin.x,origin.z)
- ck(at.is_equal_approx(CANDIDATES[site]),"absolute chosen candidate matches save preference")
+ var expected_site:Vector2=shop_script.FORGE_FACING_AT if site==shop_script.FORGE_SITE_ID else CANDIDATES[site]
+ ck(at.is_equal_approx(expected_site),"absolute chosen candidate matches save preference")
  var starting:=walk.position
  for tier in range(1,6):
   if tier>1:
@@ -135,7 +136,7 @@ func _check_forecourt(tier:int)->void:
  ck(court.find_children("*","CollisionObject3D",true,false).is_empty(),"stone and moss add no collision objects")
  var march:=court.get_node_or_null("QuarziticThreshold") as MeshInstance3D
  if not ck(is_instance_valid(march), "actual low threshold stone mesh"):return
- var bounds:=Foot.reservation(Vector2(shop.global_position.x,shop.global_position.z))
+ var bounds:=Foot.reservation(Vector2(shop.global_position.x,shop.global_position.z),shop.global_rotation.y)
  var nodes:Array[Node]=court.find_children("*","MeshInstance3D",true,false)
  var rises:=Vector2(INF,-INF)
  for node in nodes:
@@ -154,7 +155,7 @@ func _check_forecourt(tier:int)->void:
  print("J5_FORECOURT ",tier," meshes=",nodes.size()," stone_relief_mm=",rises*1000.)
 
 func _check_blockers(tier:int,at:Vector2)->void:
- var expected:=Foot.world_rects(at,tier)
+ var expected:=Foot.world_rects(at,tier,shop.global_rotation.y)
  var actual:Array=shop.solid_rects()
  ck(actual.size()==expected.size(),"actual station advertises exact authored blockers")
  if actual.size()!=expected.size():return
@@ -244,11 +245,11 @@ func _check_camera(size_:Vector2i,tier:int)->void:
 func _occupied_sites(site:int)->void:
  var props:Array=farm.progress_data.get("decor",[]).duplicate(true)
  var blocked:=props.duplicate(true)
- for a:Vector2 in CANDIDATES:blocked.append({"key":"crate","x":a.x,"z":a.y})
+ for a:Vector2 in CANDIDATES+[shop_script.FORGE_FACING_AT]:blocked.append({"key":"crate","x":a.x,"z":a.y})
  farm.progress_data["decor"]=blocked
  var probe:=shop_script.new() as Node3D
  game.world.add_child(probe)
- for a:Vector2 in CANDIDATES:ck(not probe._vacant(game.world,a),"decor protects exact candidate "+str(a))
+ for a:Vector2 in CANDIDATES+[shop_script.FORGE_FACING_AT]:ck(not probe._vacant(game.world,a),"decor protects exact candidate "+str(a))
  var rect_n:int=game.world.buildings._obstacles.size()
  probe.build(game.world)
  ck(not probe.placed and not probe.visible and probe.solid_rects().is_empty(),"all occupied: hidden shop with NO phantom collision")

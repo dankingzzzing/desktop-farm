@@ -1,7 +1,7 @@
 extends Node3D
 
-# West of the south gate: place only AFTER restored buildings and decorations
-# have been indexed. Never flatten old terrain, delete a road, or move a save.
+# Try directly across the forge approach after restoring built and paved plots.
+# Retain all legacy fallback plots and their original orientation when blocked.
 const Cleave=preload("res://scripts/lapidary_cleave.gd")
 const Art = preload("res://scripts/lapidary_carpentry.gd")
 const JadeV2=preload("res://scripts/lapidary_jade_rough_v2.gd")
@@ -14,6 +14,7 @@ const Finishing = preload("res://scripts/lapidary_finish_session.gd")
 const PieceArt := preload("res://scripts/lapidary_free_piece_art.gd")
 const Tiers := preload("res://scripts/lapidary_workshop_tiers.gd")
 const Footprint := preload("res://scripts/lapidary_workshop_footprint.gd")
+const FarmLayout := preload("res://scripts/ranch_layout.gd")
 const Forecourt := preload("res://scripts/lapidary_workshop_forecourt.gd")
 const Fitout := preload("res://scripts/lapidary_workshop_fitout.gd")
 const AtelierJ7 := preload("res://scripts/lapidary_atelier_j7.gd")
@@ -23,6 +24,11 @@ const Exchange := preload("res://scripts/lapidary_exchange_session.gd")
 const STOCK_AT := Vector3(-.18,.978,.32)
 const OAK_TOP := .8525
 const CANDIDATES := [Vector2(-4,19),Vector2(-8,18),Vector2(3,21),Vector2(10,23),Vector2(21,24),Vector2(31,13),Vector2(31,19)]
+# The forge ramp apron ends at x=6.80. Leave an unclaimed safety verge
+# at the existing path and align the centre of both entries at z=14.45.
+const FORGE_FACING_AT := Vector2(4.43,FarmLayout.FORGE_CENTER.y)
+const FORGE_FACING_YAW := PI*.5
+const FORGE_SITE_ID := 7 # Existing save slots 0–6 stay unchanged.
 const COUNTER := Rect2(-1.97,-.92,3.94,1.36)
 const LOT_COLORS := {"dew":Color("66d5c4"),"apricot":Color("ffb166"),"violet":Color("b78be3")}
 var placed := false
@@ -55,11 +61,13 @@ func build(world:Node3D)->void:
  var preferred:int=int(Farm.progress_data.get("lapidary_site",-1))
  if preferred in range(CANDIDATES.size()):
   choices.erase(CANDIDATES[preferred]);choices.push_front(CANDIDATES[preferred])
+ choices.push_front(FORGE_FACING_AT)
  for at:Vector2 in choices:
   if not _vacant(world,at):continue
   var rect:=reservation(at)
-  position=world.ground_position(at);rotation.y=PI
-  placed=true;Farm.progress_data["lapidary_site"]=CANDIDATES.find(at)
+  position=world.ground_position(at);rotation.y=FORGE_FACING_YAW if at==FORGE_FACING_AT else PI
+  placed=true
+  Farm.progress_data["lapidary_site"]=FORGE_SITE_ID if at==FORGE_FACING_AT else CANDIDATES.find(at)
   world.buildings.reserve_fixed(rect)
   break
  if not placed:hide();return
@@ -82,7 +90,7 @@ func build(world:Node3D)->void:
   _sync()
 
 static func reservation(at:Vector2)->Rect2:
- return Footprint.reservation(at)
+ return Footprint.reservation(at,FORGE_FACING_YAW if at==FORGE_FACING_AT else PI)
 
 func mount_maquette(parent:Node3D,tier:int)->void:
  Art.build(parent,tier==3,true)
@@ -112,7 +120,7 @@ func _mount_live_tier(tier:int)->void:
 
 func can_stand_for_tier(tier:int,feet:Vector3,radius:float)->bool:
  var at:=Vector2(global_position.x,global_position.z)
- for rect in Footprint.world_rects(at,tier):
+ for rect in Footprint.world_rects(at,tier,global_rotation.y):
   if rect.grow(radius).has_point(Vector2(feet.x,feet.z)):return false
  return true
 
@@ -190,7 +198,7 @@ func is_near(feet:Vector3)->bool:
 func solid_rects()->Array[Rect2]:
  var result:Array[Rect2]=[]
  if placed:
-  result=Footprint.world_rects(Vector2(global_position.x,global_position.z),built_tier)
+  result=Footprint.world_rects(Vector2(global_position.x,global_position.z),built_tier,global_rotation.y)
  return result
 
 func _sync()->void:
@@ -395,7 +403,7 @@ func end_desk_preview()->void:
 func directions()->String:
  if not placed:return "南面草地的候选位置均被旧建筑或庭院占用；这里不会挪动你的布置。清出空地后重新进入农场再查看。"
  var at:=Vector2(position.x,position.z)
- var hint: String= ["沿皮卡旁的路向南，走出农场入口后向右看。","走出南门后沿西侧草地走，工坊在牧场南边。","走出南门后稍向东，在草地上找青绿色屋顶。","向南经过铸剑工坊，继续到南面开阔草地。","在南原牧场以南的草地，寻找青绿色屋顶。","沿东侧田地南边缘往东，到南原牧场东侧。","越过南原牧场，在东南侧草地寻找青绿色屋顶。"][CANDIDATES.find(at)]
+ var hint: String= "铸剑工坊正对面，隔路相向" if at.is_equal_approx(FORGE_FACING_AT) else ["沿皮卡旁的路向南，走出农场入口后向右看。","走出南门后沿西侧草地走，工坊在牧场南边。","走出南门后稍向东，在草地上找青绿色屋顶。","向南经过铸剑工坊，继续到南面开阔草地。","在南原牧场以南的草地，寻找青绿色屋顶。","沿东侧田地南边缘往东，到南原牧场东侧。","越过南原牧场，在东南侧草地寻找青绿色屋顶。"][CANDIDATES.find(at)]
  return hint+" 按 E 可查看旧手记与旧标本。第一人称走到柜台，瞄准左侧实体料架选同一块原石，再到「自由切割」「磨抛鉴定」。鉴定后到右侧办理收藏或出售；五级展柜可近看已收藏件。观察台可免费切换研究样本与背光；工坊蓝图免费查看，长按确认才会升级。"
 
 # Close reading is a camera pose, never a second stone or an appraisal. The
