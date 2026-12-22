@@ -28,6 +28,15 @@ TESTS = {
     "j8_service_roads": "RESULT J82_ROADS", "j8_entrance_access_review": "RESULT J82_ACCESS",
     "j8_pickup_clearance_review": "RESULT J82_SWEEP", "pickup_contact": "PICKUP_CONTACT",
     "lapidary_street_native": "RESULT J8_STREET",
+    # Current J8 integration plus preserved real legacy processing/transactions.
+    "j8_pump_route": "J84_WATER_RESULT", "j8_water_balance": "J84_WATER_BALANCE_RESULT",
+    "j8_pump_atomic_review": "J84_ATOMIC_RESULT", "farm_pipe_network": "FARM_PIPE_NETWORK_RESULT",
+    "j8_roof_receiver_review": "RESULT J85_RUNOFF", "j8_compact_yard_review": "PICKUP_CONTACT",
+    "lapidary_craft_hall_art": "J8_HALL_MODEL_RESULT", "lapidary_j87_jade": "J7_JADE_RESULT",
+    "lapidary_j7_jade_geometry": "J7_JADE_RESULT", "lapidary_j3_free_cut": "J3_CUT_RESULT",
+    "lapidary_j4_finish_transactions": "J4_FINISH_LEDGER_RESULT",
+    "lapidary_j6_exchange_transactions": "J6_EXCHANGE_LEDGER_RESULT",
+
 }
 DIAGNOSTIC = re.compile(r"^(?:(?:SCRIPT|SHADER) )?(?:ERROR|WARNING):|^Vulkan device lost", re.I)
 def summarize(name, rc, lines, elapsed):
@@ -62,7 +71,11 @@ def main():
         parser.error("Choose a separate evidence directory: saves and logs must not enter source control.")
     evidence.mkdir(parents=True); status=[]
     for name in opts.only or TESTS:
-        directory=evidence/name; slot=directory/"save";slot.mkdir(parents=True)
+        directory=evidence/name
+        # Some historical durability fixtures require a named, empty sandbox before any write.
+        slot_name={"lapidary_j4_finish_transactions":"j4-lapidary-finish-qa",
+                   "lapidary_j6_exchange_transactions":"j6-lapidary-exchange-qa"}.get(name,"save")
+        slot=directory/slot_name;slot.mkdir(parents=True)
         log=directory/"engine.log"; start=time.monotonic()
         args=[str(engine),"--headless","--path",str(project),"--log-file",str(log),"--script",
               f"res://tests/{name}.gd","--","--test","--j7-light",f"--save-dir={slot}"]
