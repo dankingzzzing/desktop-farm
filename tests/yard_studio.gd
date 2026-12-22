@@ -114,6 +114,7 @@ func run() -> void:
  check(farm.yard.quote({Yard.cell(Layout.FARM_RECT.get_center()):"stone"}).has("error"),"cannot pave the field")
  check(farm.yard.quote({Yard.cell(Layout.POND_CENTRE):"stone"}).has("error"),"cannot pave the pond")
  check(not farm.journey.place("flowers",Layout.HOUSE),"cannot furnish inside the house")
+ studio.find_child("RoadWidth1",true,false).pressed.emit() # Existing single-track fixture.
  var start:=_space()
  print("STUDIO_SPACE ",start)
  if start.x==999:quit(4);return

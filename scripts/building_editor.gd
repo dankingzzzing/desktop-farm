@@ -12,11 +12,13 @@ var toolbar: PanelContainer
 var yard: PanelContainer
 var choices: OptionButton
 var status: Label
+var turn_button:Button
 var apply_button: Button
 var active:=false
 var selected: String=""
 var ghost: Node3D
 var candidate:=Vector2.ZERO
+var candidate_turn:=0
 var placement: Dictionary={}
 var _shape: ShaderMaterial
 var _ground: ShaderMaterial
@@ -68,14 +70,16 @@ func setup(host: Node3D) -> void:
  hud.button(title_row,"庭院  G",open_yard,"leaf",Vector2(117,41)).name="OpenGardenStudio"
  var close_button: Button=hud.button(title_row,"退出",close,"",Vector2(72,41))
  close_button.name="CloseBuildingEditor"
- hud.text(rows,"长按拖动后松手放置 · 点选后用 WASD 移动 · 滚轮缩放 · 中键平移",16)
+ hud.text(rows,"拖动或 WASD 移动 · R 转向 · Enter 放置 · Esc 撤销 · 滚轮缩放",16)
  var action_row:=HBoxContainer.new()
  action_row.add_theme_constant_override("separation",10)
  rows.add_child(action_row)
  status=hud.text(action_row,"",16)
  status.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
- status.custom_minimum_size.x=250
+ status.custom_minimum_size.x=150
  status.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ turn_button=hud.button(action_row,"转向  R",_turn,"",Vector2(91,42))
+ turn_button.name="TurnBuilding"
  apply_button=hud.button(action_row,"放置  Enter",confirm,"",Vector2(129,42))
  apply_button.name="ConfirmBuildingMove"
  var cancel_button: Button=hud.button(action_row,"取消",_cancel_preview,"",Vector2(72,42))
@@ -189,6 +193,7 @@ func _select(id: String) -> void:
   _set_status("点击地图上的建筑，或从上方列表定位。")
   return
  candidate=layout.horizontal(id)
+ candidate_turn=layout.turns(id)
  placement={"shift":layout.displacement(id)}
  _make_ghost()
  _show_placement()
@@ -209,6 +214,10 @@ func _make_ghost() -> void:
  game.world.add_child(ghost)
  for member in layout.sites[selected].members:
   if is_instance_valid(member.node) and not member.node.is_queued_for_deletion():_copy_meshes(member.node)
+ # The working cottage door is intentionally a sibling of the shell. Hide and
+ # preview it with the shell rather than leaving a floating door at the old site.
+ if selected=="farmhouse" and is_instance_valid(game.world.homestead.farmhouse_door):
+  _copy_meshes(game.world.homestead.farmhouse_door)
  var upgrades: Node3D=game.world.homestead.upgrade_model(selected)
  if upgrades:_copy_meshes(upgrades)
  var source: Rect2=layout.sites[selected].foundation_rect
@@ -242,13 +251,13 @@ func _add_grid(area: Rect2) -> void:
  surface.begin(Mesh.PRIMITIVE_TRIANGLES)
  var across:=ceili(area.size.x/.62)
  var down:=ceili(area.size.y/.62)
- var shift: Vector3=layout.displacement(selected)
+ var tx:Transform3D=layout.pose_for(selected)
  for z in down:
   for x in across:
    for corner in [Vector2(0,0),Vector2(1,0),Vector2(1,1),Vector2(0,0),Vector2(1,1),Vector2(0,1)]:
     var uv:=Vector2((x+corner.x)/across,(z+corner.y)/down)
     surface.set_uv(uv)
-    surface.add_vertex(game.world.ground_position(area.position+area.size*uv)+shift+Vector3.UP*.050)
+    surface.add_vertex(tx*game.world.ground_position(area.position+area.size*uv)+Vector3.UP*.050)
  var grid:=MeshInstance3D.new()
  grid.name="BlueprintFootprint"
  grid.mesh=surface.commit()
@@ -256,35 +265,50 @@ func _add_grid(area: Rect2) -> void:
  grid.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
  ghost.add_child(grid)
 
+func _turn() -> void:
+ if selected not in layout.ROTATABLE:return
+ _make_ghost()
+ candidate_turn=posmod(candidate_turn+1,4)
+ placement=layout.check(selected,candidate,game.residents,candidate_turn)
+ _show_placement()
+
+func _dirty() -> bool:
+ return not selected.is_empty() and (candidate_turn!=layout.turns(selected) or not candidate.is_equal_approx(layout.horizontal(selected)))
+
 func _move_to(target: Vector2) -> void:
  if ghost and candidate.is_equal_approx(target):return
  _make_ghost()
  candidate=target
- placement=layout.check(selected,candidate,game.residents)
+ placement=layout.check(selected,candidate,game.residents,candidate_turn)
  _show_placement()
 
 func _show_placement() -> void:
  var shift: Vector3=layout.displacement(selected)
+ var proposed:=Vector3(candidate.x,shift.y,candidate.y)
  if placement.has("shift"):
-  ghost.position=placement.shift-shift
+  proposed=placement.shift
  else:
   var drag_offset: Vector2=candidate-layout.horizontal(selected)
   var center: Vector2=layout.footprint(selected).get_center()
   var from: Vector3=game.world.walk_position(center)
   var to: Vector3=game.world.walk_position(center+drag_offset)
-  ghost.position=to-from
+  proposed.y+=to.y-from.y
+ ghost.transform=layout.pose(selected,proposed,candidate_turn)*layout.pose_for(selected).affine_inverse()
  var color:=RED if placement.has("error") else BLUE
  for material in [_shape,_ground]:material.set_shader_parameter("tint",color)
  var title: String=layout.sites[selected].title
+ title+=" · %d°"%(candidate_turn*90) if selected in layout.ROTATABLE else " · 仅平移"
  if placement.has("error"):_set_status(title+" · "+placement.error,true)
- elif candidate.is_equal_approx(layout.horizontal(selected)):_set_status(title+" · 已选中")
+ elif not _dirty():_set_status(title+" · 已选中")
  else:_set_status(title+" · 可以放置")
 
 func _set_status(message: String,error: bool=false) -> void:
  status.text=message
  status.tooltip_text=message
  status.add_theme_color_override("font_color",Color("a7363b") if error else Color("305d74"))
- apply_button.disabled=selected.is_empty() or not ghost or candidate.is_equal_approx(layout.horizontal(selected))
+ turn_button.disabled=selected not in layout.ROTATABLE
+ turn_button.tooltip_text="将入口转动 90°" if not turn_button.disabled else "可转向农舍和仓库；连续田区及牧圈只可平移"
+ apply_button.disabled=not ghost or not _dirty() or placement.has("error")
 
 func _cancel_preview() -> void:
  _held=false
@@ -292,6 +316,7 @@ func _cancel_preview() -> void:
  if selected.is_empty():return
  _remove_ghost()
  candidate=layout.horizontal(selected)
+ candidate_turn=layout.turns(selected)
  _set_status(layout.sites[selected].title+" · 已取消移动")
 
 func _cancel_drag() -> void:
@@ -299,12 +324,13 @@ func _cancel_drag() -> void:
 
 func confirm() -> void:
  if selected.is_empty() or not ghost:return
- var result: Dictionary=layout.commit(selected,candidate,game)
+ var result: Dictionary=layout.commit(selected,candidate,game,candidate_turn)
  var title: String=layout.sites[selected].title
  _held=false
  _dragging=false
  _remove_ghost()
  candidate=layout.horizontal(selected)
+ candidate_turn=layout.turns(selected)
  if result.has("error"):_set_status("移动失败 · "+result.error,true)
  elif result.has("unchanged"):_set_status(title+" · 位置未改变")
  else:_set_status(title+" · 已搬迁并保存")
@@ -335,7 +361,7 @@ func press(screen: Vector2) -> void:
  var on_preview:=false
  if ghost:
   var source: Rect2=layout.sites[selected].foundation_rect
-  on_preview=Rect2(source.position+candidate,source.size).has_point(_grab)
+  on_preview=layout.proposed_rect(selected,source,candidate,candidate_turn).has_point(_grab)
  if not on_preview:_select(_pick(screen))
  if selected.is_empty():return
  _drag_origin=candidate
@@ -371,6 +397,9 @@ func handle_key(event: InputEventKey) -> bool:
  if choices.get_popup().visible:return false
  if not event.pressed:return true
  var key:=event.physical_keycode if event.physical_keycode!=0 else event.keycode
+ if key==KEY_R:
+  if not event.echo:_turn()
+  return true
  if key==KEY_G and not event.echo:
   open_yard()
   return true
@@ -379,7 +408,7 @@ func handle_key(event: InputEventKey) -> bool:
   match key:
    KEY_F9:close()
    KEY_ESCAPE:
-    if _held or (ghost and not candidate.is_equal_approx(layout.horizontal(selected))):_cancel_preview()
+    if _held or (ghost and _dirty()):_cancel_preview()
     else:close()
    KEY_ENTER,KEY_KP_ENTER:confirm()
    KEY_F11:game.toggle_fullscreen()

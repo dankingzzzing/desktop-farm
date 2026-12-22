@@ -17,5 +17,4 @@ B04	东坡绵羊牧场棚	east_pasture	未开／开垦；共用基础棚壳	shel
 B05	猫窝	companions/cat	固定	home_cat.glb	world_builder.gd	_structures	由门前伴宠区拍猫到自己休息位的动作；不属于玩家可进室内	k34-building-catalog/B05-cat.webp	K34 猫窝近景	QP
 B06	犬舍	companions/dog	固定	home_dog.glb	world_builder.gd	_structures	单独拍犬转身、归窝；不拿猫窝截图充数	k34-building-catalog/B06-dog.webp	K34 犬舍近景	QP
 B07	岸边鸭舍及便道	pond/duck	固定	home_duck.glb	world_builder.gd	_duck_walkway	鸭子游近、落脚、上岸入舍；贴水与坡面不断层	k34-building-catalog/B07-duck.webp	K34 岸边鸭舍	QP
-B08	金穗会馆	casino	室外、门厅、三层；并非三级建造	程序与既有素材	casino_visit.gd	handle_input	抵达、入场、按电梯、由同层行走；会籍与解锁不另计新楼	k32-casino-model-index/lift-key-contact.webp	既有电梯动作	QG
 B09	玉石切割工坊	lapidary_site	固定，七个候选落点	程序	lapidary_workshop.gd	build	沿实际道路走到棚台看石、切割、鉴定；没空地则隐藏，不强挤	k33-farm-buildings/05-workshop-appraised.webp	棚台动作	QJ

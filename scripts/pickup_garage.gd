@@ -47,12 +47,6 @@ func build(owner: CanvasLayer) -> void:
  header.add_child(header_text)
  hud.text(header_text,"运货车库",30,INK)
  title_hint=hud.text(header_text,"",16,QUIET)
- var casino_button:Button=hud.button(header,"开车去会馆",func():hud.casino_requested.emit(),"coin",Vector2(168,45))
- casino_button.name="DriveToCasino"
- casino_button.tooltip_text="金穗会馆 · 仅使用游戏金币，未购车可搭接驳车"
- var bicycle:Button=hud.button(header,"骑单车去会馆",func():hud.casino_cycle_requested.emit(),"",Vector2(166,45))
- bicycle.name="CycleToCasino"
- bicycle.tooltip_text="用自家单车去金穗会馆 · 不扣路费，不更换货运车型"
  hud.button(header,"货仓",_warehouse,"warehouse",Vector2(112,45)).name="GarageStock"
  hud.button(header,"",hud.close_modals,"close",Vector2(44,45)).name="ClosePickupGarage"
  var fleet:=HBoxContainer.new()

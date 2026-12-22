@@ -43,9 +43,15 @@ func setup(land: Node3D,splashes: GPUParticles3D) -> void:
   _edge(mill.global_transform*Vector3(cos(a),5.975,sin(a)),mill.global_transform*Vector3(cos(b),5.975,sin(b)),"windmill")
 
 func _roof(node: Node3D,size: Vector3,centre_z: float,role: String) -> void:
+ var start:=edges.size()
  for side_sign in [-1,1]:
   var x: float=side_sign*(size.x*.5+.035)
   _edge(node.global_transform*Vector3(x,size.z,centre_z-size.y*.5+.04),node.global_transform*Vector3(x,size.z,centre_z+size.y*.5-.04),role)
+
+ for i in range(start,edges.size()):
+  edges[i].anchor=node
+  edges[i].local_a=node.to_local(edges[i].a)
+  edges[i].local_b=node.to_local(edges[i].b)
 
 func _edge(a: Vector3,b: Vector3,role: String) -> void:
  var rate:=a.distance_to(b)*1.7
@@ -63,7 +69,9 @@ func tick(delta: float,daylight: float) -> void:
   for e in edges:
    choice-=e["rate"]
    if choice<=0:edge=e;break
-  var point: Vector3=edge["a"].lerp(edge["b"],_rng.randf())
+  var part:=_rng.randf()
+  var point:Vector3=edge.a.lerp(edge.b,part)
+  if edge.has("anchor"):point=edge.anchor.to_global(edge.local_a.lerp(edge.local_b,part))
   var velocity:=Vector3(sin(angle)*.32,-_rng.randf_range(.06,.22),_rng.randf_range(-.025,.045))
   drops.emit_particle(Transform3D(Basis.IDENTITY,point),velocity,Color.WHITE,Color(0,0,0,1),GPUParticles3D.EMIT_FLAG_POSITION|GPUParticles3D.EMIT_FLAG_VELOCITY)
   emitted_count+=1

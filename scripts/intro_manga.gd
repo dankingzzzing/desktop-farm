@@ -1,57 +1,74 @@
 extends Control
-var elapsed:=0.
-var reveal:=0.
-var pictures: Array[Texture2D]=[]
-var runner: Texture2D
-var regions: Array=[]
-var title_font: Font=preload("res://assets/ui/fonts/ZCOOLKuaiLe-Regular.ttf")
-var card := StyleBoxFlat.new()
-var body_font: Font=preload("res://assets/ui/fonts/LXGWWenKaiScreen.ttf")
+
+# Text and input remain native; only the landscape is baked into the artwork.
+const COVER := "res://assets/startup/farm_dawn.webp"
+const FALLBACK := "res://assets/intro/dawn.png"
+const PAPER := Color("fff3d5")
+const GOLD := Color("f1ce8a")
+const SIZE := Vector2(1920.,1080.)
+const TITLE_FACE: Font = preload("res://assets/ui/fonts/ZCOOLKuaiLe-Regular.ttf")
+const BODY_FACE: Font = preload("res://assets/ui/fonts/LXGWWenKaiScreen.ttf")
+var elapsed := 0.
+var reveal := 0.
+var illustration: Texture2D
+var veil := GradientTexture2D.new()
+var used_cover := false
+var loading_page := false
+
 func _ready() -> void:
- card.bg_color=Color("fffaf0f4");card.set_corner_radius_all(22);card.set_border_width_all(2);card.border_color=Color("6f806a");card.shadow_color=Color(0.15,.21,.16,.14);card.shadow_size=14
  mouse_filter=Control.MOUSE_FILTER_IGNORE
- for key in ["dawn","stream","kitchen","harvest","seed","departure","valley_panorama"]:pictures.append(load("res://assets/intro/"+key+".png"))
- runner=load("res://assets/intro/runner16.png");regions=JSON.parse_string(FileAccess.get_file_as_string("res://assets/intro/runner16_regions.json"))
-func seek(time: float,amount: float) -> void:elapsed=time;reveal=amount;queue_redraw()
-func _panel(index: int,points: PackedVector2Array,focus: Vector2,zoom: float) -> void:
- var bounds=Rect2(points[0],Vector2.ZERO)
- for p in points:bounds=bounds.expand(p)
- var texture=pictures[index];var full=texture.get_size();var visible_size=full/zoom
- if visible_size.x/visible_size.y>bounds.size.x/bounds.size.y:visible_size.x=visible_size.y*bounds.size.x/bounds.size.y
- else:visible_size.y=visible_size.x*bounds.size.y/bounds.size.x
- var corner=(focus*full-visible_size*.5).clamp(Vector2.ZERO,full-visible_size);var uv=PackedVector2Array()
- for p in points:uv.append((corner+(p-bounds.position)/bounds.size*visible_size)/full)
- draw_colored_polygon(points,Color.WHITE,uv,texture)
- var line=points.duplicate();line.append(points[0]);draw_polyline(line,Color("3c4940"),4.,true)
+ if ResourceLoader.exists(COVER):illustration=load(COVER) as Texture2D
+ # The Windows launcher starts the runtime, not the editor. A freshly synced
+ # source checkout may not have imported this one new WebP yet.
+ if not illustration and FileAccess.file_exists(COVER):
+  var image:=Image.new()
+  if image.load_webp_from_buffer(FileAccess.get_file_as_bytes(COVER))==OK:
+   illustration=ImageTexture.create_from_image(image)
+ used_cover=illustration!=null
+ if not used_cover:illustration=load(FALLBACK) as Texture2D
+ var ramp:=Gradient.new()
+ ramp.offsets=PackedFloat32Array([0.,.18,.43,.67,1.])
+ ramp.colors=PackedColorArray([Color("152f29f5"),Color("18342ddb"),Color("17372f94"),Color("17372f19"),Color("17372f00")])
+ veil.gradient=ramp
+ veil.width=768
+ veil.height=2
+ veil.fill_from=Vector2(0.,0.)
+ veil.fill_to=Vector2(1.,0.)
+
+func seek(time:float,amount:float) -> void:
+ elapsed=time
+ reveal=clampf(amount,0.,1.)
+ queue_redraw()
+
 func _draw() -> void:
- if pictures.is_empty():return
- draw_rect(Rect2(0,0,1920,1080),Color("f4eedb"))
- var u=smoothstep(0.,1.,reveal);var travel=(1.-u)*90.;var breathe=sin(elapsed*.24)*.009
- _panel(5,PackedVector2Array([Vector2(44-travel,72),Vector2(985-travel,72),Vector2(737-travel,1005),Vector2(44-travel,1005)]),Vector2(.38+breathe,.53),1.07)
- _panel(6,PackedVector2Array([Vector2(1006,72-travel),Vector2(1876,72-travel),Vector2(1876,478-travel),Vector2(899,478-travel)]),Vector2(.48+breathe,.56),1.10)
- _panel(2,PackedVector2Array([Vector2(897+travel,497),Vector2(1876+travel,497),Vector2(1876+travel,1005),Vector2(762+travel,1005)]),Vector2(.50,.57+breathe),1.11)
- _panel(4,PackedVector2Array([Vector2(44,790+travel),Vector2(424,705+travel),Vector2(557,1005+travel),Vector2(44,1005+travel)]),Vector2(.60,.65),1.80)
- for i in 24:
-  var t=elapsed*(.45+i%3*.09);var p=Vector2(fposmod(i*157.+t*29.,2000.)-40.,fposmod(i*73.+t*12.,1120.)-20.)
-  draw_colored_polygon(PackedVector2Array([p-Vector2(4,0),p-Vector2(0,2),p+Vector2(5,0),p+Vector2(1,3)]),Color(.96,.84,.60,.52))
- for i in 3:
-  var phase=fposmod(elapsed*.20+i*.33,1.);var loop=PackedVector2Array()
-  for j in 40:loop.append(Vector2(1470,355)+Vector2(cos(j*TAU/39.)*(15+phase*85),sin(j*TAU/39.)*(4+phase*18)))
-  draw_polyline(loop,Color(.99,.97,.85,(1.-phase)*.23),1.5,true)
- for i in 3:
-  var line=PackedVector2Array()
-  for j in 24:
-   var v=j/23.;line.append(Vector2(1545+(i-1)*28+sin(v*8.-elapsed+i)*12*v,820-v*130))
-  draw_polyline(line,Color(.99,.97,.90,.25),3.,true)
- draw_style_box(card,Rect2(640,337,640,452))
- _center("桌面农场",Vector2(960,465),82,title_font,Color("405a49"))
- _center("慢慢来，就很好",Vector2(960,519),29,body_font,Color("75866b"))
- draw_line(Vector2(821,546),Vector2(1099,546),Color("c3caa8"),1.5,true)
- _center("种菜、养动物、做买卖  ·  按自己的步调经营",Vector2(960,587),25,body_font,Color("6d8063"))
- # Held cel crosses the page border; subtle breathing replaces running in place.
- var row: Array=regions[2];var height=265.+sin(elapsed*1.8)*1.6;var extent=Vector2(row[2],row[3])*(height/row[3])
- draw_texture_rect_region(runner,Rect2(Vector2(545,936)-Vector2(extent.x*.5,extent.y),extent),Rect2(row[0],row[1],row[2],row[3]))
- _center("A LITTLE MEADOW",Vector2(960,1037),17,body_font,Color("87917c"))
-func _center(value: String,p: Vector2,font_size: int,font: Font,color: Color) -> void:
- var width=font.get_string_size(value,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x
- draw_string(font,p-Vector2(width*.5,0),value,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size,color)
+ if not illustration:return
+ # Cover, never stretch: the same doorway remains the focus on the title page.
+ var extent:=illustration.get_size()
+ var crop:=extent
+ if crop.aspect()>SIZE.aspect():crop.x=crop.y*SIZE.aspect()
+ else:crop.y=crop.x/SIZE.aspect()
+ var breathing:=.008*(.5+.5*sin(elapsed*.21))
+ crop*=1.-breathing-.018*(1.-reveal)
+ var at:=(extent-crop)*Vector2(.56,.5)
+ draw_texture_rect_region(illustration,Rect2(Vector2.ZERO,SIZE),Rect2(at,crop))
+ draw_texture_rect(veil,Rect2(Vector2.ZERO,SIZE),false)
+ if loading_page:
+  draw_line(Vector2(114,715),Vector2(160,715),GOLD,2.0,true)
+  draw_string(BODY_FACE,Vector2(178,725),"溪谷来信",HORIZONTAL_ALIGNMENT_LEFT,-1,25,GOLD)
+  draw_string(TITLE_FACE,Vector2(110,824),"正在打开农场",HORIZONTAL_ALIGNMENT_LEFT,-1,68,PAPER)
+  draw_string(BODY_FACE,Vector2(116,892),"准备田野、建筑与伙伴…",HORIZONTAL_ALIGNMENT_LEFT,-1,29,PAPER)
+  return
+ var baseline:=(1.-smoothstep(0.,.78,reveal))*18.
+ var paper:=Color(PAPER,reveal)
+ var gold:=Color(GOLD,reveal)
+ draw_set_transform(Vector2(0,baseline))
+ draw_line(Vector2(114,395),Vector2(152,395),gold,2.,true)
+ draw_string(BODY_FACE,Vector2(166,403),"溪谷生活手记",HORIZONTAL_ALIGNMENT_LEFT,-1,23,gold)
+ draw_string(TITLE_FACE,Vector2(108,531),"桌面农场",HORIZONTAL_ALIGNMENT_LEFT,-1,104,paper)
+ draw_string(BODY_FACE,Vector2(116,607),"沿着自己铺的路，走进农场。",HORIZONTAL_ALIGNMENT_LEFT,-1,32,paper)
+ draw_set_transform(Vector2.ZERO)
+ # Distant moving pollen; keep the action and title completely stationary.
+ for i in 10:
+  var t:=fposmod(float(i)*.173+elapsed*(.026+float(i%3)*.006),1.)
+  var p:=Vector2(880.+float((i*199)%900)+20.*sin(t*TAU+float(i)),862.-t*380.+float(i%4)*25.)
+  draw_circle(p,2.+float(i%3),Color(.99,.87,.62,.36*sin(t*PI)*reveal),true,-1.,true)

@@ -1,5 +1,5 @@
 extends RefCounted
-## Fixed fictional materials, entirely independent of casino chips or market prices.
+## Fixed fictional materials, independent of market prices.
 ## The slot receipt commits before publishing a new specimen, grade or balance.
 signal updated
 

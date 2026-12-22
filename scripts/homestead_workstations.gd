@@ -66,7 +66,7 @@ func refresh(blocks: Array[Dictionary]) -> void:
    nest_gallery.visible=rules.level("coop")>=3
    nest_window.visible=not nest_gallery.visible
   if not model.visible:continue
-  var half: Vector2=spec["half"]
+  var half: Vector2=world.buildings.oriented_half(world.homestead.building_id(spec.site),spec["half"])
   var height: float=1.20 if id=="packing" and rules.level("warehouse")>=2 else spec["height"]
   blocks.append({"rect":Rect2(Vector2(model.position.x,model.position.z)-half,half*2.),"top_y":model.position.y+height})
 
@@ -111,8 +111,9 @@ func interaction(id: String) -> Dictionary:
  if id=="feed_counter" and Farm.construction.level("barns")>=3:label="给畜棚集中补水添料"
  if id=="serving" and Farm.construction.level("kitchen")>=3:label="查看溪谷晚宴委托"
  if id=="grist" and not Farm.construction.operations.mill_batch().is_empty():label="石磨正在转动"
+ var half:Vector2=world.buildings.oriented_half(world.homestead.building_id(spec.site),Vector2(spec["half"].x,spec["half"].y+.10))
  return {"kind":"farm_work","id":id,"point":models[id].position+Vector3.UP*float(spec["height"])*.68,
-  "label":label,"half":Vector3(spec["half"].x,float(spec["height"])*.58,spec["half"].y+.10)}
+  "label":label,"half":Vector3(half.x,float(spec["height"])*.58,half.y)}
 
 func _pallet(anchor: Node3D) -> void:
  var c:=Craft.new()

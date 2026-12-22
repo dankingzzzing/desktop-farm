@@ -77,8 +77,6 @@ func room_tests(grade:int) -> void:
  if not check(room_ui.stage=="walk" and room_ui.room!=null and room_ui.camera.current and room_ui.viewport.own_world_3d,"native door leads to a distinct walkable 3D room"):return
  check(not game.world.visible and not game.residents.visible,"draw only the room, not the concealed farm scenery")
  check(room_ui.room.tier==grade and room_ui.room.floors.size()==grade and room_ui.room.can_stand(room_ui.pos),"actual build level determines the room count and safe arrival")
- game._visit_casino(true)
- check(not is_instance_valid(game.casino_visit) and room_ui.active,"an indoor player cannot start the separate town trip")
  check(room_ui.room.root.find_child("QuaterniusSingleBed",true,false)!=null,"actual CC0 bed fits the authored footprint")
  var v:Dictionary=room_ui.room.markers
  if grade==1:

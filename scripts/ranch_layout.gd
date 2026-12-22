@@ -55,10 +55,10 @@ const OUTPOST_PATHS := [
  [Vector2(17.04,-4.55),Vector2(26.39,-4.55),Vector2(26.39,-7.92),Vector2(27.12,-7.92)],
  [Vector2(17.04,4.98),Vector2(17.04,9.35),Vector2(18.47,10.70),Vector2(18.85,13.28),Vector2(19.70,13.28)]
 ]
-const ROAD_WIDTH := 1.60
-const CROSS_ROAD_WIDTH := 1.08
-const REAR_LANE_WIDTH := 1.05
-const GARDEN_ROAD_WIDTH := .82
+const ROAD_WIDTH := 2.10
+const CROSS_ROAD_WIDTH := 1.45
+const REAR_LANE_WIDTH := 1.32
+const GARDEN_ROAD_WIDTH := 1.20
 const FIELD_LANE_WIDTH := .52
 const POND_CENTRE := Vector2(-12.2,4.1)
 const POND_RADII := Vector2(3.25,3.40)

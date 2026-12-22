@@ -1,7 +1,0 @@
-[gd_scene load_steps=2 format=3]
-
-[ext_resource type="PackedScene" path="res://assets/casino_staff/velvet_bunny.scn" id="1_skin"]
-
-[node name="VelvetBunny" type="Node3D"]
-
-[node name="Character" parent="." instance=ExtResource("1_skin")]

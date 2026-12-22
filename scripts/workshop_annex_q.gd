@@ -2,7 +2,7 @@ extends RefCounted
 ## Woodworking amenity on the house, not the separate forge or a new unlock.
 const Craft:=preload("res://scripts/mesh_craft.gd")
 const Paint:=preload("res://scripts/homestead_trim.gd")
-const BENCH:=preload("res://assets/casino_open/service_bench.tscn")
+const BENCH:=preload("res://assets/farm_workbench/service_bench.tscn")
 static var _bench_display_mesh:ArrayMesh
 const CEDAR:=Color("966847")
 const GOLDEN:=Color("daaa72")

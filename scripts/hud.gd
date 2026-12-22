@@ -10,8 +10,6 @@ signal quality_changed
 signal pet_requested(id: int)
 signal companion_requested(id: int)
 signal collect_requested(id: int)
-signal casino_requested
-signal casino_cycle_requested
 
 const Cartoon=preload("res://scripts/cartoon_art.gd")
 const Creator=preload("res://scripts/creator_mode.gd")
@@ -27,6 +25,7 @@ var _watch_weather: TextureRect
 var _watch_notice: Label
 var money: Label
 var supplies: Label
+var seed_stock: Label
 var clock_label: Label
 var weather_icon: TextureRect
 var day_label: Label
@@ -178,12 +177,16 @@ func build() -> void:
  set_management(false)
  journal_button=button(management,"牧场小日记",func():journal_ui.open(),"basket",Vector2(190,44))
  journal_button.name="OpenRanchJournal"
- var story_records:=button(management,"溪谷复兴",journal_ui.open_story,"app",Vector2(190,44))
- story_records.name="OpenStoryJournal"
+ var road_plan:=button(management,"道路规划",func():
+  set_management(false)
+  get_parent().building_editor.open_yard(preload("res://scripts/yard_editor.gd").ROAD),"leaf",Vector2(190,44))
+ road_plan.name="OpenRoadPlanner"
+ road_plan.tooltip_text="进入俯视铺路模式，规划农场的步道和主路。"
  var ranches:=button(management,"牧场开发",outpost_ui.open,"paw",Vector2(190,44))
  ranches.name="OpenOutpostManagement"
- var move_buildings:=button(management,"移动建筑",func():get_parent().building_editor.open(),"app",Vector2(190,44))
+ var move_buildings:=button(management,"建筑布局",func():get_parent().building_editor.open(),"app",Vector2(190,44))
  move_buildings.name="OpenBuildingEditor"
+ move_buildings.tooltip_text="移动建筑，调整入口的朝向。"
  yard_shortcut=button(management,"庭院工坊",open_yard,"leaf",Vector2(190,44))
  yard_shortcut.name="OpenGardenStudio"
  yard_shortcut.add_theme_font_size_override("font_size",17)
@@ -286,7 +289,7 @@ func set_management(shown: bool) -> void:
 # fishing routes register. Navigation still invokes the original buttons.
 func _shell_ledger() -> void:
  if management.has_node("FarmColumn"):return
- var farm_heading:=text(management,"  牧场经营",17,HUD_INK)
+ var farm_heading:=text(management,"  建设与经营",17,HUD_INK)
  farm_heading.name="FarmColumn"
  var valley_heading:=text(management,"  溪谷生活",17,Color("835728"))
  for heading in [farm_heading,valley_heading]:
@@ -298,28 +301,32 @@ func _shell_ledger() -> void:
  management.move_child(farm_heading,0)
  management.move_child(valley_heading,1)
  var routes: Array[String]=[
-  "OpenRanchJournal","OpenStoryJournal",
-  "OpenOutpostManagement","OpenValleyStory",
-  "OpenHomesteadJournal","OpenKitchen",
-  "OpenBuildingEditor",
+  "OpenRoadPlanner","OpenValleyStory",
+  "OpenBuildingEditor","OpenKitchen",
   "OpenGardenStudio","LocateForgeWorkshop",
-  "OpenPickupGarage","OpenFishingBook",
-  "OpenMarketQuotes","OpenFishingMerchant",
-  "OpenTownNewspaper"]
+  "OpenHomesteadJournal","OpenFishingBook",
+  "OpenRanchJournal","OpenFishingMerchant",
+  "OpenOutpostManagement","OpenTownNewspaper",
+  "OpenPickupGarage","OpenMarketQuotes"]
  var shortcuts:={"OpenHomesteadJournal":"B","OpenBuildingEditor":"F9","OpenGardenStudio":"G"}
  var slot:=2
  for route in routes:
   var entry:=management.get_node_or_null(route) as Button
   if not entry:continue
   management.move_child(entry,slot)
-  entry.icon=null
-  _shell_button(entry,Vector2(182,38),Color("f3f2df") if slot%4<2 else Color.TRANSPARENT)
+  entry.icon=preload("res://scripts/ledger_glyphs.gd").get_icon(route)
+  _shell_button(entry,Vector2(194,40),Color("e9efda") if route=="OpenRoadPlanner" else Color.TRANSPARENT)
+  entry.add_theme_constant_override("icon_max_width",19)
+  entry.add_theme_constant_override("h_separation",8)
+  var focus:=entry.get_theme_stylebox("focus") as StyleBoxFlat
+  focus.set_border_width_all(2)
+  focus.border_color=Color("678756")
   entry.alignment=HORIZONTAL_ALIGNMENT_LEFT
   for state in ["normal","hover","pressed","focus","disabled"]:
    entry.get_theme_stylebox(state).content_margin_left=13
   if shortcuts.has(route):_key_hint(entry,shortcuts[route],false)
   slot+=1
- var hint:=text(management,"   Esc  收起手账",14,INK)
+ var hint:=text(management,"   Esc  收起手账",13,MUTED)
  hint.mouse_filter=Control.MOUSE_FILTER_IGNORE
 
 func _yard_hint() -> int:
@@ -440,6 +447,15 @@ func _shell_divider(row: HBoxContainer) -> void:
  rule.mouse_filter=Control.MOUSE_FILTER_IGNORE
  row.add_child(rule)
 
+# Keep the exact stock, but group large debug balances into readable thousands.
+func _ledger_number(value: int) -> String:
+ var raw:=str(absi(value))
+ var grouped:=""
+ for i in raw.length():
+  if i>0 and (raw.length()-i)%3==0:grouped+=","
+  grouped+=raw[i]
+ return ("-" if value<0 else "")+grouped
+
 func _top() -> void:
  dashboard.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR
  var time_panel:=panel(dashboard,Vector2(HUD_WIDTH,52))
@@ -473,8 +489,14 @@ func _top() -> void:
  icon(row,"coin",28).texture=preload("res://assets/ui/coin.svg")
  money=text(row,"260",21,Color("815423"))
  _shell_divider(row)
- icon(row,"hay",26).texture=preload("res://assets/ui/hay.svg")
- supplies=text(row,"120  ·  种子 24",17,HUD_INK)
+ icon(row,"hay",23).texture=preload("res://assets/ui/hay.svg")
+ supplies=text(row,"120",17,HUD_INK)
+ supplies.tooltip_text="饲料库存"
+ _shell_divider(row)
+ icon(row,"leaf",23).texture=preload("res://assets/ui/seed.svg")
+ seed_stock=text(row,"24",17,HUD_INK)
+ seed_stock.tooltip_text="共用种子库存"
+ row.tooltip_text="金币　／　饲料　／　共用种子"
  var tab_size:=Vector2((HUD_WIDTH-HUD_GAP)*.5,42)
  view_toggle=button(dashboard,"视角 · 图鉴",_toggle_views)
  view_toggle.name="ViewMenuToggle"
@@ -1293,9 +1315,12 @@ func refresh() -> void:
  if yard_shortcut and management_scroll.visible:_yard_hint()
  if not root:return
  build_shortcut.visible=not Farm.construction.built("coop") or not Farm.construction.built("house")
- if journal_button:journal_button.text="Lv.%d · 订单与布置"%Farm.journey.level()
- money.text = str(Farm.coins)
- supplies.text = "%d  ·  种子 %d" % [Farm.feed,Farm.seeds]
+ if journal_button:
+  journal_button.text="订单与布置"
+  journal_button.tooltip_text="牧场等级 %d · 查看订单、成长与庭院布置。"%Farm.journey.level()
+ money.text = _ledger_number(Farm.coins)
+ supplies.text = _ledger_number(Farm.feed)
+ seed_stock.text = _ledger_number(Farm.seeds)
  clock_label.text = "%02d:%02d" % [int(int(Farm.minute)/60.0),int(Farm.minute)%60]
  day_label.text="第 %d 天 · %s"%[Farm.day,"雨天" if Farm.weather=="rain" else ("夜晚" if Farm.is_night() else "晴天")]
  weather_icon.texture = load("res://assets/ui/%s.svg" % ("rain" if Farm.weather == "rain" else ("moon" if Farm.is_night() else "sun")))

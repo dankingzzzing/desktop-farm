@@ -2,9 +2,9 @@
 
 想比较模型而不是材质，先看房屋的黑色剪影，再从玩家眼高看入口。仓库满级应能看见货棚和分拣厢，兔舍的入口却应贴近地面；两者都挂一排灯，不等于两者都升级了。
 
-**盘点结果：20 个建筑地点，11 个具备分档外观，另 9 个为固定形态、开垦地块或独立目的地。** 这是按玩法地点去重的数目，不是 20 个独立 GLB、20 栋可入房屋或 20 项本轮重制。三座外牧棚和草地棚复用同一 `shelter_meadow.glb`。主屋与其工作厢、厨房与出餐台、会馆与其三层分别只算一次；农田与水塔另列为基础设施。此处核对的是源码注册/生成与已有图证，不能当作逐处游玩过的报告。
+**盘点结果：19 个建筑地点，11 个具备分档外观，另 8 个为固定形态、开垦地块或独立目的地。** 这是按玩法地点去重的数目，不是 19 个独立 GLB、19 栋可入房屋或 19 项本轮重制。三座外牧棚和草地棚复用同一 `shelter_meadow.glb`。主屋与其工作厢、厨房与出餐台分别只算一次；农田与水塔另列为基础设施。此处核对的是源码注册/生成与已有图证，不能当作逐处游玩过的报告。
 
-[机器可读清单（TSV）](farm-k34-building-index.tsv) · [尺寸、迁移与 K33 对照照](farm-k33-buildings.md) · [建筑包实测尺寸与许可](farm-building-tier-art.md) · [会馆内部另册](casino-model-worklist.md)
+[机器可读清单（TSV）](farm-k34-building-index.tsv) · [尺寸、迁移与 K33 对照照](farm-k33-buildings.md) · [建筑包实测尺寸与许可](farm-building-tier-art.md)
 
 ## 按地点核对
 
@@ -30,7 +30,6 @@
 | **B05 猫窝** | 固定 | 由门前伴宠区拍猫到自己休息位的动作；不属于玩家可进室内。[代码](../scripts/world_builder.gd) | [K34 猫窝近景](screenshots/k34-building-catalog/B05-cat.webp) |
 | **B06 犬舍** | 固定 | 单独拍犬转身、归窝；不拿猫窝截图充数。[代码](../scripts/world_builder.gd) | [K34 犬舍近景](screenshots/k34-building-catalog/B06-dog.webp) |
 | **B07 岸边鸭舍及便道** | 固定 | 鸭子游近、落脚、上岸入舍；贴水与坡面不断层。[代码](../scripts/world_builder.gd) | [K34 岸边鸭舍](screenshots/k34-building-catalog/B07-duck.webp) |
-| **B08 金穗会馆** | 室外、门厅、三层；并非三级建造 | 抵达、入场、按电梯、由同层行走；会籍与解锁不另计新楼。[代码](../scripts/casino_visit.gd) | [既有电梯动作](screenshots/k32-casino-model-index/lift-key-contact.webp) |
 | **B09 玉石切割工坊** | 固定，七个候选落点 | 沿实际道路走到棚台看石、切割、鉴定；没空地则隐藏，不强挤。[代码](../scripts/lapidary_workshop.gd) | [棚台动作](screenshots/k33-farm-buildings/05-workshop-appraised.webp) |
 
 ### 为什么不能照着资产目录数房子
@@ -38,7 +37,7 @@
 1. [建造规则](../scripts/homestead_buildings.gd)有七个键：`house/fields/coop/warehouse/barns/kitchen/mill`；其中一个是农田，`barns`一次控制五处动物棚，鸡舍另算。[视觉层](../scripts/homestead_sites.gd)分清已竣工程度、施工阶段与预览；试穿更高档外形不能改变入住、工作或通行资格。
 2. [世界生成](../scripts/world_builder.gd)循环装载六种圈舍、两种伴宠窝及独立鸭舍；[外牧地](../scripts/outpost_view.gd)分别生成三处 `Developed` 子树，未开垦时只显示清理前布景。外牧棚同时受其父地块可见性与基础畜棚外观状态影响，不是三条独立三级升级链。
 3. [花房](../scripts/flower_house.gd)是可搬动且至多一处的特殊庭院建筑；收起与未摆放都不等于升级丢失。[石坊](../scripts/lapidary_workshop.gd)优先复用已选的安全落点，再尝试其余候选；七处都受阻时不生成可操作建筑。
-4. 山坡磨坊有真实叶轮和操作点；**没有可进入的房间就不标“可进”**。铸剑坊和庭院厨房是实际可走上去的开放式工作棚。农舍是可通过正门进入的独立室内；会馆则有独立抵达与楼层流程。精修试穿与材料预览都不算新的建筑地点。
+4. 山坡磨坊有真实叶轮和操作点；**没有可进入的房间就不标“可进”**。铸剑坊和庭院厨房是实际可走上去的开放式工作棚。农舍是可通过正门进入的独立室内。精修试穿与材料预览都不算新的建筑地点。
 
 ## 也要做，但不要算作又一栋房
 
@@ -58,7 +57,7 @@
 | 房屋与货口、牛羊猪兔鸡舍及外牧棚 | 本地既有 GLB 见 TSV。[Quaternius 作者包](https://quaternius.com/packs/farmbuildings.html)、[开放棚单件](https://poly.pizza/m/ZIdWHxYsUv)、[3DAssets 山墙谷仓](https://3dassets.dev/assets/cozy-farm-and-homestead-gable-barn-8ae6a2dd)均为候选而非本轮新导入；既有单件核验详见[尺寸表](farm-building-tier-art.md)。 | 开放棚合并为单网格，不能按级分别显隐；候选谷仓比现有牛棚占地更大。保留基础壳与动物休息点，在原节点下加有独立轮廓的结构。既有未附作者记录的 GLB 不改称 CC0。 |
 | 操作棚、花房、磨坊和屋内 | [Kenney 的 Godot 模块化 GitHub 示例](https://github.com/KenneyNL/Starter-Kit-City-Builder)用于对照模块拆分；模型包许可与仓库代码许可分别核对。既有风车转子、磨坊粮塔、田间水塔按现有项目入口保留。 | 炉台高度、转轴、推门净空和舞台镜头已经与玩法对齐。没有新几何证据，不写成本轮已改。 |
 | 宝石工坊 | [CoffeeBotGames 作者的 Low Poly Gems](https://coffebotgames.itch.io/low-poly-gems)只作为可下载模型候选；现有棚架、台面和鉴定结果仍由项目程序生成。 | 店内显示原石时不能把结果提前露出来。模型导入要先测原点、朝向和尺寸，再接已有状态，不能从素材包的总件数宣称已经全部使用。 |
-| 远端会馆与宠物居点 | 会馆详见[角色／器具／房屋另册](casino-model-worklist.md)。猫、狗、鸭等基础壳均列出本地文件，未确认逐件授权前不另行分发为模型包。 | 以原有角色经过、归位、转身姿势选择形体；任何来源不清的新模型不纳入仓库。 |
+| 宠物居点 | 猫、狗、鸭等基础壳均列出本地文件，未确认逐件授权前不另行分发为模型包。 | 以原有角色经过、归位、转身姿势选择形体；任何来源不清的新模型不纳入仓库。 |
 
 ### 针对本轮三种圈舍的取舍
 

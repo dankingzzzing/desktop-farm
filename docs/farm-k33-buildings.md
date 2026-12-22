@@ -44,7 +44,6 @@
 | B05 猫窝 | home_cat.glb；1.90 × 1.80，入口 1.45。 | 伴侣动物能找到自己窝的落脚位，不是玩家能进的小屋。[源码落点](../scripts/rain_shelters.gd)；待猫进出双态图。 |
 | B06 犬舍 | home_dog.glb；2.10 × 1.85，入口 1.65。 | 狗走自己的路线，不能用猫窝缩放冒充。待狗休息、转身离窝图。 |
 | B07 岸边鸭舍及入水便道 | home_duck.glb；3.38 × 2.0625，前口 3.068，地坪高 0.12。 | 鸭从水面游向岸、爬坡归舍；坡道和水面交接处要无断层。[池岸全景，非鸭舍动作特写](screenshots/farm-turtle-pond-01-overview.jpg)。 |
-| B08 金穗会馆 | 跨地图建筑：抵达外立面、门厅、电梯和三层内装；三层是不同空间，不是农舍的三个升级档。 | [逐个模型、门口、六桌和电梯动作清单](casino-model-worklist.md)有对应实机图；本轮不重做或挪动赌场。 |
 | B09 新玉石切割工坊 | [独立棚台](../scripts/lapidary_workshop.gd)，预留场地 4.34 × 3.10，旧建筑、铺路或摆设占位时换候选空地。不是铸剑坊的鉴价牌。 | 玩家在同一台面查看原石，顺纹/横纹切开，再鉴定入册。[3 种石料 × 2 个切面](../scripts/lapidary_domain.gd)有固定对应，不是随机赔率；[工作面与鉴定记录实拍](screenshots/k33-farm-buildings/appraise.webp)。新工坊不据此获得虚构的三个建筑等级。 |
 
 ### 边界设施也登记，但不计为可进房屋
@@ -52,7 +51,7 @@
 - **田门廊、田间蓄水塔**：菜田 I–III 是扩田/供水，不是农舍。末级水塔和磨坊粮塔分别为 homestead_tank_cc0.glb 与 homestead_silo_cc0.glb，前者保留 1.08 × 1.12、后者 1.96 × 1.28；[管道实拍与供水验证](farm-irrigation-pipeworks.md)。门廊见[庭院田门](screenshots/yard-fields.jpg)。
 - **蜂场两座蜂箱**：orchard_beehive.glb 加把手、支撑和落脚板；蜂群进出、真有蜂蜜才可收。它不等同于自动播种蜜蜂的停靠座。[蜂场](screenshots/apiary.jpg)｜[工蜂停靠](screenshots/care-bee-01-dock.jpg)。
 - **溪流水车 / 支架、北湖码头 / 栈桥**：溪中 stream_waterwheel.glb 配独立静止支撑，不能把溪轮与山坡磨坊混成一栋。北湖程序栈桥长 5.95，登舟、下船和回到岸上用同一套落点。[溪谷](screenshots/valley.jpg)｜[北湖码头](screenshots/farm-k16-05-dock-control-after.jpg)。
-- **围栏、门、堆肥箱、育苗台、料柜、农具架和停车位**：是有功能的附属设施，不为补数量假列新屋。[围栏关门](screenshots/farm-q-field-04-fence-gate.jpg)／[开门](screenshots/farm-q-field-04b-open-gate.jpg)；其余见[原模型族索引](farm-model-worklist.md)。庭院工坊/皮卡车库/小镇市场面板不等于一栋玩家可进入的建筑；真实花房、实车与会馆另列。
+- **围栏、门、堆肥箱、育苗台、料柜、农具架和停车位**：是有功能的附属设施，不为补数量假列新屋。[围栏关门](screenshots/farm-q-field-04-fence-gate.jpg)／[开门](screenshots/farm-q-field-04b-open-gate.jpg)；其余见[原模型族索引](farm-model-worklist.md)。庭院工坊/皮卡车库/小镇市场面板不等于一栋玩家可进入的建筑；真实花房、实车另列。
 
 ## 三、怎么花钱才看得出变化
 

@@ -32,6 +32,7 @@ var painting:=false
 var patch: Dictionary={}
 var route:=preload("res://scripts/yard_route.gd").new()
 var automatic:=false
+var road_width:=2 # 0.75m tiles: a single-track garden path, a lane or a promenade.
 var _heights: Dictionary={}
 var _last_mouse:=Vector2.INF
 var _last_camera:=Transform3D.IDENTITY
@@ -94,7 +95,7 @@ func switch(page: int) -> void:
  match tab:
   ROAD:
    tool="stone"
-   say("拖动规划小路，松手结算。")
+   say("先选路宽和材质，再拖动规划；松手施工。")
   DECOR:
    tool="flowers"
    say("选好摆件后，点击空地放置。")
@@ -247,12 +248,14 @@ func pick_site(id: String) -> void:
   "kitchen":p=Kitchen.POSITION
   "warehouse":p=Layout.WAREHOUSE+Vector2(0,2.6)
   "mill":p=Layout.MILL
- p+=layout.horizontal(game.world.homestead.building_id(id))
+ var building:String=game.world.homestead.building_id(id)
+ p=layout.map_point(building,p)
  focus(p,{"barns":10.2,"mill":14.8,"house":10.4,"fields":9.8}.get(id,7.8))
  if id in ["house","mill"]:game._camera_target.y+=1.56
  if id=="fields":game._camera_yaw=-51.
  elif id=="house":game._camera_yaw=22.
  else:game._camera_yaw=-18.
+ game._camera_yaw+=layout.turns(building)*90.
  game._pan=Vector3.LEFT.rotated(Vector3.UP,deg_to_rad(game._camera_yaw))*game._pan.length()
  game._update_camera()
  preview_finish()
@@ -261,11 +264,11 @@ func open_house_skins() -> void:
  if tab!=FINISH or site!="house":return
  skin_page=true
  # Shop lens: both east casement and front fan share the frame; normal G/exit restores the camera.
- var offset: Vector2=game.world.buildings.horizontal("farmhouse")
+ var layout:RefCounted=game.world.buildings
  game._camera_size=8.7
  game._camera_pitch=31.
- game._camera_yaw=54.
- var centre:=Layout.HOUSE+offset+Vector2(.36,.38)
+ game._camera_yaw=54.+layout.turns("farmhouse")*90.
+ var centre:Vector2=layout.map_point("farmhouse",Layout.HOUSE+Vector2(.36,.38))
  game._camera_target=game.world.walk_position(centre)+Vector3.UP*2.00
  var shift: float=game._camera_size*(size.x+position.x)*.5/get_viewport_rect().size.y
  game._pan=Vector3.LEFT.rotated(Vector3.UP,deg_to_rad(game._camera_yaw))*shift
@@ -349,6 +352,14 @@ func _remove_preview() -> void:
  _point=Vector2.INF
  _last_mouse=Vector2.INF
 
+func brush_width(span:int) -> void:
+ if tab!=ROAD:return
+ cancel_stroke()
+ road_width=clampi(span,1,3)
+ _remove_preview()
+ catalog.refresh()
+ say("路宽 %.2f 米 · 左键拖动预览整条路线。"%(road_width*Yard.TILE))
+
 func cancel_stroke() -> void:
  if not painting:return
  painting=false
@@ -372,7 +383,8 @@ func _preview(p: Vector2) -> void:
   elif ghost and _point==Yard.center(at):return
   _remove_preview()
   _point=Yard.center(at)
-  var draw: Dictionary=patch if painting else {at:tool}
+  var draw: Dictionary=patch if painting else {}
+  if not painting:route.stamp(draw,at,tool,road_width)
   var quote: Dictionary=Farm.yard.quote(draw,route.checks if painting else {})
   if painting and route.error!="":quote={"error":route.error}
   var bad:=quote.has("error")
@@ -437,7 +449,7 @@ func extend(at: Vector2i) -> void:
  var distance: Vector2i=(at-here).abs()
  var step: Vector2i=(at-here).sign()
  var advanced:=Vector2i.ZERO
- patch[here]=tool
+ route.stamp(patch,here,tool,road_width)
  while here!=at:
   if (1+2*advanced.x)*distance.y<(1+2*advanced.y)*distance.x:
    here.x+=step.x
@@ -445,7 +457,7 @@ func extend(at: Vector2i) -> void:
   else:
    here.y+=step.y
    advanced.y+=1
-  patch[here]=tool
+  route.stamp(patch,here,tool,road_width)
  _previous=at
 
 func press(screen: Vector2) -> void:
@@ -464,7 +476,7 @@ func press(screen: Vector2) -> void:
  elif tab==ROAD:
   painting=true
   _previous=Yard.cell(p)
-  route.begin(_previous,tool!="" and automatic)
+  route.begin(_previous,tool!="" and automatic,road_width)
   _heights.clear()
   patch.clear()
   _preview(p)

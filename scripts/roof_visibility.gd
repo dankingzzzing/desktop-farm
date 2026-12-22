@@ -47,9 +47,8 @@ func relocate(id: String,delta: Vector3) -> void:
  for group in groups:
   if group.zone!=id and not (id=="warehouse" and group.zone=="farm_warehouse"):continue
   for i in group.boxes.size():
-   var box: AABB=group.boxes[i]
-   box.position+=delta
-   group.boxes[i]=box
+   var mesh:MeshInstance3D=group.meshes[i]
+   group.boxes[i]=mesh.global_transform*mesh.mesh.get_aabb()
   if group.bounce:group.bounce.position+=delta
   group.hold=0.
  _query_clock=0.

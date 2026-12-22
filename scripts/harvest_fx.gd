@@ -18,7 +18,7 @@ func _icon() -> TextureRect:
  var n=TextureRect.new();n.expand_mode=TextureRect.EXPAND_IGNORE_SIZE;n.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED;n.mouse_filter=Control.MOUSE_FILTER_IGNORE;n.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS;add_child(n);return n
 func _local_point(p: Vector3) -> Vector2:return get_global_transform().affine_inverse()*game.world.camera.unproject_position(p)
 func _destination() -> Vector2:
- var p: Vector3=game.world.ground_position(Layout.WAREHOUSE+Vector2(0,3.40))+game.world.buildings.displacement("warehouse")+Vector3(0,1.4,0);var screen=_local_point(p)
+ var p: Vector3=game.world.buildings.pose_for("warehouse")*game.world.ground_position(Layout.WAREHOUSE+Vector2(0,3.40))+Vector3(0,1.4,0);var screen=_local_point(p)
  if not game.world.camera.is_position_behind(p) and Rect2(Vector2(32,32),size-Vector2(64,64)).has_point(screen):return screen
  var target=Vector2(size.x-88,100);stock_badge.position=target-stock_badge.size*.5;stock_badge.show();return target
 func launch(item: Dictionary):

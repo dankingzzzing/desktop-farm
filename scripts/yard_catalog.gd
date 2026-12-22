@@ -245,10 +245,15 @@ func _sketch() -> void:
 
 func _roads() -> void:
  summary.text="自铺道路    %d / %d 格"%[Farm.yard.cells.size(),Yard.MAX_ROADS]
+ var widths:=_row(content)
+ var names:=["小径 0.75m","步道 1.5m","主街 2.25m"]
+ for i in names.size():
+  var width_button:=_button(widths,names[i],ui.brush_width.bind(i+1),ui.road_width==i+1,40)
+  width_button.name="RoadWidth%d"%(i+1)
  var mode:=_row(content)
  _button(mode,"自由绘制",_route.bind(false),not ui.automatic,40)
  _button(mode,"自动绕行",_route.bind(true),ui.automatic,40)
- var help: String="按住左键拖到终点，自动绕过障碍。" if ui.automatic else "按住左键画路，松手整笔施工。"
+ var help: String="拖到终点，按所选路宽绕开障碍。" if ui.automatic else "左键沿地面画路，松手整笔施工。"
  if ui.tool=="":help="按住左键擦除，只收起经过的路面。"
  _text(content,help+"红色表示有冲突，右键取消这笔规划。")
  for id in Yard.PAVING:

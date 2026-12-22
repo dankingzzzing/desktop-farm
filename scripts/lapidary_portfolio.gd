@@ -2,7 +2,7 @@ extends RefCounted
 
 ## Offline game workshop, archive format v1. A settlement record keeps every
 ## geometric branch for historical review; only a collected finished leaf is
-## display inventory. Sale credits are fictional farm coins, never casino chips.
+## display inventory. Sale credits are fictional farm coins.
 const Saw=preload("res://scripts/lapidary_saw_receipt.gd")
 const Finish=preload("res://scripts/lapidary_finish_receipt.gd")
 const VERSION:=1
