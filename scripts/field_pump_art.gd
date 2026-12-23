@@ -4,10 +4,11 @@ extends Node3D
 const Craft=preload("res://scripts/mesh_craft.gd")
 const Art=preload("res://scripts/art_direction.gd")
 const TANK:=Vector3(.454,0.,-.151)
-const FILTER:=Vector3(.240,.142,-.084)
+const MOUTH:=Vector3(.49,.142,.004)
+const FILTER:=Vector3(.274,.142,.319)
 const EYE:=Vector3(.141,.142,.160)
 const DISCHARGE:=Vector3(.115,.246,.160)
-const OUT:=Vector3(0.,.05,-.005)
+const OUT:=Vector3(.07,.05,-.005)
 const CAST:=Color("61796f")
 const IRON:=Color("42514b")
 const COPPER:=Color("aa855a")
@@ -20,10 +21,10 @@ var _cock:Node3D
 
 static func suction()->Array[Vector3]:
  # Cistern side outlet, cleanable strainer, removable union, axial pump inlet.
- return [TANK+Vector3(-.14,.142,.067),FILTER,Vector3(.068,.142,-.084),Vector3(.068,.142,.160),EYE]
+ return [MOUTH,Vector3(MOUTH.x,.142,FILTER.z),FILTER,Vector3(.030,.142,FILTER.z),Vector3(.030,.142,EYE.z),EYE]
 
 static func discharge()->Array[Vector3]:
- return [DISCHARGE,Vector3(.115,.296,.16),Vector3(-.026,.296,.16),Vector3(-.026,.05,.16),Vector3(0.,.05,.16),OUT]
+ return [DISCHARGE,Vector3(.115,.296,.16),Vector3(-.026,.296,.16),Vector3(-.026,.05,.16),Vector3(OUT.x,.05,.16),OUT]
 
 static func _tube(k:RefCounted,points:Array[Vector3],r:float,group:String,col:Color)->void:
  for i in range(1,points.size()):
@@ -39,27 +40,28 @@ func build(tier:int)->void:
  # than a raised machinery pallet; the recessed well is built into its end.
  for i in 3:
   k.box(Vector3(.11+i*.186,-.046,.081),Vector3(.184,.105,.433),"Foundation",FIELDSTONE)
+ k.rounded_box(Vector3(.260,-.054,.290),Vector3(.560,.108,.133),.014,"Foundation",FIELDSTONE)
  k.rounded_box(TANK+Vector3.DOWN*.055,Vector3(.410,.108,.400),.031,"Foundation",FIELDSTONE)
  # Open ten-sided stone-lined cistern, built as an actual cavity. Water cannot
  # escape through the side and the unfilled tank still reads as a hollow basin.
- var n:=10
+ var n:=12
  for j in n:
   var a:=TAU*j/n;var b:=TAU*(j+1)/n
   var u:=Vector3(cos(a)*.159,0.,sin(a)*.159)
   var v:=Vector3(cos(b)*.159,0.,sin(b)*.159)
   var basis:=Basis(Vector3.UP,-atan2(v.z-u.z,v.x-u.x))
-  var panel:=BoxMesh.new();panel.size=Vector3(u.distance_to(v)+.010,.192,.038)
+  var panel:=BoxMesh.new();panel.size=Vector3(u.distance_to(v)+.006,.192,.038)
   k.add(panel,Transform3D(basis,TANK+(u+v)*.5+Vector3.UP*.080),"StoneWall",FIELDSTONE.darkened(.14))
-  panel=BoxMesh.new();panel.size=Vector3(u.distance_to(v)+.014,.033,.048)
+  panel=BoxMesh.new();panel.size=Vector3(u.distance_to(v)-.002,.033,.050)
   k.add(panel,Transform3D(basis,TANK+(u+v)*.5+Vector3.UP*.189),"CutRim",FIELDSTONE)
  # Back grate leaves the near half open for a readable level and a service tool.
  for i in 3:
   var z:float=-.105+.036*i
   var width:=sqrt(.17*.17-z*z)*2.
   k.box(TANK+Vector3(0.,.215,z),Vector3(width,.020,.028),"OakCover",Color("92744f"))
- k.rod(TANK+Vector3(-.14,.142,.067),TANK+Vector3(-.173,.142,.067),.038,"IntakeFlange",IRON,.037,12)
- var foot:=TANK+Vector3(-.072,.020,.065)
- _tube(k,[TANK+Vector3(-.14,.142,.067),TANK+Vector3(-.072,.142,.065),foot],.014,"Pipework",CAST)
+ k.rod(MOUTH-Vector3.BACK*.014,MOUTH+Vector3.BACK*.024,.038,"IntakeFlange",IRON,.037,12)
+ var foot:=TANK+Vector3(.035,.020,.069)
+ _tube(k,[MOUTH,TANK+Vector3(.035,.142,.069),foot],.014,"Pipework",CAST)
  k.rod(foot-Vector3.UP*.006,foot+Vector3.UP*.011,.026,"IntakeFlange",IRON,.022,10)
  # Leaf basket stays below the lowest collectible water level.
  for j in 5:
@@ -71,9 +73,13 @@ func build(tier:int)->void:
  # The source strainer is IN LINE, before the wet end, with a sloped accessible
  # basket. Its cap and hex unions read distinctly from the driven motor.
  k.rod(FILTER-Vector3.RIGHT*.044,FILTER+Vector3.RIGHT*.052,.042,"FilterHead",IRON,.040,12)
- var basket:=FILTER+Vector3(.028,-.089,0.)
- k.rod(FILTER,basket,.032,"Strainer",Color("bcb292"),.035,14)
- k.rod(basket,basket+Vector3(.005,-.013,0.),.042,"Unions",COPPER,.041,8)
+ var basket:=FILTER+Vector3(-.033,-.066,.065)
+ k.rod(FILTER,basket,.041,"Strainer",Color("c7baa1"),.036,14)
+ var stem:Vector3=(basket-FILTER).normalized()
+ for prop:float in [.26,.68]:
+  var ring:Vector3=FILTER.lerp(basket,prop)
+  k.rod(ring-stem*.003,ring+stem*.003,.042,"FilterBands",Color("998569"),.042,12)
+ k.rod(basket,basket+stem*.018,.044,"FilterBands",Color("998569"),.044,8)
  for x:float in [-.063,.063]:_union(k,FILTER+Vector3.RIGHT*x,Vector3.RIGHT,.035)
  # A low cast volute, guarded rear drive and broad feet. Same service scale in
  # all tiers, no second pump/cardboard machine; upgrades lengthen the casing.
@@ -122,6 +128,11 @@ func build(tier:int)->void:
  var paints:Dictionary={}
  for key:String in fam:
   if k.groups.has(key):paints[key]=Art.family_material(fam[key][0],fam[key][1])
+ # Aged metal and painted castings reflect diffusely, unlike polished brass in shade.
+ for key:String in ["Flanges","Unions","FilterHead","IntakeFlange"]:
+  if paints.has(key):
+   paints[key].metallic=.32
+   paints[key].roughness=.67
  k.mount(self,paints)
  var liquid:=CylinderMesh.new();liquid.bottom_radius=.138;liquid.top_radius=.138;liquid.height=.003;liquid.radial_segments=n;liquid.rings=0
  _water=MeshInstance3D.new();_water.name="StoredRainSurface";_water.mesh=liquid;_water.position=TANK

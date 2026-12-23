@@ -1,0 +1,27 @@
+{
+  "film": "water-crop-root.mp4",
+  "fps": 30,
+  "clip_seconds": 14.466666666666667,
+  "frames": 434,
+  "idx": {
+    "start": 6,
+    "spray": 149,
+    "rain": 223,
+    "drip": 343,
+    "end": 440
+  },
+  "bytes": 3099072,
+  "native_pid": "31308",
+  "native_checks": "J10_WATER_INTERACTION 55/55",
+  "lines": [
+    "J10_WATER_MOVIE start frame=6",
+    "J10_WATER_AISLE samples=235 failed=0 min clearance from visible extents and fence=0.3380012512207 player radius=0.245 at (17.36, -0.7948)",
+    "J10_WATER_MOVIE spray frame=149",
+    "J10_WATER_MOVIE rain frame=223",
+    "J10_WATER_SCARCITY spring near/far 33.5244001522064/25.8635998477936 reserve12 1.77563532750612/1.36987750348164 drawn 3.93189103873469 remaining 8.06810896126531",
+    "J10_WATER_MOVIE drip frame=343",
+    "J10_DRIP_ROOT_DROP_M 0.18299999833107 TOMATO_SIDE_SHIFT 0.48717370629311",
+    "J10_WATER_MOVIE end frame=440",
+    "J10_WATER_INTERACTION 55/55 PID 31308"
+  ]
+}

@@ -446,6 +446,16 @@ vec3 meadow_color(vec3 p){
    soil=mix(mix(soil,ground,shared*ringzone*(1.-loading)),lane,(1.-smoothstep(-.08,.11,sd))*.99);
    pencil*=1.-shared*ringzone;lip*=1.-shared*ringzone;
   }
+  // On the retained public workshop street the banks are porous rather
+  // than a hard painted outline. Reuse sampled grain, no additional texture
+  // fetch or collider. Keep the working core and vehicle turnaround untouched.
+  if(public_street_half>0. && p.z>public_street.y && p.z<public_street.w){
+   float verge=linked_road(p.xz,public_street,public_street_half);
+   float seam=smoothstep(-.42,-.09,verge+(wash-.5)*.22)*(1.-smoothstep(.04,.25,verge));
+   float tufts=smoothstep(.28,.72,.64*wash+.36*crumbs);
+   soil=mix(soil,mix(ground,soil,.24),seam*(.28+.52*tufts));
+   pencil*=1.-.73*seam;
+  }
   // Raised bed margin: mossy shoulders blend back into the living field.
   // This shading follows the actual repositionable plot; no extra path is authored.
   vec2 local_plot=p.xz-garden_shift;

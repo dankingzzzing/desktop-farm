@@ -181,7 +181,9 @@ static func _gantry(parent:Node3D)->void:
   _rod(m,Vector3(-.441,.0,z),Vector3(.441,.0,z),.009,"GuideRails",METAL,-1.,9)
  for x:float in [-.432,.432]:
   _box(m,Vector3(x,0,.055),Vector3(.039,.053,.079),"GuideShoes",TEAL)
-  _box(m,Vector3(x,-.098,.086),Vector3(.027,.195,.032),"GuideShoes",TEAL)
+  _rod(m,Vector3(x-.006,.004,.049),Vector3(x+.006,.004,.049),.012,"GuideScrews",BRASS,-1.,8)
+ # A short coaxial radial collar supports both guide rods from above.
+ _box(m,Vector3(0,.012,.055),Vector3(.043,.032,.058),"GuideShoes",TEAL)
  m.mount(parent,{"GuideRails":_mat(METAL,.38,.46)})
 
 static func _quad(st:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,d:Vector3,n:Vector3)->void:
@@ -237,6 +239,9 @@ static func mount(parent:Node3D,parked:=false)->Node3D:
  var axis:=_node(rig,"ClampFrame")
  _jaw(axis,"JawLeft",-1.)
  _jaw(axis,"JawRight",1.)
+ var stem:=MeshInstance3D.new();stem.name="AdjustableTrackLink"
+ var stock:=CylinderMesh.new();stock.height=1.;stock.top_radius=.012;stock.bottom_radius=.012;stock.radial_segments=8;stock.rings=0
+ stem.mesh=stock;stem.material_override=_mat(METAL,.45,.42);rig.add_child(stem)
  _gantry(_node(rig,"PlaneTrack"))
  _head(_node(rig,"BladeHead"))
  set_pose(rig,Vector3.FORWARD,0.,0.,false)
@@ -261,6 +266,49 @@ static func _view_axes(n:Vector3)->Basis:
  if high.length_squared()<.0001:high=Vector3.BACK-n*n.z
  var v:=high.normalized()
  return Basis(v.cross(n).normalized(),v,n)
+
+
+# Fixed gantry to reversible rotary/linear guide. There are no loose legs in
+# front of the work. Re-seat the flexible coolant hose for each carriage pose.
+static func _linkage(rig:Node3D,head:Node3D,rail:Node3D)->void:
+ var port:=head.transform*Vector3(-.058,.177,.060)
+ var anchor:=Vector3(-.318,.398,-.216)
+ var path:=[anchor,anchor.lerp(port,.24)+Vector3(0,.022,-.018),anchor.lerp(port,.52)+Vector3(0,.030,-.028),anchor.lerp(port,.80)+Vector3(0,.022,-.016),port]
+ var hose:=rig.get_node("Hose")
+ for i in 4:
+  var line:Vector3=path[i+1]-path[i]
+  var joint:=hose.get_child(i) as Node3D
+  joint.visible=line.length_squared()>.0000001
+  if joint.visible:joint.transform=Transform3D(Basis(Quaternion(Vector3.UP,line.normalized())).scaled_local(Vector3(1.,line.length(),1.)),(path[i+1]+path[i])*.5)
+ var joint_a:=Vector3(0,.417,-.222);var joint_b:=rail.transform*Vector3(0,.026,.055)
+ var bar:=rig.get_node("AdjustableTrackLink") as MeshInstance3D
+ var length_:Vector3=joint_b-joint_a
+ if length_.length()>.0005:
+  bar.transform=Transform3D(Basis(Quaternion(Vector3.UP,length_.normalized())).scaled_local(Vector3(1.,length_.length(),1.)),(joint_a+joint_b)*.5)
+
+# Pure absolute interpolation: capture one working frame and keep it intact
+# through repeated samples of the same reveal. set_pose starts a fresh cycle.
+# First lift the disc straight off its ending path; only then swing and stow
+# into the upper rear-left bay, away from both displayed children and clamps.
+static func set_receiving_park(rig:Node3D,weight:float)->void:
+ var head:=rig.get_node("BladeHead") as Node3D;var rail:=rig.get_node("PlaneTrack") as Node3D
+ if not rig.has_meta("receiving_base"):rig.set_meta("receiving_base",[head.transform,rail.transform])
+ var base:Array=rig.get_meta("receiving_base")
+ var start:Transform3D=base[0];var track:Transform3D=base[1]
+ var t:=clampf(weight,0.,1.);var lift:=smoothstep(0.,.38,t);var slide:=smoothstep(.38,.84,t);var lower:=smoothstep(.84,1.,t)
+ var top_y:=maxf(start.origin.y+.115,.426)
+ var dest:=Vector3(-.318,top_y,-.222)
+ var raised:=start.origin+Vector3.UP*(top_y-start.origin.y)*lift
+ var at:=raised.lerp(dest,slide)
+ at.y-=.047*lower
+ var orient:=start.basis.slerp(_view_axes(Vector3.RIGHT),slide).orthonormalized()
+ head.transform=Transform3D(orient,at)
+ # Keep blade/track rolling on the guide. Relative travel along it retracts
+ # during the sideways slew, rather than translating an orphaned blade.
+ var offset:Vector3=start.basis.inverse()*(track.origin-start.origin)
+ var shift:=offset.lerp(Vector3(.130,.200,0),slide)
+ rail.transform=Transform3D(orient,at+orient*shift)
+ _linkage(rig,head,rail)
 
 static func set_pose(rig:Node3D,normal:Vector3,offset_m:float,progress:float,clamped:bool,
   stone_origin:Vector3=DEFAULT_ORIGIN,piece_bounds:AABB=DEFAULT_BOUNDS,
@@ -288,17 +336,10 @@ static func set_pose(rig:Node3D,normal:Vector3,offset_m:float,progress:float,cla
  var head:=rig.get_node("BladeHead") as Node3D
  head.basis=axes
  head.position=frame_centre+u*(lerpf(span.x-BLADE_RADIUS-.012,span.y+BLADE_RADIUS+.012,t)-(span.x+span.y)*.5)
- var port:=head.transform*Vector3(-.058,.177,.060)
- var anchor:=Vector3(-.318,.398,-.216)
- var path:=[anchor,anchor.lerp(port,.24)+Vector3(0,.022,-.018),anchor.lerp(port,.52)+Vector3(0,.030,-.028),anchor.lerp(port,.80)+Vector3(0,.022,-.016),port]
- var hose:=rig.get_node("Hose")
- for i in 4:
-  var line:Vector3=path[i+1]-path[i]
-  var joint:=hose.get_child(i) as Node3D
-  joint.visible=line.length_squared()>.0000001
-  if joint.visible:joint.transform=Transform3D(Basis(Quaternion(Vector3.UP,line.normalized())).scaled_local(Vector3(1.,line.length(),1.)),(path[i+1]+path[i])*.5)
  var rail:=rig.get_node("PlaneTrack") as Node3D
  rail.transform=Transform3D(axes,frame_centre+v*.200)
+ if rig.has_meta("receiving_base"):rig.remove_meta("receiving_base")
+ _linkage(rig,head,rail)
  var blade:=head.get_node("Blade") as Node3D
  blade.rotation.z=0. if DisplayServer.accessibility_should_reduce_animation()==1 else -t*TAU*3.4
 

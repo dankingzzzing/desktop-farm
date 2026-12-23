@@ -16,6 +16,7 @@ var _moisture_values: Array[float]=[]
 var _soil_visual_states: Array[int]=[]
 var _plant_instances: Array=[]
 var _soil_beds: Array[Node3D]=[]
+var _drip_roots:Dictionary={} # derived, not serialized; same poses sent to MultiMesh
 var _locked_land: Dictionary={}
 var _reservoirs: Array[Node3D]=[]
 var field_trim:=preload("res://scripts/field_trim.gd").new()
@@ -140,7 +141,10 @@ func _refresh_fields() -> void:
   field_trim.refresh(self,section,level,_shown_plots)
  for section in field_fixtures:
   _locked_land[section].visible=not Farm.fields.is_open(section)
- if is_instance_valid(automation_world):automation_world.sync()
+
+func display_reservoir(section:int,own_cistern:bool)->void:
+ if section>=0 and section<_reservoirs.size():
+  _reservoirs[section].visible=Farm.fields.level(section)>=2 and not own_cistern
 
 func field_fixture_hit(origin: Vector3,direction: Vector3,from: Vector3=Vector3.INF) -> int:
  var chosen:=-1
@@ -341,6 +345,7 @@ func refresh() -> void:
   _soil_beds[i].visible=world.homestead.plot_visible(i)
   beds[i].visible=open
   if not open:
+   _drip_roots.erase(i)
    if _soil_beds[i].visible:_update_soil(i,false,"",0.)
    continue
   var p: Dictionary = Farm.plots[i];var crop: String = p["crop"]
@@ -351,7 +356,7 @@ func refresh() -> void:
   var stage := "%s_%d_%d_%d_%s_%s"%[crop,int(growth*4),weed_mask,pest_mask,str(_growing_form),p.get("variant","plain")]
   var wetness=float(p.get("moisture",100. if p["watered"] else 0.))/100.
   _update_soil(i,true,crop,wetness)
-  if stages[i]==stage:
+  if stages[i]==stage and (crop.is_empty() or _drip_roots.has(i)):
    if absf(growth-_growth_values[i])<.002:continue
    _growth_values[i]=growth
    for child in _plant_instances[i]:
@@ -364,8 +369,18 @@ func refresh() -> void:
   care_targets[i].clear()
   for c in beds[i].get_children():beds[i].remove_child(c);c.queue_free()
   var centre := Layout.plot_center(i)
+  _drip_roots.erase(i)
   if crop!="":
    var poses:=_planting(i,crop,growth,_growing_form)
+   var closest:=INF
+   for pt in poses:
+    var pos:=Vector2(pt.origin.x,pt.origin.z)
+    var dist:=centre.distance_squared_to(pos)
+    if dist>=closest:continue
+    closest=dist
+    var uv:Vector2=(pos-centre).rotated(Layout.plot_yaw(i))/Layout.plot_scale(i)
+    # Use the surface, not the buried GLB pivot or a guessed bed midpoint.
+    _drip_roots[i]=Vector3(pos.x,world.height_at(pos.x,pos.y)+surface_height(uv.x,uv.y),pos.y)
    _instances("crop_"+crop,poses,growth,beds[i])
   for kind in ["weed","pest"]:
    var mask: int = weed_mask if kind=="weed" else pest_mask
@@ -389,6 +404,13 @@ func refresh() -> void:
    for j in boxes.size():care_targets[i].append({"plot":i,"kind":kind,"slot":slots[j],"box":boxes[j]})
 
   _plant_instances[i]=beds[i].find_children("*","MultiMeshInstance3D",true,false).filter(func(n):return not n.get_meta("fixed_growth",false))
+
+ # Update removable laterals only after current crop geometry exists.
+ if is_instance_valid(automation_world):automation_world.sync()
+
+func drip_root(index:int)->Vector3:
+ if not _drip_roots.has(index) or index>=beds.size():return Vector3.INF
+ return beds[index].to_global(_drip_roots[index])
 
 func tick(flow: Vector4) -> void:
  var want=detailed

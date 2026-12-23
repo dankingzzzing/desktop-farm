@@ -26,8 +26,15 @@ const FORGE_RAMP_END := 4.28
 # The workshop faces west. Local +z runs toward the garden path.
 const FORGE_FLOOR_BOUNDS := Rect2(FORGE_CENTER.x-FORGE_RAMP_END,FORGE_CENTER.y+FORGE_DECK.position.x,
  FORGE_RAMP_END-FORGE_DECK.position.y,FORGE_DECK.size.x)
-# Workshop-local collector annex, attached to the grindstone (+X) wall.
-const FORGE_GALLERY_DECK := Rect2(3.16,-2.42,4.80,6.12)
+# Keep the west-facing smithy, freight circuit and outdoor pickup intact. Its
+# north wall borders a 3.60 m strip before the original field. The authored
+# gallery is turned 180 degrees about its doorway, shortened only in plan;
+# racks, owned exhibits, inspection reach and ceiling height remain full size.
+const GALLERY_FRAME := Transform3D(Basis(Vector3(-.63,0,0),Vector3.UP,Vector3(0,0,-.82)),Vector3(-3.16*(1.-.63),0,.90*(1.+.82)))
+const FORGE_GALLERY_DECK := Rect2(-3.16-.63*4.80,.90-.82*(3.70-.90),.63*4.80,.82*6.12)
+static func gallery_rect(authored:Rect2)->Rect2:
+ var corner:=GALLERY_FRAME*Vector3(authored.end.x,0,authored.end.y)
+ return Rect2(Vector2(corner.x,corner.z),authored.size*Vector2(.63,.82))
 const FORGE_GALLERY_BOUNDS := Rect2(FORGE_CENTER.x-FORGE_GALLERY_DECK.end.y,FORGE_CENTER.y+FORGE_GALLERY_DECK.position.x,FORGE_GALLERY_DECK.size.y,FORGE_GALLERY_DECK.size.x)
 const FORGE_PAD_CENTER := FORGE_CENTER-Vector2(FORGE_DECK.position.y+FORGE_DECK.size.y*.5,0.)
 const FORGE_PAD := Vector2(FORGE_DECK.size.y,FORGE_DECK.size.x)*.5+Vector2(.20,.16)
@@ -143,10 +150,10 @@ const FIELD_LAND := Rect2(16.5,-3.610582,17.80,11.233319)
 const FIELD_SECTIONS := [
  {"name":"菜园北区"},
  {"name":"菜园南区"},
- {"name":"扩建田","gate":"field_extension","rect":Rect2(17.78,-3.36,7.45,4.75),"gate_z":-.94,"fixture":Vector2(17.52,-1.91)},
- {"name":"育种试验田","gate":"field_breeding","rect":Rect2(17.78,2.57,7.45,4.90),"gate_z":4.98,"fixture":Vector2(17.52,4.00)},
- {"name":"露水田","gate":"field_dew","rect":Rect2(26.50,-3.36,7.45,4.75),"gate_z":-.94,"fixture":Vector2(26.24,-1.91),"affinity":"water"},
- {"name":"向阳田","gate":"field_sun","rect":Rect2(26.50,2.57,7.45,4.90),"gate_z":4.98,"fixture":Vector2(26.24,4.00),"affinity":"fire"}
+ {"name":"扩建田","gate":"field_extension","rect":Rect2(17.78,-3.36,7.45,4.75),"gate_z":-.94,"fixture":Vector2(17.56,-2.07)},
+ {"name":"育种试验田","gate":"field_breeding","rect":Rect2(17.78,2.57,7.45,4.90),"gate_z":4.98,"fixture":Vector2(17.56,3.84)},
+ {"name":"露水田","gate":"field_dew","rect":Rect2(26.50,-3.36,7.45,4.75),"gate_z":-.94,"fixture":Vector2(26.28,-2.07),"affinity":"water"},
+ {"name":"向阳田","gate":"field_sun","rect":Rect2(26.50,2.57,7.45,4.90),"gate_z":4.98,"fixture":Vector2(26.28,3.84),"affinity":"fire"}
 ]
 const MAX_PLOTS := 36
 const FIELD_PATHS := [

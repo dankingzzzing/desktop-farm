@@ -12,6 +12,8 @@
 
 首次导入完成后，也可以双击「启动桌面农场.cmd」运行。启动脚本支持环境变量 `FARM_ENGINE` 和 `tmp/godot_path.txt` 中的完整引擎路径，也会查找项目所在盘的 `Godot` 目录。Godot 按 F5 前会保存已打开的脚本。编辑使用单空格缩进的脚本时，可在「编辑器设置」中启用「高级设置」，再到「文本编辑器 → 行为 → 文件」关闭「保存时转换缩进」，以保留原有缩进。
 
+**J10 质量深化：** [水利设备与根部滴灌](docs/j10-water.md) · [翡翠 V5 与真切件](docs/j10-jade.md) · [珠宝工坊三工区](docs/j10-workshop.md) · [第一人称坐姿](docs/j10-seat.md) · [溪桥及货运路线](docs/j10-landscape.md) · [存档迁移](docs/j10-save-migration.md) · [独立验收与待验问题](docs/j10-acceptance.md) · [团队同步](docs/j10-remote-sync.md)
+
 **J9 视觉专项（独立验收记录）：** [统一美术规范](docs/j9-art-bible.md) · [独立逐轮评审](docs/j9-art-verdict.md) · [六机位景观](docs/j9-landscape.md) · [水利实机](docs/j9-irrigation.md) · [珠宝工坊](docs/j9-lapidary-workshop.md) · [翡翠 V4](docs/j9-jade.md) · [原生开场](docs/j9-cinematic.md) · [综合验收](docs/j9-final-acceptance.md)
 
 **J8 全局重构：** [实测场景](docs/j8-scene-audit.md) · [道路与物流庭院](docs/j8-freight-rain-garden.md) · [全局天气](docs/j8-global-weather.md) · [田区水利](docs/j8-field-waterworks.md) · [六区珠宝工坊](docs/j8-workshop.md) · [翡翠 V3](docs/j8-jade.md) · [40 套回归与实机验收](docs/j8-final-acceptance.md)

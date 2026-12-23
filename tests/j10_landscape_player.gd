@@ -37,12 +37,39 @@ func run()->void:
  if not field.active:key(KEY_F7);await settle(4)
  if not field.first_person.active:key(KEY_C);await settle(8)
  if not checked(field.first_person.active and field.active and hud.visible and not game.desktop_mode,"normal playable camera and ordinary HUD"):await finish();return
+ var b:Node3D=game.world.creek_crossing
+ await walk_take(flags.has("--landscape-road"))
+ if flags.has("--j10-both"):await walk_take(not flags.has("--landscape-road"))
+ if DisplayServer.get_name()!="headless" and flags.has("--j10-fixed"):
+  # After TAKE_OUT only; these comparison tableaux never enter the route film.
+  await station("03-entrance",Vector2(7.58,27.2),Vector3(6.,1.50,14.2))
+  await station("05-workshop",Vector2(7.48,21.3),Vector3(3.7,1.75,13.7))
+  await station("07-stream-crossing",b.centre+b.axis*2.75+b.along*2.85,b._p(0.,0.,b.crest-.04))
+  # Match the existing J10 chair's first normal seated pose, not an orbit lens.
+  var chair:Node3D=b.seat
+  var front:Vector3=chair.to_global(Vector3(.03,0.,1.37))
+  at_feet(Vector2(front.x,front.z),b.axis,12.)
+  await aim_world(chair.to_global(Vector3(.01,.64,.14)))
+  if checked(field._interactable.get("id",0)==field.rest.CREEK_SEAT_ID,"creek seat acquired by ordinary reticle"):
+   key(KEY_E)
+   for i in 34:
+    if i==2:look_delta(.25,.01)
+    field.step(Vector2.ZERO,1./30.)
+    await process_frame
+   check(field.rest.active() and root.get_camera_3d()==game.world.camera,"stable real E seating, not a posed camera")
+   await snap_live("08-creek-seated")
+   key(KEY_E)
+   for i in 36:field.step(Vector2.ZERO,1./30.)
+ print("RESULT J10_LAND_ROUTE ",checks-failures,"/",checks)
+ await finish()
+
+
+func walk_take(road:bool)->void:
  var b:Node3D=game.world.creek_crossing;var g:Node3D=game.world.service_roads.orchard
- var road:bool=flags.has("--landscape-road")
  var label:="road" if road else "creek"
  var heading:=Vector2(0.,-1.) if road else Vector2(b.axis)
- var start:=Vector2(7.55,26.30) if road else Vector2(b.centre)-heading*(b.REACH+.28)
- var target:=start+heading*(5.85 if road else 5.08)
+ var start:Vector2=Vector2(7.55,26.30) if road else Vector2(b.centre)-heading*(b.REACH+.28)
+ var target:Vector2=start+heading*(5.85 if road else 5.08)
  var wallet:int=farm.coins
  check(b.owner_clear and g.open,"public landscape available without changing player layout")
  at_feet(start,heading,9. if road else 12.)
@@ -71,6 +98,3 @@ func run()->void:
  check(root.get_camera_3d()==game.world.camera and field.first_person.active and hud.visible,"player camera and ordinary HUD still active")
  check(farm.coins==wallet and farm.save_game() and farm.load_game(false,false) and wallet==farm.coins,"unchanged wallet and round-trip on isolated slot")
  print("J10_LAND_ROUTE ",label," start=",start," target=",target," end=",finish_xz," max_step=",maximum_jump," dry=",not wet)
- print("RESULT J10_LAND_ROUTE ",checks-failures,"/",checks)
- await finish()
-

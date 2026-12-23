@@ -2,6 +2,7 @@ extends Node3D
 ## Physical J3 controls. Preview settings/pointer state are transient; only the
 ## domain receipt publishes saw progress, geometry changes, and child selection.
 const Receipt=preload("res://scripts/lapidary_saw_receipt.gd")
+const Supports=preload("res://scripts/lapidary_reveal_supports.gd")
 const Simple=preload("res://scripts/lapidary_light_saw.gd")
 const Rig := preload("res://scripts/lapidary_free_saw_rig.gd")
 const PieceArt := preload("res://scripts/lapidary_free_piece_art.gd")
@@ -14,6 +15,7 @@ var advanced_mode:=false
 var preset:="Recommend"
 var _fx_clock:=0.
 var wet_fx:Node3D
+var _saddles:Node3D
 var _mate:MeshInstance3D
 var _work_rest:=Transform3D.IDENTITY
 var _reveal_tween:Tween
@@ -269,11 +271,15 @@ func _show_pose()->void:
  Rig.set_pose(rig,face,offset_m,_feed_visual,not draft.is_empty(),piece.position,piece.get_aabb(),_view.active.get("vertices",PackedVector3Array()))
 
 func _clear_reveal()->void:
+ if is_instance_valid(_saddles):
+  _saddles.get_parent().remove_child(_saddles);_saddles.queue_free();_saddles=null
  if _reveal_tween and _reveal_tween.is_valid():_reveal_tween.kill()
  _reveal_tween=null
  if is_instance_valid(_mate):
   _mate.get_parent().remove_child(_mate);_mate.queue_free();_mate=null
-  if is_instance_valid(piece):piece.transform=_work_rest
+  if is_instance_valid(piece):
+   piece.transform=_work_rest
+   _show_pose()
 
 func _reveal_cut(source_origin:Vector3)->void:
  if advanced_mode or not is_instance_valid(piece) or _view.history.is_empty():return
@@ -295,9 +301,18 @@ func _reveal_cut(source_origin:Vector3)->void:
  var a:=Simple.display_pose(_view.active.vertices,front,-1.)
  var b:=Simple.display_pose(raw.vertices,-front,1.)
  var home:=Transform3D(Basis.IDENTITY,source_origin)
+ var saddle:Node3D=null
+ if int(_view.active.get("geometry_version",1))==5:
+  _saddles=Supports.install(rig,[[a,_view.active],[b,raw]])
+  saddle=_saddles
  var apply:=func(t:float)->void:
-  piece.transform=Simple.deck_pose(home,a,t,_view.active.vertices)
-  _mate.transform=Simple.deck_pose(home,b,t,raw.vertices)
+  var move:=t
+  if is_instance_valid(saddle):
+   Rig.set_receiving_park(rig,smoothstep(0.,.67,t))
+   move=smoothstep(.38,1.,t)
+   saddle.scale.y=maxf(.0001,smoothstep(.79,1.,t))
+  piece.transform=Simple.deck_pose(home,a,move,_view.active.vertices)
+  _mate.transform=Simple.deck_pose(home,b,move,raw.vertices)
  if DisplayServer.accessibility_should_reduce_animation()==1:apply.call(1.)
  else:
   apply.call(0.)

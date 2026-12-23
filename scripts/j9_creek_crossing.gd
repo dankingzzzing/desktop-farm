@@ -2,9 +2,10 @@ extends Node3D
 ## One dry crossing of the existing stream. The cross section produces the actual
 ## visible arch, walk-support height and physics collision from the same samples.
 const Stream=preload("res://scripts/valley_stream.gd")
-const SAMPLE:=116
-const REACH:=2.25
-const WIDTH:=1.38
+const Verge=preload("res://scripts/j10_creek_verge.gd")
+const SAMPLE:=Verge.SAMPLE
+const REACH:=Verge.REACH
+const WIDTH:=Verge.WIDTH
 const STEPS:=17
 var farm:Node
 var land:Node3D
@@ -35,6 +36,14 @@ func build(w:Node3D)->void:
   var c:Color=colours[rng.randi_range(0,4)];var b0:=_soffit(x0);var b1:=_soffit(x1)
   var y0:=_height(x0);var y1:=_height(x1);var wid:=WIDTH*.5
   _quad(mesh,_p(x0,-wid,y0),_p(x1,-wid,y1),_p(x1,wid,y1),_p(x0,wid,y0),c)
+  # The structural deck and collider stay continuous. Lay coursed stone faces
+  # over the arch rather than seventeen full-width grey bars. Joints follow
+  # the exact bridge slope, with only four millimetres over the walk surface.
+  var stagger:=[-wid+.07,-.10+.035*sin(i*1.7),wid-.07] if i%2==0 else [-wid+.07,-.33,.20+.028*cos(i*1.1),wid-.07]
+  for j in stagger.size()-1:
+   var u:=x0+.008;var v:=x1-.008;var z0:=float(stagger[j])+.007;var z1:=float(stagger[j+1])-.007
+   var shade:=Color("aaa690").lerp(Color("8e927e"),.18+.48*(.5+.5*sin(i*4.19+j*1.77)))
+   _quad(mesh,_p(u,z0,_height(u)+.004),_p(v,z0,_height(v)+.004),_p(v,z1,_height(v)+.004),_p(u,z1,_height(u)+.004),shade)
   for sign_:float in [-1.,1.]:
    var n:=sign_*wid
    _quad(mesh,_p(x0,n,y0),_p(x1,n,y1),_p(x1,n,b1),_p(x0,n,b0),c.darkened(.16))

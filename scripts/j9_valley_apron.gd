@@ -99,7 +99,11 @@ static func build(w:Node3D,rim:PackedVector2Array,heights:PackedFloat32Array,cen
   if k<=6:
    if k==0 and i%3==0:
     var q:=Vector2(point.x,point.z).lerp(centre,.034);point=Vector3(q.x,w.height_at(q.x,q.y),q.y)
-   var s:=rng.randf_range(.74,1.25)*(1.-.030*k)
+   # Give each slope a coherent crown profile rather than scaling every
+   # silhouette from the same hat. Exposed crests stay low; the hollows keep
+   # taller clustered canopies. Reuse the existing placements and triangle count.
+   var exposure:=smoothstep(.08,.90,sin(an*4.+k*.44)*.62+cos(an*7.-k*.18)*.38)
+   var s:=rng.randf_range(.74,1.25)*(1.-.030*k)*lerpf(1.17,.76,exposure)
    var trans:Transform3D=stamp.at(point-Vector3.UP*.035,Vector3(s,s*rng.randf_range(.90,1.18),s),rng.randf()*TAU)
    if k<2 and j%3==0:
     if i%3==0:oak_a.append(trans)
@@ -110,7 +114,7 @@ static func build(w:Node3D,rim:PackedVector2Array,heights:PackedFloat32Array,cen
     _broad(grove,point-Vector3.UP*.04,s,rng.randf()*TAU,clr)
    continue
   var tint:=Color("566f59").lerp(Color("708777"),rng.randf()*.34+.40*smoothstep(3.,7.,k))
-  var h:=rng.randf_range(2.5,5.8)
+  var h:=rng.randf_range(2.5,5.8)*lerpf(.81,1.14,.5+.5*sin(an*5.+k*.7))
   _pin(grove,point-Vector3.UP*.12,h,h*rng.randf_range(.21,.36),rng.randf()*TAU,tint)
  var low:=Node3D.new();low.name="BoundaryGroves";w.ground_root.add_child(low)
  stamp.place(low,"oak_0",oak_a);stamp.place(low,"oak_1",oak_b);stamp.place(low,"oak_2",oak_c)

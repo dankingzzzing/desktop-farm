@@ -59,6 +59,19 @@ func geometry()->void:
      continuity+=absf(raw_value-across)
     var origin:=Transform3D(Basis.IDENTITY,Vector3(0,Mode.Pro.DECK_TOP-shape.aabb.position.y,0))
     var target:=Mode.display_pose(child.vertices,-sign_*nrm,sign_)
+    var seats:=preload("res://scripts/lapidary_reveal_supports.gd").contacts(child,target)
+    var vertices:PackedVector3Array=target*(child.vertices as PackedVector3Array)
+    var max_err:=0.;var valid:=seats.size()==3
+    for seat in seats:
+     var low:=INF
+     for ix in range(0,child.indices.size(),3):
+      var p0:=vertices[child.indices[ix]];var p1:=vertices[child.indices[ix+1]];var p2:=vertices[child.indices[ix+2]]
+      var start:=Vector3(seat.x,-1.,seat.z);var end:=Vector3(seat.x,1.,seat.z)
+      var hit:Variant=Geometry3D.segment_intersects_triangle(start,end,p0,p1,p2)
+      if hit is Vector3:low=minf(low,hit.y)
+     valid=valid and is_finite(low) and seat.y>=Mode.Pro.DECK_TOP-.00001
+     max_err=maxf(max_err,absf(seat.y-low))
+    ck(valid and max_err<.00002,"three independently raycast deck-supported contact tips per split")
     for step in 11:
      var pose:=Mode.deck_pose(origin,target,step*.1,child.vertices)
      var foot:=Vector3(0.,INF,0.)

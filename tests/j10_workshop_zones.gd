@@ -31,6 +31,20 @@ func run()->void:
    expect(absf(b.end.y-Saw.DECK_TOP)<.0006,"rotary stage retains .055 m support contact")
  expect(is_instance_valid(rig.find_child("CoolantFeed",true,false)) and is_instance_valid(rig.find_child("WetReturn",true,false)),"physical supply, catch and drain at workstation")
  expect(is_instance_valid(rig.find_child("GuardSkin",true,false)),"shield has a solid upper arc, not just a see-through cage")
+ # Check the real carriage, fixed bar, both rendered rails and flexible line,
+ # not flags in the presentation layer.
+ var head:=rig.get_node("BladeHead") as Node3D;var rail:=rig.get_node("PlaneTrack") as Node3D
+ var home:=head.transform;var track_home:=rail.transform
+ Saw.set_receiving_park(rig,.38)
+ expect(Vector2(head.position.x,head.position.z).distance_to(Vector2(home.origin.x,home.origin.z))<.0005 and head.position.y>=home.origin.y+.114,"lift clears work before lateral travel")
+ Saw.set_receiving_park(rig,1.)
+ var parked:=head.transform
+ expect(parked.origin.x<-.28 and parked.origin.z<-.20 and head.get_node("Blade").is_visible_in_tree(),"real guarded blade parks behind/left; not hidden")
+ expect(not rail.transform.is_equal_approx(track_home),"guide and shroud travel with blade into receiving berth")
+ Saw.set_receiving_park(rig,.83);Saw.set_receiving_park(rig,1.)
+ expect(parked.is_equal_approx(head.transform),"repeating the reveal does not drift")
+ Saw.set_receiving_park(rig,0.)
+ expect(head.transform.is_equal_approx(home) and rail.transform.is_equal_approx(track_home),"cancel returns exact longitudinal position and angle")
  var Retail=preload("res://scripts/lapidary_retail_case.gd")
  var q:Dictionary=f.lapidary.stock_view("dew");var ledger:Dictionary=f.lapidary.snapshot()
  var stand:Node3D=Retail.mount(host,Vector3(-1.386,.815,.073))

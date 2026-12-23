@@ -290,8 +290,8 @@ func _pose() -> void:
   # light controls the moving reflection; never paint a highlight into jade.
   light.light_size=(.022 if final_jade else .038) if modern else 0.
   if final_jade and int(view.active.get("geometry_version",1))==5:
-   light.light_specular=.09
-   light.light_size=.029
+   light.light_specular=.031
+   light.light_size=.019
   _pose_key=key
   _cached_center=_center(view.active,fac)
   _cached_basis=_axes(normal)*_axes(Vector3(fac.normal)).transposed()

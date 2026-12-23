@@ -33,12 +33,16 @@ func sync(owner:Node3D,wet:float)->void:
 func _sample(owner:Node3D,root:Node3D,role:String,forge:bool)->void:
  var points:=PackedVector3Array()
  var deck_faces:=PackedVector3Array()
+ var forge_structure:=PackedVector3Array()
  for node:Node in root.find_children("*","MeshInstance3D",true,false):
   var n:=node as MeshInstance3D
   var id:=String(n.name).to_lower()
   # Materials explicitly opt in, or belong to existing shingle / exposed
   # roof batches. Do not wet interior beams, glass, stone specimens or tools.
-  if not (n.get_meta("weather_roof",false) or id=="roof" or id.begins_with("shingle") or id.begins_with("roofclay") or id in ["roofpatina","rooftimber","rooftimberlight","vaultpatina","vaultclay"]):continue
+  # Team roof is a single GLB mesh. Only its six exposed clay surfaces and
+  # ridge are wettable; the underside provides the measured structural eaves.
+  var joined:=forge and id=="forgeroof_art"
+  if not (joined or n.get_meta("weather_roof",false) or id=="roof" or id.begins_with("shingle") or id.begins_with("roofclay") or id in ["roofpatina","rooftimber","rooftimberlight","vaultpatina","vaultclay"]):continue
   if not n.mesh:continue
   n.layers|=owner.get_parent().RAIN_RECEIVER
   if not forge and id=="roof" and n.get_meta("weather_roof",false):
@@ -46,15 +50,28 @@ func _sample(owner:Node3D,root:Node3D,role:String,forge:bool)->void:
    for v in n.mesh.get_faces():deck_faces.append(relative*v)
   for j in n.mesh.get_surface_count():
    var mat:=n.get_active_material(j) as StandardMaterial3D
-   if mat:
+   var surface:=String(mat.resource_name).to_lower() if mat else ""
+   if joined and surface!="under" and surface not in ["tile0","tile1","tile2","tile3","tile4","tile5","ridge"]:continue
+   if mat and not (joined and surface=="under"):
+    if joined and not n.get_surface_override_material(j):
+     # Do not modify the imported shared resource or dry stock elsewhere.
+     mat=mat.duplicate() as StandardMaterial3D;n.set_surface_override_material(j,mat)
     if not mat.has_meta("wx_dry"):mat.set_meta("wx_dry",mat.roughness);mat.set_meta("wx_dry_spec",mat.metallic_specular)
     coatings.append({"material":mat,"dry":mat.get_meta("wx_dry"),"specular":mat.get_meta("wx_dry_spec")})
+   if joined and surface!="under":continue
    var vs:PackedVector3Array=n.mesh.surface_get_arrays(j)[Mesh.ARRAY_VERTEX]
    var t:=root.global_transform.affine_inverse()*n.global_transform
    for v in vs:points.append(t*v)
+   if joined and surface=="under":
+    var ids:PackedInt32Array=n.mesh.surface_get_arrays(j)[Mesh.ARRAY_INDEX]
+    if ids.is_empty():
+     for v in vs:forge_structure.append(t*v)
+    else:
+     for ix in ids:forge_structure.append(t*vs[ix])
  if points.size()<4:return
  # The porch runs off its forward edge; don't extend pitched side elevations
  # under the porch deck. Both rectangles are measured from live geometry.
+ if forge and not forge_structure.is_empty() and _joined_forge_eaves(owner,root,forge_structure,role):return
  if forge:
   var main:=PackedVector3Array();var porch:=PackedVector3Array()
   for p in points:
@@ -71,6 +88,28 @@ func _sample(owner:Node3D,root:Node3D,role:String,forge:bool)->void:
   # The Level I shed only drains its low side.
   if hh.x<=hh.y+.30:_edge_at(owner,root,points,axis,-1.,role)
   if hh.y<=hh.x+.30:_edge_at(owner,root,points,axis,1.,role)
+
+## The imported solid comprises a gable, two separate low lean-to skirts and
+## a higher central porch. A bounding-box span bridges open air between them.
+## Instead read each actual level low edge of a sloping structural triangle.
+## Opposite high vertex rejects ridges and thin vertical fascia faces. The two
+## skins of each board have the same plan endpoints; drain the lower one.
+func _joined_forge_eaves(owner:Node3D,roof:Node3D,tri:PackedVector3Array,role:String)->bool:
+ var lips:Dictionary={}
+ for i in range(0,tri.size(),3):
+  for j in 3:
+   var a:=tri[i+j];var b:=tri[i+(j+1)%3];var c:=tri[i+(j+2)%3]
+   if absf(a.y-b.y)>.012 or c.y-maxf(a.y,b.y)<.14 or a.distance_to(b)<1.00:continue
+   if a.x>b.x+.001 or (absf(a.x-b.x)<.001 and a.z>b.z):
+    var tmp:=a;a=b;b=tmp
+   var key:=Vector4i(roundi(100.*a.x),roundi(100.*a.z),roundi(100.*b.x),roundi(100.*b.z))
+   if not lips.has(key) or a.y<float(lips[key][0].y):lips[key]=[a,b]
+ for pair:Array in lips.values():
+  var a:Vector3=pair[0];var b:Vector3=pair[1]
+  var x:=a.move_toward(b,.03)-Vector3.UP*.009;var z:=b.move_toward(a,.03)-Vector3.UP*.009
+  owner._edge(roof.to_global(x),roof.to_global(z),role)
+  owner.edges[-1].anchor=roof;owner.edges[-1].local_a=x;owner.edges[-1].local_b=z
+ return not lips.is_empty()
 
 ## Use the continuous structural deck, not the scatter of decorative slate
 ## nose tips. A gable spans the same bounding box as a gutter, but no *single

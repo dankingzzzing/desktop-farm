@@ -220,7 +220,7 @@ static func build(work:Node3D,land:Node3D) -> void:
   _walkstone(stone,work,land,row0,row1,part,1.,i*13+1)
  # Darker earth, a few eroded stones, bare grass between groupings. No tall
  # outside props occupy unblocked player space; heavy stock is on existing racks.
- for group:Vector4 in [Vector4(-3.43,-1.56,1.22,.15),Vector4(LAYOUT.FORGE_GALLERY_DECK.end.x+.34,.72,.95,1.81),Vector4(2.46,-2.04,.78,2.61)]:
+ for group:Vector4 in [Vector4(3.43,-1.56,1.22,.15),Vector4(LAYOUT.FORGE_GALLERY_DECK.position.x-.34,.72,.95,1.81),Vector4(2.46,-2.04,.78,2.61)]:
   for i in 4:
    var a:=i*2.32+group.w
    var pos:=Vector2(group.x+.15*cos(a),group.y+.32*sin(a))
@@ -229,15 +229,15 @@ static func build(work:Node3D,land:Node3D) -> void:
  _mount(stone,yard,"BrokenEdgeFlagstone")
  var soil:=SurfaceTool.new()
  soil.begin(Mesh.PRIMITIVE_TRIANGLES)
- _soil(soil,work,land,Vector2(-3.35,-1.37),Vector2(.57,1.04),.12,5)
- _soil(soil,work,land,Vector2(LAYOUT.FORGE_GALLERY_DECK.end.x+.22,.50),Vector2(.46,1.03),-.08,9)
+ _soil(soil,work,land,Vector2(3.35,-1.37),Vector2(.57,1.04),.12,5)
+ _soil(soil,work,land,Vector2(LAYOUT.FORGE_GALLERY_DECK.position.x-.22,.50),Vector2(.46,1.03),-.08,9)
  _soil(soil,work,land,Vector2(2.23,-2.02),Vector2(1.10,.43),.07,3)
  _mount(soil,yard,"FeatheredEarth",true)
- _plant(yard,land,work,FERN,-3.42,-1.55,.80,1.12)
- _plant(yard,land,work,FERN,LAYOUT.FORGE_GALLERY_DECK.end.x+.46,.94,.59,2.35)
+ _plant(yard,land,work,FERN,3.42,-1.55,.80,1.12)
+ _plant(yard,land,work,FERN,LAYOUT.FORGE_GALLERY_DECK.position.x-.46,.94,.59,2.35)
  _plant(yard,land,work,SHRUB,2.64,-2.12,.35,1.80)
- _plant(yard,land,work,WEED,-3.43,-1.04,.53,.40)
- _plant(yard,land,work,WEED,LAYOUT.FORGE_GALLERY_DECK.end.x+.43,.51,.59,2.11)
+ _plant(yard,land,work,WEED,3.43,-1.04,.53,.40)
+ _plant(yard,land,work,WEED,LAYOUT.FORGE_GALLERY_DECK.position.x-.43,.51,.59,2.11)
  _weatherboards(yard)
  _rear_window(yard)
 

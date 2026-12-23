@@ -475,6 +475,13 @@ func model(path: String,pos: Vector3,scale_value: float = 1.0,yaw: float = 0.0,p
  node.position = pos
  node.scale = Vector3.ONE * scale_value
  node.rotation.y = yaw
+ # Screen native, static bank dressing against the oriented deck, before mesh
+ # batching. Never move planted beds, trees, wildlife, or player-owned items.
+ var xz:=Vector2(pos.x,pos.z)
+ if parent==null and preload("res://scripts/j10_creek_verge.gd").nearby(xz) and path in ["bank_reeds","woodland_fern","woodland_flowers","flowers","field_weed","leaf_litter","woodland_grass","forest_mushrooms"]:
+  var landing:Vector2=preload("res://scripts/j10_creek_verge.gd").bank_landing(xz,_geometry_bounds(node))
+  if landing!=xz:
+   pos=Vector3(landing.x,height_at(landing.x,landing.y)+(pos.y-height_at(xz.x,xz.y)),landing.y);node.position=pos
  node.set_meta("source_asset",path)
  placements.append({"asset":path,"point":Vector2(pos.x,pos.z)})
  _adapt_materials(node,path in ["lotus_cluster","stream_starwort","stream_ribbon_grass"])
@@ -1766,6 +1773,9 @@ func _grass(rng: RandomNumberGenerator) -> void:
     var s := rng.randf_range(.72,1.14)*lerpf(1.0,1.28,lawn_blend)
     var b := Basis(Vector3.UP,rng.randf()*TAU).scaled(Vector3(s,s*rng.randf_range(.75,1.05),s))
     if z < -6. and x > -10. and x < 1. and Wilds.harbor_route_distance(Vector2(x,z),trail)<.58:continue
+    # Consume all ordinary scene RNG first; clipping one clump must not reroll
+    # distant trees, rocks or every subsequent grass patch.
+    if preload("res://scripts/j10_creek_verge.gd").clears_grass(Vector2(x,z)):continue
     transforms.append(Transform3D(b,Vector3(x,height_at(x,z)-.006,z)))
    var chunk := _instances(transforms,blade,grass_material,false)
    chunk.name = "Grass_%d_%d" % [cx,cz]
@@ -1782,6 +1792,7 @@ func _grass(rng: RandomNumberGenerator) -> void:
   var s := rng.randf_range(.18,.30)
   var blade_turn:=Basis(Vector3.UP,rng.randf()*TAU)
   if z < -6. and x > -10. and x < 1. and Wilds.harbor_route_distance(Vector2(x,z),trail)<.63:continue
+  if preload("res://scripts/j10_creek_verge.gd").clears_grass(Vector2(x,z)):continue
   edge_grass.append(Transform3D(blade_turn.scaled(Vector3(s,s*.82,s)),Vector3(x,height_at(x,z)-.01,z)))
  var edge_chunk := _instances(edge_grass,border_blade,grass_material,false)
  edge_chunk.name = "WoodlandGrass"
@@ -1808,6 +1819,7 @@ func _grass(rng: RandomNumberGenerator) -> void:
     var s:=rng.randf_range(.92,1.42)
     var blade_turn:=Basis(Vector3.UP,rng.randf()*TAU)
     if p.y < -6. and p.x > -10. and p.x < 1. and Wilds.harbor_route_distance(p,trail)<.58:continue
+    if preload("res://scripts/j10_creek_verge.gd").clears_grass(p):continue
     transforms.append(Transform3D(blade_turn.scaled(Vector3(s,s*.84,s)),Vector3(p.x,height_at(p.x,p.y)-.006,p.y)))
    if transforms.is_empty():continue
    var chunk:=_instances(transforms,forest_blade,forest_grass_material,false);chunk.name="ForestSward_%d_%d"%[cx,cz];chunk.extra_cull_margin=.5

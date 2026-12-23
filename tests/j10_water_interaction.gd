@@ -21,7 +21,7 @@ func screenshot(label:String)->void:
  verify(img.save_png(save_path.path_join(label+".png"))==OK,label)
 func inspect_model_on_ray()->void:
  if not Array(OS.get_cmdline_user_args()).has("--inspect-water"):return
- 
+
  for xy:Vector2 in [Vector2(1195,408),Vector2(1192,447),Vector2(1200,474)]:
   var origin:=live.global_position
   var scale_at_one:=tan(deg_to_rad(live.fov*.5))
@@ -50,6 +50,66 @@ func face_motor()->bool:
    walk.first_person.sync_camera();walk._update_prompt()
    if walk._interactable.get("kind")=="irrigation_power" and walk.prompt.is_visible_in_tree():return true
  return false
+
+func aisle_check(service:Node3D)->void:
+ # The pipe actor is intentionally non-solid: do not mistake absence of physics
+ # for clearance. Independently sweep the player's radius past visible assets.
+ var meshes:Array=service.station.find_children("*","MeshInstance3D",true,false)
+ meshes.append_array(service.get_node("GateValve").find_children("*","MeshInstance3D",true,false))
+ meshes.append_array(game.world.garden.field_fixtures[2].find_children("*","MeshInstance3D",true,false))
+ var rects:Array[Rect2]=[]
+ for obj:MeshInstance3D in meshes:
+  if not obj.is_visible_in_tree():continue
+  var a:AABB=obj.global_transform*obj.get_aabb()
+  rects.append(Rect2(a.position.x,a.position.z,a.size.x,a.size.z))
+ var nodes:=PackedVector2Array([Vector2(17.05,2.35),Vector2(17.36,.14),Vector2(17.36,-1.09),Vector2(16.94,-1.68),Vector2(16.94,-3.21)])
+ var near:=INF;var bad:=0;var count:=0;var last:=nodes[0];var tight:=last
+ for i in range(1,nodes.size()):
+  var steps:=ceili(nodes[i-1].distance_to(nodes[i])/.025)
+  for j in range(steps+1):
+   var p:Vector2=nodes[i-1].lerp(nodes[i],float(j)/steps)
+   var edge:=minf(p.x-16.20,17.78-p.x)-.055
+   for r:Rect2 in rects:edge=minf(edge,p.distance_to(p.clamp(r.position,r.end)))
+   if edge<near:
+    near=edge;tight=p
+   if not walk._clear(p,last,walk.floor_height(p)) or not walk._clear(last,p,walk.floor_height(last)):bad+=1
+   last=p;count+=1
+ print("J10_WATER_AISLE samples=",count," failed=",bad," min clearance from visible extents and fence=",near," player radius=",walk.RADIUS," at ",tight)
+ verify(near>=walk.RADIUS+.05 and bad==0,"human-sized walk sweep past actual pump, adjacent tap and fences in both directions")
+
+func show_service_side()->bool:
+ var pump:Node3D=devices.irrigation_pipe(0).station
+ var focus:=pump.to_global(Vector3(.25,.135,.18))
+ for offset:Vector2 in [Vector2(1.02,.70),Vector2(.88,1.05),Vector2(1.30,.42),Vector2(.76,1.26)]:
+  var foot:=Vector2(focus.x,focus.z)+offset
+  if not walk._clear(foot,foot+Vector2(.015,.018),walk.floor_height(foot)):continue
+  stand(foot)
+  var ray:=live.global_position.direction_to(focus)
+  game._camera_yaw=rad_to_deg(atan2(-ray.x,-ray.z));walk.first_person.pitch=-rad_to_deg(asin(ray.y))
+  walk.first_person.sync_camera();live.make_current();game.hud.show();walk.first_person._reticle.show();walk._update_prompt()
+  return true
+ return false
+
+func audit_all_roots(hose:Node3D)->void:
+ var garden:Node3D=game.world.garden
+ var endpoint:String=str(network().paths[2][-1])
+ var tested:=0
+ for crop:String in preload("res://scripts/crop_catalog.gd").DATA:
+  farm.plots[2].crop=crop
+  garden.refresh()
+  var p:Vector3=hose.drip_soil(endpoint)
+  var positions:Array= garden._planting(2,crop,farm.plots[2].progress,bool(farm.plots[2].get("giant",false)))
+  var distance:=INF
+  for pose:Transform3D in positions:
+   var q:Vector3=garden.beds[2].to_global(pose.origin)
+   distance=minf(distance,Vector2(q.x,q.z).distance_to(Vector2(p.x,p.z)))
+  var end:Vector3=hose.to_global(hose._drip[endpoint][-1])
+  verify(distance<.002 and end.distance_to(p+Vector3.UP*.183)<.002 and devices.irrigation_pipe(0)==hose,"rendered "+crop+" root within 2mm; no rebuild of pump")
+  tested+=1
+ farm.plots[2].crop="";garden.refresh()
+ verify(not hose.drip_soil(endpoint).is_finite() and not hose._drip.has(endpoint),"empty bed has no stray drip into bare earth")
+ farm.plots[2].crop="tomato";garden.refresh()
+ print("J10_DRIP_VARIETIES ",tested)
 
 func route_pump(action:int)->void:
  if not game.open_pipe_editor(0):verify(false,"open player pump controls");return
@@ -94,6 +154,14 @@ func run()->void:
  await hold_for(30)
  inspect_model_on_ray()
  await screenshot("headworks-1p")
+ var service:Node3D=devices.irrigation_pipe(0)
+ var pump:Node3D=service.station
+ aisle_check(service)
+ var intake:Array[Vector3]=pump.suction()
+ verify(not service.has_node("SupplyInlet") and not game.world.garden._reservoirs[0].visible,"paid headworks replace the old filter and blue barrel rather than duplicating sources")
+ verify(intake.has(pump.FILTER) and intake[0]==pump.MOUTH and intake[-1]==pump.EYE and pump.FILTER.z>pump.EYE.z,"visible service-side filter lies on the real supply path ahead of the pump")
+ verify(show_service_side(),"roadside foot stance for 1P inspection is walkable")
+ await hold_for(24);await screenshot("service-side-1p")
  verify(face_motor(),"physical E motor off, separate from main valve")
  await hold_for(22);key(KEY_E);await frames(2)
  verify(network().supply.get("stopped",false) and network().open,"motor can be off independently of open valve")
@@ -121,7 +189,16 @@ func run()->void:
  farm.weather="rain";farm.weather_mode="rain"
  farm.irrigation.catch_rain(8.,"rain")
  verify(is_equal_approx(network().supply.tank,12.) and field_plan().get("blocked",false) and not farm._commit_automation_job("water",marks),"rain adds twelve units but suppresses artificial irrigation")
+ if movie:
+  film_mark("rain")
+  farm.changed.emit()
+  verify(normal_pose("crop"),"normal field view during a fixture-driven real rain shower")
+  for i in 48:
+   game.world.tick(1./30.);game.weather_fx.tick(1./30.);await process_frame
+  await screenshot("rain-stop-1p")
  farm.weather="sun";farm.weather_mode="sun"
+ if movie:
+  farm.changed.emit();game.world.tick(.0333);game.weather_fx.tick(.0333)
  var shortage:=field_plan()
  verify(is_zero_approx(float(shortage.source)) and shortage.rain>0. and shortage.rain<=12. and shortage.doses[0]<normal.doses[0] and shortage.pressures[0]<normal.pressures[0],"limited rain lowers pressure and dose, no invented spring water")
  verify(farm._commit_automation_job("water",marks) and is_equal_approx(farm.plots[0].moisture,shortage.doses[0]),"short-source simulated allowance really reaches soil")
@@ -135,6 +212,12 @@ func run()->void:
  var near_only:Array[int]=[2]
  verify(farm._commit_automation_job("water",near_only) and farm.plots[2].moisture>0. and farm.plots[0].moisture==0.,"closed branch actually dry, other bed watered")
  dry_pair()
+ verify(normal_pose("crop"),"field-side walking view of installed nozzle and real crop")
+ await hold_for(33);await screenshot("branch-field-1p");await hold_for(17)
+ # The two tomato rows leave the physical center of this bed bare. A center
+ # shortcut would visibly miss a plant; the ordinary growing meshes drive F.
+ farm.plots[2].crop="tomato"
+ game.world.garden.refresh()
  await route_pump(3)
  verify(normal_pose("detail"),"ordinary first-person view for drip")
  film_mark("drip")
@@ -146,13 +229,25 @@ func run()->void:
  if is_instance_valid(fx) and fx.is_playing():
   var gap:Vector3=fx._nozzles[0]-fx._centers[0]
   verify(Vector2(gap.x,gap.z).length()<.001 and gap.y>.075 and gap.y<.25,"actual emitter centered above the actual living root")
-  print("J10_DRIP_ROOT_DROP_M ",gap.y)
+  var hose:Node3D=devices.irrigation_pipe(0)
+  var root_point:Vector3=game.world.garden.drip_root(2)
+  var paid_point:Vector3=fx.to_global(fx._centers[0])
+  var mapped:Vector3=hose.drip_soil(str(network().paths[2][-1]))
+  var from_mid:=Vector2(root_point.x,root_point.z).distance_to(Vector2(devices._soil_point(2).x,devices._soil_point(2).z))
+  verify(paid_point.distance_to(root_point)<.002 and mapped.distance_to(root_point)<.002 and from_mid>.40,"tomato receipt, real modeled emitter and soil hit agree at the off-center row")
+  print("J10_DRIP_ROOT_DROP_M ",gap.y," TOMATO_SIDE_SHIFT ",from_mid)
+  if args.has("--root-audit"):audit_all_roots(hose)
  await hold_for(33);await screenshot("drip-1p");await hold_for(38)
  verify(aim_valve(handle),"return to reach handle");key(KEY_E);await frames(2)
  verify(not network().open,"final 3D handwheel physically closes")
  await hold_for(22)
  film_mark("end")
  await route_pump(5);await route_pump(6)
+ var durable_point:Vector3=game.world.garden.drip_root(2)
  verify(farm.save_game() and farm.load_game(false,false) and network().supply.get("stopped",false) and network().supply.get("cistern_only",false) and network().supply.drip and network().supply.gates.get("4:0")==0,"existing slot reloads switches, branch, operating mode and tank")
+ game.world.garden.refresh()
+ var res:Node3D=devices.irrigation_pipe(0)
+ var restored:Vector3=res.drip_soil(str(network().paths[2][-1]))
+ verify(durable_point.is_finite() and restored.distance_to(durable_point)<.002,"saved tomato reloads the same derived root without writing artist geometry into farm.json")
  print("J10_WATER_INTERACTION ",checks-failures,"/",checks," PID ",OS.get_process_id())
  game.queue_free();await frames(3);quit(int(failures>0))

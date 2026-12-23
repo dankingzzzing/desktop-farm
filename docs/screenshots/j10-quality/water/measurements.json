@@ -1,0 +1,38 @@
+{
+  "original": "water-native-j10-final-e",
+  "native_movie": "water-movie-final-e",
+  "camera": {
+    "camera": "[X: (0.908619, 0.0, -0.417626), Y: (-0.181786, 0.900293, -0.395508), Z: (0.375986, 0.435285, 0.818023), O: (16.95, 1.062495, 0.885)]",
+    "fov": 63.0,
+    "minute": 675.0,
+    "size": "(1440, 900)",
+    "target": "(16.21, 0.205786, -0.725)",
+    "weather": "sun"
+  },
+  "markers": {
+    "start": 6,
+    "spray": 149,
+    "drip": 295,
+    "end": 392
+  },
+  "secs": 12.866666666666667,
+  "movie_bytes": 2999944,
+  "gallery_pid": "11516",
+  "movie_pid": "20432",
+  "gallery_checks": [
+    "J84_STATION_PERF before GPU median/p95 5.35799980163574/5.48299980163574ms CPU median/p95 1.65100002288818/2.4300000667572ms draws 1234 viewport (1440, 900)",
+    "J84_STATION_PERF after GPU median/p95 5.3270001411438/5.34499979019165ms CPU median/p95 1.64100003242493/1.92299997806549ms draws 1277 viewport (1440, 900)",
+    "J84_IRRIGATION near/far healthy 33.5244001522064/25.8635998477936 upgraded drip + stored rain 76.7044874769766/61.6313361980234 faulty 29.7226220297577/23.8818480020822",
+    "J84_WATER_RESULT 109/109"
+  ],
+  "movie_checks": [
+    "J10_WATER_MOVIE start frame=6",
+    "J10_WATER_AISLE samples=235 failed=0 min clearance from visible extents and fence=0.3380012512207 player radius=0.245 at (17.36, -0.7948)",
+    "J10_WATER_MOVIE spray frame=149",
+    "J10_WATER_SCARCITY spring near/far 33.5244001522064/25.8635998477936 reserve12 1.77563532750612/1.36987750348164 drawn 3.93189103873469 remaining 8.06810896126531",
+    "J10_WATER_MOVIE drip frame=295",
+    "J10_DRIP_ROOT_DROP_M 0.18300002813339",
+    "J10_WATER_MOVIE end frame=392",
+    "J10_WATER_INTERACTION 51/51 PID 20432"
+  ]
+}

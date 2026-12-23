@@ -102,7 +102,7 @@ void fragment(){
   float bent=b*1420.+a*510.+4.2*noise3(vec3(a*47.,b*54.,seed_phase.x));
   float trail=(1.-smoothstep(.06,.44,abs(sin(bent))))*(1.-smoothstep(.48,2.8,fwidth(bent)))*smoothstep(.29,.65,patch);
   scour=trail*(finish_stage==1?.82:(finish_stage==2?.07*(1.-finish_progress):0.));
-  rough=finish_stage==1?.73+.10*grit:(finish_stage==2?mix(.40+.07*grit,.244+.035*cotton,finish_progress):.164+.062*cotton+.025*grit);
+  rough=finish_stage==1?.73+.10*grit:(finish_stage==2?mix(.40+.07*grit,.33+.055*cotton,finish_progress):.238+.066*cotton+.038*grit);
   float frosting=finish_stage==1?.40:(finish_stage==2?.13*(1.-finish_progress):0.);
   color=mix(color,mix(clay_edge.rgb,cotton_cream.rgb,.8),core*frosting*(.37+.45*pepper+.18*grit));
   color*=1.-.50*scour;
@@ -117,7 +117,7 @@ void fragment(){
  NORMAL=normalize(NORMAL-(1.-smoothstep(.0011,.004,pix))*clamp(sign(det)*(dFdx(bump)*t+dFdy(bump)*b)/max(abs(det),1.e-12),vec3(-.48),vec3(.48)));
  float polish=finish_stage==3?1.:(finish_stage==2?.55*finish_progress:0.);
  float tr=core*clarity*polish*exp(-max(0.,piece_m)*(24.+44.*cotton+17.*roots));
- ALBEDO=color;ROUGHNESS=rough;SPECULAR=mix(.26,finish_stage==3?.52:.42,core);
+ ALBEDO=color;ROUGHNESS=rough;SPECULAR=mix(.26,finish_stage==3?.30:.39,core);
  SSS_STRENGTH=core*clarity*(.075+.28*polish);
  SSS_TRANSMITTANCE_COLOR=vec4(mix(green_jade.rgb,cotton_cream.rgb,.24+.30*clarity),tr);
  SSS_TRANSMITTANCE_DEPTH=.004+.018*clarity;SSS_TRANSMITTANCE_BOOST=0.;

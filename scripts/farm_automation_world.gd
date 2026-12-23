@@ -188,6 +188,7 @@ func _sync_laid(section:int,state:Dictionary) -> void:
   actor.assemble(_world,section,state)
   live={"actor":actor,"laid":true,"pieces":state.pipes.duplicate(),"heads":state.nozzles.duplicate(),"flows":{},"opened":null,"anchor":source_point,"fittings":fittings}
   _pipes[section]=live
+ live.actor.fit_roots(section,bool(s.get("drip",false)),_garden)
  if is_instance_valid(live.actor.station):
   live.actor.station.sync(float(s.tank),not s.get("stopped",false),not s.get("cistern_only",false))
   if s.get("stopped",false):
@@ -259,6 +260,8 @@ func sync() -> void:
   var custom:=bool(network.get("active",false))
   var fitted:=custom or bool(irrigation.get("installed",false))
   var level:int=_farm.automation.level(section) if usable else 0
+  if _garden.has_method("display_reservoir"):
+   _garden.display_reservoir(section,custom and not network.get("supply",{}).is_empty())
   if custom:_sync_laid(section,network)
   else:_sync_pipe(section,fitted,bool(irrigation.get("open",false)))
   var pipe:=irrigation_pipe(section)
@@ -373,7 +376,10 @@ func _play_laid(live:Dictionary,indices:Array) -> void:
    live.flows[i]=playback
   var report:Dictionary=_farm.irrigation.last_dose.get(int(actor.get_meta("farm_field")),{})
   var pressure:float=float(report.get("pressures",{}).get(i,1.))
-  if playback.present_laid_water(points,points[-1],_soil_point(i),bool(report.get("drip",false)),pressure):
+  var drip:=bool(report.get("drip",false))
+  var ground:Vector3=actor.drip_soil(str(route[-1])) if drip else _soil_point(i)
+  if not ground.is_finite():continue
+  if playback.present_laid_water(points,points[-1],ground,drip,pressure):
    delivered.append(i)
    if report.get("leak",false) and is_instance_valid(actor.station):actor.station.leak_receipt()
  if not delivered.is_empty():

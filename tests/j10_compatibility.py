@@ -19,6 +19,20 @@ CASES = {
     "j9_art_direction": ("RESULT J9_ART_DIRECTION", []),
     "j9_cinematic": ("J9_CINEMATIC", ["--intro-test"]),
 }
+# A shortened early exit printing 3/3 instead of the full 23-weather-check
+# fixture is not a pass. Deliberate suite changes require reviewing these floors.
+FROZEN_MINIMUM = dict(first_person_walk=39, farm_k17_yard_rest=29,
+                      j9_landscape_walk=25, j9_workshop_joinery=43, j9_jade_custody=125,
+                      j8_weather_native=23, j9_art_direction=131, j9_cinematic=83)
+# Team contracts landed with the remote forge/kitchen merge. Each can be run in an
+# empty headless slot. forge_no_queue is intentionally separate: its own runtime
+# guard requires a redirected OS user profile and a real renderer.
+TEAM = {
+    "forge_guild_sword_rules": (r"^GUILD_SWORD_RULES checks=(\d+) failed=(\d+)(?:\s|$)", "count/fail", 5631),
+    "forge_guild_transactions": (r"^GUILD_TRANSACTION_CHECKS=(\d+) FAILED=(\d+)(?:\s|$)", "count/fail", 32),
+    "forge_rhythm": (r"^FORGE RHYTHM checks=(\d+) failures=(\d+)(?:\s|$)", "count/fail", 78),
+    "kitchen_practice": (r"^KITCHEN_PRACTICE (\d+)/(\d+)(?:\s|$)", "pass/total", 498),
+}
 DIAGNOSTICS = re.compile(r"^(?:(?:SCRIPT|SHADER|USER) )?(?:ERROR|WARNING):|^Vulkan device lost|^Godot Engine has crashed", re.I)
 
 def inside(child: Path, root: Path) -> bool:
@@ -29,7 +43,9 @@ def main() -> int:
     parser.add_argument("--godot", required=True, type=Path)
     parser.add_argument("--project", required=True, type=Path)
     parser.add_argument("--evidence", required=True, type=Path)
-    parser.add_argument("--only", nargs="+", choices=list(CASES))
+    group=parser.add_mutually_exclusive_group()
+    group.add_argument("--only", nargs="+", choices=list(CASES)+list(TEAM))
+    group.add_argument("--with-team", action="store_true", help="also run the remote team forge/kitchen contracts")
     args=parser.parse_args()
     exe,project,out=(p.resolve() for p in (args.godot,args.project,args.evidence))
     if not exe.is_file() or not (project/"project.godot").is_file() or not (project/".godot").is_dir():
@@ -41,8 +57,15 @@ def main() -> int:
         parser.error("Refusing real profile paths. Choose a dedicated disposable evidence folder.")
     out.mkdir(parents=True, exist_ok=False)
     results=[]
-    for name in args.only or CASES:
-        mark,flags=CASES[name]
+    selected=args.only or (list(CASES)+list(TEAM) if args.with_team else list(CASES))
+    for name in selected:
+        if name in TEAM:
+            regex, semantics, minimum=TEAM[name]
+            flags=[]
+        else:
+            mark,flags=CASES[name]
+            regex=r"^"+re.escape(mark)+r"\s+(\d+)\s*/\s*(\d+)(?:\s|$)"
+            semantics,minimum="pass/total",FROZEN_MINIMUM[name]
         source=project/"tests"/(name+".gd")
         folder=out/name; save=folder/"save"; save.mkdir(parents=True)
         logfile=folder/"engine.log"; console=folder/"console.txt"
@@ -59,11 +82,11 @@ def main() -> int:
         lines=[]
         for f in (logfile, console):
             if f.is_file(): lines+=f.read_text(encoding="utf-8-sig",errors="replace").splitlines()
-        pattern=re.compile(r"^"+re.escape(mark)+r"\s+(\d+)\s*/\s*(\d+)(?:\s|$)")
+        pattern=re.compile(regex)
         summaries=list(dict.fromkeys(line for line in lines if pattern.match(line)))
         pairs={tuple(map(int,pattern.match(line).groups())) for line in summaries}
         diag=list(dict.fromkeys(line for line in lines if DIAGNOSTICS.search(line)))
-        passed=rc==0 and not timed_out and not diag and len(pairs)==1 and all(n==total and n>0 for n,total in pairs)
+        passed=rc==0 and not timed_out and not diag and len(pairs)==1 and all(n>=minimum and (v==0 if semantics=="count/fail" else v==n) for n,v in pairs)
         row=dict(test=name,passed=passed,pid=process.pid,exit_code=rc,timed_out=timed_out,elapsed_s=round(time.monotonic()-started,2),result=summaries,diagnostics=diag,script_sha256=hashlib.sha256(source.read_bytes()).hexdigest())
         results.append(row)
         (out/"results.json").write_text(json.dumps(results,indent=2,ensure_ascii=False),encoding="utf-8")

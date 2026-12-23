@@ -141,9 +141,9 @@ func _stream() -> void:
     stream_stones.append(rock.position)
   var edge_point: Vector2=Vector2(a["x"],a["z"])+bank*(a["width"]+.26)
   _place("bank_reeds",edge_point,_rng.randf_range(.65,1.03),_rng.randf()*TAU)
- # The ill-fitting bridge was removed; the creek remains open and continuous.
- # A broken trunk lies along the bank; it never dams the water or blocks the drink stations.
- var p:=Vector2(-19.45,-8.10)
+ # The old log occupied the masonry crossing. It now rests on the outer
+ # upstream bank; the landscape and animal exclusion use this same anchor.
+ var p:=Vector2(-20.24,-10.21)
  _place("forest_log",p,.78,-.62);blockers.append(Vector3(p.x,p.y,.65))
  for p2 in [Vector2(-14.9,5.7),Vector2(-14.6,1.1),Vector2(-10.8,7.2)]:_place("bank_reeds",p2,.82,_rng.randf()*TAU)
 

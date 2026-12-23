@@ -19,20 +19,22 @@ var shown: Array[String]=[]
 
 func build(roof:Node3D) -> void:
  name="SwordCollectionRoom"
- add_child(preload("res://assets/environment/forge_collection/CollectionHall.glb").instantiate())
- roof.add_child(preload("res://assets/environment/forge_collection/CollectionRoof.glb").instantiate())
+ var hall:=preload("res://assets/environment/forge_collection/CollectionHall.glb").instantiate() as Node3D
+ hall.transform=Layout.GALLERY_FRAME*hall.transform;add_child(hall)
+ var cap:=preload("res://assets/environment/forge_collection/CollectionRoof.glb").instantiate() as Node3D
+ cap.transform=Layout.GALLERY_FRAME*cap.transform;roof.add_child(cap)
  for i in CENTERS.size():
   var holder:=Node3D.new()
   holder.name="SwordMount%d"%(i+1)
-  holder.position=CENTERS[i]
-  holder.basis=Basis.looking_at(NORMALS[i],Vector3.UP,true)
+  holder.position=Layout.GALLERY_FRAME*Vector3(CENTERS[i])
+  holder.basis=Basis.looking_at(_inward(i),Vector3.UP,true)
   add_child(holder)
   mounts.append(holder)
   shown.append("")
  for z:float in [-2.06,3.34]:
   var lamp:=OmniLight3D.new()
   lamp.name="GalleryLantern"
-  lamp.position=Vector3(5.355,1.99,z)
+  lamp.position=Layout.GALLERY_FRAME*Vector3(5.355,1.99,z)
   lamp.light_color=Color("ffdba2")
   lamp.light_energy=.71
   lamp.omni_range=2.85
@@ -118,19 +120,22 @@ func _grip_axis_length(item:Node3D) -> float:
   return (local*core.mesh.get_aabb()).size.x
  return 0.
 
+func _inward(slot:int)->Vector3:
+ return (Layout.GALLERY_FRAME.basis*Vector3(NORMALS[slot])).normalized()
+
 func reaches(feet:Vector3,slot:int) -> bool:
  if slot<0 or slot>=mounts.size():return false
  var p:=to_local(feet)
  if not Layout.FORGE_GALLERY_DECK.grow(-.07).has_point(Vector2(p.x,p.z)) or absf(p.y-.09)>.28:return false
- var d:Vector3=p-CENTERS[slot]
- return d.dot(NORMALS[slot])>.03 and Vector2(d.x,d.z).length()<=REACH
+ var d:Vector3=p-mounts[slot].position
+ return d.dot(_inward(slot))>.03 and Vector2(d.x,d.z).length()<=REACH
 
 func aim_targets(feet:Vector3) -> Array[Dictionary]:
  var result:Array[Dictionary]=[]
  for i in mounts.size():
   if not reaches(feet,i):continue
   # _hit uses a world-axis-aligned box; the workshop faces west.
-  var normal:Vector3=(global_basis*Vector3(NORMALS[i])).normalized().abs()
+  var normal:Vector3=(global_basis*_inward(i)).normalized().abs()
   var half:=Vector3(lerpf(.52,.095,normal.x),.67,lerpf(.52,.095,normal.z))
   var item:={"kind":"collection","id":i,"point":mounts[i].global_position,"half":half,"reach":REACH,
    "label":"布置藏剑位 %d"%(i+1) if shown[i].is_empty() else "查看藏剑位 %d"%(i+1)}

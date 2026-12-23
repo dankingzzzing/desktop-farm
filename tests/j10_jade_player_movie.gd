@@ -9,6 +9,17 @@ func record(marker:String)->void:
   await super.record(marker)
   print("J10_MOVIE_MARK ",Engine.get_frames_drawn()," ",marker)
   await settle(11)
+ if marker=="05-after-cut":
+  var saddle:=saw.rig.get_node_or_null("SplitReceivingSaddles") as Node3D
+  check(is_instance_valid(saddle) and saddle.get_meta("contact_points",[]).size()==6,"the actual V5 reveal mounts both three-pin receiving saddles")
+  var head:=saw.rig.get_node("BladeHead") as Node3D
+  for body:MeshInstance3D in [saw.piece,saw.rig.get_node("CompanionCut")]:
+   var bounds:AABB=body.transform*body.get_aabb()
+   var nearest:=head.position.clamp(bounds.position,bounds.end)
+   var clear:float=head.position.distance_to(nearest)-preload("res://scripts/lapidary_free_saw_rig.gd").BLADE_RADIUS
+   print("J10_PARK_MARGIN_MM ",clear*1000.)
+   check(clear>.002,"parked visible blade clears each displayed piece even using its enclosing sphere")
+  key(KEY_Q);await settle(12);await super.record("05c-player-saw-left");key(KEY_R);await settle(8)
  if marker in ["06-coarse","06-fine","06-polish"]:
   var lamp_before:bool=bench_finish.lamp
   if not lamp_before:

@@ -115,6 +115,10 @@ func build(world:Node3D)->void:
  if large_hall:
   for n:Node3D in [mineral_study,free_saw,plans,live_piece,cabinet_piece,intake]:
    n.position.y+=FRONT_DROP
+  # The six reference pieces are educational, not stock. Their old counter
+  # origin now belongs to the real saw. Put their stand on the existing
+  # green comparison felt under the loupe; its physical markers follow it.
+  mineral_study.position+=Vector3(.92,.0875,.11)
   finishing.position=POLISH_SHIFT
   settlement.position=GALLERY_SHIFT
   # Entry points mark the customer's edge of each physical worktop, rather than
@@ -124,6 +128,12 @@ func build(world:Node3D)->void:
   preload("res://scripts/lapidary_hall_tools.gd").fit(self,POLISH_SHIFT+Finishing.OAK_AT,GALLERY_SHIFT+Exchange.OAK_AT)
   retail_case=RetailCase.mount(self,MarketIntake.OAK_AT+Vector3.UP*FRONT_DROP)
   _install_aisle_controls()
+  # Flush to the true fascia (rear board z=-2.735; front lip z=.527).
+  # Target and lettering remain coincident even when the desk moves.
+  var tools=preload("res://scripts/lapidary_hall_tools.gd")
+  tools.fascia(free_saw.entry,Vector3(.82,.797,.536),"切割")
+  tools.fascia(finishing.entry,Vector3(-.04,.802,.278),"打磨")
+  tools.fascia(appraisal_tab,Vector3(1.99,.7645,-2.727),"透光鉴定")
  if Farm.get("lapidary")!=null:
   Farm.lapidary.updated.connect(_sync)
   _sync()
@@ -365,6 +375,8 @@ func update_piece(raw_receipt:Dictionary)->void:
    shard.mesh=PieceArt.mesh(view.get("active",{}),seed,lot,view.get("facet",{}))
    var box:=shard.get_aabb()
    shard.position=Vector3(Cleave.ROUGH.x,Cleave.ROUGH.y-.10-box.position.y,Cleave.ROUGH.z)
+   if large_hall and int(specimen.get("version",1))==5:
+    shard.position=_rest_on_real_saw(box)
    live_piece.add_child(shard)
   else:_mount_stock(live_piece,lot,seed,true,int(specimen.get("version",1)))
  elif state=="cut":
@@ -412,7 +424,18 @@ func _mount_stock(parent:Node3D,lot:String,seed:int,on_saw:bool,version:int=1)->
  shell.material_override=Jade.material(profile,0) if version>=2 else Mineral.material(seed,lot,profile.extent,0)
  var bounds:AABB=profile.aabb
  parent.add_child(shell)
- shell.position=Cleave.specimen_rough_origin(profile) if on_saw else Vector3(STOCK_AT.x,OAK_TOP-bounds.position.y,STOCK_AT.z)
+ if on_saw and large_hall and version==5 and parent==live_piece:
+  shell.position=_rest_on_real_saw(shell.get_aabb())
+  shell.set_meta("specimen_seed",seed);shell.set_meta("specimen_id",str(_last_visual.get("specimen",{}).get("id","")))
+ else:shell.position=Cleave.specimen_rough_origin(profile) if on_saw else Vector3(STOCK_AT.x,OAK_TOP-bounds.position.y,STOCK_AT.z)
+
+func _rest_on_real_saw(bounds:AABB)->Vector3:
+ # Local to CurrentStock, whose Y offset already accounts for FRONT_DROP.
+ # Centroid in X/Z, lowest triangle in Y; does not change the piece's frame,
+ # identity, geometry or receipt. Old fixed cleave views are unaffected.
+ var mount:Vector3=FreeSaw.OAK_AT
+ var h:float=preload("res://scripts/lapidary_free_saw_rig.gd").DECK_TOP
+ return mount+Vector3(-bounds.get_center().x,h-bounds.position.y,-bounds.get_center().z)
 func _pose_cut(t:float,face:String)->void:
  if is_instance_valid(live_piece):Cleave.pose(live_piece,face,t)
 

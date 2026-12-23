@@ -20,7 +20,7 @@ const SIDE_POST := 3.16
 const BACK_WALL := -1.86
 const PORCH_JOIN := 1.66
 const PORCH_POST := 3.24
-const PREP_BENCH := Rect2(-3.09,-.31,.79,1.40)
+const PREP_BENCH := Rect2(2.41,.26,.67,1.35)
 const WOOD_RACK := Rect2(-3.09,1.79,.81,.86)
 const DISPLAY_RACK := Rect2(2.43,-1.32,.67,1.51)
 const TOOL_STAND := Rect2(2.41,1.69,.67,1.05)
@@ -65,10 +65,9 @@ const PLAQUE_PIXEL_SIZE := .00225
 const PICK_AREA := AABB(Vector3(-3.58,.015,-2.29),Vector3(7.16,4.12,6.35))
 const Picker := preload("res://scripts/prop_picker.gd")
 const FIXTURES := [
- Rect2(-3.30,-1.98,6.60,.25),Rect2(-3.29,-1.78,.25,3.60),Rect2(3.04,-2.42,.25,2.64),
- # Shared wall, true opening z=.22..1.58, then the annex's three external walls.
- Rect2(3.04,1.58,.25,2.12),Rect2(3.16,-2.50,4.86,.16),
- Rect2(7.88,-2.42,.16,6.12),Rect2(3.16,3.62,4.86,.16),
+ Rect2(-3.30,-1.98,6.60,.25),Rect2(3.04,-1.78,.25,3.60),Rect2(-3.29,-1.90,.25,2.12),
+ # North doorway z=.22..1.58; annex perimeter uses the same placement as the GLBs.
+ Rect2(-3.29,1.58,.25,1.99),
  Rect2(-3.29,3.10,.28,.28),Rect2(3.02,3.10,.28,.28),
  PREP_BENCH,WOOD_RACK,DISPLAY_RACK,TOOL_STAND,
  Rect2(-.91,-.83,1.82,.68),Rect2(-2.12,-1.70,1.04,1.25),Rect2(1.16,-1.64,.86,1.70),
@@ -247,7 +246,7 @@ func update_walk_view(at: Vector3,walking: bool,first_person: bool=false) -> voi
   var p:=Vector2(point.x,point.z)
   var margin:=.04 if _walking_inside else .18
   # The two floors share a doorway; do not flash the roof as the walker crosses the seam.
-  inside=DECK.grow(-margin).has_point(p) or Layout.FORGE_GALLERY_DECK.grow(-margin).has_point(p) or Rect2(2.96,.22,.44,1.36).has_point(p)
+  inside=DECK.grow(-margin).has_point(p) or Layout.FORGE_GALLERY_DECK.grow(-margin).has_point(p) or Rect2(-3.40,.22,.44,1.36).has_point(p)
  if inside==_walking_inside and first_person==_walk_first_person:return
  _walking_inside=inside
  _walk_first_person=first_person
@@ -272,7 +271,10 @@ func selection_distance(origin: Vector3,direction: Vector3,nearest: float) -> fl
 
 func solid_rects(radius: float) -> Array[Rect2]:
  var blocks: Array[Rect2] = []
- for rect in FIXTURES:
+ var local_rects:Array=FIXTURES.duplicate()
+ for wall:Rect2 in [Rect2(3.16,-2.50,4.86,.16),Rect2(7.88,-2.42,.16,6.12),Rect2(3.16,3.62,4.86,.16)]:
+  local_rects.append(Layout.gallery_rect(wall))
+ for rect in local_rects:
   var center: Vector2=rect.get_center()
   var place:=to_global(Vector3(center.x,0,center.y))
   var extent:=Vector2(rect.size.y,rect.size.x)
@@ -315,7 +317,11 @@ func _round(parent: Node3D,at: Vector3,radius: float,height: float,tint: Color,g
  return _mesh(parent,shape,at,tint,glow,metallic)
 
 func _carpentry() -> void:
- self.add_child(preload("res://assets/environment/forge_collection/ForgeTimberDoor.glb").instantiate())
+ var timber:=preload("res://assets/environment/forge_collection/ForgeTimberDoor.glb").instantiate() as Node3D
+ # This single existing timber frame has the open bay; mirror only carpentry,
+ # never the smithing camera, tools, letters, or the displayed collections.
+ timber.transform=Transform3D(Basis.from_scale(Vector3(-1.,1.,1.)),Vector3.ZERO)*timber.transform
+ add_child(timber)
  var craft:=MeshCraft.new()
  var rubble:=Color("746f64")
  var oak:=Color("8c6245")
@@ -339,7 +345,7 @@ func _carpentry() -> void:
  craft.box(Vector3(0,.062,DECK.end.y-.048),Vector3(DECK.size.x,.055,.097),"Sill",oak)
  for side: float in [-1.,1.]:
   var x:=side*SIDE_POST
-  if side>0.:
+  if side<0.:
    _doorway_returns(craft,x,oak)
    continue
   var side_middle:=(BACK_WALL+PORCH_JOIN)*.5

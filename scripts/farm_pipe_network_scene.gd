@@ -11,6 +11,8 @@ const R := .040
 const PumpArt=preload("res://scripts/field_pump_art.gd")
 var station:Node3D
 var _drip:Dictionary={}
+var _drip_sites:Dictionary={}
+var _drip_hardware:Node3D
 var _service_route:Array[Vector3]=[]
 var _rails:Dictionary={}
 var _tips:Dictionary={}
@@ -75,32 +77,21 @@ func assemble(world:Node3D,section:int,state:Dictionary) -> void:
 			kit.rod(hub+d*.033,hub+d*.138,.063,"DirectionArrow",BRASS,.004,8)
 		if _tips.has(key):
 			var tip:Vector3=_tips[key]
-			if supply.get("drip",false):
-				var cc:=_xy(key)
-				var end:=to_local(Grid.point(world,section,Vector2i(cc.x,1 if cc.y==0 else 3)))+Vector3.UP*.185
-				var near:=end+Vector3.UP*.115 # vertical dripper over the actual paid bed center
-				var backing:=near+Vector3.UP*.046
-				_drip[key]=[tip,tip.lerp(backing,.44)-Vector3.UP*.024,backing,near]
-				var foot:=backing+Vector3.FORWARD*.054
-				kit.rod(foot-Vector3.UP*.246,foot+Vector3.UP*.012,.010,"Stake",WOOD,.010,7)
-				kit.rod(foot,backing,.012,"DripPeg",DARK,.010,7)
-				var h:Array=_drip[key]
-				for n in range(1,h.size()):kit.rod(h[n-1],h[n],.015,"DripHose",DARK,.015,7)
-				kit.egg(near,Vector3(.055,.05,.055),"ClayDripper",CLAY)
 			_build_nozzle(kit,at,tip,section,int(_xy(key).y)*7+int(_xy(key).x))
 			kit.rod(tip-Vector3.UP*.070,tip-Vector3.UP*.055,.060,"GlazedNozzleCollar",CLAY,.057,10)
 		if key==source:
 			_trunk=PackedVector3Array([at,at+Vector3.LEFT*.30])
-			_build_inlet()
-			if supply.is_empty():_build_gate(at,Vector3.LEFT)
+			if supply.is_empty():
+				_build_inlet()
+				_build_gate(at,Vector3.LEFT)
 			else:
 				# Put the motor wholly outside the perimeter fence while its service
 				# connection goes beneath the fence/ground, rather than through the rail.
-				var offset:=Vector3(.405,0.,-.075)
+				var offset:=Vector3(.36,0.,.035)
 				var canonical:=Grid._xz(section,Grid.SOURCE)
 				var seat:=Vector3(at.x+offset.x,at.y-Grid.LIFT+float(world.height_at(canonical.x+offset.x,canonical.y+offset.z))-float(world.height_at(canonical.x,canonical.y)),at.z+offset.z)
 				var under:=at+Vector3.DOWN*.21
-				var gate_center:=seat+Vector3(0.,.05,-.205)
+				var gate_center:=seat+PumpArt.OUT+Vector3.FORWARD*.20
 				var entry:=gate_center+Vector3.BACK*.20
 				var exit:=gate_center+Vector3.FORWARD*.20
 				var rise:=Vector3(exit.x,under.y,exit.z)
@@ -198,6 +189,41 @@ func _draw_tube(kit:RefCounted,line:PackedVector3Array,material_name:String,tint
 	var mesh:=ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,surface)
 	kit.add(mesh,Transform3D.IDENTITY,material_name,tint)
+
+# Receipts remain per plot. One movable emitter sits above one real rendered
+# plant in that plot; decorative copies do not create additional water or items.
+func fit_roots(section:int,enabled:bool,garden:Node3D)->void:
+	var sites:Dictionary={}
+	if enabled and garden.has_method("drip_root"):
+		for key:String in _tips:
+			var i:=Network.outlet_plot(section,key)
+			var p:Vector3=garden.drip_root(i)
+			if p.is_finite():sites[key]=to_local(p)
+	if sites==_drip_sites:return
+	_drip_sites=sites
+	_drip.clear()
+	if is_instance_valid(_drip_hardware):
+		remove_child(_drip_hardware);_drip_hardware.queue_free();_drip_hardware=null
+	if sites.is_empty():return
+	var kit:=Craft.new()
+	for key:String in sites:
+		var tip:Vector3=_tips[key]
+		var soil:Vector3=sites[key]
+		var mouth:=soil+Vector3.UP*.183
+		var bend:=mouth+Vector3.UP*.046
+		var h:Array[Vector3]=[tip,tip.lerp(bend,.44)-Vector3.UP*.024,bend,mouth]
+		_drip[key]=h
+		var stake:=bend+Vector3.FORWARD*.054
+		kit.rod(stake-Vector3.UP*.246,stake+Vector3.UP*.012,.010,"Stake",WOOD,.010,7)
+		kit.rod(stake,bend,.012,"DripPeg",DARK,.010,7)
+		for n in range(1,h.size()):kit.rod(h[n-1],h[n],.015,"DripHose",DARK,.015,7)
+		kit.egg(mouth,Vector3(.055,.05,.055),"ClayDripper",CLAY)
+	_drip_hardware=Node3D.new();_drip_hardware.name="RootLaterals";add_child(_drip_hardware)
+	for part:MeshInstance3D in kit.mount(_drip_hardware):part.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+func drip_soil(key:String)->Vector3:
+	if not _drip_sites.has(key):return Vector3.INF
+	return to_global(_drip_sites[key])
 
 func nozzle_tip(key:String) -> Vector3:
 	return _tips.get(key,Vector3.INF)
