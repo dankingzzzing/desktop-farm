@@ -675,10 +675,14 @@ func interact(pet_only: bool=false) -> void:
   if pet_only and item.kind not in ["animal","pet"]:return
   if item.kind=="yard_rest":
    if rest.active():
-    rest.stop()
+    rest.stand()
     first_person.sync_camera()
     _update_prompt()
    else:rest.begin(item)
+   return
+  if item.kind=="irrigation_power":
+   if Farm.irrigation.configure(int(item.id),"power"):
+    _play("work");avatar.farm_gesture("gate",item.point);_update_prompt()
    return
   if item.kind=="lapidary_optics":
    # Aiming at a study switch never changes feet, heading, or camera.

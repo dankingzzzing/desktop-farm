@@ -115,18 +115,20 @@ func _sluice(parent: Node3D,at: Vector3,side: String,full: bool) -> void:
  frame.position=at
  parent.add_child(frame)
  var c:=Craft.new()
- var p:=Vector3.UP*.266
- for s in [-1.,1.]:
-  var bearing: Vector3=p+Vector3.RIGHT*.139*s
-  for foot in [-.159,.159]:
-   c.rod(bearing,Vector3(bearing.x,.041,foot),.026,"AFrame",OAK,-1.,4)
-  c.box(bearing,Vector3(.058,.082,.102),"Bearing",TEAL if full else IRON)
-  c.rod(bearing,bearing+Vector3.RIGHT*s*.065,.048,"Pin",HONEY)
- c.rod(p-Vector3.RIGHT*.202,p+Vector3.RIGHT*.202,.034,"Axle",IRON)
+ # A low glazed inspection vault: this is the mechanical telltale for the
+ # separate gravity sluice, never a second pumping machine.
+ var p:=Vector3.UP*.104
+ c.box(p-Vector3.UP*.071,Vector3(.245,.052,.266),"StoneSill",Color("858776"))
+ for side_:float in [-1.,1.]:
+  c.box(p+Vector3(side_*.096,-.019,0.),Vector3(.028,.138,.22),"CastBearing",IRON)
+  c.box(p+Vector3(0.,-.012,side_*.119),Vector3(.219,.132,.030),"StoneSill",Color("858776"))
+  c.rod(p+Vector3(.079*side_,0,0),p+Vector3(.121*side_,0,0),.019,"Pin",HONEY,-1.,8)
+ # Protect one half of the window, leaving the short indicator vanes visible.
+ for i in 3:c.box(p+Vector3(0.,.095,-.100+i*.033),Vector3(.237,.014,.010),"ServiceGrate",IRON)
  Trim._mount(frame,c,"WheelStand")
  _wheel(frame,p,.255,side)
  var rotor:Node3D=wheels[side]
- rotor.scale=Vector3.ONE*.75
+ rotor.scale=Vector3.ONE*.315
 
 static func _header(anchor: Node3D) -> void:
  var c:=Craft.new()

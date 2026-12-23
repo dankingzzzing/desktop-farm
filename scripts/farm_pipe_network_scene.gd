@@ -78,8 +78,12 @@ func assemble(world:Node3D,section:int,state:Dictionary) -> void:
 			if supply.get("drip",false):
 				var cc:=_xy(key)
 				var end:=to_local(Grid.point(world,section,Vector2i(cc.x,1 if cc.y==0 else 3)))+Vector3.UP*.185
-				var near:=end+(at-end)*.22
-				_drip[key]=[tip,tip.lerp(near,.42)-Vector3.UP*.04,near]
+				var near:=end+Vector3.UP*.115 # vertical dripper over the actual paid bed center
+				var backing:=near+Vector3.UP*.046
+				_drip[key]=[tip,tip.lerp(backing,.44)-Vector3.UP*.024,backing,near]
+				var foot:=backing+Vector3.FORWARD*.054
+				kit.rod(foot-Vector3.UP*.246,foot+Vector3.UP*.012,.010,"Stake",WOOD,.010,7)
+				kit.rod(foot,backing,.012,"DripPeg",DARK,.010,7)
 				var h:Array=_drip[key]
 				for n in range(1,h.size()):kit.rod(h[n-1],h[n],.015,"DripHose",DARK,.015,7)
 				kit.egg(near,Vector3(.055,.05,.055),"ClayDripper",CLAY)
@@ -101,11 +105,14 @@ func assemble(world:Node3D,section:int,state:Dictionary) -> void:
 				var exit:=gate_center+Vector3.FORWARD*.20
 				var rise:=Vector3(exit.x,under.y,exit.z)
 				_build_gate(gate_center,Vector3.FORWARD)
-				_service_route=[seat,entry,gate_center,exit,rise,under,at]
+				for port:Vector3 in PumpArt.suction():_put(_service_route,seat+port)
+				for port:Vector3 in PumpArt.discharge():_put(_service_route,seat+port)
+				for port:Vector3 in [entry,gate_center,exit,rise,under,at]:_put(_service_route,port)
 				kit.rod(at,under,.027,"BuriedIntake",DARK,.027,10)
 				kit.rod(under,rise,.027,"BuriedIntake",DARK,.027,10)
 				kit.rod(rise,exit,.027,"BuriedIntake",DARK,.027,10)
-				kit.rod(entry,seat,.027,"BuriedIntake",DARK,.027,10)
+				if entry.distance_to(seat+PumpArt.OUT)>.001:
+					kit.rod(entry,seat+PumpArt.OUT,.027,"BuriedIntake",DARK,.027,10)
 				station=PumpArt.new();station.name="Waterworks";station.position=seat;add_child(station)
 				station.build(int(supply.pump));station.sync(float(supply.tank))
 			continue

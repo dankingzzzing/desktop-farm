@@ -8,7 +8,7 @@ const INK:=Color("365847")
 const SUBTLE:=Color("586b58")
 const WARM:=Color("8b4a2e")
 const MIXED_BLOCKERS:={"unconnected":"未接管","seed_shortage":"种子不足","crop_locked":"上茬品种未解锁"}
-const FIXABLE:={"valve_closed":"阀门已关","unconnected":"有缺水畦未接管","seed_shortage":"种子不足","crop_locked":"上茬品种未解锁","no_history":"空畦没有上茬记录"}
+const FIXABLE:={"pump_off":"水泵停机","source_dry":"蓄水池已空","valve_closed":"阀门已关","unconnected":"有缺水畦未接管","seed_shortage":"种子不足","crop_locked":"上茬品种未解锁","no_history":"空畦没有上茬记录"}
 
 var _hud: CanvasLayer
 var _section:=-1

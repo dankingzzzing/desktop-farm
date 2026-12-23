@@ -59,8 +59,12 @@ static func _finish_material(base:ShaderMaterial,n:Vector3,stage:int)->ShaderMat
  var along:=(reference-n*reference.dot(n)).normalized()
  var cross:=n.cross(along).normalized()
  var m:=base.duplicate() as ShaderMaterial
- if stage==3 and base.shader==preload("res://shaders/lapidary_jade_field_v4.gdshader"):
-  m.shader=preload("res://shaders/lapidary_jade_polished_v4.gdshader")
+ var psh:Shader=null
+ if stage==3:
+  if base.shader==preload("res://shaders/lapidary_jade_field_v4.gdshader"):psh=preload("res://shaders/lapidary_jade_polished_v4.gdshader")
+  if base.shader==preload("res://shaders/lapidary_jade_field_v5.gdshader"):psh=preload("res://shaders/lapidary_jade_polished_v5.gdshader")
+ if psh!=null:
+  m.shader=psh
   for prop:Dictionary in base.shader.get_shader_uniform_list():
    var val=base.get_shader_parameter(prop.name)
    if val!=null:m.set_shader_parameter(prop.name,val)
@@ -113,7 +117,7 @@ static func mesh(piece:Dictionary,seed:int,lot:String,finish:Dictionary={})->Arr
    tool.set_material(_finish_material(basic,facet_normal,phase))
   out.append(tool)
  var points:Dictionary={}
- if version==4 and phase>0:
+ if version in [4,5] and phase>0:
   var optics:=Thickness.new();optics.setup(piece,facet_normal);points["optics"]=optics
  var seen:=PackedByteArray([0,0,0])
  var cut_depth_step_sq:=CUT_DEPTH_STEP_M*CUT_DEPTH_STEP_M

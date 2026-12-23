@@ -160,6 +160,14 @@ func _work() -> void:
  if not valve.is_empty() and field.can_reach(valve.point,2.15):
   var valve_option: Dictionary=field.irrigation_valve_prompt(valve.section,valve.point)
   if not valve_option.is_empty():_offer(valve_option,float(valve.distance))
+ # Distinct physical motor rocker: normal 1P reticle/reach/occlusion rules.
+ for section:int in world.garden.automation_world._pipes:
+  var motor:Vector3=world.garden.automation_world.pump_switch_position(section)
+  if not motor.is_finite() or not field.can_reach(motor,2.15):continue
+  var st:Dictionary=Farm.irrigation_network_state(section)
+  if st.get("supply",{}).is_empty():continue
+  _hit({"kind":"irrigation_power","id":section,"point":motor,"reach":2.15,"enabled":st.editable,
+   "label":"启动水泵" if st.supply.get("stopped",false) else "停止水泵"},Vector3(.092,.082,.085))
  for section in world.garden.field_fixtures:
   var point: Vector3=world.garden.field_fixtures[section].global_position
   if field.can_reach(point,1.55):

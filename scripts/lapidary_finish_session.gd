@@ -53,6 +53,10 @@ var _status:Label
 var _certificate:Node3D
 var _certificate_line:Label3D
 var _certificate_key:=""
+# Hold RMB over a V5 cut to look along its real facet under the bench lamp.
+# Releasing always restores the normal view/action targets; no saved mutation.
+var _study:=false
+var _orbit:=Vector2.ZERO
 var _contact:=0.
 var _contact_reaching:=false
 var _spin:=0.
@@ -113,7 +117,7 @@ func open(player:Node3D,appraise:bool=false)->bool:
  _from_loupe=appraise
  viewing=appraise;lamp=appraise;simple_mode=true;observation={};_present_certificate=false
  _held="";_clock=0.;_key_cursor=-1;_note="";_mesh_key="";_certificate_key=""
- _contact=0.;_contact_reaching=false;_spin=0.;_pose_key=""
+ _contact=0.;_contact_reaching=false;_spin=0.;_pose_key="";_study=false;_orbit=Vector2.ZERO
  _previous=get_viewport().get_camera_3d()
  _mouse=Input.mouse_mode
  Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
@@ -158,6 +162,13 @@ func _frame()->void:
     # A mild shift keeps the same visible action buttons even on narrow windows.
     from.x+=.105;to.x+=.12
  if workshop.large_hall:from.y-=.22
+ if _study and is_instance_valid(piece) and piece.mesh!=null:
+  var target:=piece.to_global(piece.get_aabb().get_center())
+  var heading:=Vector3(sin(_orbit.x)*cos(_orbit.y),sin(_orbit.y),cos(_orbit.x)*cos(_orbit.y))
+  var distance:=clampf(piece.get_aabb().size.length()*1.67,.33,.70)
+  eye.fov=42.
+  eye.look_at_from_position(target+rig.global_basis*heading*distance,target)
+  return
  eye.look_at_from_position(to_global(OAK_AT+from),to_global(OAK_AT+to))
 
 func close()->void:
@@ -257,6 +268,7 @@ var _pose_key:=""
 var _cached_center:=Vector3.ZERO
 var _cached_basis:=Basis.IDENTITY
 var _cached_bottom:=0.
+var _cached_foot:=Vector2.ZERO
 func _pose() -> void:
  if not is_instance_valid(rig) or not is_instance_valid(piece) or piece.mesh==null:
   return
@@ -270,24 +282,35 @@ func _pose() -> void:
  if key!=_pose_key:
   # At a hand-sized working distance the old inspection beam clipped a freshly polished V4 facet.
   var light:=rig.get_node("RakingFixture/ShadePivot/RakingLamp") as SpotLight3D
-  var modern:=int(view.active.get("geometry_version",1))==4
+  var modern:=int(view.active.get("geometry_version",1)) in [4,5]
   light.light_energy=.17 if modern else .88
   var final_jade:=modern and stage in ["inspect","complete"]
   light.light_specular=(.020 if final_jade else .24) if modern else .85
   # The existing 88 mm diffuser is not a point source. The engine's actual
   # light controls the moving reflection; never paint a highlight into jade.
   light.light_size=(.022 if final_jade else .038) if modern else 0.
+  if final_jade and int(view.active.get("geometry_version",1))==5:
+   light.light_specular=.09
+   light.light_size=.029
   _pose_key=key
   _cached_center=_center(view.active,fac)
   _cached_basis=_axes(normal)*_axes(Vector3(fac.normal)).transposed()
   _cached_bottom=INF
+  var foot:=Vector3.ZERO
   for v:Vector3 in view.active.vertices:
-   _cached_bottom=minf(_cached_bottom,(_cached_basis*(v-_cached_center)).y)
+   var offset:=_cached_basis*(v-_cached_center)
+   if offset.y<_cached_bottom:
+    _cached_bottom=offset.y;foot=offset
+  _cached_foot=Vector2(foot.x,foot.z)
  piece.basis=_cached_basis
  var loc:Vector3=Rig.inspect_local(rig) if rest else Rig.PROCESS_POINT
  if rest:
   var seat_y:=clampf(loc.y+_cached_bottom,Rig.INSPECT_BED_Y,.175)
   loc.y=seat_y-_cached_bottom
+  # The facet centre can lie well away from the lowest vertex of an uneven
+  # wedge. Seat that actual foot INSIDE the 102 mm felt radius, not beside it.
+  var shift:=_cached_foot-_cached_foot.limit_length(.056)
+  loc-=Vector3(shift.x,0.,shift.y)
   Rig.set_sample_rest(rig,seat_y,loc)
  else:
   # Regulation handle lowers the actual planar facet to the lap. Hold keeps it
@@ -298,6 +321,7 @@ func _pose() -> void:
   lamp and rest,loc,normal)
 
 func _focus_lost()->void:
+ if _study:_study=false;_frame()
  if _held.is_empty():return
  _stop_feed()
  _note="焦点离开 · 保留最近存盘处"
@@ -359,11 +383,24 @@ func handle_input(event:InputEvent)->bool:
     if _key_cursor>=0:_action(_actions()[_key_cursor],key)
   return true
  if event is InputEventMouseMotion:
+  if _study:
+   _orbit.x=clampf(_orbit.x-event.relative.x*.007,-.88,.88)
+   _orbit.y=clampf(_orbit.y+event.relative.y*.005,.16,.86)
+   _frame();return true
   var hover:=_target(event.position)
   if _held=="mouse" and hover!=_held_action:_stop_feed()
   _report(hover)
   return true
  if event is InputEventMouseButton:
+  if event.button_index==MOUSE_BUTTON_RIGHT:
+   if _study and not event.pressed:
+    _study=false;_frame();_report();return true
+   if event.pressed and _held.is_empty() and (viewing or str(view.get("stage","")) in ["inspect","complete"]) and int(view.get("active",{}).get("geometry_version",1))==5 and is_instance_valid(piece) and piece.mesh!=null:
+    var inv:=piece.global_transform.affine_inverse()
+    var hit:Variant=piece.get_aabb().intersects_ray(inv*eye.project_ray_origin(event.position),inv.basis*eye.project_ray_normal(event.position))
+    if hit is Vector3:
+     _study=true;_orbit=Vector2(.16,.41);_frame();_report();return true
+   return true
   if event.button_index==MOUSE_BUTTON_LEFT:
    if event.pressed:
     _key_cursor=-1
@@ -518,6 +555,8 @@ func _report(hover:String="")->void:
   if hover.is_empty() and _key_cursor<0:
    var span:="局部明显" if float(observation.trace_peak)>=.31 else "轻微" if float(observation.trace_peak)>=.055 else "未见明显"
    note="切面纹隙：%s · 加工磨耗 %.2f cm³ · 可收藏或出售"%[span,float(cert.dust_mm3)*.001]
+ if viewing and int(view.get("active",{}).get("geometry_version",1))==5 and _held.is_empty() and hover.is_empty():
+  note="按住成品右键拖动看掠光；松手回到工位" if not _study else "沿切面转动视角 · 松开右键返回"
  _status.text=line+"\n"+note
 
 func _make_certificate()->void:

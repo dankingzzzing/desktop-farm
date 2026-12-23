@@ -189,7 +189,7 @@ func status(section: int) -> Dictionary:
    if sow_state=="seed_shortage" and (least_seeds==0 or int(recipe.cost)<least_seeds):
     least_seeds=int(recipe.cost)
    elif sow_state=="crop_locked" and crop_lock.is_empty():crop_lock=recipe.lock
- var intrinsic:={"water":_first_code(seen.water,["ready","valve_closed","rain","unconnected","reservoir_wait","adequate","no_growing"]),
+ var intrinsic:={"water":_first_code(seen.water,["ready","valve_closed","rain","pump_off","source_dry","unconnected","reservoir_wait","adequate","no_growing"]),
   "harvest":_first_code(seen.harvest,["ready","growing","no_crop"]),
   "sow":_first_code(seen.sow,["ready","seed_shortage","crop_locked","no_history","occupied"]),
   "care":_first_code(seen.care,["ready","needs_station","clean"])}
@@ -233,6 +233,8 @@ func _status_copy(kind: String,code: String,count: int,least_seeds: int,crop_loc
   "write_retry":return ["上次写入失败 · 没有执行","下个正常间隔再检查，不会再次结算未写入的结果。"]
   "needs_station":return ["工位 II 解锁","升级后可单独启用；仍可手动拔草和除虫。"]
   "clean":return ["暂无待清理的生长中作物","不处理空畦或成熟作物，不消耗堆肥。"]
+  "pump_off":return ["水泵已停","在田间铺管的泵站菜单启动水泵；不会改用浇水车。"]
+  "source_dry":return ["蓄水池已空","切回泉水补给，或等下雨补充蓄水。"]
   "valve_closed":return ["灌溉阀门已关","打开阀门或手动浇水；该区不会改用浇水车。"]
   "unconnected":return ["缺水田畦未接通管网","在田畦外缘安装喷头，并用连续的水管接回水源。"]
   "rain":return ["雨天无需浇灌","雨水会润湿作物，不会启动灌溉设备。"]
@@ -268,6 +270,8 @@ func _water_code(index: int) -> String:
  if not _open_bed(index):return "locked"
  if farm.irrigation.blocks_auto_water(Layout.field_for_plot(index)):return "valve_closed"
  if farm.weather=="rain":return "rain"
+ var supply_reason:String=farm.irrigation.supply_block(Layout.field_for_plot(index))
+ if not supply_reason.is_empty():return supply_reason
  var p: Dictionary=farm.plots[index]
  if p.crop=="" or float(p.progress)>=1.0:return "no_growing"
  if int(p.get("reserve",0))==farm.cultivation.RESERVE_READY:return "reservoir_wait"

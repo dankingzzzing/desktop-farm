@@ -34,7 +34,7 @@ func geometry()->void:
     var thick:=probe.measure(pt);lo=minf(lo,thick);hi=maxf(hi,thick)
    ck(hi>.045 and hi-lo>.018 and lo>=0.,"actual optical path varies across remaining piece")
   print("J9_STONE seed=",seed," vertices=",raw.vertices.size()," volume=",raw.volume," shell=",majority," exposed=",exposed)
- ck(Cut.root(1,"dew",5).is_empty() and Cut.root(1,"violet",4).is_empty(),"unknown recipes are not silently reissued")
+ ck(Cut.root(1,"dew",6).is_empty() and Cut.root(1,"violet",4).is_empty(),"unknown recipes are not silently reissued")
 func timing()->void:
  var p:=Cut.root(Stock.seed_for(1,"dew"),"dew",4);var t:Array[float]=[]
  for k in 15:

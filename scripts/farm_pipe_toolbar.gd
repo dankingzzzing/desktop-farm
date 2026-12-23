@@ -7,7 +7,7 @@ signal valve_requested
 signal supply_requested(action:String)
 var supply_menu:MenuButton
 var _supply_section:=-1
-const SUPPLY_ACTIONS:=["install","upgrade","service","mode","branch"]
+const SUPPLY_ACTIONS:=["install","upgrade","service","mode","branch","power","intake"]
 
 const Layout=preload("res://scripts/ranch_layout.gd")
 const Graph:=preload("res://scripts/farm_pipe_network.gd")
@@ -78,7 +78,7 @@ func _water_menu()->void:
  var net:Dictionary=Farm.irrigation_network_state(_supply_section)
  var s:Dictionary=net.get("supply",{})
  if s.is_empty():
-  menu.add_item("安装水泵、过滤器与雨桶   ·   45 金币",0,KEY_I)
+  menu.add_item("安装蓄水池、过滤器与水泵   ·   45 金币",0,KEY_I)
   menu.set_item_disabled(0,Farm.coins<45 or not net.editable)
   return
  menu.add_separator("水泵 %d/3  ·  密封磨损 %d/16"%[int(s.pump),int(s.wear)])
@@ -88,6 +88,9 @@ func _water_menu()->void:
  menu.set_item_disabled(menu.get_item_count()-1,int(s.wear)==0 or Farm.coins<5 or not net.editable)
  menu.add_item("切换到%s   ·   免费"%("喷灌" if s.drip else "滴灌"),3,KEY_D)
  menu.add_item("布置 / 旋转分水阀   ·   免费",4,KEY_V)
+ menu.add_item("启动水泵" if s.get("stopped",false) else "停止水泵",5,KEY_P)
+ menu.add_item("接通泉水补给" if s.get("cistern_only",false) else "仅用池内蓄水",6,KEY_G)
+ for id in [3,4,5,6]:menu.set_item_disabled(menu.get_item_index(id),not net.editable)
 
 func _line(hud: CanvasLayer,parent: Control,id: String,font_size: int) -> Label:
  var label: Label=hud.text(parent,"",font_size,MUTED)
@@ -133,6 +136,10 @@ func refresh(section: int,action: String,cell: String,quote: Dictionary={},notic
  var s:Dictionary=net.get("supply",{})
  supply_menu.visible=net.active
  supply_menu.text=("节水泵站…  ·  45 金币" if s.is_empty() else "泵站 %s · %s · 储水 %d/160%s ▾"%[["Ⅰ","Ⅱ","Ⅲ"][int(s.pump)-1],"滴灌" if s.drip else "喷灌",int(s.tank)," · 漏水" if int(s.wear)>=16 else ""])
+ if not s.is_empty():
+  supply_menu.tooltip_text="水源 → 滤器 → 水泵 → 主阀 → 埋管 → 分水 → 田畦"
+  if s.get("stopped",false):supply_menu.text+=" · 已停机"
+  if s.get("cistern_only",false):supply_menu.text+=" · 仅用蓄水"
  var active:=bool(net.get("active",false))
  var previous:=bool(existing.get("installed",false)) and not active
  var pipes: Array=net.get("pipes",[])

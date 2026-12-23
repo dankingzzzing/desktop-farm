@@ -107,7 +107,7 @@ func open(player:Node3D)->bool:
  _previous_camera=get_viewport().get_camera_3d()
  _mouse=Input.mouse_mode
  Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
- for sibling in [workshop.live_piece,workshop.mineral_study,entry,
+ for sibling in [workshop.live_piece,workshop.mineral_study,entry,workshop.get_node_or_null("IdleSawHousing"),(workshop.wheel if workshop.large_hall else null),
   workshop.get_node_or_null("AppraisalBase"),workshop.get_node_or_null("Velvet"),
   field.game.hud.control_hint,field.first_person._reticle]:
   if is_instance_valid(sibling):
@@ -296,10 +296,8 @@ func _reveal_cut(source_origin:Vector3)->void:
  var b:=Simple.display_pose(raw.vertices,-front,1.)
  var home:=Transform3D(Basis.IDENTITY,source_origin)
  var apply:=func(t:float)->void:
-  piece.transform=home.interpolate_with(a,t)
-  _mate.transform=home.interpolate_with(b,t)
-  piece.position.y+=sin(PI*t)*.025
-  _mate.position.y+=sin(PI*t)*.025
+  piece.transform=Simple.deck_pose(home,a,t,_view.active.vertices)
+  _mate.transform=Simple.deck_pose(home,b,t,raw.vertices)
  if DisplayServer.accessibility_should_reduce_animation()==1:apply.call(1.)
  else:
   apply.call(0.)
@@ -314,7 +312,10 @@ func _preset(which:String)->void:
   _note="上次进给已保留；本刀完成后可换方向。"
   _report();return
  var active:Dictionary=_view.get("active",{})
- var plan:=Simple.configure(which,active.get("vertices",PackedVector3Array()))
+ var plan:=Simple.choose_plane(which,active)
+ if not plan.is_finite():
+  _note="这条预设线无法留下两个完整切件；请换方向或用精调。"
+  _report();return
  preset=which;angle_deg=plan.x;tilt_deg=0.;offset_m=plan.z
  Simple.relabel(rig,false,preset);_show_pose();_report()
 

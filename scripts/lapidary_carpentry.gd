@@ -92,9 +92,7 @@ static func build(root:Node3D,shell:bool=true,tools:bool=true,full_hall:bool=fal
     if i%2==0:c.egg(tip,Vector3(.052,.05,.052),"CreamFlowers",Color("f1c685"),Basis.IDENTITY,6)
  if tools:
   # Left bed: distinct wheel carriage with a rounded hood enclosing the upper semicircle.
-  if full_hall:
-   AtelierJ9.motor_base(c)
-  else:
+  if not full_hall:
    bb(c,Vector3(-.98,.885,-.04),Vector3(1.06,.10,.73),"Iron",INK)
    bb(c,Vector3(-.72,.96,-.02),Vector3(.28,.19,.49),"MachineEnamel",TILE)
    for x in [-1.20,-1.06]:
@@ -141,7 +139,17 @@ static func build(root:Node3D,shell:bool=true,tools:bool=true,full_hall:bool=fal
   var wheel:=Node3D.new();wheel.name="Wheel";wheel.position=Vector3(-1.13,1.13,-.04);root.add_child(wheel)
   var spin=Craft.new()
   if full_hall:
-   wheel.position=Vector3(-1.131,1.029,-.119)
+   # Use the same casting, rotary bed, guide and coolant path that the player
+   # will occupy. The compact K35 counter keeps its own original wheel.
+   var mechanical=preload("res://scripts/lapidary_free_saw_rig.gd")
+   var parked:Node3D=mechanical.mount(root,true)
+   parked.name="IdleSawHousing";parked.position=Vector3(.22,.8525,.02)
+   # At rest, park the carriage behind the travelling jig, blade facing +X.
+   mechanical.set_pose(parked,Vector3.RIGHT,0.,0.,false)
+   var head:=parked.get_node("BladeHead") as Node3D
+   head.get_node("Blade").hide()
+   wheel.position=parked.position+head.position
+   wheel.basis=head.basis*Basis(Vector3.UP,-PI*.5)
    AtelierJ9.idle_disk(spin)
   else:
    spin.rod(Vector3(-.037,0,0),Vector3(.037,0,0),.257,"AbrasiveStone",Color("8d9c98"),-1.,24)

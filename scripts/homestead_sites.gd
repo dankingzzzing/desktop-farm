@@ -778,7 +778,7 @@ func _fields(parent: Node3D,blocks: Array,tier: int,phase: int) -> void:
     var axis:Vector3=prev.direction_to(next)
     var up:=axis.cross(Vector3.RIGHT).normalized()
     var basis:=Basis(Vector3.RIGHT,up,axis)
-    var service:=absf(z+1.13)<.54 or absf(z-4.14)<.54 or absf(z+2.26)<.34 or absf(z-5.85)<.34
+    var service:=absf(z+1.04)<.37 or absf(z-4.25)<.37
     var half_width:=.154 if top_stage else .132
     var clay:=Color("a28668") if top_stage else Color("80684d")
     c.rod(prev+Vector3.DOWN*.10,next+Vector3.DOWN*.10,.055,"BuriedRace",Color("504e44"),.055,8)

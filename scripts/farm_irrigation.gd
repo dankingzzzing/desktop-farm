@@ -78,6 +78,12 @@ func _topology(section: int) -> Dictionary:
   _graphs[section]=Network.topology(section,state.pipes,state.nozzles,state.get("supply",{}).get("gates",{}))
  return _graphs[section]
 
+func supply_block(section:int)->String:
+ var s:Dictionary=_sections.get(str(section),{}).get("supply",{})
+ if s.get("stopped",false):return "pump_off"
+ if s.get("cistern_only",false) and float(s.get("tank",0.))<.0001:return "source_dry"
+ return ""
+
 func custom_misses_plot(section: int,index: int) -> bool:
  var state:Dictionary=_sections.get(str(section),{})
  return bool(state.get("custom",false)) and not _topology(section).paths.has(index)
@@ -153,6 +159,10 @@ func configure(section:int,action:String)->bool:
    if int(s.wear)==0:return false
    s.wear=0
   "mode":s.drip=not bool(s.drip)
+  "power","intake":
+   var flag:="stopped" if action=="power" else "cistern_only"
+   if s.get(flag,false):s.erase(flag)
+   else:s[flag]=true
  var draft:=_sections.duplicate(true)
  draft[key].supply=s
  return _commit(section,draft,farm.coins-cost)

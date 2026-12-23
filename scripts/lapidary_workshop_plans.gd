@@ -81,7 +81,7 @@ func open(player:Node3D)->bool:
  _stop_hold()
  _old_camera=get_viewport().get_camera_3d();_old_mouse=Input.mouse_mode
  Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
- for node in [entry,workshop.live_piece,workshop.cabinet_piece,workshop.mineral_study,workshop.free_saw.entry,
+ for node in [workshop.get_node_or_null("IdleSawHousing"),(workshop.wheel if workshop.large_hall else null),entry,workshop.live_piece,workshop.cabinet_piece,workshop.mineral_study,workshop.free_saw.entry,
   workshop.finishing.entry,workshop.get_node_or_null("Velvet"),workshop.get_node_or_null("AppraisalBase"),
   workshop.get_node_or_null("UncutStock"),field.game.hud.control_hint,field.first_person._reticle]:
   if is_instance_valid(node):_visible_before[node]=node.visible;node.hide()

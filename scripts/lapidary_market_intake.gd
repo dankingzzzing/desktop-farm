@@ -105,7 +105,10 @@ func open(player:Node3D)->bool:
  for item in [entry,workshop.live_piece,workshop.mineral_study,
   field.game.hud.control_hint,field.first_person._reticle]:
   _stow(item)
- for key:String in STOW:_stow(workshop.get_node_or_null(key))
+ if workshop.large_hall:
+  _stow(workshop.get_node_or_null("RawDisplayCase"))
+ else:
+  for key:String in STOW:_stow(workshop.get_node_or_null(key))
  rig=Rig.mount(self)
  rig.position=OAK_AT
  pivot=rig.get_node("SamplePivot")

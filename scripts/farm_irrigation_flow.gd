@@ -13,7 +13,8 @@ const PIPE_CROWN := .057
 const JET_TRAVEL := .53
 const RELEASE_STEP := .112
 const RELEASES := 3
-const STRAND_COUNT := 5
+const STRAND_COUNT := 10
+const SPRAY_DURATION:=.36
 const TRAIL_TIME := .172
 const SPLASH_TIME := .40
 const SPLASH_DROPS := 3
@@ -25,6 +26,7 @@ const DAMP_INK := Color(.30,.20,.12,.52)
 var _pipe_fx: MultiMeshInstance3D
 var _jets: MultiMeshInstance3D
 var _drops: MultiMeshInstance3D
+var _mist: MultiMeshInstance3D
 var _damp: MultiMeshInstance3D
 var _path: Array[Vector3] = []
 var _waypoints: Array[float] = []
@@ -55,7 +57,10 @@ func _ready() -> void:
 		patch_builder.add_vertex(Vector3(uv.x-.5,0.,uv.y-.5))
 	var patch:=patch_builder.commit()
 	_pipe_fx = _pool("PipeFlow",box,4)
-	_jets = _pool("JetStrands",box,MAX_PLOTS*RELEASES*STRAND_COUNT)
+	var strand:=CylinderMesh.new()
+	strand.top_radius=.5;strand.bottom_radius=.5;strand.height=1.;strand.radial_segments=5;strand.rings=0
+	_jets = _pool("JetStrands",strand,MAX_PLOTS*RELEASES*STRAND_COUNT)
+	_mist = _pool("Mist",drop,MAX_PLOTS*6)
 	_drops = _pool("WaterBeads",drop,MAX_PLOTS*(RELEASES+SPLASH_DROPS))
 	_damp = _pool("WetSplash",patch,MAX_PLOTS)
 	var earth:=ShaderMaterial.new()
@@ -125,7 +130,7 @@ func _present(pipe:Array[Vector3],nozzle_to_plots:Array[Dictionary],point_limit:
 	var bounds := AABB(_path[0],Vector3.ZERO)
 	for wp: Vector3 in _path:bounds = bounds.expand(wp)
 	for center: Vector3 in _centers:bounds = bounds.expand(center)
-	for pool: MultiMeshInstance3D in [_pipe_fx,_jets,_drops,_damp]:
+	for pool: MultiMeshInstance3D in [_pipe_fx,_jets,_drops,_damp,_mist]:
 		pool.custom_aabb = bounds.grow(1.6)
 		pool.multimesh.visible_instance_count = 0
 	set_process(true)
@@ -152,7 +157,7 @@ func _near_feed(nozzle: Vector3, line: Array[Vector3]) -> bool:
 
 func cancel() -> void:
 	if _pipe_fx!=null:
-		for pool: MultiMeshInstance3D in [_pipe_fx,_jets,_drops,_damp]:pool.multimesh.visible_instance_count = 0
+		for pool: MultiMeshInstance3D in [_pipe_fx,_jets,_drops,_damp,_mist]:pool.multimesh.visible_instance_count = 0
 	_path.clear()
 	_waypoints.clear()
 	_nozzles.clear()
@@ -177,7 +182,7 @@ func _process(delta: float) -> void:
 	_elapsed += delta
 	var spray_age := _elapsed - _arrive
 	var hit_age := spray_age - JET_TRAVEL
-	if hit_age>= (RELEASES-1)*RELEASE_STEP+SPLASH_TIME:
+	if hit_age>= (RELEASES-1)*RELEASE_STEP+SPLASH_TIME+(.0 if _dripping else SPRAY_DURATION):
 		cancel()
 		return
 	_render_carrier()
@@ -229,18 +234,30 @@ func _render_spray(spray_age: float, hit_age: float) -> void:
 	var strands := 0
 	var beads := 0
 	var patches := 0
+	var mist := 0
 	if spray_age>=0.:
 		for i in _centers.size():
 			for release in RELEASES:
 				var age := spray_age-float(release)*RELEASE_STEP
-				if age<=0. or age>=JET_TRAVEL+TRAIL_TIME:continue
+				var feed_duration:=TRAIL_TIME if _dripping else SPRAY_DURATION+TRAIL_TIME
+				if age<=0. or age>=JET_TRAVEL+feed_duration:continue
 				var head := minf(age/JET_TRAVEL,1.)
-				var tail := clampf((age-TRAIL_TIME)/JET_TRAVEL,0.,1.)
+				var tail := clampf((age-feed_duration)/JET_TRAVEL,0.,1.)
 				var lead := _strand_path(i,head,release)
 				if age<JET_TRAVEL:
 					_point(_drops,beads,lead,Vector3.ONE*(.022 if _dripping else .021)*lerpf(.65,1.,_strength),DROPLET_INK)
 					beads += 1
 				if _dripping:continue
+				# Fine, optically quiet satellite droplets near the spray end, not fog
+				# cards or full-screen particles. Only a committed stream owns them.
+				for speck in 2:
+					var u:=fmod(age*(2.8+speck*.13)+float(release)*.31+speck*.47,1.)
+					var t:=lerpf(.47,.91,u)
+					if t>head or t<tail:continue
+					var side:=(_centers[i]-_nozzles[i]).cross(Vector3.UP).normalized()
+					var at:=_strand_path(i,t,release)+side*(.009+.034*u)*(-1. if speck==0 else 1.)-Vector3.UP*.018*u
+					_point(_mist,mist,at,Vector3(.011,.016,.011)*lerpf(.7,1.2,u),Color(.64,.74,.72,.46))
+					mist+=1
 				var start := _strand_path(i,tail,release)
 				for segment in STRAND_COUNT:
 					var t := lerpf(tail,head,float(segment+1)/STRAND_COUNT)
@@ -252,7 +269,7 @@ func _render_spray(spray_age: float, hit_age: float) -> void:
 					strands += 1
 					start = end
 			if hit_age>=0.:
-				var ripple_age := hit_age/(SPLASH_TIME+float(RELEASES-1)*RELEASE_STEP)
+				var ripple_age := hit_age/(SPLASH_TIME+float(RELEASES-1)*RELEASE_STEP+(.0 if _dripping else SPRAY_DURATION))
 				var spread := lerpf(.065,.14,smoothstep(0.,.8,ripple_age)) if _dripping else lerpf(.13,.36,smoothstep(0.,.8,ripple_age))
 				var center := _centers[i]
 				var tint := DAMP_INK
@@ -272,6 +289,7 @@ func _render_spray(spray_age: float, hit_age: float) -> void:
 	_jets.multimesh.visible_instance_count = strands
 	_drops.multimesh.visible_instance_count = beads
 	_damp.multimesh.visible_instance_count = patches
+	_mist.multimesh.visible_instance_count = mist
 
 func _pool(label: String, mesh: Mesh, capacity: int) -> MultiMeshInstance3D:
 	var n := MultiMeshInstance3D.new()
@@ -288,7 +306,7 @@ func _pool(label: String, mesh: Mesh, capacity: int) -> MultiMeshInstance3D:
 	paint.vertex_color_use_as_albedo = true
 	# Forward+ reads per-instance colors in linear space. Clamp the base
 	# reflectance and opacity as well: backlit spray is not an emissive stripe.
-	if label in ["WaterBeads","JetStrands"]:
+	if label in ["WaterBeads","JetStrands","Mist"]:
 		paint.albedo_color = Color(.61,.73,.74,.77)
 	paint.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	n.material_override = paint
@@ -307,6 +325,6 @@ func _thread(pool: MultiMeshInstance3D, i: int, start: Vector3, end: Vector3, wi
 		return
 	var up := d/length
 	var side := up.cross(Vector3.RIGHT if absf(up.z)>.94 else Vector3.BACK).normalized()
-	var frame := Basis(side*width,up*length,side.cross(up)*width)
+	var frame := Basis(side*width,up*length*(1.13 if pool==_jets else 1.),side.cross(up)*width)
 	pool.multimesh.set_instance_transform(i,Transform3D(frame,(start+end)*.5))
 	pool.multimesh.set_instance_color(i,ink)

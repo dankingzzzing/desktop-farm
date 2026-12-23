@@ -94,11 +94,49 @@ static func _controls(rig:Node3D,c)->void:
   _cap_label(anchor,key)
  rig.set_meta("controls",index)
 
-static func _fixed_base(rig:Node3D)->void:
+static func _fixed_base(rig:Node3D,parked:=false)->void:
  var p=Craft.new()
  _box(p,Vector3(0,.010,.007),Vector3(.820,.019,.592),"WalnutFrame",PLY)
  _box(p,Vector3(0,.027,.005),Vector3(.786,.017,.563),"EnamelBase",TEAL)
- _box(p,Vector3(0,.043,.015),Vector3(.754,.024,.520),"MatteBed",INK)
+ # Recess the actual catch basin; the indexing turntable is the work surface.
+ _box(p,Vector3(0,.036,.015),Vector3(.754,.014,.520),"MatteBed",Color("67786e"))
+ for side:float in [-1.,1.]:
+  _box(p,Vector3(side*.369,.049,.014),Vector3(.012,.028,.512),"WetReturn",TEAL)
+ for z:float in [-.240,.267]:
+  _box(p,Vector3(0,.049,z),Vector3(.748,.027,.012),"WetReturn",TEAL)
+ # Shallow screened sump returning to reservoir on the rear side.
+ _rod(p,Vector3(.305,.041,-.164),Vector3(.305,.047,-.164),.034,"WetReturn",TEAL,-1.,12)
+ for dx:float in [-.016,0.,.016]:
+  _box(p,Vector3(.305+dx,.0479,-.164),Vector3(.006,.002,.039),"MatteBed",INK)
+ _rod(p,Vector3(.35,.029,-.181),Vector3(.395,.029,-.181),.015,"WetReturn",TEAL,-1.,8)
+ _rod(p,Vector3(.395,.029,-.181),Vector3(.395,.018,-.257),.014,"WetReturn",TEAL,-1.,8)
+ var pivot:=_node(rig,"IndexedTurntable");var tc=Craft.new()
+ _rod(tc,Vector3(0,.037,0),Vector3(0,.050,0),.248,"IndexRim",BRASS,-1.,40)
+ _rod(tc,Vector3(0,.0499,0),Vector3(0,DECK_TOP,0),.241,"TurntableTop",Color("b1ae98"),-1.,40)
+ for i in 24:
+  var dir:=Vector3(cos(i*TAU/24.),0,sin(i*TAU/24.))
+  _rod(tc,dir*.242+Vector3.UP*.0507,dir*(.251 if i%6==0 else .248)+Vector3.UP*.0507,.0013,"IndexTicks",INK,-1.,4)
+ tc.mount(pivot,{"IndexRim":_mat(BRASS,.39,.52),"TurntableTop":_mat(Color("b1ae98"),.72,.03)})
+ # The surround is only 0.2 mm under the rotating plate. The contour
+ # seats wide asymmetric pieces, without coplanar/z-fighting decorative pads.
+ var wings:=SurfaceTool.new();wings.begin(Mesh.PRIMITIVE_TRIANGLES)
+ for j in 64:
+  var va:=Vector3(cos(j*TAU/64.),0,sin(j*TAU/64.));var vb:=Vector3(cos((j+1)*TAU/64.),0,sin((j+1)*TAU/64.))
+  var ra:=minf(.346/maxf(.00001,absf(va.x)),.252/maxf(.00001,absf(va.z)))
+  var rb:=minf(.346/maxf(.00001,absf(vb.x)),.252/maxf(.00001,absf(vb.z)))
+  var y:=Vector3.UP*(DECK_TOP-.0002)
+  _quad(wings,va*.250+y,va*ra+y,vb*rb+y,vb*.250+y,Vector3.UP)
+ p.add(wings.commit(),Transform3D.IDENTITY,"RestWing",Color("a8a791"))
+ # Four rigid joints for the flexible feed. update_geometry() bridges the
+ # fixed valve and the moving nozzle rather than leaving two open pipes.
+ var joint:=_node(rig,"Hose");var tube:=CylinderMesh.new();tube.top_radius=.006;tube.bottom_radius=.006;tube.height=1.;tube.radial_segments=7;tube.rings=0
+ var rubber:=_mat(Color("47796e"),.62,.04)
+ for j in 4:
+  var link:=MeshInstance3D.new();link.name="Hose"+str(j);link.mesh=tube;link.material_override=rubber;joint.add_child(link)
+ # Soft return line is intentionally behind the table, never through the stone.
+ var rear:=[Vector3(-.37,.065,-.215),Vector3(-.381,.188,-.233),Vector3(-.365,.345,-.215),Vector3(-.318,.398,-.216)]
+ for i in range(rear.size()-1):_rod(p,rear[i],rear[i+1],.009,"CoolantFeed",Color("4c847d"),-1.,8)
+ _rod(p,rear[0]-Vector3.UP*.025,rear[0]+Vector3.UP*.018,.016,"Trim",BRASS,-1.,8)
  # The black workface directly supports the active stone; engraved rulers and
  # chips of brass live off its support plane.
  for x:float in [-.365,.365]:
@@ -117,6 +155,8 @@ static func _fixed_base(rig:Node3D)->void:
  for x in [-.27,.27]:
   _box(p,Vector3(x,.428,-.222),Vector3(.042,.018,.051),"Trim",BRASS)
  _controls(rig,p)
+ if parked:
+  rig.get_node("Controls").hide() # Physical caps stay; legends lit for the operator only.
  p.mount(rig,{"Trim":_mat(BRASS,.40,.45),"EnamelBase":_mat(TEAL,.43,.13)})
 
 static func _jaw(parent:Node3D,key:String,flank:float)->Node3D:
@@ -144,12 +184,30 @@ static func _gantry(parent:Node3D)->void:
   _box(m,Vector3(x,-.098,.086),Vector3(.027,.195,.032),"GuideShoes",TEAL)
  m.mount(parent,{"GuideRails":_mat(METAL,.38,.46)})
 
+static func _quad(st:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,d:Vector3,n:Vector3)->void:
+ var vs:=[a,b,c,a,c,d] if (c-a).cross(b-a).dot(n)>0. else [a,c,b,a,d,c]
+ for v:Vector3 in vs:st.set_normal(n);st.add_vertex(v)
+
 static func _head(parent:Node3D)->void:
  var m=Craft.new()
  _box(m,Vector3(0,.200,.051),Vector3(.084,.047,.096),"CrownCarriage",TEAL)
  _box(m,Vector3(0,.121,.070),Vector3(.042,.162,.041),"CrownCarriage",TEAL)
  _rod(m,Vector3(0,0,.008),Vector3(0,0,.076),.027,"CrownCarriage",TEAL,-1.,12)
- # The round disk is behind an upper guard; the lower working arc is exposed.
+ # A curved solid stamped guard covers only the upper arc. Leave the exposed
+ # working quadrant readable; this is not a cage of free-floating rods.
+ var shell:=SurfaceTool.new();shell.begin(Mesh.PRIMITIVE_TRIANGLES)
+ for i in 24:
+  var a:=lerpf(.14,PI-.14,float(i)/24.);var b:=lerpf(.14,PI-.14,float(i+1)/24.)
+  var d:=Vector3(cos(a),sin(a),0);var e:=Vector3(cos(b),sin(b),0)
+  for side:float in [-1.,1.]:
+   var off:=Vector3(0,0,side*.026)
+   _quad(shell,d*.162+off,e*.162+off,e*.103+off,d*.103+off,Vector3(0,0,side))
+  _quad(shell,d*.162+Vector3.BACK*.026,d*.162-Vector3.BACK*.026,e*.162-Vector3.BACK*.026,e*.162+Vector3.BACK*.026,(d+e).normalized())
+ m.add(shell.commit(),Transform3D.IDENTITY,"GuardSkin",Color("648a76"))
+ # Downward angled brass nozzle; active coolant still requires true disc contact.
+ var tip:=[Vector3(-.058,.177,.06),Vector3(-.095,.132,.04),Vector3(-.11,.071,.017)]
+ for j in 2:_rod(m,tip[j],tip[j+1],.009 if j==0 else .006,"CoolantFeed",BRASS,-1.,8)
+ # Rolled safety edge on the upper guard.
  for i in 12:
   var a:float=.16+2.78*float(i)/12.
   var b:float=.16+2.78*float(i+1)/12.
@@ -173,9 +231,9 @@ static func _head(parent:Node3D)->void:
    _rod(d,axis*.113+shift,axis*.094+tap*.011+shift,.0018,"SpinMarks",INK,-1.,4)
  d.mount(blade,{"BladeSteel":_mat(METAL,.32,.65),"Hub":_mat(BRASS,.42,.38)})
 
-static func mount(parent:Node3D)->Node3D:
+static func mount(parent:Node3D,parked:=false)->Node3D:
  var rig:=_node(parent,"FreeSawRig")
- _fixed_base(rig)
+ _fixed_base(rig,parked)
  var axis:=_node(rig,"ClampFrame")
  _jaw(axis,"JawLeft",-1.)
  _jaw(axis,"JawRight",1.)
@@ -230,6 +288,15 @@ static func set_pose(rig:Node3D,normal:Vector3,offset_m:float,progress:float,cla
  var head:=rig.get_node("BladeHead") as Node3D
  head.basis=axes
  head.position=frame_centre+u*(lerpf(span.x-BLADE_RADIUS-.012,span.y+BLADE_RADIUS+.012,t)-(span.x+span.y)*.5)
+ var port:=head.transform*Vector3(-.058,.177,.060)
+ var anchor:=Vector3(-.318,.398,-.216)
+ var path:=[anchor,anchor.lerp(port,.24)+Vector3(0,.022,-.018),anchor.lerp(port,.52)+Vector3(0,.030,-.028),anchor.lerp(port,.80)+Vector3(0,.022,-.016),port]
+ var hose:=rig.get_node("Hose")
+ for i in 4:
+  var line:Vector3=path[i+1]-path[i]
+  var joint:=hose.get_child(i) as Node3D
+  joint.visible=line.length_squared()>.0000001
+  if joint.visible:joint.transform=Transform3D(Basis(Quaternion(Vector3.UP,line.normalized())).scaled_local(Vector3(1.,line.length(),1.)),(path[i+1]+path[i])*.5)
  var rail:=rig.get_node("PlaneTrack") as Node3D
  rail.transform=Transform3D(axes,frame_centre+v*.200)
  var blade:=head.get_node("Blade") as Node3D
@@ -243,6 +310,8 @@ static func set_pose(rig:Node3D,normal:Vector3,offset_m:float,progress:float,cla
  var jaw_root:=rig.get_node("ClampFrame") as Node3D
  jaw_root.basis=Basis(jaw_axis,Vector3.UP,across)
  jaw_root.position=stone_origin
+ var turn:=rig.get_node("IndexedTurntable") as Node3D
+ turn.basis=jaw_root.basis
  var extrema:=_limits(points,jaw_axis)
  var gap:=.001 if clamped else .073
  for key:String in ["JawLeft","JawRight"]:

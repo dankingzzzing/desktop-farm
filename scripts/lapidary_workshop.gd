@@ -27,6 +27,8 @@ const OAK_TOP := .8525
 const FRONT_DROP := -.0375
 const GALLERY_SHIFT := Vector3(-1.56, -.0375, -2.95)
 const POLISH_SHIFT := Vector3(1.12, -.0375, -3.005)
+const RetailCase=preload("res://scripts/lapidary_retail_case.gd")
+var retail_case:Node3D
 var storage_stone:MeshInstance3D
 var storage_tag:Label3D
 var appraisal_tab:Node3D
@@ -120,6 +122,7 @@ func build(world:Node3D)->void:
   settlement.entry.position.x=.13
   finishing.entry.position.x=-.04
   preload("res://scripts/lapidary_hall_tools.gd").fit(self,POLISH_SHIFT+Finishing.OAK_AT,GALLERY_SHIFT+Exchange.OAK_AT)
+  retail_case=RetailCase.mount(self,MarketIntake.OAK_AT+Vector3.UP*FRONT_DROP)
   _install_aisle_controls()
  if Farm.get("lapidary")!=null:
   Farm.lapidary.updated.connect(_sync)
@@ -143,7 +146,7 @@ func floor_height(point:Vector2,terrain:float)->float:
 
 func mount_maquette(parent:Node3D,tier:int)->void:
  if large_hall:
-  Art.build(parent,false,true)
+  Art.build(parent,false,true,true)
   for n in parent.get_children():
    if n is Node3D:n.position.y+=FRONT_DROP
   preload("res://scripts/lapidary_hall_tools.gd").fit(parent,POLISH_SHIFT+Finishing.OAK_AT,GALLERY_SHIFT+Exchange.OAK_AT)
@@ -303,6 +306,7 @@ func _collision_for_tier(at:Vector2,tier:int)->Array[Rect2]:
 func _sync()->void:
  _mount_live_tier(Farm.lapidary.workshop_tier())
  var stored:Dictionary=Farm.lapidary.snapshot()
+ if is_instance_valid(retail_case):RetailCase.sync(retail_case,Farm.lapidary.stock_view("dew"))
  update_piece(stored)
  if is_instance_valid(settlement):
   var stamp:=PackedStringArray([str(fitout.get_instance_id()) if is_instance_valid(fitout) else "portable"])
@@ -334,7 +338,7 @@ func update_piece(raw_receipt:Dictionary)->void:
  if finished_steps>0:receipt["finished_steps"]=finished_steps
  if not saw.get("history",[]).is_empty():
   receipt["saw_piece"]=str(saw.get("selected",""))
- var eligible:bool=receipt.get("phase","")=="rough" and int(receipt.get("specimen",{}).get("version",-1)) in [1,2,3,4]
+ var eligible:bool=receipt.get("phase","")=="rough" and int(receipt.get("specimen",{}).get("version",-1)) in [1,2,3,4,5]
  var active_finish:bool=finished_steps>0 or not finish.get("draft",{}).is_empty()
  workflow_step=_workflow_tip(str(receipt.get("phase","")),eligible,saw,finish)
  if is_instance_valid(free_saw):free_saw.mark_owned(eligible and not active_finish)

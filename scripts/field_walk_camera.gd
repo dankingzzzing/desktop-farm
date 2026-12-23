@@ -159,8 +159,11 @@ func animal_action(verb:String)->bool:
 
 func mouse(event: InputEventMouse) -> void:
  if event is InputEventMouseMotion:
-  if field.rest.active():field.rest.let_mouse_look()
   var look: Vector2=event.screen_relative
+  if field.rest.creek_look(look,SENSITIVITY):
+   sync_camera()
+   return
+  if field.rest.active():field.rest.let_mouse_look()
   game._camera_yaw=wrapf(game._camera_yaw-look.x*SENSITIVITY,-180.,180.)
   pitch=clampf(pitch+look.y*SENSITIVITY,-84.,84.)
   sync_camera()

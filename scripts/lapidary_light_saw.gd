@@ -39,6 +39,20 @@ static func configure(which:String,points:PackedVector3Array)->Vector3:
  var offset:=lerpf(lo,hi,.39 if which=="Recommend" else .5)
  return Vector3(rad_to_deg(rad),0.,snappedf(offset,.001))
 
+## A preset may skim a tiny notch. For V5, validate the actual quantised receipt
+## plane and try only a few visible, millimetre-scale offsets without changing
+## direction. Advanced planes and old saved cuts never enter this path.
+static func choose_plane(which:String,data:Dictionary)->Vector3:
+ var plan:=configure(which,data.get("vertices",PackedVector3Array()))
+ if int(data.get("geometry_version",1))!=5:return plan
+ var angle:=deg_to_rad(plan.x);var n:=Vector3(cos(angle),0.,sin(angle)).normalized()
+ var q:=Vector3(roundf(n.x*100000.),0.,roundf(n.z*100000.)).normalized()
+ for shift:float in [0.,.001,-.001,.002,-.002,.004,-.004]:
+  var offset:=snappedf(plan.z+shift,.001)
+  if not Pro.FreeCut.split(data,q,offset).is_empty():
+   return Vector3(plan.x,0.,offset)
+ return Vector3.INF # No acceptable closed two-piece result: never feign a cut.
+
 ## Three low-contrast water streaks and a few dark grit grains follow the
 ## real blade. No particles when stopped; no fake second half or hidden hull.
 static func wet_contact(rig:Node3D)->Node3D:
@@ -76,6 +90,16 @@ static func touch_point(piece:MeshInstance3D,head:Node3D,shape:Dictionary)->Vect
 
 ## Derive two separate resting presentations from the exact retained vertices,
 ## not from generic cutaway props. Side-by-side silhouettes leave a center gap.
+## Interpolate the real orientation then solve contact on the deck at EACH
+## step; interpolating Y or adding a parabolic bounce made the children hover.
+static func deck_pose(home:Transform3D,dest:Transform3D,t:float,points:PackedVector3Array)->Transform3D:
+ var pose:=home.interpolate_with(dest,t)
+ var low:=INF
+ var y_axis:=pose.basis.transposed().y
+ for p in points:low=minf(low,y_axis.dot(p))
+ if is_finite(low):pose.origin.y=Pro.DECK_TOP-low
+ return pose
+
 static func display_pose(points:PackedVector3Array,cut_normal:Vector3,side:float)->Transform3D:
  var basis:=Basis(Quaternion(cut_normal.normalized(),Vector3(-side*.16,.86,.58).normalized()))
  var lo:=Vector3(INF,INF,INF);var hi:=Vector3(-INF,-INF,-INF)

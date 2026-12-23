@@ -127,6 +127,11 @@ func irrigation_target_flow(section:int,plot_index:int) -> Node3D:
  var live:Dictionary=_pipes.get(section,{})
  return live.get("flows",{}).get(plot_index) as Node3D if live.get("laid",false) else null
 
+func pump_switch_position(section:int)->Vector3:
+ var p:=irrigation_pipe(section)
+ if not is_instance_valid(p) or not _pipes[section].get("laid",false) or not is_instance_valid(p.station):return Vector3.INF
+ return p.station.power_point()
+
 func irrigation_valve_position(section:int) -> Vector3:
  var pipe:=irrigation_pipe(section)
  if not is_instance_valid(pipe):return Vector3.INF
@@ -183,7 +188,11 @@ func _sync_laid(section:int,state:Dictionary) -> void:
   actor.assemble(_world,section,state)
   live={"actor":actor,"laid":true,"pieces":state.pipes.duplicate(),"heads":state.nozzles.duplicate(),"flows":{},"opened":null,"anchor":source_point,"fittings":fittings}
   _pipes[section]=live
- if is_instance_valid(live.actor.station):live.actor.station.sync(float(s.tank))
+ if is_instance_valid(live.actor.station):
+  live.actor.station.sync(float(s.tank),not s.get("stopped",false),not s.get("cistern_only",false))
+  if s.get("stopped",false):
+   for flow:Node3D in live.flows.values():flow.cancel()
+   _pending.erase(_key(section,"water"))
  live["paths"]=state.paths
  var opened:=bool(state.open)
  if live.opened!=opened:

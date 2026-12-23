@@ -8,7 +8,7 @@ const UPGRADE=55
 const SERVICE=5
 const CAP=160.
 const SEAL_LIFE=16
-const COSTS={"install":INSTALL,"upgrade":UPGRADE,"service":SERVICE,"mode":0}
+const COSTS={"install":INSTALL,"upgrade":UPGRADE,"service":SERVICE,"mode":0,"power":0,"intake":0}
 const DIR:=[Vector2i.RIGHT,Vector2i.DOWN,Vector2i.LEFT,Vector2i.UP]
 
 static func fresh()->Dictionary:
@@ -25,6 +25,9 @@ static func clean(raw:Variant,pipes:Array)->Dictionary:
  s.wear=int(_number(raw.get("wear"),0.,0.,SEAL_LIFE))
  s.tank=_number(raw.get("tank"),0.,0.,CAP)
  s.drip=raw.get("drip") is bool and raw.get("drip")
+ # Optional controls: old saves omit both keys, preserving spring-assisted service.
+ for key:String in ["stopped","cistern_only"]:
+  if raw.get(key) is bool and raw.get(key):s[key]=true
  var gates:Variant=raw.get("gates")
  if gates is Dictionary:
   for cell:String in pipes:
@@ -44,7 +47,7 @@ static func plan(section:int,state:Dictionary,graph:Dictionary,indices:Array,plo
  # Equal allocation before pressure correction; sorting prevents insertion-order bias.
  var ordered:Array=indices.duplicate()
  ordered.sort()
- if ordered.is_empty():return {}
+ if ordered.is_empty() or state.get("stopped",false):return {}
  var grams:Dictionary={}
  var pressures:Dictionary={}
  var draw:=0.
@@ -55,7 +58,10 @@ static func plan(section:int,state:Dictionary,graph:Dictionary,indices:Array,plo
  var leaking:=wear>=SEAL_LIFE
  var available:=float([0,105,153,210][pump])
  var boost:=minf(float(state.tank),48.)
- var total:=available+boost
+ # Default unchanged. Isolating the spring makes the remaining stored volume a hard budget.
+ var restricted:=bool(state.get("cistern_only",false))
+ var total:=minf(float(state.tank),available+boost) if restricted else available+boost
+ if total<.0001:return {}
  var loss:=.26 if leaking else 0.
  var share:=total*(1.-loss)/float(ordered.size())
  var efficiency:=.98 if drip else .80
@@ -72,6 +78,7 @@ static func plan(section:int,state:Dictionary,graph:Dictionary,indices:Array,plo
     if route[j]!=other[j]:break
     common_load+=1.
   var p:=clampf((.94+.13*(pump-1)-.038*measured_length(section,route)-.008*common_load)*filter*(1.-loss),.12,1.)
+  if restricted:p*=lerpf(.45,1.,smoothstep(0.,available,total))
   pressures[index]=p
   var moisture:=clampf(float(plots[index].get("moisture",0.)),0.,100.)
   var amount:=minf(100.-moisture,share*efficiency*p)

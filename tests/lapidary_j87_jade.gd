@@ -35,7 +35,7 @@ func geometry()->void:
    var c:=Cut.split(a,Vector3(g2.x,g2.y,g2.z),g2.w)
    ck(not c.is_empty(),"real differently placed next cut")
   print("J87_SHAPE ",seed," rind=",skinned," open=",exposed," inward=",deepest," clarity=",low,"..",high," volume=",p.volume)
- ck(Cut.root(1,"apricot",3).is_empty() and Cut.root(1,"dew",5).is_empty(),"reject unsupported lot and version")
+ ck(Cut.root(1,"apricot",3).is_empty() and Cut.root(1,"dew",6).is_empty(),"reject unsupported lot and version")
  ck(Cut.root(1,"dew",3).vertices!=Cut.root(65522,"dew",3).vertices,"high bit seeds never conflated")
 func timing()->void:
  var p:=Cut.root(Stock.seed_for(1,"dew"),"dew",3)

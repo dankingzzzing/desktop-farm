@@ -24,7 +24,36 @@ static func fit(host:Node3D,finish:Vector3,exchange:Vector3)->void:
  var a:=rest+Vector3(.136,0,-.11);var b:=a+Vector3(0,.30,0);var e:=b+Vector3(-.10,.045,.065)
  c.rod(a,b,.011,"Brass",BRASS,-1.,7);c.rod(b,e,.011,"Brass",BRASS,-1.,7)
  c.rod(e,e+Vector3(-.035,-.049,.035),.026,"Enamel",FELT,.068,9)
+ # Basin encloses the perimeter, never the real .113 m lap contact face.
+ var back:=wheel+Vector3(-.070,.025,-.166)
+ slab(c,back,Vector3(.223,.051,.075),"Enamel",FELT)
+ c.rod(wheel+Vector3.UP*.057,wheel+Vector3.UP*.080,.190,"Enamel",FELT,.196,24)
+ c.rod(wheel+Vector3.UP*.080,wheel+Vector3.UP*.086,.189,"Catch",Color("899888"),-1.,24)
+ for i in 22:
+  var aa:=lerpf(PI,TAU,float(i)/22.);var bb:=lerpf(PI,TAU,float(i+1)/22.)
+  var l:=wheel+Vector3(cos(aa)*.183,.106,sin(aa)*.183)
+  var r:=wheel+Vector3(cos(bb)*.183,.106,sin(bb)*.183)
+  c.rod(l,r,.008,"Brass",BRASS,-1.,5)
+ for i in 5:
+  var z:float=-.190+float(i)*.010
+  slab(c,wheel+Vector3(-.07,.054,z),Vector3(.092,.003,.0035),"Catch",Color("899888"))
  c.mount(group)
+ # A low gemmological scope comes in beside the real light / reading rest,
+ # not between the player and their specimen. This fixture stays in both views.
+ var instrument:=node(host,"OpticsInstrument",finish+rest);var q=Craft.new()
+ var foot:=Vector3(.191,.012,-.150);var top:=foot+Vector3(.013,.255,-.012)
+ slab(q,foot,Vector3(.188,.024,.158),"Enamel",FELT)
+ q.rod(foot,top,.018,"Brass",BRASS,-1.,12)
+ var arm:=top+Vector3(-.080,.018,.045);q.rod(top,arm,.026,"Enamel",FELT,-1.,12)
+ var objective:=Vector3(.088,.177,-.062)
+ var line:=(arm-objective).normalized();var end:=arm+line*.057
+ q.rod(objective,arm,.028,"OpticsBarrel",INK,.035,14)
+ q.rod(objective,objective+line*.014,.029,"Brass",BRASS,-1.,12)
+ q.rod(arm,end,.024,"OpticsBarrel",INK,-1.,12)
+ q.rod(end,end+line*.012,.032,"Eyecup",Color("4f5653"),.034,14)
+ q.rod(end+line*.012,end+line*.014,.023,"Lens",Color("94b8a3"),-1.,14)
+ q.rod(top-Vector3.RIGHT*.028,top+Vector3.RIGHT*.032,.023,"Brass",BRASS,-1.,12)
+ q.mount(instrument)
  group=node(host,"IdleExchangeTools",exchange);c=Craft.new()
  slab(c,Vector3(0,.021,.075),Vector3(.49,.042,.32),"Felt",FELT)
  slab(c,Vector3(-.085,.058,.073),Vector3(.218,.034,.187),"Pages",Color("d8cab1"))

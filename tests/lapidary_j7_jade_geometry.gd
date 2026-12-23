@@ -103,7 +103,7 @@ func custody()->void:
  initial.coins=1000
  if not ck(farm._write_save(initial,farm.SaveSlot.MAIN,true) and farm.load_game(false,false),"fresh fixture"):return
  var view:Dictionary=d.stock_view("dew")
- if not ck(view.version==4 and view.can_buy and d.buy_preview("dew",view.id,view.seed),"true version-locked purchase"):return
+ if not ck(view.version==5 and view.can_buy and d.buy_preview("dew",view.id,view.seed),"true version-locked purchase"):return
  var price:int=view.price
  var initial_piece:Dictionary=d.saw_view().active
  ck(same(initial_piece,Cut.root(view.seed,"dew",view.version)) and farm.coins==1000-price,"paid actual variant, ledger once")

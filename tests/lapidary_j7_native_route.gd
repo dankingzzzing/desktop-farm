@@ -72,7 +72,7 @@ func purchase()->bool:
   await record("03-loupe")
   if not await service_click("Confirm",.07):return false
  source_id=ledger().get("specimen",{})
- if not checked(not source_id.is_empty() and source_id.seed==offered.seed and source_id.id==offered.id and source_id.version==(1 if before_j7 else offered.version) and (before_j7 or source_id.version in [2,3,4]) and farm.coins==held_wallet-8 and same_json(ledger(),disk_state().lapidary),"buy on native station binds same seed and v1/v2 with one actual debit"):return false
+ if not checked(not source_id.is_empty() and source_id.seed==offered.seed and source_id.id==offered.id and source_id.version==(1 if before_j7 else offered.version) and (before_j7 or source_id.version in [2,3,4,5]) and farm.coins==held_wallet-8 and same_json(ledger(),disk_state().lapidary),"buy on native station binds same seed and v1/v2 with one actual debit"):return false
  if station_session.is_open() and not await leave_service():return false
  var any_equal:=false
  for m:MeshInstance3D in bench.live_piece.find_children("*","MeshInstance3D",true,false):
