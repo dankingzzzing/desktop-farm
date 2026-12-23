@@ -267,7 +267,7 @@ const CropCatalog = preload("res://scripts/crop_catalog.gd")
 const Layout = preload("res://scripts/ranch_layout.gd")
 const CROP_DATA = CropCatalog.DATA
 const PLOT_COUNT := Layout.STARTING_PLOTS
-const SAVE_SCHEMA := 14
+const SAVE_SCHEMA := 15
 var coins: int = 260
 var feed: int = 120
 var seeds: int = 24
@@ -480,7 +480,6 @@ func advance(delta: float,tick_kitchen: bool=true) -> void:
  if minute >= 1440.0:
   minute -= 1440.0
   day += 1
-  smithy.guild.close_auctions(self)
  market.sync()
  if dish_mail.sync_and_save(self):
   changed.emit()
@@ -1311,7 +1310,15 @@ func _restore_save(data: Dictionary,simulate_offline: bool) -> void:
  var legacy_rate: Variant=old_smithy.get("fps",60) if old_smithy is Dictionary else 60
  var rate: Variant=data.get("frame_limit",legacy_rate)
  frame_limit=int(rate) if (rate is int or rate is float) and is_finite(float(rate)) and int(rate) in FRAME_LIMITS else 60
+ # Keep original records only on the first nested armory migration. Older builds must not erase new ownership.
+ var had_armory: bool=old_smithy is Dictionary and old_smithy.get("armory") is Dictionary and old_smithy["armory"].has("version")
+ var historical_guild: Variant=progress_data.get("forge_guild") if not had_armory else null
  smithy.setup(self)
+ if not had_armory:
+  var archived: Dictionary=smithy.state(self).get("armory",{})
+  if archived.get("version")==1:
+   if historical_guild!=null and not archived.has("pre_inventory_guild"):archived["pre_inventory_guild"]=historical_guild
+   if old_smithy!=null and not old_smithy is Dictionary:archived["unparsed_pre_inventory_smithy"]=old_smithy
  for a in animals:a["pet_at"] = -999.0
  lots.setup(self);cultivation.setup(self)
  _retire_story_save()

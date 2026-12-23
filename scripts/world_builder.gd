@@ -196,6 +196,7 @@ func _prepare_facility_pads() -> void:
  _register_ground_pad(Layout.WAREHOUSE+Vector2(0,1.55),Vector2(2.55,1.90))
  _register_ground_pad(Layout.PICKUP,Layout.PICKUP_HALF-Vector2(.13,.14))
  _register_ground_pad(Layout.FORGE_PAD_CENTER,Layout.FORGE_PAD,_unleveled_height(Layout.FORGE_CENTER.x,Layout.FORGE_CENTER.y))
+ _register_ground_pad(Layout.FORGE_GALLERY_BOUNDS.get_center(),Layout.FORGE_GALLERY_BOUNDS.size*.5+Vector2(.08,.08),_unleveled_height(Layout.FORGE_CENTER.x,Layout.FORGE_CENTER.y))
  var homestead_level := _unleveled_height(Layout.HOUSE.x,Layout.HOUSE.y)
  _register_ground_pad(Layout.HOUSE+Vector2(0,.25)*Layout.HOUSE_SCALE,Vector2(2.16,2.30)*Layout.HOUSE_SCALE,homestead_level)
  for facility in Layout.facilities():
@@ -983,6 +984,7 @@ func _structures() -> void:
  forge_workshop.build(self)
  expansion_nodes.append(forge_workshop) # outside the compact island terrain
  dressing_clearance.append(Rect2(Layout.FORGE_PAD_CENTER-Layout.FORGE_PAD,Layout.FORGE_PAD*2.))
+ dressing_clearance.append(Layout.FORGE_GALLERY_BOUNDS.grow(.11))
  dressing_clearance.append(Rect2(Layout.FORGE_APRON_CENTER-Layout.FORGE_APRON_HALF,Layout.FORGE_APRON_HALF*2.))
  for i in Layout.FORGE_TRAIL.size()-1:
   var start: Vector2=Layout.FORGE_TRAIL[i]

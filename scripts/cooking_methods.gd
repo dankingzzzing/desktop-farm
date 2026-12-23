@@ -150,32 +150,81 @@ func action() -> bool:
  moves+=1
  return true
 
+func heat_range() -> Vector2i:
+ var span:=_heat_span()
+ return Vector2i(ceili((band.x-20.)*100./span),floori((band.y-20.)*100./span))
+
+func _heat_span() -> float:
+ return 91.*.81 if mode=="oven" and not covered else 91.
+
+func _heat_target() -> float:
+ return minf(105.,20.+_heat_span()*power)
+
+func _heat_response() -> float:
+ return .87 if cookware=="claypot" else 1.45
+
+func stir_goal() -> int:
+ return 4 if mode=="wok" else 3
+
 func update(delta: float) -> void:
  if mode=="mix":
   if loaded:clock+=delta
   return
- var hot:=20.+91.*power
- if mode=="oven" and not covered:hot=lerpf(20.,hot,.81)
- var response:=.87 if cookware=="claypot" else 1.45
- temperature=lerpf(temperature,minf(105.,hot),1.-exp(-delta*response))
+ temperature=lerpf(temperature,_heat_target(),1.-exp(-delta*_heat_response()))
  if not loaded:return
  clock+=delta
  if mode=="fry" and not dipped:drain+=delta if cooked.x>.50 else 0.
- var active:=_cooking_now()
- if not active:return
- var rate:=smoothstep(band.x-22.,band.x+1.,temperature)
+ if not _cooking_now():return
+ var overshoot:=_overheat(temperature)
+ var rate:=_progress_rate(temperature,overshoot)
  if rate<=0.:return
  active_time+=delta
  heat_quality+=_temperature_quality()*delta
- var overshoot:=maxf(0.,temperature-band.y)/17.
  var unturned:=clampf((clock-last_move-2.7)/2.7,0.,1.) if mode in ["wok","pot"] else 0.
  if mode in ["steam","pot"]:
-  var evaporation:=.015 if cookware=="claypot" else .024
-  water=maxf(0.,water-delta*(evaporation+.023*overshoot))
+  water=maxf(0.,water-delta*_evaporation(overshoot))
  scorch+=delta*(overshoot*.12+unturned*(.051 if mode=="wok" else .024))
- var advance:=delta*rate*(1.+overshoot*.17)/seconds
+ var advance:=delta*rate
  if mode=="pan":cooked[side]=minf(1.6,cooked[side]+advance)
  else:cooked.x=minf(1.6,cooked.x+advance)
+
+func _overheat(temp: float) -> float:
+ return maxf(0.,temp-band.y)/17.
+
+func _progress_rate(temp: float,overshoot: float) -> float:
+ return smoothstep(band.x-22.,band.x+1.,temp)*(1.+overshoot*.17)/seconds
+
+func _evaporation(overshoot: float) -> float:
+ return (.015 if cookware=="claypot" else .024)+.023*overshoot
+
+# Project the next edge at fixed power. Once the stove settles, the remaining
+# time is linear. Keep this preview independent of the live food and score.
+func time_to_edge() -> float:
+ if not loaded or mode=="mix" or not _cooking_now():return -1.
+ var face:=cooked[side] if mode=="pan" else cooked.x
+ var left:=(TARGET.x if face<TARGET.x else TARGET.y)-face
+ if left<=0.:return 0.
+ var temp:=temperature
+ var goal:=_heat_target()
+ var wet:=mode in ["steam","pot"]
+ var supply:=water-.05
+ var elapsed:=0.
+ var step:=.1
+ var response:=1.-exp(-step*_heat_response())
+ while elapsed<60.:
+  var stable:=absf(temp-goal)<.1
+  temp=goal if stable else lerpf(temp,goal,response)
+  var overshoot:=_overheat(temp)
+  var rate:=_progress_rate(temp,overshoot)
+  if rate<=0. and temp>=goal:return -1.
+  var duration:=left/rate if rate>0. else INF
+  if wet:
+   supply-=_evaporation(overshoot)*(duration if stable else minf(step,duration))
+   if supply<0.:return -1.
+  if stable or duration<=step:return elapsed+duration
+  left-=rate*step
+  elapsed+=step
+ return -1.
 
 func _cooking_now() -> bool:
  match mode:
@@ -191,6 +240,19 @@ func _temperature_quality() -> float:
 func completion() -> float:
  return minf(cooked.x,cooked.y) if mode=="pan" else cooked.x
 
+func done_review() -> String:
+ if mode=="mix":return "拌匀或捣细到 100% 再盛出。"
+ var i:=1 if mode=="pan" and _doneness(cooked.y)<_doneness(cooked.x) else 0
+ var face:="熟度" if mode!="pan" else ("正面" if i==0 else "反面")
+ var reading:="%s %d%%"%[face,roundi(cooked[i]*100.)]
+ if cooked[i]>TARGET.y:return reading+" 已过火，下次在绿区内及时离火。"
+ if cooked[i]<TARGET.x:
+  var action_text:="翻面或出锅" if mode=="pan" else "出锅"
+  return reading+" 还没熟，等到 %d%% 再%s。"%[roundi(TARGET.x*100.),action_text]
+ if late_additions>0.:return "有食材下锅太晚，下次在熟度 35% 前放齐。"
+ if scorch>0.:return "锅底焦了，下次调低火力并勤搅动。" if mode in ["pot","wok"] else "温度偏高导致焦糊，下次保持在温度绿区。"
+ return ""
+
 func _doneness(face: float) -> float:
  if face<TARGET.x:return clampf(face/TARGET.x,0.,1.)
  return clampf(1.-maxf(0.,face-TARGET.y)*1.60,0.,1.)
@@ -202,7 +264,7 @@ func grade() -> Dictionary:
  var handling:=1.
  match mode:
   "pan":handling=clampf(completion()/.9-maxi(0,moves-5)*.035,0.,1.)
-  "pot","wok":handling=clampf(float(moves)/(4. if mode=="wok" else 3.)-scorch*.36,0.,1.)
+  "pot","wok":handling=clampf(float(moves)/stir_goal()-scorch*.36,0.,1.)
   "fry":handling=clampf(drain/1.15,0.,1.) if not dipped else 0.
   "steam","oven":handling=clampf(active_time/maxf(1.,clock)*1.15,0.,1.)
   "mix":handling=clampf(cooked.x,0.,1.)

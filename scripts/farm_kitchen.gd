@@ -190,12 +190,13 @@ func submit_manual_result(farm: Node,ticket: RefCounted,marks: Dictionary) -> Di
  var used:=_manual_food
  var method:=_manual_method
  var unknown_combination:=_manual_recipe=="hodgepodge"
- cancel_manual(ticket)
  var details: Dictionary={"method":method,"marks":marks.duplicate(),"unknown_combination":unknown_combination}
  var accent:=accent_for(key,used)
  if not accent.is_empty():details["accent"]=accent
- var ok:=_reserve(farm,key,used,amount,not is_known(farm,key),_mastery_gain(farm,key,score),score,details)
- return {"accepted":ok,"recipe":key,"score":score}
+ var status:=_try_reserve(farm,key,used,amount,not is_known(farm,key),_mastery_gain(farm,key,score),score,details,ticket)
+ # Only a write failure leaves the completed plate open for another attempt.
+ if status==ERR_UNAVAILABLE:cancel_manual(ticket)
+ return {"accepted":status==OK,"retry":status==ERR_FILE_CANT_WRITE,"recipe":key,"score":score}
 
 func is_known(farm: Node,key: String) -> bool:return farm.recipe_book.has(key)
 
@@ -260,12 +261,15 @@ func estimate_duration(farm: Node,key: String,amount: int,manual_finish: bool=fa
  return base*sqrt(float(amount))*farm.campaign.cook_time()*[1.,1.,.85,.70][farm.construction.level("kitchen")]
 
 func _reserve(farm: Node,key: String,selection: Dictionary,amount: int,trial: bool,mastery_reward: int=0,manual_score: int=-1,details: Dictionary={}) -> bool:
- if not farm.construction.built("kitchen"):return false
- if amount<1 or amount>10:return false
- if _manual_ticket!=null or not farm.kitchen_data.is_empty():farm.message.emit("锅里正忙着，做好这一锅再来吧");return false
+ return _try_reserve(farm,key,selection,amount,trial,mastery_reward,manual_score,details,null)==OK
+
+func _try_reserve(farm: Node,key: String,selection: Dictionary,amount: int,trial: bool,mastery_reward: int,manual_score: int,details: Dictionary,ticket: RefCounted) -> Error:
+ if not farm.construction.built("kitchen"):return ERR_UNAVAILABLE
+ if amount<1 or amount>10:return ERR_UNAVAILABLE
+ if _manual_ticket!=ticket or not farm.kitchen_data.is_empty():farm.message.emit("锅里正忙着，做好这一锅再来吧");return ERR_UNAVAILABLE
  for item in selection:
   if int(farm.inventory.get(item,0))<int(selection[item])*amount:
-   farm.message.emit("还缺一些%s，可去市集买入或自己收获"%farm.PRODUCTS[item]["name"]);return false
+   farm.message.emit("还缺一些%s，可去市集买入或自己收获"%farm.PRODUCTS[item]["name"]);return ERR_UNAVAILABLE
  var counts: Dictionary=farm.inventory.duplicate(true)
  var lots: Dictionary=farm.inventory_lots.duplicate(true)
  var used: Array=[];var star_sum:=0.;var units:=0;var rare:=false
@@ -273,7 +277,7 @@ func _reserve(farm: Node,key: String,selection: Dictionary,amount: int,trial: bo
   var batch: Array=farm.lots.take(item,int(selection[item])*amount,1,"",farm.cooking_best)
   if batch.is_empty():
    farm.inventory=counts;farm.inventory_lots=lots
-   return false
+   return ERR_UNAVAILABLE
   for row in batch:
    used.append(row);star_sum+=int(row["stars"])*int(row["qty"]);units+=int(row["qty"]);rare=rare or row["variant"]!="plain"
  var stars:=clampi(roundi(star_sum/maxi(1,units)),1,5) if key!="hodgepodge" else 1
@@ -288,9 +292,13 @@ func _reserve(farm: Node,key: String,selection: Dictionary,amount: int,trial: bo
  if not farm.save_game():
   farm.kitchen_data.clear()
   farm.inventory=counts;farm.inventory_lots=lots
+  if farm.save_blocked():
+   farm.message.emit(farm.save_status_text()+"，食材已退回")
+   return ERR_UNAVAILABLE
   farm.message.emit("存档暂时写不进去，食材已退回")
-  return false
- farm.changed.emit();farm.message.emit("厨房收尾中 · 等一等香味揭晓" if trial else "厨房收尾中 · %d 份%s"%[amount,farm.PRODUCTS[key]["name"]]);return true
+  return ERR_FILE_CANT_WRITE
+ if ticket!=null:cancel_manual(ticket)
+ farm.changed.emit();farm.message.emit("厨房收尾中 · 等一等香味揭晓" if trial else "厨房收尾中 · %d 份%s"%[amount,farm.PRODUCTS[key]["name"]]);return OK
 
 func _next_hint(selection: Dictionary) -> String:
  var nearest="";var best=999

@@ -67,6 +67,7 @@ func toggle() -> void:
  game.get_viewport().gui_release_focus()
  pitch=10.
  active=true
+ field.world.forge_workshop.update_walk_view(field.position,true,true)
  field.velocity=Vector2.ZERO
  field.avatar.hide()
  field.avatar.set_walk_camera(camera)
@@ -89,6 +90,7 @@ func leave() -> void:
  if is_instance_valid(field.held):field.release(true)
  animal_pose.clear()
  active=false
+ field.world.forge_workshop.update_walk_view(field.position,field.active,false)
  if field.world.lake_harbor.field==field:field.world.lake_harbor.hide_row_gloves()
  release_mouse()
  _reticle.hide()

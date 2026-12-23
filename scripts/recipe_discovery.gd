@@ -18,7 +18,9 @@ func _ready() -> void:
  z_index=130
  card=PanelContainer.new()
  card.name="GoldenRecipeCard"
- card.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ card.mouse_filter=Control.MOUSE_FILTER_STOP
+ card.mouse_default_cursor_shape=Control.CURSOR_POINTING_HAND
+ card.gui_input.connect(_on_card_input)
  var frame:=StyleBoxFlat.new()
  frame.bg_color=Color("fff7e6")
  frame.border_color=Color("deb16a")
@@ -41,7 +43,7 @@ func _ready() -> void:
  column.add_theme_constant_override("separation",6)
  column.mouse_filter=Control.MOUSE_FILTER_IGNORE
  card.add_child(column)
- _label(column,"食谱手账 · 新的一页",18,Color("916531"))
+ _label(column,"食谱手账 · 点击收起",18,Color("916531"))
  _label(column,"发现新菜品",38,Color("704819"))
  picture=TextureRect.new()
  picture.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
@@ -86,6 +88,12 @@ func on_harvest(item: Dictionary) -> void:
  motion.chain().tween_interval(2.6)
  motion.chain().tween_property(self,"modulate:a",0.,.4)
  motion.chain().tween_callback(_finish)
+
+func _on_card_input(event: InputEvent) -> void:
+ if event is InputEventMouseButton and event.button_index==MOUSE_BUTTON_LEFT and event.pressed:
+  card.accept_event()
+  if motion:motion.kill()
+  _finish()
 
 func _finish() -> void:
  hide()

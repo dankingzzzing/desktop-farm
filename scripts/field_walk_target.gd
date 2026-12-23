@@ -231,6 +231,9 @@ func _work() -> void:
     _hit_lapidary({"kind":"lapidary","id":"lapidary","point":world.lapidary_workshop.interaction_point(),"label":"旧手记 · "+world.lapidary_workshop.workflow_step},Vector3(.86,.42,.20))
  if world.forge_workshop.can_use_from(field.position):
   _hit({"kind":"forge","id":"forge","point":world.forge_workshop.interaction_point(),"label":"使用铸剑工位"},Vector3(.76,.5,.4))
+ var gallery:Node3D=world.forge_workshop.collection_wall
+ for option:Dictionary in gallery.aim_targets(field.position):
+  _hit(option,option.half)
  var jetty: Vector3=world.lake_harbor.board_point()
  if field.can_reach(jetty,1.28) and field.position.y>jetty.y-.44:
   var board:={"kind":"boat","id":"boat","point":jetty,"label":"登上划艇"}

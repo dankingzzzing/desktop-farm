@@ -59,6 +59,25 @@ func run() -> void:
   return
  farm.muted=true
  farm.construction.data()["levels"]["kitchen"]=1
+ var rules=preload("res://scripts/cooking_methods.gd")
+ for tool in ["wok","claypot","oven","pan"]:
+  var sim=rules.new(tool,"hodgepodge",{"tomato":1})
+  sim.power=.65
+  sim.load_food()
+  sim.covered=tool=="oven"
+  var eta: float=sim.time_to_edge()
+  check(sim.clock==0. and sim.cooked==Vector2.ZERO and sim.temperature==20.,"forecast is read-only "+tool)
+  for tick in 900:
+   if sim.cooked.x>=rules.TARGET.x:break
+   sim.update(.02)
+  check(absf(sim.clock-eta)<.12,"cold-start prediction "+tool+" "+str([eta,sim.clock]))
+  sim.power=0.
+  sim.cooked.x=0.
+  check(sim.time_to_edge()<0.,"cooling stove cannot finish "+tool)
+  if tool=="claypot":
+   sim.power=.65
+   sim.water=.065
+   check(sim.time_to_edge()<0.,"low water cannot finish")
  var room:=Room.new()
  root.add_child(room)
  var hud=load("res://scripts/hud.gd").new()
@@ -115,10 +134,14 @@ func run() -> void:
   var stove=steps.game
   var state=stove.state
   check(stove.method==method and not stove.view_note.text.is_empty(),"live station "+method)
+  tap(steps,KEY_L)
+  check(stove.speed_button==null and stove._speed()==1.,"normal speed on real orders "+method)
   verify_fit(steps,method)
   tap(steps,KEY_ENTER)
   check(not steps.waiting,"cannot plate empty station "+method)
   if stove.heating:
+   var power_range: Vector2i=state.heat_range()
+   check(stove._cue().contains("建议炉火") and power_range.x>0 and power_range.y<=100,"heating hint "+method)
    tap(steps,KEY_RIGHT)
    tap(steps,KEY_LEFT,true)
    check(stove.heating.value==4.,"flame control "+method)
@@ -136,8 +159,10 @@ func run() -> void:
   check(stove.tools.installed.size()==spec.size(),"all ingredients "+method)
   match state.mode:
    "steam","oven","fry":
+    check(state.time_to_edge()<0.,"no estimate for inactive vessel "+method)
     tap(steps,KEY_SPACE)
     await settle(stove)
+    check(state.time_to_edge()>0.,"active countdown "+method)
     check(state.covered or state.dipped,"lid, door or basket "+method)
     tap(steps,KEY_ENTER)
     check(not steps.waiting,"closed vessel cannot plate "+method)
@@ -149,7 +174,18 @@ func run() -> void:
      advance(stove,1.2)
      check(stove._cue().contains("沥油完成"),"drain cue")
    "pan":
+    check(absf(state.time_to_edge()-state.seconds*(.91-state.cooked.x))<.02 and stove._reading(0).contains("达标"),"preheated countdown "+method)
+    var start: Vector2=state.cooked
+    state.cooked=Vector2(1.24,.42)
+    check(stove._cue().contains("过火") and stove._cue().contains("翻面") and stove._reading(0).contains("过火"),"one side overdone "+method)
+    state.side=1
+    check(stove._cue().contains("正面过火") and stove._cue().contains("反面") and state.done_review().contains("反面"),"finish the other side "+method)
+    state.cooked.y=1.
+    check(stove._cue().contains("尽快") and state.done_review().contains("正面"),"both sides ready "+method)
+    state.side=0
+    state.cooked=start
     advance(stove,state.seconds)
+    check(stove._reading(0).contains("还剩"),"green zone countdown "+method)
     check(stove._cue().contains("翻面") and state.cooked.y==0,"current side "+method)
     tap(steps,KEY_SPACE)
     await settle(stove)
@@ -189,7 +225,17 @@ func run() -> void:
   check(steps.waiting and steps.marks.get("plate")==plate._score() and steps.result_label.text.contains("综合"),"review "+method)
   print("RESULT ",method," ",steps.marks)
   if method=="mortar":
+   var save_dir: String=farm.save_dir
+   var ticket: RefCounted=steps.ticket
+   var final_marks: Dictionary=steps.marks.duplicate()
+   farm.save_dir=save_dir.path_join("missing/path")
    tap(steps,KEY_ENTER)
+   farm.save_dir=save_dir
+   check(steps.visible and steps.waiting and steps.marks==final_marks and steps.next_button.text.contains("重试"),"failed save keeps completed plate")
+   check(steps.heading.text.contains("食材已退回") and steps.next_button.text.contains("保留成绩"),"error visible inside kitchen review")
+   check(farm.kitchen.manual_active(ticket) and farm.inventory==before and farm.kitchen_data.is_empty(),"stock restored and ticket held")
+   tap(steps,KEY_ENTER)
+   check(not farm.kitchen.manual_active(ticket),"retry releases ticket")
    check(not steps.visible and farm.kitchen_data.get("method")=="mortar","single real reserve")
    check(farm.inventory["strawberry"]==before["strawberry"]-2 and farm.inventory["honey"]==before["honey"]-1,"only actual recipe stock debited")
   else:

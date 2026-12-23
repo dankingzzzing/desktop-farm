@@ -23,6 +23,8 @@ var world: Node3D
 var active:=false
 var avatar: Node3D
 var riding=Riding.new()
+var collection_ui:CanvasLayer
+var _collection_mouse_mode:int=Input.MOUSE_MODE_VISIBLE
 var shore=Shore.new()
 var first_person=preload("res://scripts/field_walk_camera.gd").new()
 var heading:=0.
@@ -155,7 +157,7 @@ func set_active(enabled: bool) -> void:
   first_person.leave()
   avatar.clear_farm_gesture()
  active=enabled
- world.forge_workshop.update_walk_view(position,enabled)
+ world.forge_workshop.update_walk_view(position,enabled,first_person.active)
  if enabled:
   _turn_view={"target":game._camera_target,"pan":game._pan,"size":game._camera_size,"view":game._view_mode,"pitch":game._camera_pitch,"yaw":game._camera_yaw}
   game._view_mode=0;game._camera_size=FOLLOW_SIZE;game._camera_pitch=34.;game._pan=Vector3.ZERO
@@ -276,7 +278,7 @@ func floor_height(point: Vector2) -> float:
   if bridge_y>-INF:return bridge_y
  var terrain: float=world.walk_height_at(point.x,point.y)
  if Farm.construction.built("kitchen"):terrain=world.kitchen.walk_height(point,terrain)
- if Layout.FORGE_FLOOR_BOUNDS.has_point(point):
+ if Layout.FORGE_FLOOR_BOUNDS.has_point(point) or Layout.FORGE_GALLERY_BOUNDS.has_point(point):
   terrain=world.forge_workshop.floor_at(point,terrain)
  if is_instance_valid(world.lapidary_workshop):
   terrain=world.lapidary_workshop.floor_height(point,terrain)
@@ -380,6 +382,9 @@ func _move_on_foot(movement: Vector2,delta: float) -> float:
  return feet_y if on_platform else -INF
 
 func step(axis: Vector2,delta: float,sprint: bool=false) -> void:
+ if collection_open():
+  velocity=Vector2.ZERO
+  return
  if _jump_buffer>0. and not _can_accept_jump():_jump_buffer=0.
  if delta<=0.:
   if prompt:prompt.hide()
@@ -423,7 +428,7 @@ func step(axis: Vector2,delta: float,sprint: bool=false) -> void:
  var motion:=velocity*dt+(previous-velocity)*(.5*ramp)
  var support_y:=_move_on_foot(motion,minf(.10,delta))
  shore.update_contact()
- world.forge_workshop.update_walk_view(position,true)
+ world.forge_workshop.update_walk_view(position,true,first_person.active)
  var displacement:=Vector2(position.x,position.z)-old
  if displacement.length_squared()>.00000001:
   var direction_angle:=atan2(displacement.x,displacement.y)
@@ -475,6 +480,8 @@ func _nearest_interaction() -> Dictionary:
   var spot: Dictionary=harbor.fishing_spot() if velocity==Vector2.ZERO else {}
   return {"kind":"boat_fish" if not spot.is_empty() else "boat_hint","id":"rowboat","enabled":not spot.is_empty(),"point":position+Vector3.UP*.59,"label":"选钓点   ·   F 回港" if not spot.is_empty() else ("划向湖心   ·   F 回港" if not harbor.returning else "正在回港")}
  if first_person.active:return rest.cue() if rest.active() else first_person.target.find()
+ var rack:Dictionary=world.forge_workshop.collection_wall.nearest_target(position)
+ if not rack.is_empty():return rack
  var jetty: Vector3=harbor.board_point()
  if can_reach(jetty,1.28) and position.y>jetty.y-.44:
   return {"kind":"boat","point":jetty+Vector3.UP*.42,"label":"登上划艇"}
@@ -714,7 +721,7 @@ func interact(pet_only: bool=false) -> void:
    world.lapidary_workshop.settlement.open_archive(self)
    return
   if pet_only:item.kind="pet"
-  if item.kind not in ["gate","irrigation_valve","plot","animal","pet","nest","care","hive","boat","boat_fish","fish","farmhouse","pen_litter","compost_yard","lapidary"]:first_person.leave()
+  if item.kind not in ["gate","irrigation_valve","plot","animal","pet","nest","care","hive","boat","boat_fish","fish","farmhouse","pen_litter","compost_yard","lapidary","collection"]:first_person.leave()
  _face(item["point"])
  match item["kind"]:
   "pen_litter","compost_yard":
@@ -760,6 +767,7 @@ func interact(pet_only: bool=false) -> void:
    if world.lapidary_workshop.is_near(position):
     lapidary_desk.open(world.lapidary_workshop,game.hud)
   "forge":game.forge_station.enter()
+  "collection":_open_collection(int(item.id))
   "hive":
    var index: int=item["id"]
    if int(Farm.apiary.state(Farm,index).get("ready",0))>0:
@@ -772,6 +780,32 @@ func interact(pet_only: bool=false) -> void:
     world.lake_harbor.velocity=Vector2.ZERO
     game.fishing.start(spot)
  if first_person.active and not first_person.can_walk():first_person.leave()
+
+func collection_open() -> bool:
+ return is_instance_valid(collection_ui) and not collection_ui.is_queued_for_deletion()
+
+func _open_collection(slot:int) -> void:
+ if collection_open() or not active or airborne:return
+ var rack:Node3D=world.forge_workshop.collection_wall
+ if not rack.reaches(position,slot):return
+ collection_ui=preload("res://scripts/forge_collection_ui.gd").new()
+ game.add_child(collection_ui)
+ velocity=Vector2.ZERO
+ _collection_mouse_mode=Input.mouse_mode
+ if first_person.active:
+  first_person._reticle.hide()
+  Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+ prompt.hide()
+ collection_ui.closed.connect(_close_collection,CONNECT_ONE_SHOT)
+ collection_ui.open(Farm,slot)
+
+func _close_collection() -> void:
+ var restore:=_collection_mouse_mode
+ collection_ui=null
+ if first_person.active:
+  first_person._reticle.show()
+  if game.get_window().has_focus():Input.mouse_mode=restore
+ _update_prompt()
 
 func _pet_actor(actor: Node3D) -> void:
  if actor and game._pet(actor.animal_id):
