@@ -15,6 +15,9 @@ const FORGE_RAMP_END := 4.28
 # The workshop faces west. Local +z runs toward the garden path.
 const FORGE_FLOOR_BOUNDS := Rect2(FORGE_CENTER.x-FORGE_RAMP_END,FORGE_CENTER.y+FORGE_DECK.position.x,
  FORGE_RAMP_END-FORGE_DECK.position.y,FORGE_DECK.size.x)
+# Workshop-local collector annex, attached to the grindstone (+X) wall.
+const FORGE_GALLERY_DECK := Rect2(3.16,-2.42,4.80,6.12)
+const FORGE_GALLERY_BOUNDS := Rect2(FORGE_CENTER.x-FORGE_GALLERY_DECK.end.y,FORGE_CENTER.y+FORGE_GALLERY_DECK.position.x,FORGE_GALLERY_DECK.size.y,FORGE_GALLERY_DECK.size.x)
 const FORGE_PAD_CENTER := FORGE_CENTER-Vector2(FORGE_DECK.position.y+FORGE_DECK.size.y*.5,0.)
 const FORGE_PAD := Vector2(FORGE_DECK.size.y,FORGE_DECK.size.x)*.5+Vector2(.20,.16)
 const FORGE_APRON_CENTER := FORGE_CENTER-Vector2(FORGE_RAMP_END+.15,0.)

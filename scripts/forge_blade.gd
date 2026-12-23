@@ -29,7 +29,10 @@ const PROFILES := {
 }
 const BLANK := [Vector2(-.43,-.09),Vector2(.43,-.10),Vector2(.59,0),Vector2(.43,.10),Vector2(-.43,.09)]
 const FARM_SWORDS := ["carrot_rapier","cabbage_blade","starberry_saber","mill_twin"]
-const GUILD_TOOLS := ["reed_spear","field_shield","mill_hammer"]
+const FractureGeometry := preload("res://scripts/forge_shatter_geometry.gd")
+const ShatterMotion := preload("res://scripts/forge_shatter_motion.gd")
+const Progress := preload("res://scripts/forge_progress.gd")
+const GUILD_TOOLS := Progress.GUILD_STOCK
 const HARVEST_PROFILES := {
  "tomato":[Vector2(-.43,-.08),Vector2(.13,-.21),Vector2(.54,-.27),Vector2(.89,-.42),Vector2(.77,-.09),Vector2(.40,.15),Vector2(-.11,.22),Vector2(-.43,.10)],
  "strawberry":[Vector2(-.43,0),Vector2(-.24,-.28),Vector2(.10,-.41),Vector2(.40,-.33),Vector2(.73,-.15),Vector2(.92,0),Vector2(.71,.15),Vector2(.39,.34),Vector2(.07,.41),Vector2(-.25,.26)],
@@ -52,6 +55,18 @@ const Prism := preload("res://shaders/forge_prism.gdshader")
 const HeatCoat := preload("res://shaders/forge_heat.gdshader")
 const MeshCraft := preload("res://scripts/mesh_craft.gd")
 const Contact := preload("res://scripts/model_contact.gd")
+const PepperGrowth := preload("res://scripts/forge_pepper_growth.gd")
+const MilkTeaGrowth := preload("res://scripts/forge_milk_tea_growth.gd")
+const EggGrowth := preload("res://scripts/forge_egg_growth.gd")
+const Streamfish := preload("res://scripts/forge_streamfish/streamfish.gd")
+const WorldTree := preload("res://scripts/forge_world_tree/world_tree.gd")
+const MilkGrowth := preload("res://scripts/forge_milk_growth.gd")
+const WoolGrowth := preload("res://scripts/forge_wool_growth.gd")
+const PumpkinGrowth := preload("res://scripts/forge_pumpkin_growth.gd")
+const CarrotGrowth := preload("res://scripts/forge_carrot_growth.gd")
+const CarrotSkin := preload("res://shaders/forge_carrot_skin.gdshader")
+const BaseIron := preload("res://scripts/forge_base_iron.gd")
+
 const IRON_PARTS := "res://assets/homestead/iron_sword_cc0.glb"
 const SHIELD_PARTS := "res://assets/homestead/heater_shield_cc0.glb"
 
@@ -59,11 +74,19 @@ var _key := ""
 var _family := ""
 var _grade := -1
 var _form := -1
+var _base_form := -1
+var _carrot_form := -1
+var _pepper_form := -1
+var _pumpkin_form := -1
+var _milk_tea_form := -1
+var _egg_form := -1
+var _streamfish_level := -1
+var _world_tree_level := -1
+var _milk_form := -1
+var _wool_form := -1
 var _apex := 0
 var _level := -1
-var _mutation := 0
 var _revisions := 0
-var _infusion := ""
 var _cracked := false
 var _blade: MeshInstance3D
 var _fragment: MeshInstance3D
@@ -75,25 +98,74 @@ var _head_material: StandardMaterial3D
 var _tint := Color.WHITE
 var _prism: ShaderMaterial
 var _prism_on := false
+var _prism_heat_hint:=0.
 var _heat_coat: ShaderMaterial
 var _heat_visible:=false
 var _hot_parts: Array[Node]=[]
 var _finish_amount:=0.
 var _finish_tint:=Color.WHITE
 
-func display(family: String,shape: int,heat: int,tint: Color,cracked: bool=false,level: int=0,infusion: String="",mutation: int=0) -> void:
- var style: String=family if infusion=="" else infusion
+func display_record(record: Dictionary,heat: int=0,cracked: bool=false) -> void:
+ var id: String=String(record.get("id",""))
+ if not Progress.is_formal_series(id) and id not in GUILD_TOOLS:
+  hide()
+  return
+ show()
+ # A live collapse snapshots the pre-hit model, including at an evolution boundary.
+ # A saved failure is already over: keep the original bench bounds, not a replay.
+ if cracked and Progress.is_formal_series(id):
+  var stamp:=id+":"+str(record.get("hits",0))
+  if not is_instance_valid(_remnants) or (_shattered_stamp!="" and _shattered_stamp!=stamp):
+   var prior:=record.duplicate()
+   if String(record.get("last",""))=="shatter":
+    prior["hits"]=maxi(0,int(record.get("hits",0))-1)
+   _display_model(id,Farm.smithy.form(prior),heat,Color(Progress.STOCK[id]["tint"]),false,int(prior.get("hits",0)))
+   _install_shatter(Vector3(.12,0.,0.),_break_plate,false)
+  if is_instance_valid(_remnants):
+   _shattered_stamp=stamp
+   _cracked=true
+   return
+ if is_instance_valid(_remnants):_cancel_fracture()
+ _display_model(id,Farm.smithy.form(record),heat,Color(Progress.STOCK[id]["tint"]),cracked,int(record.get("hits",0)))
+
+func _display_model(family: String,shape: int,heat: int,tint: Color,cracked: bool,level: int) -> void:
+ # Only the canonical milestone changes the approved look; raw save metadata cannot
+ # select a retired mutation or infusion. Preserve the existing economic grade curve.
+ if Progress.is_formal_series(family):
+  level=Farm.smithy.visual_milestone({"id":family,"hits":level})
+  if family=="iron" or (family not in Progress.INDEPENDENT and level<Progress.FORMAL_LEVELS[2]):
+   family="iron"
+   tint=Color(Progress.STOCK["iron"]["tint"])
+  shape=Farm.smithy.form({"id":family,"hits":level})
+ var carrot_form: int=Progress.carrot_stage(level) if family=="carrot_rapier" else -1
+ var pepper_form: int=Progress.pepper_stage(level) if family=="ember_pepper_blade" else -1
+ var pumpkin_form: int=Progress.pumpkin_stage(level) if family=="pumpkin_blade" else -1
+ var milk_tea_form: int=Progress.milk_tea_stage(level) if family=="milk_tea_blade" else -1
+ var egg_form: int=Progress.egg_stage(level) if family=="egg_blade" else -1
+ var milk_form: int=Progress.milk_stage(level) if family=="milk_blade" else -1
+ var streamfish_level: int=Progress.sword_evolution(level)*3 if family=="streamfish_blade" else -1
+ var world_tree_level: int=Progress.sword_evolution(level)*3 if family=="world_tree_blade" else -1
+ var wool_form: int=Progress.wool_stage(level) if family=="wool_blade" else -1
+ var base_form: int=Progress.base_iron_stage(level) if family=="iron" else -1
  @warning_ignore("integer_division")
  var revision:=maxi(0,level-10)/5
- if _key!=family or _form!=shape or _cracked!=cracked or _infusion!=infusion or _mutation!=mutation or _revisions!=revision:
+ if _key!=family or _carrot_form!=carrot_form or _pepper_form!=pepper_form or _pumpkin_form!=pumpkin_form or _milk_tea_form!=milk_tea_form or _egg_form!=egg_form or _milk_form!=milk_form or _wool_form!=wool_form or _world_tree_level!=world_tree_level or _streamfish_level!=streamfish_level or _base_form!=base_form or _form!=shape or _cracked!=cracked or _revisions!=revision:
   _key=family
-  _family=style
+  _family=family
   _form=shape
+  _base_form=base_form
+  _carrot_form=carrot_form
+  _pepper_form=pepper_form
+  _pumpkin_form=pumpkin_form
+  _milk_tea_form=milk_tea_form
+  _egg_form=egg_form
+  _milk_form=milk_form
+  _wool_form=wool_form
+  _world_tree_level=world_tree_level
+  _streamfish_level=streamfish_level
   _grade=mini(3,shape)
   _apex=maxi(0,shape-3)
   _cracked=cracked
-  _infusion=infusion
-  _mutation=mutation
   _revisions=revision
   _tint=tint
   _level=-1
@@ -103,6 +175,136 @@ func display(family: String,shape: int,heat: int,tint: Color,cracked: bool=false
   _reshape()
  set_heat(heat)
 
+var _impact_motion:Tween
+var _impact_target:MeshInstance3D
+var _impact_rest_y:=0.
+
+func recoil(outcome: String,fast: bool) -> void:
+ if outcome=="shatter" and is_instance_valid(_remnants):return
+ if not is_instance_valid(_blade):return
+ if _impact_motion and _impact_motion.is_valid():
+  _impact_motion.kill()
+  if is_instance_valid(_impact_target):_impact_target.position.y=_impact_rest_y
+ _impact_target=_blade
+ _impact_rest_y=_blade.position.y
+ # A very shallow seat on the anvil, then an elastic spring back. Neither
+ # the fitted grip nor any approved mesh is scaled or distorted.
+ var dip:=.003 if fast else (.007 if outcome=="crit" else .004)
+ var rise:=.005 if fast else (.018 if outcome=="crit" else (.007 if outcome=="chip" else .011))
+ _impact_motion=_blade.create_tween()
+ _impact_motion.tween_property(_blade,"position:y",_impact_rest_y-dip,.017).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+ _impact_motion.tween_property(_blade,"position:y",_impact_rest_y+rise,.036).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+ _impact_motion.tween_property(_blade,"position:y",_impact_rest_y,.054).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+ # The contact compositor owns chip heat/cracks; don't tint every surface
+ # and race the live temperature controller.
+
+# Active failure is entirely a presentation of the already-resolved real strike.
+# No global RNG, no timers that gate input, and no edits to source mesh resources.
+var _remnants:Node3D
+var _shatter_sources:Array[Dictionary]=[]
+var _shattered_stamp:=""
+var _shatter_bounds:=AABB()
+var _break_point:=Vector3.ZERO
+var _break_plate:=-.093
+var _break_serial:=0
+signal shatter_land(index:int,speed:float)
+
+func prime_fracture(world_hit:Vector3,world_plate:Vector3)->void:
+ if not is_instance_valid(_blade) or is_instance_valid(_remnants) or _cracked or not is_visible_in_tree():return
+ _install_shatter(to_local(world_hit),to_local(world_plate).y,true)
+
+func _install_shatter(hit:Vector3,plate:float,animated:bool)->void:
+ if not is_instance_valid(_blade) or not is_instance_valid(_head):return
+ if is_instance_valid(_remnants):_cancel_fracture()
+ _break_point=hit
+ _break_plate=plate
+ _break_serial+=1
+ _shatter_bounds=model_bounds()
+ var sh:=ShatterMotion.new()
+ sh.name="ShatterRemnants"
+ add_child(sh)
+ var t0:=Time.get_ticks_usec()
+ # Geometry needs the live poses and visibility of the real fittings as well as
+ # the blade. Only remove the source from view after the snapshot is complete.
+ var pieces:=FractureGeometry.build(self,_blade,_head,sh,hit) if animated else []
+ sh.set_meta("build_us",Time.get_ticks_usec()-t0)
+ sh.set_meta("source_family",_family)
+ sh.set_meta("source_level",_level)
+ sh.set_meta("piece_count",pieces.size())
+ sh.set_meta("live_burst",animated)
+ _remnants=sh
+ for source in get_children():
+  if not source is Node3D or source==sh:continue
+  var model_part:=source as Node3D
+  _shatter_sources.append({"node":model_part,"visible":model_part.visible,"mode":model_part.process_mode})
+  model_part.hide()
+  model_part.process_mode=Node.PROCESS_MODE_DISABLED
+ if not animated or pieces.is_empty():
+  sh.set_process(false)
+  return
+ sh.plate_contact.connect(_shatter_impact)
+ var plate_rect:=Rect2()
+ var floor_y:=-INF
+ # Bounds of the existing steel top, transformed from the shop into workpiece
+ # space. Other ordinary preview owners have no anvil or lower receiving plane.
+ if get_parent() is Node3D and get_parent().has_method("zone_screen"):
+  var shop:=get_parent() as Node3D
+  var low:=to_local(shop.to_global(Vector3(-.93,.921,-.8485)))
+  var high:=to_local(shop.to_global(Vector3(.93,.921,-.1915)))
+  plate_rect=Rect2(Vector2(low.x,low.z),Vector2(high.x-low.x,high.z-low.z)).abs()
+  floor_y=to_local(shop.to_global(Vector3(0.,.09,-.52))).y
+ sh.launch(pieces,plate,hit,plate_rect,floor_y)
+
+
+func _shatter_impact(index:int,speed:float)->void:
+ shatter_land.emit(index,speed)
+
+func _cancel_fracture()->void:
+ _shattered_stamp=""
+ if not is_instance_valid(_remnants):return
+ var old:=_remnants
+ _remnants=null
+ old.hide()
+ old.set_process(false)
+ remove_child(old)
+ old.queue_free()
+ for state in _shatter_sources:
+  var model_part:Node3D=state.node
+  if is_instance_valid(model_part):
+   model_part.visible=state.visible
+   model_part.process_mode=state.mode
+ _shatter_sources.clear()
+
+# Work on fresh arrays of the fractured presentation meshes only. The intact
+# source resource, its silhouette and the next blank's normals stay untouched.
+# Both faces share a serration field across the width, tapering into the skin.
+func _rough_break_rim(mesh:ArrayMesh,proximal:bool)->ArrayMesh:
+ if mesh==null or mesh.get_surface_count()!=1:return mesh
+ var attrs:=mesh.surface_get_arrays(0)
+ var pts:PackedVector3Array=attrs[Mesh.ARRAY_VERTEX]
+ var cols:PackedColorArray=PackedColorArray()
+ if attrs[Mesh.ARRAY_COLOR]!=null:cols=attrs[Mesh.ARRAY_COLOR]
+ var box:=mesh.get_aabb()
+ var edge:=box.end.x if proximal else box.position.x
+ var phase:=_break_point.z*19.+_break_point.x*4.+.8*float(_break_serial%7)
+ for i in pts.size():
+  var pt:=pts[i]
+  var d:=absf(edge-pt.x)
+  if d>.095:continue
+  var z:=pt.z/maxf(.06,box.size.z)
+  var tooth:=(absf(sin(z*14.+phase))*2.-1.)*.017+(absf(sin(z*24.-phase*.3))*2.-1.)*.008+pt.y*.13
+  pt.x+=tooth*(1.-smoothstep(.002,.095,d))
+  pts[i]=pt
+  if not cols.is_empty() and d<.0025:
+   var glint:float=clampf(.5+.45*sin(z*21.+phase)+pt.y*1.8,0.,1.)
+   cols[i]=cols[i].lerp(Color("5c5652").lerp(Color("d5baa2"),glint),.55)
+ attrs[Mesh.ARRAY_VERTEX]=pts
+ if not cols.is_empty():attrs[Mesh.ARRAY_COLOR]=cols
+ var out:=ArrayMesh.new()
+ out.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,attrs)
+ if mesh.surface_get_material(0):out.surface_set_material(0,mesh.surface_get_material(0))
+ return out
+
 func set_finish(tint: Color,strength: float) -> void:
  _finish_tint=tint
  _finish_amount=strength
@@ -111,7 +313,8 @@ func set_heat(heat: int,facing_heat: float=-1.) -> void:
  if not is_instance_valid(_steel):return
  var warmth:=smoothstep(42.,100.,float(heat))
  var tint_strength:=.06+_grade*.057 if _family=="iron" else .29+_grade*.135
- _steel.albedo_color=Color("b8c5d2").lerp(_tint,tint_strength).lerp(Color("fa6b39"),warmth*.77)
+ var cold:=Color("b8c5d2").lerp(_tint,tint_strength)
+ _steel.albedo_color=cold.lerp(Color("fa6b39"),warmth*.77)
  _steel.emission=_tint.lerp(Color("ff4a1b"),warmth*.72)
  _steel.emission_energy_multiplier=.014+warmth*.48+_grade*.017
  if _head_material:
@@ -120,6 +323,9 @@ func set_heat(heat: int,facing_heat: float=-1.) -> void:
   _head_material.emission_energy_multiplier=warmth*.46
  var reading:=float(heat) if facing_heat<0. else facing_heat
  var glow:=smoothstep(37.,100.,reading)
+ if not is_equal_approx(glow,_prism_heat_hint):
+  _prism_heat_hint=glow
+  if _prism and _prism_on:_prism.set_shader_parameter("heat_hint",glow)
  var active:=glow>.028 or _finish_amount>.01
  if active:
   if _heat_coat==null:
@@ -140,17 +346,20 @@ func prism(active: bool,phase: float=0.,strength: float=.90) -> void:
   if _prism==null:
    _prism=ShaderMaterial.new()
    _prism.shader=Prism
+  if changed:_prism.set_shader_parameter("heat_hint",_prism_heat_hint)
   _prism.set_shader_parameter("phase",phase)
   _prism.set_shader_parameter("strength",strength)
  if changed:_coat_parts(self)
 
 func _coat_parts(root: Node3D) -> void:
  if root is GeometryInstance3D:
+  if _prism_on and root in _hot_parts:root.set_instance_shader_parameter("forge_rush_hot",1.)
   root.material_overlay=_prism if _prism_on else (_heat_coat if _heat_visible and root in _hot_parts else null)
  for part in root.get_children():
   if part is Node3D:_coat_parts(part)
 
 func _rebuild() -> void:
+ _cancel_fracture()
  for child in get_children():
   remove_child(child)
   child.queue_free()
@@ -163,29 +372,61 @@ func _rebuild() -> void:
  _fragment=null
  _blade=MeshInstance3D.new()
  _blade.material_override=_steel
+ if _carrot_form>=0:
+  var skin:=ShaderMaterial.new()
+  skin.shader=CarrotSkin
+  skin.set_shader_parameter("growth",float(_carrot_form))
+  _blade.material_override=skin
  add_child(_blade)
+ if _carrot_form>=0 and not _cracked:CarrotGrowth.embellish(_blade,_carrot_form)
+ if _pepper_form>=0:PepperGrowth.dress(_blade,_pepper_form,_cracked)
+ if _pumpkin_form>=0:PumpkinGrowth.dress(_blade,_pumpkin_form,_cracked)
+ if _milk_tea_form>=0:MilkTeaGrowth.dress(_blade,_milk_tea_form,_cracked)
+ if _egg_form>=0:EggGrowth.dress(_blade,_egg_form,_cracked)
+ if _milk_form>=0:MilkGrowth.dress(_blade,_milk_form,_cracked)
+ if _streamfish_level>=0:Streamfish.dress(_blade,_streamfish_level,_cracked)
+ if _world_tree_level>=0:WorldTree.dress(_blade,_world_tree_level,_cracked)
+ if _wool_form>=0:WoolGrowth.dress(_blade,_wool_form,_cracked)
+ if _base_form==2 and not _cracked:BaseIron.inlay(_blade)
  if _cracked:
   _fragment=MeshInstance3D.new()
-  _fragment.material_override=_steel
+  _fragment.material_override=_blade.material_override if _carrot_form>=0 else _steel
   _fragment.position=Vector3(.11,.023,.13)
   _fragment.rotation.y=-.27
   add_child(_fragment)
+  if _pepper_form>=0:PepperGrowth.fragment(_fragment)
+  if _pumpkin_form>=0:PumpkinGrowth.fragment(_fragment)
+  if _milk_tea_form>=0:MilkTeaGrowth.fragment(_fragment)
+  if _egg_form>=0:EggGrowth.fragment(_fragment)
+  if _milk_form>=0:MilkGrowth.fragment(_fragment)
+  if _streamfish_level>=0:Streamfish.fragment(_fragment)
+  if _world_tree_level>=0:WorldTree.fragment(_fragment)
+  if _wool_form>=0:WoolGrowth.fragment(_fragment)
  _head=Node3D.new()
  _head.name="WeaponHead"
  add_child(_head)
  _grip=Node3D.new()
  _grip.name="WeaponGrip"
  add_child(_grip)
- _build_grip()
+ if _streamfish_level>=0:Streamfish.workbench_fittings(_grip)
+ elif _world_tree_level>=0:WorldTree.workbench_fittings(_grip,_world_tree_level)
+ elif _pepper_form>=0:PepperGrowth.fittings(_grip,_pepper_form)
+ elif _pumpkin_form>=0:PumpkinGrowth.fittings(_grip,_pumpkin_form)
+ elif _milk_tea_form>=0:MilkTeaGrowth.fittings(_grip)
+ elif _egg_form>=0:EggGrowth.fittings(_grip)
+ elif _milk_form>=0:MilkGrowth.fittings(_grip,_milk_form)
+ elif _wool_form>=0:WoolGrowth.fittings(_grip)
+ elif _carrot_form>=0:CarrotGrowth.fittings(_grip,_carrot_form,_cracked)
+ elif _base_form>=0:BaseIron.fittings(_grip,_base_form)
+ else:_build_grip()
  _make_etching()
- if not _cracked:
+ if _streamfish_level<0 and _world_tree_level<0 and not _cracked and _base_form<0 and _carrot_form<0 and _pepper_form<0 and _pumpkin_form<0 and _milk_tea_form<0 and _egg_form<0 and _milk_form<0 and _wool_form<0:
   if _family=="pumpkin":_pumpkin_crown()
   elif _family=="corn":_corn_crown()
   elif _family=="field_shield":_shield_fittings()
   elif _family=="mill_hammer":_hammer_fittings()
   elif _family=="reed_spear":_spear_fittings()
   else:_edge_details()
-  if _family!="field_shield":_mutation_grip()
   if _apex>0:_ascendant_parts()
  _hot_parts=_head.find_children("*","GeometryInstance3D",true,false)
  _hot_parts.append(_blade)
@@ -285,7 +526,7 @@ func _build_grip() -> void:
  for i in 4+_grade:
   var t:=float(i+1)/float(5+_grade)
   var grip_wrap:=_cylinder(_grip,Vector3(lerpf(left,-.405,t),0,0),.025+(i%2)*.008,radius*1.07,grip_tone.lightened(.10+i%2*.12),11)
-  grip_wrap.rotation.y=sin(i*1.16)*(.11+_mutation*.07)
+  grip_wrap.rotation.y=sin(i*1.16)*.11
  _cylinder(_grip,Vector3(left,0,0),.09,radius*1.25,metal,6 if _family=="honey" else 12,.42)
  _cylinder(_grip,Vector3(-.38,0,0),.09,radius*1.42,metal.lightened(.10),12,.37)
  if _family in GUILD_TOOLS:return
@@ -366,23 +607,6 @@ func _farm_guard(left: float,radius: float,metal: Color) -> void:
    _mesh(_grip,counterweight,Vector3(left-.075,0,0),fittings)
  _orb(_grip,Vector3(left-.038,0,0),radius*.88,Vector3(1.11,.88,1.04),fittings)
 
-func _mutation_grip() -> void:
- match _mutation:
-  1:
-   for side in [-1,1]:
-    _leaf(_grip,Vector3(-.51,.050,side*.05),side*1.46,.72+_grade*.12,Color("76ab67"))
-  2:
-   var quartz:=_paint(Color("aabbe5"),.27,.34)
-   for i in 3:
-    var crystal:=PrismMesh.new()
-    crystal.size=Vector3(.072,.109+.022*i,.071)
-    var shard:=_mesh(_grip,crystal,Vector3(-.40+.069*i,.079+.013*i,-.039+.047*i),quartz)
-    shard.rotation=Vector3(.22*i,.4*i,-.13+i*.21)
-  3:
-   for i in 3:
-    var wax:=_cylinder(_grip,Vector3(-.48+.073*i,.068,.01+.028*(i%2)),.033,.047,Color("f0ba65"),6,.38)
-    wax.rotation=Vector3(0,.52,0)
-
 func _pumpkin_crown() -> void:
  _head_material=_paint(_tint,.44,.34)
  _head_material.emission_enabled=true
@@ -395,7 +619,7 @@ func _pumpkin_crown() -> void:
  var stem:=_cylinder(_head,Vector3(.48,crown_y+.067,0),.24,.069,Color("616b39"),7)
  stem.rotation=Vector3(.13,0.,-.24)
  for i in 2+_grade:
-  var azimuth:=float(i)*TAU/float(2+_grade)+_mutation*.54
+  var azimuth:=float(i)*TAU/float(2+_grade)
   _leaf(_head,Vector3(.48+.036*cos(azimuth),crown_y,.036*sin(azimuth)),-azimuth,.71+_grade*.066,Color("4e865c").lightened((i%2)*.18))
  if _grade>=2:
   var metal:=_paint(Color("f6bb64"),.36,.50)
@@ -530,7 +754,7 @@ func _guild_outline() -> Array:
  return shield
 
 func _foil_color() -> Color:
- return Color(FOIL[clampi(_mutation,0,FOIL.size()-1)])
+ return Color(FOIL[0])
 
 # One faceted harvest motif per family. Outline, foil and enamel share a
 # single surface; even the mirrored face needs no extra material or draw call.
@@ -548,7 +772,7 @@ func _enamel_mark() -> ArrayMesh:
    outline=[Vector2(-1,-.88),Vector2(.26,-.66),Vector2(1,0),Vector2(.26,.66),Vector2(-1,.88),Vector2(-.56,0)]
  var gem:=_tint.darkened(.24)
  if _family=="iron":gem=Color("d65735")
- if _family=="mill_twin":gem=Color("5687ac")
+ if _family =="mill_twin":gem=Color("5687ac")
  var foil:=_foil_color()
  var surface:=SurfaceTool.new()
  surface.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -584,11 +808,30 @@ func _make_etching() -> void:
  _blade.add_child(display_marks)
 
 func _reshape() -> void:
- var tilt:=float(_mutation-1)*.038 if _mutation>0 else 0.
+ if _streamfish_level>=0 or _world_tree_level>=0:
+  _etching.visible_instance_count=0
+  return
+ if _pepper_form>=0 or _pumpkin_form>=0 or _milk_tea_form>=0 or _egg_form>=0 or _milk_form>=0 or _wool_form>=0:
+  _etching.visible_instance_count=0
+  return
+ if _carrot_form>=0:
+  _blade.mesh=null if not _cracked and CarrotGrowth.has_custom_body(_carrot_form) else CarrotGrowth.body(_carrot_form,1 if _cracked else 0)
+  if _cracked:
+   _blade.mesh=_rough_break_rim(_blade.mesh,true)
+   _fragment.mesh=_rough_break_rim(CarrotGrowth.body(_carrot_form,2),false)
+  _etching.visible_instance_count=0
+  return
+ if _base_form>=0:
+  _blade.mesh=BaseIron.blade(_base_form,1 if _cracked else 0)
+  if _cracked:
+   _blade.mesh=_rough_break_rim(_blade.mesh,true)
+   _fragment.mesh=_rough_break_rim(BaseIron.blade(_base_form,2),false)
+  _etching.visible_instance_count=0
+  return
  var old_profile: Array=BLANK
  if _key in GUILD_TOOLS:old_profile=_guild_outline()
- elif _grade>0:old_profile=PROFILES[_key][_grade-1]
- var rough_farm_blade:=_grade==0 and _key in FARM_SWORDS and _infusion==""
+ elif _grade>0:old_profile=PROFILES.get(_key,PROFILES.iron)[_grade-1]
+ var rough_farm_blade:=_grade==0 and _key in FARM_SWORDS
  if rough_farm_blade:old_profile=PROFILES[_key][0]
  var vertices: Array=HARVEST_PROFILES.get(_family,old_profile)
  if _family in ["pumpkin","corn"]:vertices=BLANK
@@ -601,11 +844,11 @@ func _reshape() -> void:
   var edge:=smoothstep(-.40,.72,vertex.x)
   var arc:=sin(clampf((vertex.x+.40)/1.40,0.,1.)*PI)
   vertex.x+=edge*(gain*.36+_grade*.042+_apex*.032)
-  vertex.y=vertex.y*(1.+arc*gain)*canopy+edge*(tilt+sin(vertex.x*3.)*_apex*.027)
+  vertex.y=vertex.y*(1.+arc*gain)*canopy+edge*sin(vertex.x*3.)*_apex*.027
   # The mill badge already grows with its family, so the inset stays tucked away.
   points.append(vertex_copy if _family=="mill_hammer" else vertex)
  _head.scale=Vector3(1.+gain*.11,1.+gain*.095,1.+gain*.17)
- _head.rotation.y=.06*sin(float(_level)*.44+_mutation*.73)
+ _head.rotation.y=.06*sin(float(_level)*.44)
  _grip.scale=Vector3(1.+gain*.06,1.+.021*_grade,1.+.021*_grade)
  _shape_marks(points)
  if _cracked:
@@ -679,11 +922,37 @@ func _stamp(points: PackedVector2Array,center: Vector2,angle: float,size: Vector
   slot+=1
  _etching.visible_instance_count=slot
 
+func workbench_depth_limit() -> float:
+ if _streamfish_level>=30:return .88
+ if _streamfish_level>=27:return 1.02
+ if _streamfish_level>=0:return .94
+ if _world_tree_level>=30:return .78
+ if _world_tree_level>=27:return .94
+ if _world_tree_level>=18:return 1.10
+ if _world_tree_level>=0:return .94
+ # The supernatural islands hover over the anvil rather than resting on it.
+ if _milk_form>=3:return 1.19
+ if _milk_form>=0:return .94
+ if _wool_form>=2:return 1.19
+ if _wool_form>=0:return .94
+ if _egg_form>=4:return 1.19
+ if _egg_form>=0:return .94
+ if _milk_tea_form>=4:return 1.15
+ if _milk_tea_form>=0:return .90
+ if _pumpkin_form>=6:return 1.14
+ if _pumpkin_form>=3:return .98
+ if _pumpkin_form>=0:return .88
+ if _pepper_form==7:return 1.10
+ if _pepper_form==6:return .94
+ if _pepper_form in [4,5]:return .83
+ return .88 if _carrot_form==6 else (.79 if _carrot_form==7 else .68)
+
 func model_bounds() -> AABB:
+ if is_instance_valid(_remnants):return _shatter_bounds
  var box:=AABB()
  var inverse:=global_transform.affine_inverse()
  for part: MeshInstance3D in find_children("*","MeshInstance3D",true,false):
-  if not part.mesh:continue
+  if not part.mesh or part.has_meta("forge_fit_ignore"):continue
   var piece: AABB=(inverse*part.global_transform)*part.mesh.get_aabb()
   box=box.merge(piece)
  return box
@@ -715,7 +984,8 @@ func _beveled(points: PackedVector2Array) -> ArrayMesh:
    for i in 3:
     var point:=field[indices[t+i]]
     cap.append(Vector3(point.x,side*FACE_HEIGHT,point.y))
-   _face(surface,cap[0],cap[1],cap[2],Color("8797aa") if _grade==0 else Color("a4b5c6"),Vector3.UP*side)
+   var pigment:=Color("8797aa") if _grade==0 else Color("a4b5c6")
+   _face(surface,cap[0],cap[1],cap[2],pigment,Vector3.UP*side)
  for i in points.size():
   var after := (i+1)%points.size()
   var a:=points[i]

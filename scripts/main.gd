@@ -81,6 +81,7 @@ func _ready() -> void:
  if paced:world.hide()
  await world.build(paced)
  world.show()
+ world.forge_workshop.collection_wall.activate()
  residents = Node3D.new()
  residents.name = "Animals"
  add_child(residents)
@@ -466,7 +467,7 @@ func reload_after_creator() -> void:
   hud.show_toast("数据已保存。重新启动游戏即可加载。")
 
 func _input(event: InputEvent) -> void:
- if not _world_ready or field_control.lapidary_desk.is_open():return
+ if not _world_ready or field_control.collection_open() or field_control.lapidary_desk.is_open():return
  var lapidary_station:Node3D=field_control.active_lapidary_station()
  if is_instance_valid(lapidary_station):
   if lapidary_station.handle_input(event):get_viewport().set_input_as_handled()
@@ -674,7 +675,7 @@ func _input(event: InputEvent) -> void:
   get_window().position = _window_origin+DisplayServer.mouse_get_position()-_drag_origin
 
 func _unhandled_input(event: InputEvent) -> void:
- if not _world_ready or field_control.free_saw_active() or field_control.lapidary_desk.is_open() or farmhouse_visit.active or pipe_editor.active or order_field_locator.active or field_control.first_person.active:return
+ if not _world_ready or field_control.free_saw_active() or field_control.lapidary_desk.is_open() or farmhouse_visit.active or pipe_editor.active or order_field_locator.active or field_control.first_person.active or field_control.collection_open():return
  if forge_station.active:
   forge_station.click_bench(event)
   return
