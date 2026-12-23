@@ -8,6 +8,14 @@ const WEAPONS := {
  "fish":["#78bdc6","#407d80","M44 6 Q32 28 38 43 L26 43 Q22 31 25 20 L16 14 Z"],
  "moon":["#b5d3ec","#6a799f","M43 6 Q29 32 38 43 L24 43 Q19 24 34 11 Z"],
  "carrot_rapier":["#f09b58","#809b62","M32 5 L37 22 L35 44 L29 44 L27 22 Z"],
+ "ember_pepper_blade":["#e74831","#7ea037","M36 5 Q47 18 39 32 Q34 45 21 48 Q30 35 27 27 Q25 17 36 5 Z"],
+ "streamfish_blade":["#75afce","#987047","M34 5 C42 11 44 23 37 33 L36 37 L41 43 L31 40 L22 43 L26 36 C20 25 23 14 34 5 Z"],
+ "world_tree_blade":["#c28842","#8a572a","M32 4 C28 9 15 18 15 28 C15 39 23 43 32 43 C41 43 49 39 49 28 C49 18 36 9 32 4 Z"],
+ "milk_blade":["#fff0cf","#cba34a","M24 5H40V12L43 18Q46 21 46 25V37Q46 42 41 43H23Q18 42 18 37V25Q18 21 21 17L24 12Z"],
+ "wool_blade":["#e5b7a5","#389785","M32 4 C23 0 15 10 18 18 Q12 26 22 31 Q16 38 25 43 Q32 47 39 43 Q48 39 42 30 Q53 19 43 14 Q44 4 32 4 Z"],
+ "egg_blade":["#e3bb87","#d58a22","M32 4 C24 4 17 21 17 29 C17 39 24 44 32 44 C40 44 47 39 47 29 C47 21 40 4 32 4 Z"],
+ "milk_tea_blade":["#dda260","#6a8c47","M35 3 L41 4 L38 15 L48 15 L46 20 L41 42 L24 42 L19 20 L17 15 L32 15 Z"],
+ "pumpkin_blade":["#efa046","#7e912e","M31 9 C20 5 12 14 12 24 C12 35 21 42 32 40 C43 42 52 34 52 24 C52 15 44 7 35 9 L36 4 L31 2 L28 8 Z"],
  "cabbage_blade":["#91bb79","#5d885c","M32 5 Q46 16 43 20 Q49 27 43 30 Q44 39 36 44 L28 44 Q20 39 21 30 Q15 26 21 20 Q18 16 32 5 Z"],
  "starberry_saber":["#ad91d7","#765caa","M44 6 Q29 17 35 30 L41 42 L31 45 Q17 31 20 20 Q24 10 44 6 Z"],
  "mill_twin":["#ecd7a8","#b49b6b","M19 6 L31 23 L32 30 L34 22 L45 6 L43 34 L37 43 L27 43 L21 34 Z"],
@@ -54,7 +62,11 @@ static func _texture(id: String,art: String) -> Texture2D:
 static func weapon(id: String) -> Texture2D:
  var spec: Array=WEAPONS.get(id,WEAPONS["iron"])
  var art:="<path d='%s' fill='%s'/>"%[spec[2],spec[0]]
- if id=="field_shield":
+ if id=="streamfish_blade":
+  art+='<circle cx="35" cy="15" r="2.2" fill="#ffd57b"/><path d="M25 43H39V46H25Z" fill="#d6a44d"/><path d="M29 46H35V55H29Z" fill="#834d34"/><circle cx="32" cy="58" r="4" fill="#4586db"/>'
+ elif id=="milk_blade":
+  art+='<path d="M24 4H40V10H24Z" fill="#bc4b36"/><path d="M20 23Q28 20 34 23Q39 25 44 22" fill="none" stroke="#d6b87e"/><path d="M28 30Q24 27 24 29Q24 31 27 32L29 36H35L37 32Q40 31 40 29Q40 27 36 30Q32 27 28 30Z" fill="#644032" stroke="none"/><path d="M29 45H35V57H29Z" fill="#915035"/><path d="M23 42H41L39 46H25Z" fill="#d9a747"/><ellipse cx="32" cy="58" rx="4" ry="3" fill="#f4dfb1"/>'
+ elif id=="field_shield":
   art+='<path d="M32 12L45 18L47 32Q43 44 32 51Q21 44 17 32L19 18Z" fill="none" stroke="#e5d1a6"/><circle cx="32" cy="30" r="7" fill="#ecc983"/>'
  elif id in ["mill_hammer","pumpkin"]:
   art+='<path d="M20 16H44M20 22H44" fill="none" stroke="#fff1cf"/><path d="M29 41H35M29 47H35" fill="none" stroke="%s"/>'%spec[1]

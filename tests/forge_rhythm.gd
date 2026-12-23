@@ -17,6 +17,22 @@ func check(ok: bool,label: String) -> void:
 func frames() -> void:
  for i in 4:await process_frame
 
+func check_actions(bench:CanvasLayer,label:String)->void:
+ var panel:Rect2=bench.bench_panel.get_global_rect()
+ var screen:Rect2=bench.get_viewport().get_visible_rect()
+ for child in bench.bench_actions.get_children():
+  if child is BaseButton and child.visible:
+   var rect:Rect2=child.get_global_rect()
+   check(panel.grow(1.).encloses(rect) and screen.grow(1.).encloses(rect),"action fully inside panel and viewport "+label+" "+child.name+" button="+str(rect)+" panel="+str(panel)+" viewport="+str(screen))
+
+func ck_fusion_finish(forge:RefCounted,farm:Node,bench:CanvasLayer)->void:
+ var before:int=forge.owned_weapons(farm).size()
+ bench.finish_button.pressed.emit()
+ await create_timer(3.2).timeout
+ check(forge.draft(farm).is_empty() and forge.owned_weapons(farm).size()==before+1,"independent finishes and auto-stores")
+ check(not bench.guild_ledger.visible and not forge.store_finished(farm),"no selector or duplicate storage")
+ bench._refresh()
+
 func exercise() -> void:
  var farm=root.get_node("Farm")
  var opts:=Array(OS.get_cmdline_user_args())
@@ -24,7 +40,16 @@ func exercise() -> void:
   push_error("Use --test with a new empty --save-dir.")
   quit(2)
   return
- create_timer(65.).timeout.connect(func():quit(90))
+ create_timer(120.).timeout.connect(func():quit(90))
+ var requested:=Vector2i.ZERO
+ for opt in opts:
+  if opt.begins_with("--qa-resolution="):
+   var xy:PackedStringArray=opt.trim_prefix("--qa-resolution=").split("x")
+   if xy.size()==2:requested=Vector2i(int(xy[0]),int(xy[1]))
+ if requested!=Vector2i.ZERO:
+  root.mode=Window.MODE_WINDOWED
+  root.borderless=true
+  root.size=requested
  farm.new_farm()
  farm.muted=true
  farm.coins=500
@@ -33,6 +58,8 @@ func exercise() -> void:
  await scene_changed
  var game=current_scene
  while not game._world_ready:await process_frame
+ if requested!=Vector2i.ZERO:
+  check(root.size==requested,"exact requested resolution actual="+str(root.size)+" requested="+str(requested))
  var bench=game.forge_station
  var forge=farm.smithy
  if game.field_control.active:game.toggle_field_mode()
@@ -43,83 +70,121 @@ func exercise() -> void:
  bench.pick.iron.pressed.emit()
  await create_timer(.9).timeout
  check(forge.draft(farm).get("id")=="iron","selected stock is on the bench")
+ check(forge.draft(farm).phase=="cold" and bench.heat_button.visible and not bench.hammer_button.visible,"cold blank only permits heating")
+ check_actions(bench,"cold")
+ var wood:int=farm.construction.data().materials.wood
+ bench.heat_button.pressed.emit()
+ await create_timer(4.4).timeout
+ check(forge.draft(farm).phase=="heated","first heat completed by automatic animation")
+ check(bench.cool_button.visible and not bench.hammer_button.visible,"normalizing action exposed")
+ check_actions(bench,"heated")
+ bench.cool_button.pressed.emit()
+ await create_timer(4.4).timeout
+ check(forge.draft(farm).phase=="forge","automatic normalize opens forging")
+ check(bench.hammer_button.visible and bench.finish_button.visible and not bench.heat_button.visible and not bench.cool_button.visible,"forging action row is contextual")
+ check(farm.construction.data().materials.wood==wood,"initial heat costs no wood")
+ var initial:Dictionary=forge.draft(farm).duplicate(true)
+ for seed in range(1,2000):
+  forge.rng.seed=seed
+  var before_rng:int=forge.rng.state
+  var roll:int=forge.rng.randi_range(1,1000)
+  forge.rng.state=before_rng
+  if forge.choose_outcome(forge.odds(initial),roll)=="steady":break
  bench.hammer_button.button_down.emit()
  bench.hammer_button.button_up.emit()
  bench.hammer_button.pressed.emit()
  await create_timer(1.3).timeout
- var piece: Dictionary=forge.draft(farm)
- check(piece.hits==1,"one manual strike")
- check(bench.finish_button.disabled and bench.finish_button.text.contains("2"),"first strike does not unlock settlement")
+ var piece:Dictionary=forge.draft(farm)
+ check(piece.hits==1 and piece.strikes==1,"one committed manual strike")
  for key in forge.odds(piece):
-  check(bench.odds_bars[key].value==forge.odds(piece)[key],"odds match: "+key)
- check(bench.bench_actions.size.x<=bench.bench_panel.size.x-29.,"action row fits")
- # Drive exact frame samples, not wall time or input focus, from this point.
- bench.set_process(false)
- bench.heat_button.pressed.emit()
- await create_timer(.9).timeout
- var initial: Dictionary=piece.duplicate(true)
- bench._tick_treatment(.02)
- bench._pump_button=true
- bench._tick_treatment(.05)
- check(bench.rhythm.firing and bench.rhythm.pressure>0. and bench.rhythm.exposed==0,"pressure and front side")
- bench._pump_button=false
- bench.turn_face.pressed.emit()
- await create_timer(.8).timeout
- bench._tick_treatment(.02)
- check(bench.rhythm.exposed==1 and not bench.pull.disabled,"flip and resume")
- for i in 9:bench._tick_treatment(.05)
- check(bench.rhythm.hold==1. and bench.rhythm.phase=="均热","continuous hold ring")
- check(forge.draft(farm)==initial,"fire preview is read-only")
- bench.pull.pressed.emit()
- check(bench.result.text.contains("应力"),"return receipt")
- await create_timer(.8).timeout
- bench.cool_button.pressed.emit()
- await create_timer(.85).timeout
- var before: Dictionary=forge.draft(farm).duplicate(true)
- var rng_state: int=forge.rng.state
- bench._tick_treatment(.18)
- check(bench.rhythm.phase=="early","early state")
- for stamp in [.42,.55,.69,.83,1.02,1.15,1.29,1.34]:
-  bench._tick_treatment(float(stamp)-float(bench._treatment_time))
-  check(bench.rhythm.phase==forge.quench(before,float(stamp)).timing,"window %s"%stamp)
- check(forge.draft(farm)==before and forge.rng.state==rng_state,"water preview cannot reroll or change progress")
- bench._tick_treatment(1.)
- check(not bench.treatment_panel.visible and bench.result.text.contains("错过"),"automatic take-out")
- var ready: Dictionary=forge.preview(forge.preview(forge.draft(farm)))
- forge.state(farm).draft=ready
- bench._refresh()
- await create_timer(.85).timeout
- check(not bench.finish_button.disabled,"settlement unlocked")
- var guild=forge.guild
- var contract: Dictionary=guild.EXAMS[0].duplicate()
- contract.merge({"kind":"sword","hits":3,"grade":0,"exam":0,"due":farm.day,"opened_ms":0,"deadline_ms":int(Time.get_unix_time_from_system()*1000.)+30000},true)
- guild.data(farm).contract=contract
+  check(bench.workshop._odds_values[key].text=="%.1f%%"%(float(forge.odds(piece)[key])/10.),"plaque odds match: "+key)
+ check_actions(bench,"forge")
+ check(not forge.complete_treatment(farm,"heat") and not forge.complete_treatment(farm,"quench"),"extra ordinary heat/quench blocked")
+ check(not forge.store_finished(farm),"unfinalized work cannot be banked")
+ check(bench.finish_button.text=="最终加热" and not bench.finish_button.disabled,"single final heat action")
  bench.finish_button.pressed.emit()
- await create_timer(1.9).timeout
+ check(forge.draft(farm).phase=="finishing" and bench._treatment=="heat" and not bench.hammer_button.visible,"one press commits and starts final heat")
+ bench.finish_button.pressed.emit()
+ check(bench._treatment=="heat" and not forge.can_strike(forge.draft(farm)),"repeat press cannot reopen forging")
+ check_actions(bench,"finishing")
+ await create_timer(4.4).timeout
+ check(forge.draft(farm).phase=="final_heated","second automatic heating")
+ check_actions(bench,"final_heated")
+ bench.cool_button.pressed.emit()
+ await create_timer(4.4).timeout
+ await create_timer(2.8).timeout
+ check(forge.draft(farm).is_empty() and forge.owned_weapons(farm).size()==1,"final quench autobanks and frees bench without a click")
+ check(not bench.guild_ledger.visible,"no automatic settlement window")
+ check_actions(bench,"idle after display")
+ check(farm.construction.data().materials.wood==wood,"both heating steps cost no wood")
+ var ready:Dictionary=forge.owned_weapons(farm)[0]
+ var guild=forge.guild
+ var xp_saved:int=guild.data(farm).experience
+ check(xp_saved==guild.experience_for(ready) and not forge.store_finished(farm),"one craft XP, no repeat store")
+ check(farm.load_game(false) and forge.owned_weapons(farm)[0].uid==ready.uid and guild.data(farm).experience==xp_saved,"UID/XP/codex durable")
  var ledger=bench.guild_ledger
- var deliver=ledger.body.find_child("ForgeDeliverContract",true,false)
- check(ledger.visible and deliver!=null and not deliver.disabled,"valid exam has a delivery action")
- check(ledger.body.find_child("ForgeContractSeals",true,false)!=null,"contract progress stamps")
- contract.deadline_ms=1
- bench._process(.02)
- check(ledger.body.find_child("ForgeDeliverContract",true,false)==null,"expired exam removes stale offer in-place")
- var quote: int=guild.buyer_quote(farm,forge.appraisal(ready))
- var fee: int=guild.listing_fee(quote)
- var menu=ledger.body.find_child("ForgeAuctionReserve",true,false)
- check(menu is OptionButton,"auction selector")
- if menu is OptionButton:
-  for pct in [90,105,120]:
-   menu.item_selected.emit(menu.get_item_index(pct))
-   var line=ledger.body.get_node("ForgeAuctionPreview")
-   var minimum:=ceili(quote*pct*.01)
-   var net:=roundi(minimum*.94)-fee
-   check(line.text.contains("底价 %d"%minimum) and line.text.contains("净得 %d"%net),"net after both fees: %s"%pct)
-   await frames()
-   check(line.get_line_count()==1,"auction preview fits")
- var listing=ledger.body.find_child("ForgeListAuction",true,false)
- if listing and not listing.disabled:listing.pressed.emit()
- check(guild.data(farm).lots.size()==1 and guild.data(farm).lots[0].reserve==ceili(quote*120*.01),"listed at chosen reserve")
+ ledger.open("guild")
+ await frames()
+ var cards=ledger.body.find_child("ForgeOfferCards",true,false)
+ check(ledger.visible and cards!=null and cards.get_child_count()==3,"three real cards")
+ if cards!=null:
+  for card in cards.get_children():
+   check(card.find_child("OfferRequirement",true,false)!=null,"each card shows exact condition")
+   check(card.find_child("OfferReward",true,false)!=null,"each card shows reward")
+   check(card.find_child("OfferWeaponIcon",true,false)!=null,"existing official icon visible")
+ check(ledger.SECTIONS==["guild","catalog","inventory"],"three requested tabs")
+ check(not ledger.has_method("_sale") and not ledger.has_method("_auctions"),"no former settlement or auction handlers")
+ for old_name in ["ForgeAuctionReserve","ForgeListAuction","ForgeAuctionPreview"]:
+  check(ledger.find_child(old_name,true,false)==null,"absent obsolete action "+old_name)
+ ledger.open("inventory")
+ await frames()
+ check(ledger.body.find_child("ForgeOwnedCount",true,false)!=null,"autobanked UID accessible from armory")
+ ledger.hide()
+ bench._refresh()
+ # Fusion must not debit at selection, during animation, or after cancellation.
+ farm.seeds=15
+ farm.lots.add("fish",4,{"stars":2})
+ for family in ["world_tree_blade","streamfish_blade"]:
+  var count_coins:int=farm.coins
+  var count_seeds:int=farm.seeds
+  var count_fish:int=farm.inventory.get("fish",0)
+  bench.pick[family].pressed.emit()
+  await frames()
+  check(bench._fusion_id==family and forge.draft(farm).is_empty(),"fusion selected but not committed: "+family)
+  check(farm.coins==count_coins and farm.seeds==count_seeds and farm.inventory.get("fish",0)==count_fish,"no debit before fusion: "+family)
+  bench.fusion_cancel.pressed.emit()
+  await create_timer(2.8).timeout
+  check(bench._fusion_id=="" and forge.draft(farm).is_empty(),"cancel clears preview without draft: "+family)
+  check(farm.coins==count_coins and farm.seeds==count_seeds and farm.inventory.get("fish",0)==count_fish,"cancel preserves all costs: "+family)
+  bench.pick[family].pressed.emit()
+  await create_timer(4.4).timeout
+  check(bench._fusion_id=="" and forge.draft(farm).get("id")==family and forge.draft(farm).get("phase")=="forge","fusion creates forge-ready draft: "+family)
+  check(farm.coins==count_coins-25 and farm.seeds==count_seeds-(1 if family=="world_tree_blade" else 0) and int(farm.inventory.get("fish",0))==count_fish-(1 if family=="streamfish_blade" else 0),"fusion original cost debited once: "+family)
+  bench._finish_fusion(family)
+  check(farm.coins==count_coins-25 and farm.seeds==count_seeds-(1 if family=="world_tree_blade" else 0) and int(farm.inventory.get("fish",0))==count_fish-(1 if family=="streamfish_blade" else 0),"duplicate animation completion can't debit again: "+family)
+  check(bench.finish_button.text=="完成锻造" and not bench.heat_button.visible,"no final heat for "+family)
+  await ck_fusion_finish(forge,farm,bench)
  bench.leave()
  check(not bench.active,"return to farm")
+ var old:Dictionary=forge._new_job("iron")
+ old.erase("phase")
+ old.erase("strikes")
+ old.hits=5
+ old.strain=60
+ old.brittle=12
+ old.heat=68
+ old.sharp=30
+ old.body=40
+ old.tone=50
+ old.grade=2
+ old.quenches=1
+ forge.state(farm).draft=old
+ check(farm.save_game() and farm.load_game(false),"read legacy draft")
+ var migrated:Dictionary=forge.draft(farm)
+ check(migrated.hits==5 and migrated.strikes==5,"preserve legacy level and strike count")
+ check(migrated.phase=="forge","legacy work remains forgeable")
+ for obsolete in ["strain","heat","brittle","sharp","body","tone","grade","quenches"]:
+  check(not migrated.has(obsolete),"removed obsolete field "+obsolete)
+ check(farm.save_game() and farm.load_game(false) and forge.draft(farm)==migrated,"legacy migration stable on reload")
  print("FORGE RHYTHM checks=",checks," failures=",errors)
  quit(0 if errors==0 else 1)

@@ -127,6 +127,7 @@ func prepare_obstacles() -> void:
  _obstacles.append(_circle_box(Layout.MILL,1.8))
  _obstacles.append(world.kitchen.worktop_footprint())
  _obstacles.append(Layout.FORGE_FLOOR_BOUNDS.grow(.30))
+ _obstacles.append(Layout.FORGE_GALLERY_BOUNDS.grow(.20))
  _obstacles.append(Rect2(Layout.FORGE_APRON_CENTER-Layout.FORGE_APRON_HALF,Layout.FORGE_APRON_HALF*2.))
  _obstacles.append_array(world.shrub_obstacles)
  for child in world.get_children():

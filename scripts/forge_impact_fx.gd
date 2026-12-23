@@ -1,48 +1,44 @@
 extends Node3D
 
-const CLIPS := {
- "steady":preload("res://assets/audio/forge/strike.wav"),
- "crit":preload("res://assets/audio/forge/critical.wav"),
- "chip":preload("res://assets/audio/forge/chip.wav"),
- "shatter":preload("res://assets/audio/forge/shatter.wav"),
-}
+const SurfaceResponse := preload("res://scripts/forge_contact_response.gd")
+var _surface := SurfaceResponse.new()
+
+const StrikeSound=preload("res://scripts/forge_strike_audio.gd")
 const PRISM := [Color("ffb54d"),Color("53e8cb"),Color("a56af5"),Color("ff68ad")]
-const RINGS := [
- preload("res://assets/audio/forge/metal_ring_1.wav"),
- preload("res://assets/audio/forge/metal_ring_2.wav"),
-]
+var _crit_tail:Mesh
+var _stock_tail:Mesh
+var _stock_ramp:Gradient
+var _gold_ramp:Gradient
+var _ember_ramp:Gradient
+var _cool_ramp:Gradient
+var _glints: CPUParticles3D
+var _sound: Node
 var audio: AudioStreamPlayer
-var _voices: Dictionary = {}
-var _rings: Array[AudioStreamPlayer]=[]
 var _fans: Array[Dictionary]=[]
 var _index := -1
+var _rush_visible:=false
+var _last_hit_fast:=false
 var shards: CPUParticles3D
 var _lamp: OmniLight3D
 var _decay: Tween
 
+func swing(fast: bool) -> void:
+ _sound.swing(fast)
+
+func frenzy_audio(active: bool) -> void:
+ _sound.state(active)
+
 func _ready() -> void:
- for outcome in CLIPS:
-  var voice:=AudioStreamPlayer.new()
-  voice.name="Strike_"+outcome
-  voice.stream=CLIPS[outcome]
-  voice.volume_db=-13. if outcome in ["steady","crit"] else -8.
-  voice.max_polyphony=3
-  add_child(voice)
-  _voices[outcome]=voice
- audio=_voices["steady"]
- for clip in RINGS:
-  var ring:=AudioStreamPlayer.new()
-  ring.name="AnvilRing"
-  ring.stream=clip
-  ring.max_polyphony=2
-  add_child(ring)
-  _rings.append(ring)
+ _sound=StrikeSound.new()
+ _sound.name="ForgeStrikeSound"
+ add_child(_sound)
+ audio=_sound.last_hit
  for index in 3:
-  var flash:=_emitter(38,.41,.032)
+  var flash:=_emitter(9,.30,.037)
   flash.direction=Vector3(.22,.68,1.).normalized()
   flash.initial_velocity_min=1.35
   flash.initial_velocity_max=2.72
-  var streak:=_emitter(22,.53,.043)
+  var streak:=_emitter(4,.38,.042)
   streak.direction=Vector3(-.57,.65,1.).normalized()
   streak.spread=54.
   streak.initial_velocity_min=1.44
@@ -50,7 +46,13 @@ func _ready() -> void:
   add_child(flash)
   add_child(streak)
   _fans.append({"flash":flash,"streak":streak})
- shards=_emitter(42,.54,.048)
+ _stock_ramp=(_fans[0].flash as CPUParticles3D).color_ramp
+ _stock_tail=(_fans[0].streak as CPUParticles3D).mesh
+ _gold_ramp=_spectrum(PackedColorArray([Color(1.50,1.39,1.14),Color(1.24,1.04,.62,.99),Color(1.09,.52,.16,.82),Color(.80,.23,.07,0.)]))
+ _ember_ramp=_spectrum(PackedColorArray([Color(.56,.32,.19),Color(.41,.20,.13,.98),Color(.19,.14,.13,.74),Color(.09,.09,.10,0.)]))
+ _cool_ramp=_spectrum(PackedColorArray([Color(1.34,1.34,1.26),Color(.95,1.,1.,.94),Color(.73,.82,.95,.58),Color(.62,.66,.95,0.)]))
+ _crit_tail=_spark_streak(.017,.152)
+ shards=_emitter(6,.21,.036)
  var hues:=Gradient.new()
  hues.offsets=PackedFloat32Array([0.,.33,.68,1.])
  hues.colors=PackedColorArray(PRISM)
@@ -58,13 +60,43 @@ func _ready() -> void:
  shards.initial_velocity_min=1.2
  shards.initial_velocity_max=3.2
  shards.spread=74.
- shards.gravity=Vector3(0,-4.3,0)
+ shards.gravity=Vector3(0,-4.7,0)
+ shards.color_ramp=_cool_ramp
  add_child(shards)
+ _glints=_emitter(3,.24,.026)
+ _glints.particle_flag_align_y=false
+ _glints.direction=Vector3.UP
+ _glints.initial_velocity_min=.62
+ _glints.initial_velocity_max=1.16
+ _glints.gravity=Vector3(0,-6.0,0)
+ _glints.spread=38.
+ _glints.color_ramp=_gold_ramp
+ _glints.mesh=_spark_streak(.017,.044)
+ add_child(_glints)
  _lamp=OmniLight3D.new()
  _lamp.omni_range=1.82
  _lamp.position.y=.24
  _lamp.hide()
  add_child(_lamp)
+ _surface.name="MetalSurfaceResponse"
+ add_child(_surface)
+
+# Private, reused geometry/gradients. Never advance the business RNG.
+func _spectrum(colors:PackedColorArray)->Gradient:
+ var ramp:=Gradient.new()
+ ramp.offsets=PackedFloat32Array([0.,.17,.65,1.])
+ ramp.colors=colors
+ return ramp
+
+func _spark_streak(width:float,long:float)->CylinderMesh:
+ var mesh:=CylinderMesh.new()
+ mesh.top_radius=.001
+ mesh.bottom_radius=width*.55
+ mesh.height=long
+ mesh.radial_segments=3
+ mesh.rings=0
+ mesh.material=_light_material()
+ return mesh
 
 func _light_material() -> StandardMaterial3D:
  var material:=StandardMaterial3D.new()
@@ -77,12 +109,12 @@ func _emitter(amount: int,seconds: float,width: float) -> CPUParticles3D:
  var sparks:=CPUParticles3D.new()
  sparks.emitting=false
  sparks.local_coords=false
- sparks.fixed_fps=30
+ sparks.fixed_fps=60
  sparks.one_shot=true
  sparks.amount=amount
  sparks.explosiveness=1.
  sparks.emission_shape=CPUParticles3D.EMISSION_SHAPE_SPHERE
- sparks.emission_sphere_radius=.031
+ sparks.emission_sphere_radius=.014
  sparks.lifetime=seconds
  sparks.lifetime_randomness=.30
  sparks.direction=Vector3.UP
@@ -114,52 +146,115 @@ func _emitter(amount: int,seconds: float,width: float) -> CPUParticles3D:
  sparks.mesh=spark
  return sparks
 
-func play(outcome: String,cap: int) -> void:
+func play(outcome: String,cap: int,fast: bool=false) -> void:
  if _decay and _decay.is_valid():_decay.kill()
  var critical:=outcome=="crit"
  var low:=cap>0 and cap<=30
- audio=_voices[outcome]
  _index=(_index+1)%_fans.size()
- if not Farm.muted:
-  audio.play()
-  if outcome!="shatter":
-   var ring:=_rings[_index%_rings.size()]
-   ring.pitch_scale=randf_range(.94,1.067)*(1.075 if critical else 1.)
-   ring.volume_db=-4. if critical else (-11. if outcome=="chip" else -5.8)
-   ring.play()
- var embers_color:=Color("ffe09e")
- if outcome=="chip":embers_color=Color("f1aa78")
- elif outcome=="shatter":embers_color=Color("c3cdd4")
+ var broken:=outcome=="shatter"
+ var held:=outcome=="chip"
+ _sound.strike(outcome,fast)
+ audio=_sound.last_hit
  var fan: Dictionary=_fans[_index]
- var flash: CPUParticles3D=fan["flash"]
- var streak: CPUParticles3D=fan["streak"]
- flash.color=embers_color
- streak.color=Color("ffc357") if outcome!="shatter" else Color("c7d6de")
- streak.rotation.y=randf_range(-.46,.46)
- _shoot(flash,24 if low else 38)
- _shoot(streak,11 if low else 22)
- if critical:_shoot(shards,18 if low else 32)
+ fan["rush"]=fast
+ _last_hit_fast=fast
+ var flash: CPUParticles3D=fan.flash
+ var streak: CPUParticles3D=fan.streak
+ # Both fans lie along the real struck surface and open away from the hammer's
+ # approach; harmless variation is cosmetic and cannot advance the forge RNG.
+ var side:=1. if position.x>=0. else -1.
+ flash.direction=global_basis.inverse()*_surface.spray_direction(side,false)
+ streak.direction=global_basis.inverse()*_surface.spray_direction(side,true)
+ # Different silhouettes, not more particles. Ordinary hits retain the approved fan.
+ var colored:=fast and not held and not broken
+ flash.spread=16. if critical else (41. if broken else 31.)
+ streak.spread=9. if critical else (22. if colored else 36.)
+ flash.lifetime=.10 if held else (.235 if colored else (.125 if broken else .30))
+ streak.lifetime=.095 if held else (.26 if critical else (.195 if colored else (.151 if broken else .38)))
+ flash.initial_velocity_min=.62 if held else (1.46 if critical else 1.05)
+ flash.initial_velocity_max=2.78 if critical else (1.07 if held else 2.28)
+ streak.initial_velocity_min=.48 if held else (2.85 if critical else 1.05)
+ streak.initial_velocity_max=3.86 if critical else (.93 if held else 2.10)
+ streak.mesh=_crit_tail if critical else _stock_tail
+ var spectrum:=_gold_ramp if critical else (_ember_ramp if held else (_cool_ramp if colored else _stock_ramp))
+ flash.color_ramp=spectrum
+ streak.color_ramp=spectrum
+ flash.color=Color("fff2b2") if critical else Color("ffba63")
+ streak.color=Color("ffda75") if critical else Color("ef8d48")
+ if held or broken:
+  flash.color=Color("eaa779") if broken else Color("c5a19a")
+  streak.color=Color("b4b4ad") if broken else Color("b58376")
+ if colored:
+  if not critical:
+   flash.color=Color("fff1cb")
+   streak.color=Color("b6e5ed")
+  shards.direction=global_basis.inverse()*_surface.spray_direction(-side,false)
+  shards.spread=25. if critical else 39.
+ _surface.impact(global_position,outcome,fast,low)
+ # 13 normal, 24 crit with three long streaks plus a few close cinders (no starburst).
+ var count:=17 if critical else (2 if held else (4 if broken else 9))
+ if (low or fast) and not held:count=maxi(3,roundi(count*.64))
+ _shoot(flash,count)
+ if not held:_shoot(streak,(3 if low or fast else 4) if critical else maxi(2,roundi(count*.42)))
+ if colored:_shoot(shards,4 if low else (4 if critical else 5))
+ if critical:_shoot(_glints,2 if low or fast else 3)
  _lamp.show()
- _lamp.light_color=PRISM[1].lerp(PRISM[2],randf()) if critical else Color("ffc077")
- _lamp.light_energy=1.12 if critical else .78
+ _lamp.position.y=.085 if critical else .18
+ _lamp.omni_range=.43 if critical else (.30 if held else .45)
+ _lamp.light_color=Color("bba58a") if held else (Color("e1bd8b") if broken else (Color("fff3c9") if critical else Color("ffb856")))
+ if colored and not critical:_lamp.light_color=Color("ffe6be")
+ _lamp.light_energy=2.25 if critical else (.16 if held else (1. if broken else .91))
  _decay=create_tween()
- _decay.tween_property(_lamp,"light_energy",0.,.31 if critical else .19).set_ease(Tween.EASE_OUT)
+ _decay.tween_property(_lamp,"light_energy",0.,.076 if critical else .102).set_ease(Tween.EASE_OUT)
  _decay.tween_callback(_lamp.hide)
 
+func set_contact_frame(world_normal:Vector3,world_swing:Vector3,world_tangent:Vector3=Vector3.RIGHT)->void:
+ _surface.set_frame(world_normal,world_swing,world_tangent)
+
+func set_frenzy_visible(on:bool)->void:
+ if on==_rush_visible:return
+ _rush_visible=on
+ _surface.set_frenzy(on,global_position)
+ if not on:
+  # Even a one-shot node whose emitter is finished may still have live pixels.
+  # Purge only rush-tagged banks, never a recent non-rush glint or normal hit.
+  _clear_burst(shards)
+  for bank:Dictionary in _fans:
+   if bank.get("rush",false):
+    _clear_burst(bank.flash)
+    _clear_burst(bank.streak)
+    bank["rush"]=false
+  if _last_hit_fast:
+   if _decay and _decay.is_valid():_decay.kill()
+   _lamp.light_energy=0.
+   _lamp.hide()
+   _clear_burst(_glints)
+
+func _clear_burst(emitter:CPUParticles3D)->void:
+ emitter.hide()
+ emitter.restart()
+ emitter.emitting=false
+
 func _shoot(emitter: CPUParticles3D,count: int) -> void:
+ emitter.show()
  if emitter.amount!=count:emitter.amount=count
  emitter.restart()
  emitter.emitting=true
 
 func stop() -> void:
+ _rush_visible=false
+ _last_hit_fast=false
+ _surface.clear()
  if _decay and _decay.is_valid():_decay.kill()
  for fan in _fans:
   fan["flash"].restart()
   fan["flash"].emitting=false
   fan["streak"].restart()
   fan["streak"].emitting=false
- for ring in _rings:ring.stop()
+ for emitter in [_glints]:
+  emitter.restart()
+  emitter.emitting=false
+ _sound.reset()
  shards.restart()
  shards.emitting=false
- for voice in _voices.values():voice.stop()
  _lamp.hide()

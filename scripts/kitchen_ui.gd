@@ -351,7 +351,7 @@ func _build_book(box: VBoxContainer) -> void:
  spread.add_child(left)
  var filters:=HBoxContainer.new()
  left.add_child(filters)
- for caption in ["全册","已收录","味道线索"]:
+ for caption in ["全册","已收录","味道线索","能做"]:
   var i:=book_filters.size()
   book_filters.append(_tab(filters,caption,_filter_book.bind(i),"RecipeFilter"+str(i),116))
  book_scroll=_shelf(left)
@@ -369,17 +369,36 @@ func _filter_book(group: int) -> void:
  book_key=""
  _refresh_book(not Farm.kitchen_data.is_empty())
 
+func _portions(key: String) -> int:
+ var capacity:=10
+ var ingredients: Dictionary=Farm.kitchen.RECIPES[key].ingredients
+ for id in ingredients:
+  capacity=mini(capacity,floori(float(Farm.inventory.get(id,0))/int(ingredients[id])))
+ return maxi(0,capacity)
+
+func _set_max_batch(key: String) -> void:
+ if book_key!=key or not Farm.kitchen_data.is_empty():return
+ var amount:=_portions(key)
+ if amount>0:
+  batch=amount
+  refresh(true)
+
 func _refresh_book(busy: bool) -> void:
  # Recipe numbers always refer to their original place, even after filtering.
  var known:=PackedStringArray()
  var unknown:=PackedStringArray()
+ var available:=PackedStringArray()
  for key in Farm.kitchen.RECIPES:
-  if Farm.recipe_book.has(key):known.append(key)
+  if Farm.recipe_book.has(key):
+   known.append(key)
+   if _portions(key)>0:available.append(key)
   else:unknown.append(key)
  book_filters[1].text="已收录 · "+str(known.size())
  book_filters[2].text="线索 · "+str(unknown.size())
+ book_filters[3].text="能做 · "+str(available.size())
+ book_filters[3].tooltip_text="已收录且库存够做至少一份原方的食谱"
  for i in book_filters.size():book_filters[i].set_pressed_no_signal(i==book_group)
- var visible_keys: PackedStringArray=[known+unknown,known,unknown][book_group]
+ var visible_keys: PackedStringArray=[known+unknown,known,unknown,available][book_group]
  if book_key not in visible_keys:book_key="" if visible_keys.is_empty() else visible_keys[0]
  _clear(cookbook)
  for key in visible_keys:
@@ -392,6 +411,10 @@ func _refresh_book(busy: bool) -> void:
   b.custom_minimum_size.y=72
   b.add_theme_constant_override("h_separation",14)
   if recorded:
+   if book_group==3:
+    b.text+="  ×%d"%_portions(key)
+    b.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+    b.clip_text=true
    b.icon=Art.texture(key)
    b.add_theme_constant_override("icon_max_width",48)
    b.add_theme_font_size_override("font_size",21)
@@ -430,17 +453,22 @@ func _show_recipe(busy: bool) -> void:
   book_detail.add_child(blank)
   Art.picture(blank,"leaf",Vector2(58,58)).size_flags_horizontal=Control.SIZE_SHRINK_CENTER
   var heading: String="手账已集齐" if book_group==2 else "还没收录食谱"
+  if book_group==3:heading="暂无能做的原方"
   if not empty:heading="味道线索  %02d"%(Farm.kitchen.RECIPES.keys().find(key)+1)
   hud.text(blank,heading,26,INK).horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
   var note: String="试试换一种厨具，看看熟悉的食材会有什么变化。" if empty else Farm.kitchen.CLUES[key]
+  if book_group==3:note="去已收录页查看缺少的食材。" if not Farm.recipe_book.is_empty() else "先去自由下锅试做，成功后食谱会记在这里。"
   var clue: Label=hud.text(blank,note,20,NOTE)
   clue.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
   clue.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+  if book_group==3 and not Farm.recipe_book.is_empty():
+   _skin(hud.button(book_detail,"查看已收录",_filter_book.bind(1),"",Vector2(0,52)),"primary",20)
+   return
   _skin(hud.button(book_detail,"去自由下锅" if empty else "带着线索去试做",_try_clue,"",Vector2(0,52)),"primary",20).name="TryKitchenClue"
   return
  var recipe: Dictionary=Farm.kitchen.RECIPES[key]
  var head:=HBoxContainer.new()
- head.add_theme_constant_override("separation",14)
+ head.add_theme_constant_override("separation",8)
  book_detail.add_child(head)
  Art.picture(head,key,Vector2(70,70))
  var title:=VBoxContainer.new()
@@ -448,6 +476,12 @@ func _show_recipe(busy: bool) -> void:
  head.add_child(title)
  hud.text(title,Farm.PRODUCTS[key]["name"],24,INK)
  hud.text(title,"最佳  "+"★".repeat(int(Farm.recipe_book[key].get("best_stars",1))),17,Color("8e5a23"))
+ _flex(head)
+ var capacity:=_portions(key)
+ var maximum:=_skin(hud.button(head,"选满 %d 份"%capacity if capacity else "缺食材",_set_max_batch.bind(key),"",Vector2(98,38)),"quiet",16)
+ maximum.name="BookBatchMax"
+ maximum.tooltip_text="按现有食材选择原方份数，每锅最多 10 份。仅调整份数，不会下锅。"
+ maximum.disabled=busy or capacity==0 or capacity==batch
  _batch_row(book_detail,true)
  if Farm.kitchen.Accents.NOTES.has(key):
   var flavors:=HBoxContainer.new()
@@ -474,7 +508,7 @@ func _show_recipe(busy: bool) -> void:
   _flex(row)
   hud.text(row,"库存 %d"%have if have>=want else "还缺 %d"%(want-have),17,NOTE if have>=want else RUST)
  var estimate: Dictionary=Farm.market.cooking_preview(key,batch)
- var value_label: Label=hud.text(book_detail,"原方普通品质 · %d 份  /  加工收益 +%d 金币\n原料可卖 %d  ·  菜品预计 %d\n自动烹饪约 %.1f 秒"%[
+ var value_label: Label=hud.text(book_detail,"原方普通品质 · %d 份  /  加工收益 %+d 金币\n原料可卖 %d  ·  菜品预计 %d\n自动烹饪约 %.1f 秒"%[
   batch,estimate["profit"],estimate["ingredients"],estimate["sale"],estimate["seconds"]],17,LEAF)
  value_label.name="CookingEstimate_"+key
  value_label.tooltip_text="按今日普通品质卖价估算。行情随日期变化，装车时锁价。星级、异色与巨型批次按现有规则另计。"
@@ -489,13 +523,31 @@ func _show_recipe(busy: bool) -> void:
  mastery_bar.add_theme_stylebox_override("background",progress.get_theme_stylebox("background"))
  mastery_bar.add_theme_stylebox_override("fill",progress.get_theme_stylebox("fill"))
  book_detail.add_child(mastery_bar)
- var manual:=_skin(hud.button(book_detail,"手动烹饪 · "+Methods.TOOLS[Methods.preferred(key)]["tool"],func():steps.begin(key,batch),"",Vector2(0,50)),"primary",20)
+ var actions:=HBoxContainer.new()
+ actions.add_theme_constant_override("separation",8)
+ book_detail.add_child(actions)
+ var lesson:=_skin(hud.button(actions,"练习原方",_practice_recipe.bind(key),"",Vector2(99,50)),"quiet",18)
+ lesson.name="PracticeRecipe_"+key
+ lesson.disabled=busy
+ lesson.tooltip_text="按原方和推荐厨具练一份，无需备料，不消耗库存，不入仓。"
+ var manual:=_skin(hud.button(actions,"手动烹饪 · "+Methods.TOOLS[Methods.preferred(key)]["tool"],func():steps.begin(key,batch),"",Vector2(0,50)),"primary",20)
+ manual.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  manual.disabled=not available
  manual.name="ManualCook_"+key
  var auto_title: String="自动烹饪 · %d 份"%batch if unlocked else "自动烹饪还需 %d 熟练度"%(100-points)
  var automatic:=_skin(hud.button(book_detail,auto_title,func():Farm.kitchen.start(Farm,key,batch);refresh(true),"",Vector2(0,42)))
  automatic.disabled=not available or not unlocked
  automatic.name="Cook_"+key
+
+func _practice_recipe(key: String) -> void:
+ if steps.visible or not Farm.kitchen_data.is_empty() or not Farm.recipe_book.has(key):return
+ selected=Farm.kitchen.RECIPES[key].ingredients.duplicate()
+ method=Methods.preferred(key)
+ practice=true
+ pinned_clue=""
+ _notice=""
+ _page(0)
+ _experiment()
 
 func _plan_accent(key: String,id: String) -> void:
  if steps.visible or not Farm.kitchen_data.is_empty() or not Farm.recipe_book.has(key) or Farm.kitchen.Accents.note(key,id).is_empty():return
@@ -752,6 +804,13 @@ func _refresh_countdown() -> void:
   return
  var job: Dictionary=Farm.kitchen_data
  progress.value=1.-float(job["remaining"])/maxf(.001,float(job["duration"]))
+ if job.get("waiting_for_save",false):
+  progress.value=1.
+  wait_time.text="已暂停" if Farm.paused else "%d 秒后重试入仓"%ceili(job["remaining"])
+  wait_note.text="未能保存，成品保留在锅中。"
+  if Farm.save_blocked():wait_time.text=Farm.save_status_text()
+  status.text="等待保存 · "+wait_time.text
+  return
  wait_time.text="已暂停" if Farm.paused else "还需 %d 秒"%ceili(job["remaining"])
  wait_note.text="摆盘完成 · 收尾后入仓" if job.has("method") else "做好后直接入仓"
  if not pages[0].visible:status.text="厨房忙碌中 · %s"%wait_time.text

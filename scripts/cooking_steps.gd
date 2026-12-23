@@ -30,6 +30,8 @@ var stage_actions: HBoxContainer
 var skip_button: Button
 var retry_button: Button
 var reheat_button: Button
+var done_note:=""
+var slow_practice:=false
 var taste_note:=""
 var amount := 1
 var stage := 0
@@ -203,6 +205,8 @@ func _open(key: String,count: int,selection: Dictionary,choice: String,reveal_di
  ingredients=selection.duplicate()
  free_cook=experiment
  practice=lesson
+ slow_practice=false
+ done_note=""
  taste_note=""
  sequence=_steps_for(key,ingredients)
  hud.toast.hide()
@@ -263,6 +267,8 @@ func _show_stage() -> void:
    game.contents=ingredients
    game.prepared=cuts_for_plate
    game.practice=practice
+   game.slow_practice=slow_practice
+   game.speed_changed.connect(func(slow: bool):slow_practice=slow)
    instructions.text=tool["hint"]
    shortcuts.text="A 下料 · 空格操作 · 1～%d 调味 · 回车出锅"%tool["spices"].size()
    if Rules.family(method)!="mix":
@@ -310,6 +316,7 @@ func _stage_finished(added: Dictionary) -> void:
   cooked_eggs=game.tools.egg_results()
   visual_finish=game.tools.finish_states(game.state)
   taste_note=game.taste()
+  done_note=game.state.done_review()
   browning=clampf(game.state.completion()*.28+game.state.scorch*.42,0.,.85) if game.state.mode!="mix" else 0.
  waiting=true
  remix_button.hide()
@@ -342,6 +349,8 @@ func _stage_finished(added: Dictionary) -> void:
   result_panel.modulate.a=0.
   result_panel.create_tween().tween_property(result_panel,"modulate:a",1.,.28)
  else:
+  if sequence[stage].kind=="stove" and marks.get("done",100)<95 and not done_note.is_empty():
+   result_label.text+="\n"+done_note
   next_button.text="开始摆盘" if sequence[stage+1].kind=="plate" else "前往"+String(Rules.TOOLS[method]["tool"])
  stage_actions.show()
  skip_button.hide()
@@ -353,6 +362,8 @@ func _stage_finished(added: Dictionary) -> void:
  call_deferred("_fit_card")
 
 func _practice_dish() -> String:
+ if Farm.kitchen.is_known(Farm,recipe):
+  return Farm.kitchen.dish_name(Farm,recipe,Farm.kitchen.accent_for(recipe,ingredients))
  var primary: String=ingredients.keys()[0]
  for item in ingredients:
   if int(ingredients[item])>int(ingredients[primary]):primary=item
@@ -384,6 +395,7 @@ func _retry(back_to_stove:=false) -> void:
   visual_finish={}
   browning=0.
   taste_note=""
+  done_note=""
  _show_stage()
 
 func _advice() -> String:
@@ -408,6 +420,7 @@ func _advice() -> String:
   _:return "各道工序都拿了满分。"
 
 func _done_hint() -> String:
+ if not done_note.is_empty():return done_note
  match Rules.family(method):
   "mix":return "拌匀或捣细到 100% 再盛出。"
   "pan":return "两面都要煎进绿色区间。"
@@ -433,11 +446,17 @@ func _next() -> void:
   hud.show_toast("总成绩 %d 分 · 制作失败"%summary)
   return
  var result: Dictionary=Farm.kitchen.submit_manual_result(Farm,ticket,marks)
+ if result.get("retry",false):
+  heading.text="保存失败 · 食材已退回"
+  next_button.text="保留成绩重试   ·   Enter"
+  call_deferred("_fit_card")
+  return
  if free_cook and result.accepted:hud.kitchen_ui.selected.clear()
  cancel()
  if result.accepted:
   hud.kitchen_ui.refresh(true)
   hud.show_toast("总成绩 %d 分 · 厨房收尾中"%summary)
+ elif Farm.save_blocked():hud.show_toast(Farm.save_status_text()+"，未扣食材。")
  else:hud.show_toast("出品中断，可重新选择食材试做。")
 
 func _open_remix() -> void:

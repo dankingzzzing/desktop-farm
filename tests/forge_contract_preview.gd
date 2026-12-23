@@ -1,99 +1,67 @@
 extends SceneTree
-
-const Guild := preload("res://scripts/forge_guild.gd")
-const NORMAL := {"kind":"shield","hits":5,"grade":2,"exam":-1,"due":5}
-const EXAM := {"kind":"shield","hits":5,"grade":2,"exam":0,"due":5,"opened_ms":70,"quenches":1}
-const GOOD := {"kind":"shield","hits":5,"grade":2,"begun":70,"quenches":1}
-var checks:=0
-var failures:=0
-
-class DummyFarm extends Node:
- var day:=5
- var progress_data: Dictionary={}
-
-class DummyStation extends CanvasLayer:
- func _line(parent: Node,copy: String,point_size: int,tint: Color) -> Label:
-  var value:=Label.new()
-  value.text=copy
-  value.add_theme_font_size_override("font_size",point_size)
-  value.add_theme_color_override("font_color",tint)
-  parent.add_child(value)
-  return value
-
-func _initialize() -> void:
- call_deferred("_start")
-
-func check(condition: bool,copy: String) -> void:
- checks+=1
- if not condition:
-  failures+=1
-  push_error(copy)
-
-func passes(rows: Array[Dictionary]) -> bool:
- if rows.is_empty():return false
- return rows.all(func(row: Dictionary):return bool(row.ok))
-
-func _start() -> void:
- var normal:=Guild.contract_checks(NORMAL,GOOD)
- check(normal.size()==3 and passes(normal),"basic commissions only check existing required fields")
- var exam:=Guild.contract_checks(EXAM,GOOD)
- check(exam.size()==5 and passes(exam),"exam satisfies all five game checks")
- check(Guild.contract_checks({},GOOD).is_empty(),"no active contract cannot qualify")
- for field in ["kind","hits","grade","begun","quenches"]:
-  var work:=GOOD.duplicate()
-  work[field]="sword" if field=="kind" else int(GOOD[field])-1
-  var expected: Dictionary={"kind":"kind","hits":"level","grade":"grade","begun":"fresh","quenches":"exam_step"}
-  var missing:=Guild.contract_checks(EXAM,work).filter(func(row: Dictionary):return not bool(row.ok))
-  check(missing.size()==1 and missing[0].id==expected[field],"checks should report the exact blocking field: "+field)
- var demo:=DummyFarm.new()
- var guild:=Guild.new()
- guild.setup(demo)
- check(not guild.eligible(demo,GOOD),"no order should not grant eligibility")
- var raw:=NORMAL.duplicate()
- guild.data(demo).contract=raw
- var before:=demo.progress_data.duplicate(true)
- check(guild.eligible(demo,GOOD),"real normal hand-in uses preview requirements")
- check(demo.progress_data==before,"preview and eligibility must not mutate progress")
- demo.day=6
- check(not guild.eligible(demo,GOOD),"expired day still prevents delivery")
- demo.day=5
- var timed:=EXAM.duplicate()
- timed.deadline_ms=int(Time.get_unix_time_from_system()*1000.)+30000
- guild.data(demo).contract=timed
- check(guild.eligible(demo,GOOD),"active exam can be qualified")
- timed.deadline_ms=1
- check(not guild.eligible(demo,GOOD),"expired timed exam still prevents delivery")
- demo.free()
-
- var factory:Script=load("res://scripts/forge_ledger.gd")
- if not factory or not factory.can_instantiate():
-  check(false,"production ledger cannot load")
-  _exit()
-  return
- var station:=DummyStation.new()
- root.add_child(station)
- var ledger:ColorRect=factory.new()
- station.add_child(ledger)
- ledger.set("station",station)
- var body:=VBoxContainer.new()
- ledger.add_child(body)
- ledger.set("body",body)
- check(not bool(ledger.call("_contract_preview",EXAM,GOOD,false)),"good but unfinished is not ready to deliver")
- var status:=body.get_node_or_null("ForgeContractChecklist") as Label
- check(status!=null and status.text.contains("尚未收工"),"unfinished state is visible")
- for child in body.get_children():child.free()
- var low:=GOOD.duplicate()
- low.grade=1
- check(not bool(ledger.call("_contract_preview",EXAM,low,true)),"bad result does not enable delivery")
- var grade:=body.find_child("ForgeContractCheck_grade",true,false) as Label
- check(grade!=null and grade.text.contains("待补") and grade.text.contains("C / B"),"specific current/target grade is shown")
- for child in body.get_children():child.free()
- check(bool(ledger.call("_contract_preview",EXAM,GOOD,true)),"finished and qualified row enables delivery")
- status=body.get_node_or_null("ForgeContractChecklist") as Label
- check(status!=null and status.text.contains("本件已达标"),"finished status is visible")
- station.free()
- _exit()
-
-func _exit() -> void:
- print("FORGE PREVIEW checks=",checks," failures=",failures)
- quit(0 if failures==0 else 1)
+## Positive/negative preview checks and legacy contract migration through the real Farm.
+const Guild=preload("res://scripts/forge_guild.gd")
+var good:=0
+var fails:=0
+func _initialize()->void:call_deferred("_go")
+func ck(v:bool,label:String)->void:
+ good+=1
+ if not v:
+  push_error(label)
+  fails+=1
+func _go()->void:
+ var f:Node=root.get_node("Farm")
+ if not f.test_mode or not Array(OS.get_cmdline_user_args()).any(func(x):return x.begins_with("--save-dir=")) or not DirAccess.get_files_at(f.save_dir).is_empty():quit(2);return
+ f.new_farm()
+ var s:RefCounted=f.smithy
+ var g:RefCounted=s.guild
+ var p:Dictionary=s._new_job("iron")
+ p.merge({"hits":6,"phase":"finished","begun":2000},true)
+ var piece:Dictionary=s.appraisal(p)
+ ck(not g.eligible(f,piece),"no contract not eligible")
+ var c:Dictionary=Guild.EXAMS[0].duplicate(true)
+ c.merge({"exam":0,"due":f.day+1,"opened_ms":1500,"deadline_ms":int(Time.get_unix_time_from_system()*1000)+60000},true)
+ g.data(f).contract=c
+ var before:Dictionary=g.data(f).duplicate(true)
+ ck(g.eligible(f,piece),"real eligible appraisal")
+ ck(g.eligible(f,p),"real raw completed weapon equally eligible")
+ ck(g.data(f)==before,"preview pure and idempotent")
+ for field in ["finished","hits","begun","family"]:
+  var wrong:Dictionary=piece.duplicate()
+  wrong[field]={"finished":false,"hits":5,"begun":1499,"family":"world_tree_blade"}[field]
+  ck(not g.eligible(f,wrong),"specific failure "+field)
+ piece.merge({"grade":0,"quenches":0,"sharp":0,"body":0,"tone":0},true)
+ ck(g.eligible(f,piece),"retired grading/furnace stats have no effect")
+ c.deadline_ms=1
+ ck(not g.eligible(f,piece),"real deadline prevents hand-in")
+ var old_day:int=f.day
+ for old in ["spear","shield","hammer"]:
+  g.data(f).completed={old:old_day}
+  g.data(f).contract={"kind":old,"hits":5,"grade":1,"reward":18,"due":old_day+1,"exam":-1,"experience":22}
+  ck(f.save_game() and f.load_game(false),"legacy save reload: "+old)
+  var migrated:Dictionary=g.active(f)
+  ck(not migrated.is_empty() and migrated.kind=="sword" and migrated.hits==5 and migrated.due==old_day+1,"legacy target is a legal sword with original deadline and minimum")
+  ck(g.data(f).completed.get(Guild.LEGACY_CLIENT[old])==old_day,"legacy daily completion preserved")
+  ck(g.eligible(f,piece),"legacy client accepts official sword")
+  var low:Dictionary=piece.duplicate()
+  low.hits=4
+  ck(not g.eligible(f,low),"legacy client still enforces minimum")
+  ck(g.cancel(f),"can drop migrated order")
+ var t:=int(Time.get_unix_time_from_system()*1000.)
+ var older:Dictionary={"kind":"shield","hits":6,"reward":42,"seconds":78,"opened_ms":t,"deadline_ms":t+75000,"due":old_day+1,"exam":0}
+ g.data(f).rank=0
+ g.data(f).contract=older
+ ck(f.save_game() and f.load_game(false),"legacy ongoing exam read")
+ var fixed:Dictionary=g.active(f)
+ ck(not fixed.is_empty() and fixed.kind=="sword" and fixed.opened_ms==t and fixed.deadline_ms==older.deadline_ms,"old clock not extended or restarted")
+ piece.begun=t+1
+ ck(g.eligible(f,piece),"new post-enrollment sword qualifies")
+ piece.begun=t-1
+ ck(not g.eligible(f,piece),"old sword cannot qualify")
+ f.day=old_day+2
+ ck(g.active(f).is_empty(),"expired calendar day rejects submission")
+ # No retired UI/payment runtime endpoints; live UI nodes exercised by forge_rhythm.gd on main.tscn.
+ for endpoint in ["payout","listing_fee","reserve_bid","close_auctions","sell_unsold"]:
+  ck(not g.has_method(endpoint),"removed inactive interface: "+endpoint)
+ print("FORGE_PREVIEW_MIGRATION checks=",good," failed=",fails)
+ quit(1 if fails else 0)
