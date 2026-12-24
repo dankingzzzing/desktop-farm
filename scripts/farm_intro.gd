@@ -26,6 +26,10 @@ var _restore_pitch:=0.
 var _previous_camera:Camera3D
 var _controls_awake_until:=1.1
 var _bars:Array[ColorRect]=[]
+var _dawn_fade:=ColorRect.new()
+var _film_aa:=false
+var _saved_taa:=false
+var _saved_msaa:=Viewport.MSAA_DISABLED
 
 func setup(owner_game:Node3D,first_visit:bool=false)->void:
  game=owner_game;layer=20;name="ValleyArrival";_first_visit=first_visit
@@ -36,10 +40,19 @@ func setup(owner_game:Node3D,first_visit:bool=false)->void:
  Farm.paused=true;game.hud.close_modals()
  _hud_was_visible=game.hud.root.visible;game.hud.root.hide()
  _field_prompt_visible=game.field_control.prompt.visible;game.field_control.prompt.hide()
+ # Motion-only stability on the high quality opaque presentation. Do not
+ # alter the player's permanent quality or desktop transparency settings.
+ var viewport:=get_viewport()
+ if DisplayServer.get_name()!="headless" and Farm.quality==1 and not game.desktop_mode and not viewport.transparent_bg and RenderingServer.get_current_rendering_method()=="forward_plus":
+  _saved_taa=viewport.use_taa;_saved_msaa=viewport.msaa_3d;_film_aa=true
+  viewport.use_taa=true;viewport.msaa_3d=Viewport.MSAA_DISABLED
  game.add_child(film);film.setup(game)
  add_child(sound);sound.setup(game.music)
  add_child(screen);screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
  screen.mouse_filter=Control.MOUSE_FILTER_STOP
+ # A short optical reveal over the live world, behind all accessible controls.
+ _dawn_fade.color=Color("212b25");_dawn_fade.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ screen.add_child(_dawn_fade);_dawn_fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
  screen.add_child(stage);stage.size=Vector2(1920.,1080.);stage.mouse_filter=Control.MOUSE_FILTER_IGNORE
  for lower in [false,true]:
   var bar:=ColorRect.new();bar.color=Color("182221");bar.mouse_filter=Control.MOUSE_FILTER_IGNORE
@@ -86,6 +99,7 @@ func _fit()->void:
 func _process(delta:float)->void:
  if not active or menu_ready or _entering:return
  _elapsed=minf(duration,_elapsed+delta);film.seek(_elapsed,delta);sound.seek(_elapsed,Farm.muted)
+ _dawn_fade.modulate.a=1.-smoothstep(0.,.72,_elapsed)
  var alpha:=1.-smoothstep(_controls_awake_until,_controls_awake_until+.55,_elapsed)
  enter_button.modulate.a=alpha*.82;sound_button.modulate.a=alpha*.82
  logo.modulate.a=smoothstep(19.98,20.83,_elapsed)
@@ -113,7 +127,7 @@ func _toggle_sound()->void:
  Farm.save_game()
 func show_menu()->void:
  if not active or _entering or menu_ready:return
- menu_ready=true;_elapsed=duration;film.seek(duration,0.);sound.silence()
+ menu_ready=true;_elapsed=duration;film.seek(duration,0.);sound.silence();_dawn_fade.modulate.a=0.
  logo.modulate.a=1.;start_button.modulate.a=1.;start_button.show();enter_button.hide();sound_button.modulate.a=.82
  start_button.grab_focus()
 func _start_from_button()->void:
@@ -130,6 +144,8 @@ func finish()->void:
  active=false
  var aim:float=film.end_yaw;var tilt:float=film.end_pitch
  sound.silence();film.teardown();Farm.paused=_saved_pause
+ if _film_aa:
+  get_viewport().use_taa=_saved_taa;get_viewport().msaa_3d=_saved_msaa;_film_aa=false
  if is_instance_valid(_previous_camera):_previous_camera.current=true
  game.hud.root.visible=_hud_was_visible;game.field_control.prompt.visible=_field_prompt_visible
  if _first_visit:

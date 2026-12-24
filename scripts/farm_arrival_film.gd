@@ -84,7 +84,7 @@ func setup(owner_game:Node3D)->void:
  film_weather=world.environment.duplicate() as Environment
  film_weather.fog_enabled=true;film_weather.fog_light_color=Color("c3c5ad")
  film_weather.fog_density=.0028;film_weather.fog_sky_affect=.17
- cam.name="ArrivalLens";cam.near=.065;cam.far=260.;cam.environment=film_weather
+ cam.name="ArrivalLens";cam.near=.28;cam.far=190.;cam.environment=film_weather
  add_child(cam);cam.current=true
  var bokeh:=CameraAttributesPractical.new()
  if Farm.quality==1:
@@ -159,10 +159,11 @@ func bone_at(index:int)->Vector3:
  if not graze_rig or index<0:return grazer.global_position+Vector3.UP*.56
  return graze_rig.to_global(graze_rig.get_bone_global_pose(index).origin)
 
-func _pose(p:Vector3,target:Vector3,lens:float)->void:
+func _pose(p:Vector3,target:Vector3,lens:float,near_plane:float=.14,far_plane:float=190.)->void:
  # Prevent a relocated or unusually tall parcel putting the lens underground.
  p.y=maxf(p.y,world.height_at(p.x,p.z)+.16)
  cam.global_position=p;cam.look_at(target,Vector3.UP);cam.fov=lens
+ cam.near=near_plane;cam.far=far_plane
 
 func _ease(a:float,b:float,t:float)->float:
  return smoothstep(a,b,t)
@@ -176,21 +177,21 @@ func seek(t:float,delta:float)->void:
  if t<4.:
   shot=0
   var u:=_ease(0.,4.,t)
-  _pose(Vector3(25.,12.8,30.).lerp(Vector3(20.,10.1,24.),u),Vector3(.7,2.35,-4.8).lerp(Vector3(1.8,2.2,-2.3),u),lerpf(47.,44.,u))
+  _pose(Vector3(25.,12.8,30.).lerp(Vector3(20.,10.1,24.),u),Vector3(.7,2.35,-4.8).lerp(Vector3(1.8,2.2,-2.3),u),lerpf(47.,44.,u),.28,190.)
  elif t<8.:
   shot=1
   if t<6.:
    var u:=_ease(4.,6.,t)
-   _pose(home+Vector3(-3.0,2.0,6.1).lerp(Vector3(-1.65,1.8,5.4),u),home+Vector3.UP*1.57,48.)
+   _pose(home+Vector3(-3.35,2.40,7.05).lerp(Vector3(-2.10,2.28,6.72),u),home+Vector3.UP*2.25,56.,.18)
   else:
    var u:=_ease(6.,8.,t)
-   _pose(shop+Vector3(4.8,2.2,5.9).lerp(Vector3(4.3,1.85,5.0),u),shop+Vector3(.4,1.50,-.18),48.)
+   _pose(shop+Vector3(5.65,2.72,7.15).lerp(Vector3(5.1,2.50,6.35),u),shop+Vector3(.4,2.14,-.18),54.,.18)
  elif t<10.75:
   shot=2
   var u:=_ease(8.,10.75,t)
   var top:Vector3=mock_pipe.to_global(mock_pipe.nozzle(0,0)) if mock_pipe else field_at
   # Look from the clear maintenance aisle towards (not through) the crop.
-  _pose(top+Vector3(.76,.71,1.22).lerp(Vector3(.45,.53,1.18),u),top.lerp(bed_edge,.30)+Vector3.UP*.14,42.)
+  _pose(top+Vector3(-1.28,1.04,.21).lerp(Vector3(-1.13,.89,.08),u),top.lerp(bed_edge,.38)+Vector3.UP*.18,48.,.10)
   if t>8.28 and not did_water and mock_flow and mock_pipe.get_meta("valve_open",false) and demo_dose.get("doses",{}).get(0,0.)>0.:
    did_water=true
    var mouth:Vector3=mock_pipe.to_global(mock_pipe.nozzle(0,0))
@@ -229,7 +230,7 @@ func seek(t:float,delta:float)->void:
   var side:=forward.cross(Vector3.UP)
   var center:=grazer.global_position+Vector3.UP*.52+forward*.14
   var eye:=center+(forward*.43+side*.90).normalized()*lerpf(3.05,2.78,u)+Vector3.UP*.30
-  _pose(eye,center,43.)
+  _pose(eye,center,43.,.12)
  elif t<18.:
   shot=3
   var u:=_ease(13.,16.05,t)
@@ -248,7 +249,7 @@ func seek(t:float,delta:float)->void:
   passenger.position=feet;passenger.rotation.y=truck.rotation.y+.55*PI
   passenger.animate(delta,Vector3.ZERO,false,"ride" if hop<=.001 else ("jump" if hop<.999 else ""),sin(hop*PI),world,feet.y)
   var eye:=truck.global_position+Vector3(-4.6,1.60,2.7).lerp(Vector3(-3.65,1.25,2.5),_ease(13.,18.,t))
-  _pose(eye,truck.global_position+Vector3(0.,.82,0.).lerp((feet-truck.global_position)+Vector3.UP*.45,hop*.72),46.)
+  _pose(eye,truck.global_position+Vector3(0.,.82,0.).lerp((feet-truck.global_position)+Vector3.UP*.45,hop*.72),46.,.16)
  else:
   shot=4
   var u:=_ease(18.,21.8,t)
@@ -261,7 +262,7 @@ func seek(t:float,delta:float)->void:
   var eye:=feet+shoulder.lerp(Vector3.UP*1.12,alone)
   var look:=feet+face*lerpf(.30,5.,alone)+Vector3.UP*lerpf(.63,1.12-tan(deg_to_rad(end_pitch))*5.,alone)
   if alone>.77:passenger.hide()
-  _pose(eye,look,lerpf(49.,63.,alone))
+  _pose(eye,look,lerpf(49.,63.,alone),lerpf(.16,.065,alone),190.)
  if t<13. or t>=18.:last_truck=Vector3.ZERO
 
 func teardown()->void:

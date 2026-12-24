@@ -914,7 +914,7 @@ func _barn_water(parent: Node3D,blocks: Array,at: Vector2,phase: int) -> void:
   for x in [-.288,.288]:
    c.box(Vector3(x,.21,0),Vector3(.071,.23,.39),"TroughEnds",WOOD)
   for z in [-.162,.162]:
-   c.box(Vector3(0,.21,z),Vector3(.59,.23,.075),"TroughSides",WOOD)
+   c.box(Vector3(0,.21,z),Vector3(.505,.23,.075),"TroughSides",WOOD)
  if phase>=3:
   c.box(Vector3(0,.219,0),Vector3(.53,.02,.25),"LowWater",Color("94bcb0"))
   c.rod(Vector3(.26,.123,-.12),Vector3(.26,.45,-.12),.040,"FloatPipe",BLUE)

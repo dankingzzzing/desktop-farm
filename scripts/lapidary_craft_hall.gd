@@ -70,7 +70,7 @@ static func _floor(c)->void:
 
 static func _post(c,x:float,z:float,h:float)->void:
  _box(c,Vector3(x,.137,z),Vector3(.23,.274,.23),"Limestone",PLINTH)
- _box(c,Vector3(x,h*.5,z),Vector3(.147,h,.147),"Timber",WOOD)
+ _box(c,Vector3(x,h*.5,z),Vector3(.155,h-.014,.155),"Timber",WOOD)
  _box(c,Vector3(x,h-.085,z),Vector3(.226,.143,.226),"HoneyOak",OAK)
 
 static func _section(c,center:Vector3,length:float,axis_x:bool,tier:int)->void:
@@ -87,7 +87,7 @@ static func _section(c,center:Vector3,length:float,axis_x:bool,tier:int)->void:
   _box(c,center+Vector3.UP*y,along*length+by*.172+Vector3.UP*.080,"HoneyOak",OAK)
  var divisions:=maxi(1,roundi(length/1.08))
  for j in divisions+1:
-  _box(c,center+along*((float(j)/divisions-.5)*(length-.05))+Vector3.UP*((b+t)*.5),by*.135+along*.065+Vector3.UP*(t-b),"Timber",WOOD)
+  _box(c,center+along*((float(j)/divisions-.5)*(length-.05))+Vector3.UP*((b+t)*.5),by*.147+along*.065+Vector3.UP*(t-b-.012),"Timber",WOOD)
  if tier>=2:
   for j in divisions:
    _box(c,center+along*((float(j+.5)/divisions-.5)*(length-.05))+Vector3.UP*((b+t)*.5),by*.009+along*((length-.05)/divisions-.059)+Vector3.UP*(t-b-.082),"Glass",GLASS)

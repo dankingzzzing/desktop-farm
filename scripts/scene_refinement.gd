@@ -44,7 +44,7 @@ func _house_chimney():
    arrays[Mesh.ARRAY_INDEX]=keep;replacement.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays);replacement.surface_set_material(surface,mesh.mesh.surface_get_material(surface))
   mesh.mesh=replacement
  if found:
-  var centre=opening.get_center();var c=Craft.new();var w=maxf(.20,opening.size.x);var d=maxf(.20,opening.size.z)
+  var centre=opening.get_center();var c=Craft.new();var w=maxf(.20,opening.size.x)-.012;var d=maxf(.20,opening.size.z)-.012
   for side in [-1.,1.]:
    c.box(centre+Vector3(side*(w*.5-.025),-.10,0),Vector3(.05,.20,d),"OpenCottageChimney",Color("a09b85"))
    c.box(centre+Vector3(0,-.10,side*(d*.5-.025)),Vector3(w-.10,.20,.05),"OpenCottageChimney",Color("a09b85"))

@@ -88,8 +88,14 @@ func tick(game: Node3D,delta: float,away: bool) -> void:
  var kind:=surface(game,point)
  if kind=="wet":game.weather_fx.emit_splash(game.world.ground_position(Vector2(point.x,point.z)))
  if Farm.muted:return
+ # Road IDs are gameplay/material keys, not necessarily distinct audio banks.
+ # Reuse the existing stone samples for the two added stone paving variants;
+ # an unexpected future/transient ID must not interrupt the movement tick.
+ var family: String="stone" if kind in ["bluestone","cobble"] else kind
+ var bank: Array=samples.get(family,samples.get("dirt",[]))
+ if bank.is_empty() or foot>=voices.size():return
  var voice:=voices[foot]
- voice.stream=samples[kind][_rng.randi_range(0,1)]
+ voice.stream=bank[_rng.randi_range(0,bank.size()-1)]
  var weight:=smoothstep(.15,4.2,field.avatar.stride_speed)
  var accent:=2.5 if landing else lerpf(-4.,0.,weight)-foot*1.3
  voice.volume_db=(-21. if field.first_person.active else -24.)+accent+_rng.randf_range(-1.,.5)

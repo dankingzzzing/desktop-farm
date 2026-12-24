@@ -68,7 +68,7 @@ static func rear_wall(c,tier:int)->void:
  box(c,Vector3(0,.184,z),Vector3(6.58,.368,.17),"Limestone",Color("9b9888"))
  box(c,Vector3(0,.96,z+.067),Vector3(6.42,.041,.037),"Timber",WALNUT)
  for x:float in [-3.16,-.69,.69,3.16]:
-  box(c,Vector3(x,1.41,z+.012),Vector3(.115,2.08,.188),"Timber",WALNUT)
+  box(c,Vector3(x,1.415,z+.012),Vector3(.115,2.074,.199),"Timber",WALNUT)
  # Natural bracing beside the plaster pier, not a painted plank.
  for s:float in [-1.,1.]:
   bar(c,Vector3(s*.681,1.60,z+.082),Vector3(s*.165,2.397,z+.082),.092,.068,"HoneyOak",OAK)

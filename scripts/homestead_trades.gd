@@ -196,7 +196,7 @@ static func _loft(root: Node3D,spec: Dictionary,zone: String) -> void:
  # High, open trusses keep the bed row and the centre passage clear.
  var height: float=spec.clearance+.082
  for side in [-1.,1.]:
-  var x: float=side*(spec.width*.5-.073)
+  var x: float=side*(spec.width*.5-.106)
   c.box(Vector3(x,height,spec.depth*.5),Vector3(.086,.092,spec.depth-.092),"Yoke",ELM)
   for i in (3 if zone=="cattle" else 2):
    var z: float=lerpf(.15,spec.depth-.143,i/(2. if zone=="cattle" else 1.))
