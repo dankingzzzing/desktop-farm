@@ -1,4 +1,4 @@
-extends "res://tests/lapidary_street_native.gd"
+extends "res://tests/farm_native_route.gd"
 ## Intersection of the team's collection annex and the original farm's road &
 ## outdoor pickup bay. Actual walk & interaction; no teleport from the entrance
 ## to the shelf, no removing body/collider or bypassing height / range tests.

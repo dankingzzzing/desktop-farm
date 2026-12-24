@@ -7,19 +7,16 @@ var coatings:Array[Dictionary]=[]
 var _last_wet:=-1.
 
 func sync(owner:Node3D,wet:float)->void:
- var hall:Node3D=land.lapidary_workshop
  var forge:Node3D=land.forge_workshop
- var arch:Node3D=hall.architecture if is_instance_valid(hall) and hall.placed else null
  var tiles:Node3D=forge.get_node_or_null("WorkshopRoof") if is_instance_valid(forge) else null
- var now:=Vector2i(arch.get_instance_id()%2147483647 if is_instance_valid(arch) else 0,tiles.get_instance_id()%2147483647 if is_instance_valid(tiles) else 0)
+ var now:=Vector2i(0,tiles.get_instance_id()%2147483647 if is_instance_valid(tiles) else 0)
  if now!=stamp:
   stamp=now
   coatings.clear();_last_wet=-1.
   for i in range(owner.edges.size()-1,-1,-1):
-   if owner.edges[i].role in ["j8_forge","j8_lapidary"]:
+   if owner.edges[i].role=="j8_forge":
     owner._rate-=float(owner.edges[i].rate)
     owner.edges.remove_at(i)
-  if is_instance_valid(arch):_sample(owner,arch,"j8_lapidary",false)
   if is_instance_valid(tiles):_sample(owner,tiles,"j8_forge",true)
   if is_instance_valid(owner.get_parent().impact_field):owner.get_parent().refresh_collision()
  if absf(wet-_last_wet)<.008 and wet!=0. and wet!=1.:return

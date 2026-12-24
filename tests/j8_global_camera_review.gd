@@ -1,4 +1,4 @@
-extends "res://tests/lapidary_street_native.gd"
+extends "res://tests/farm_native_route.gd"
 ## Camera-only survey of the production main scene. Actual main camera is restored
 ## before the player enters first person; the orthographic views are survey shots.
 func _initialize()->void:
@@ -49,12 +49,10 @@ func run()->void:
  root.mode=Window.MODE_WINDOWED;root.size=Vector2i(1280,800)
  preload("res://tests/established_farm.gd").prepare(farm)
  farm.coins=1000;farm.muted=true;farm.weather="sun";farm.weather_mode="sun";farm.minute=760.
- for i in [1,2,3,4]:
-  if not checked(farm.lapidary.workshop_upgrade(i),"actual upgrade"):quit(4);return
  change_scene_to_file("res://scenes/main.tscn");await scene_changed
  game=current_scene
  while not game._world_ready:await process_frame
- game.set_process(false);field=game.field_control;hud=game.hud;bench=game.world.lapidary_workshop;truck=game.world.pickup_model
+ game.set_process(false);field=game.field_control;hud=game.hud;truck=game.world.pickup_model
  await settle(24)
  var orig:=root.get_camera_3d()
  var survey:=Camera3D.new();survey.cull_mask=orig.cull_mask;survey.far=240.;survey.near=.05;game.add_child(survey)
@@ -68,7 +66,7 @@ func run()->void:
  await still("03-player")
  await perf("03-player")
  print("J8_SCENE fps_camera=",orig.global_position," feet=",field.position," fov=",orig.fov," eye_above_feet=",orig.global_position.y-field.position.y)
- for key_:String in ["forge_workshop","lapidary_workshop","pickup_model"]:
+ for key_:String in ["forge_workshop","pickup_model"]:
   var n:Node3D=game.world.get(key_)
   check(is_instance_valid(n),"live instance "+key_)
   print("J8_INSTANCE ",key_," xyz=",n.global_position," yaw_deg=",n.global_rotation_degrees.y)

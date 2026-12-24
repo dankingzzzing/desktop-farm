@@ -1,4 +1,4 @@
-extends "res://tests/lapidary_street_native.gd"
+extends "res://tests/farm_native_route.gd"
 const P:=Vector2(12.,23.55)
 func _initialize()->void:
  print("J88_COURT_PID ",OS.get_process_id())
@@ -15,11 +15,10 @@ func run()->void:
  if pictures and (not private_dir.is_absolute_path() or DisplayServer.get_name()=="headless"):quit(3);return
  prefix="J88-";root.size=Vector2i(1280,800)
  preload("res://tests/established_farm.gd").prepare(farm)
- farm.coins=1000;farm.muted=true;farm.weather="sun";farm.weather_mode="sun";farm.minute=760.;farm.progress_data.lapidary_site=7
- for i in [1,2,3,4]:check(farm.lapidary.workshop_upgrade(i),"real shop tier receipt")
+ farm.coins=1000;farm.muted=true;farm.weather="sun";farm.weather_mode="sun";farm.minute=760.
  change_scene_to_file("res://scenes/main.tscn");await scene_changed;game=current_scene
  while not game._world_ready:await process_frame
- game.set_process(false);field=game.field_control;hud=game.hud;bench=game.world.lapidary_workshop
+ game.set_process(false);field=game.field_control;hud=game.hud
  var net:Node3D=game.world.service_roads;var court:Node3D=net.yard
  if not checked(is_instance_valid(court) and court.garden.is_visible_in_tree() and court.desk.is_visible_in_tree(),"real court built on unoccupied meadow"):await finish();return
  check(court.garden.find_children("*","MultiMeshInstance3D",true,false).size()>=3,"low meadow growth uses actual instanced farm models")

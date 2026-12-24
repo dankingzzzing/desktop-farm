@@ -30,8 +30,6 @@ func run()->void:
  if not farm.test_mode or not args.has("--save-dir="+farm.save_dir) or not farm.save_dir.is_absolute_path() or farm.save_dir==OS.get_user_data_dir() or not DirAccess.get_files_at(farm.save_dir).is_empty():quit(2);return
  preload("res://tests/established_farm.gd").prepare(farm)
  farm.coins=1000;farm.muted=true;farm.weather="sun";farm.weather_mode="sun";farm.minute=760.
- for i in [1,2,3,4]:
-  if not farm.lapidary.workshop_upgrade(i):quit(3);return
  change_scene_to_file("res://scenes/main.tscn");await scene_changed;game=current_scene
  while not game._world_ready:await process_frame
  game.set_process(false);world=game.world
@@ -46,7 +44,7 @@ func run()->void:
   add_site(id,s.title,first,reg.footprint(id),category,reg.turns(id)*90.)
  for id:String in world.shelter_nodes:add_node("shelter-"+id,id+" shelter",world.shelter_nodes[id])
  for id:String in world.pet_home_nodes:add_node("pet-"+id,id+" home",world.pet_home_nodes[id])
- for prop in ["kitchen","forge_workshop","lapidary_workshop","pickup_model","apiary","lake_harbor"]:add_node(prop,prop,world.get(prop))
+ for prop in ["kitchen","forge_workshop","pickup_model","apiary","lake_harbor"]:add_node(prop,prop,world.get(prop))
  for n in world.get_children():
   if n is Node3D and ("mill" in str(n.name).to_lower() or "mill" in str(n.get_meta("source_asset",""))):add_node("windmill",str(n.name),n);break
  var paths:Array=[]
@@ -73,15 +71,10 @@ func run()->void:
   farm.delivery=shipment;farm.delivery.seconds=float(shipment.duration)-t*1.05;world._update_pickup()
   samples.append({"t":snappedf(t*1.05,.001),"xz":v(Vector2(pick.position.x,pick.position.z)),"yaw":snappedf(pick.rotation_degrees.y,.1)})
  farm.delivery={};world._update_pickup()
- report={"baseline":"7990cf1","fixture":"established farm; level V lapidary; default parcel offsets","sites":buildings,"roads":paths,"elevations":elevations,"classes":classes,"world_navregions":navs.size(),"truck_at":v(Vector2(p0.x,p0.z)),"truck_departure":samples,"camera":{"height":cam.position.y,"fov":cam.fov,"near":cam.near,"far":cam.far},"rain":{"box":str(rain.visibility_aabb),"node":str(rain.get_path()),"lifetime":rain.lifetime,"amount":rain.amount},"camera_node":str(cam.get_path()),"nodes":nodes.size()}
+ report={"baseline":"7990cf1","fixture":"established farm; retired workshop; default parcel offsets","sites":buildings,"roads":paths,"elevations":elevations,"classes":classes,"world_navregions":navs.size(),"truck_at":v(Vector2(p0.x,p0.z)),"truck_departure":samples,"camera":{"height":cam.position.y,"fov":cam.fov,"near":cam.near,"far":cam.far},"rain":{"box":str(rain.visibility_aabb),"node":str(rain.get_path()),"lifetime":rain.lifetime,"amount":rain.amount},"camera_node":str(cam.get_path()),"nodes":nodes.size()}
  var coast:Array=[]
  for pt:Vector2 in W.rim():coast.append(v(pt))
  report["rim"]=coast
- var stops:Dictionary={}
- for fn in ["approach_point","intake_entry_point","saw_entry_point","finish_entry_point","settlement_entry_point","archive_entry_point"]:
-  var q:Vector3=world.lapidary_workshop.call(fn)
-  stops[fn]=[q.x,q.y,q.z] if q.is_finite() else null
- report["stations"]=stops
  var collision_rows:Array=[]
  for id in reg.sites:
   collision_rows.append({"id":id,"r":box(reg.footprint(id))})

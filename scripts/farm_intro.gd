@@ -30,6 +30,7 @@ var _dawn_fade:=ColorRect.new()
 var _film_aa:=false
 var _saved_taa:=false
 var _saved_msaa:=Viewport.MSAA_DISABLED
+var _film_transparency_override:=false
 
 func setup(owner_game:Node3D,first_visit:bool=false)->void:
  game=owner_game;layer=20;name="ValleyArrival";_first_visit=first_visit
@@ -43,6 +44,8 @@ func setup(owner_game:Node3D,first_visit:bool=false)->void:
  # Motion-only stability on the high quality opaque presentation. Do not
  # alter the player's permanent quality or desktop transparency settings.
  var viewport:=get_viewport()
+ if game.desktop_mode and viewport.transparent_bg:
+  _film_transparency_override=true;viewport.transparent_bg=false
  if DisplayServer.get_name()!="headless" and Farm.quality==1 and not game.desktop_mode and not viewport.transparent_bg and RenderingServer.get_current_rendering_method()=="forward_plus":
   _saved_taa=viewport.use_taa;_saved_msaa=viewport.msaa_3d;_film_aa=true
   viewport.use_taa=true;viewport.msaa_3d=Viewport.MSAA_DISABLED
@@ -66,7 +69,9 @@ func setup(owner_game:Node3D,first_visit:bool=false)->void:
  sound_button=_button("声音关闭" if Farm.muted else "声音开启",Vector2(1442,64),Vector2(172,54),_toggle_sound)
  start_button=_button("进入农场   ›",Vector2(106,893),Vector2(219,65),_start_from_button);start_button.hide()
  for b in [enter_button,sound_button]:
-  b.flat=true;b.modulate.a=.82
+  # The bright dawn skyline can be nearly white; retain the existing
+  # dark rounded button backing while controls are awake for legibility.
+  b.flat=false;b.modulate.a=.92
   b.mouse_entered.connect(_wake_controls);b.focus_entered.connect(_wake_controls)
  start_button.add_theme_font_size_override("font_size",32)
  start_button.size=Vector2(277,76);start_button.position=Vector2(103,875)
@@ -101,15 +106,29 @@ func _process(delta:float)->void:
  _elapsed=minf(duration,_elapsed+delta);film.seek(_elapsed,delta);sound.seek(_elapsed,Farm.muted)
  _dawn_fade.modulate.a=1.-smoothstep(0.,.72,_elapsed)
  var alpha:=1.-smoothstep(_controls_awake_until,_controls_awake_until+.55,_elapsed)
- enter_button.modulate.a=alpha*.82;sound_button.modulate.a=alpha*.82
+ enter_button.modulate.a=alpha*.92;sound_button.modulate.a=alpha*.92
  logo.modulate.a=smoothstep(19.98,20.83,_elapsed)
  if _elapsed>=20.72:
   start_button.show();start_button.modulate.a=smoothstep(20.72,21.06,_elapsed)
  if _elapsed>=duration:show_menu()
+func _restore_viewport()->void:
+ if _film_aa or _film_transparency_override:
+  var viewport:=get_viewport()
+  if is_instance_valid(viewport):
+   if _film_aa:viewport.use_taa=_saved_taa;viewport.msaa_3d=_saved_msaa
+   if _film_transparency_override:viewport.transparent_bg=true
+  _film_aa=false;_film_transparency_override=false
+
+func _exit_tree()->void:
+ # A scene reload or application exit can interrupt an active prologue;
+ # the viewport is shared by the next scene, so do not leak the override.
+ _restore_viewport()
+ if active and is_instance_valid(game):Farm.paused=_saved_pause
+
 func _wake_controls()->void:
  _controls_awake_until=_elapsed+2.4
- if is_instance_valid(enter_button):enter_button.modulate.a=.82
- if is_instance_valid(sound_button):sound_button.modulate.a=.82
+ if is_instance_valid(enter_button):enter_button.modulate.a=.92
+ if is_instance_valid(sound_button):sound_button.modulate.a=.92
 func _input(event:InputEvent)->void:
  if not active or _entering:return
  if event is InputEventMouseMotion and event.relative.length_squared()>3.:_wake_controls()
@@ -128,7 +147,7 @@ func _toggle_sound()->void:
 func show_menu()->void:
  if not active or _entering or menu_ready:return
  menu_ready=true;_elapsed=duration;film.seek(duration,0.);sound.silence();_dawn_fade.modulate.a=0.
- logo.modulate.a=1.;start_button.modulate.a=1.;start_button.show();enter_button.hide();sound_button.modulate.a=.82
+ logo.modulate.a=1.;start_button.modulate.a=1.;start_button.show();enter_button.hide();sound_button.modulate.a=.92
  start_button.grab_focus()
 func _start_from_button()->void:
  if not menu_ready:show_menu()
@@ -144,8 +163,7 @@ func finish()->void:
  active=false
  var aim:float=film.end_yaw;var tilt:float=film.end_pitch
  sound.silence();film.teardown();Farm.paused=_saved_pause
- if _film_aa:
-  get_viewport().use_taa=_saved_taa;get_viewport().msaa_3d=_saved_msaa;_film_aa=false
+ _restore_viewport()
  if is_instance_valid(_previous_camera):_previous_camera.current=true
  game.hud.root.visible=_hud_was_visible;game.field_control.prompt.visible=_field_prompt_visible
  if _first_visit:

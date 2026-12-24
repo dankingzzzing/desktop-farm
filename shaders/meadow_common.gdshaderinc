@@ -10,6 +10,8 @@ uniform float forge_path_half = .60;
 uniform vec4 forge_apron = vec4(7.82,14.45,1.02,1.52);
 uniform vec4 public_street;
 uniform float public_street_half;
+uniform vec4 reclaimed_path[3];
+uniform float reclaimed_path_half;
 uniform vec4 pickup_bay;
 uniform sampler2D service_road_field : hint_default_white,filter_linear,repeat_disable;
 uniform vec4 service_road_bounds;
@@ -127,6 +129,9 @@ float road_edge(vec2 p){
    float t=clamp(dot(p-segment.xy,span)/max(dot(span,span),.001),0.,1.);
    edge=min(edge,length(p-segment.xy-span*t)-.39);
   }
+ }
+ if(reclaimed_path_half>0.0&&p.x>-1.6&&p.x<8.8&&p.y>10.6&&p.y<15.6){
+  for(int i=0;i<3;i++)edge=min(edge,linked_road(p,reclaimed_path[i],reclaimed_path_half));
  }
  if(p.x>5.8&&p.x<12.0&&p.y>12.1&&p.y<30.3){
   edge=min(edge,linked_road(p,public_street,public_street_half));

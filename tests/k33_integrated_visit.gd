@@ -78,77 +78,6 @@ func town_skin()->bool:
  if not await click_named(studio,"ExitGardenStudio"):return false
  return checked(not game.building_editor.active and visible_skin(),"closing studio retains the installed real exterior")
 
-func enter_station(station:Node3D)->bool:
- var approach:Vector3=station.approach_point()
- var point:Vector3=station.interaction_point()
- var p:=Vector2(approach.x,approach.z)
- if not checked(approach.is_finite() and point.is_finite(),"station publishes a materialized entrance and target"):return false
- # Follow actual foot controls from F7's normal spawn; never teleport to the desk.
- game._camera_yaw=0.
- field.first_person.pitch=0
- game._update_camera()
- var start:=Vector2(field.position.x,field.position.z)
- var walked:=0.0
- var path:Array[Vector2]=preload("res://tests/lapidary_walk_route.gd").to_workshop(station)
- for target:Vector2 in path:
-  for i in 320:
-   var curr:=Vector2(field.position.x,field.position.z)
-   var drift:=target-curr
-   if drift.length()<.07:break
-   var axis:=Vector2(drift.x,-drift.y).normalized()
-   field.step(axis,.035)
-   walked+=curr.distance_to(Vector2(field.position.x,field.position.z))
-  for i in 5:field.step(Vector2.ZERO,.025)
-  print("K33_WALK target=",target," actual=",field.position," total=",walked)
-  if not checked(Vector2(field.position.x,field.position.z).distance_to(target)<.25,"walked to waypoint using world collision solver "+str(target)):return false
- if not checked(walked>9.0,"walked continuous path from real first-person spawn to the workbench"):return false
- var cam:Camera3D=game.world.camera
- var dir:=cam.global_position.direction_to(point)
- game._camera_yaw=rad_to_deg(atan2(-dir.x,-dir.z))
- field.first_person.pitch=-rad_to_deg(asin(dir.y))
- game._update_camera();field._update_prompt()
- print("K33_STATION_APPROACH ",start," > ",field.position," target=",point," v=",field._interactable)
- key(KEY_E)
- await settle(4)
- return true
-
-func stone_loop()->bool:
- var station:=game.world.find_child("LapidaryWorkshop",true,false) as Node3D
- if not checked(is_instance_valid(station) and station.has_method("approach_point") and station.has_method("interaction_point"),"real farm has a reachable 3D lapidary facility"):return false
- if not field.active:key(KEY_F7);await settle(3)
- if not field.first_person.active:key(KEY_C);await settle(3)
- if not checked(field.active and field.first_person.active,"F7/C first-person farm input"):return false
- var was_hud:bool=hud.visible
- if not await enter_station(station):return false
- if not checked(not hud.visible and field.lapidary_desk.is_open(),"workshop exclusively owns the screen (outside movement hints hidden)"):return false
- var inherited:int=farm.coins
- if not await click_named(game,"LotDew"):return false
- if not await click_named(game,"BuyStone"):return false
- if not checked(farm.coins==inherited-8 and farm.lapidary.snapshot().phase=="rough","purchase from the real station creates one stone and debits precisely 8"):return false
- if not await click_named(game,"FaceAcross"):return false
- # The K35 saw commits only a complete physical stroke, not a short click.
- var cutter:=node(game,"CutStone") as Button
- if not checked(is_instance_valid(cutter) and cutter.is_visible_in_tree() and not cutter.disabled,"visible enabled UI: CutStone"):return false
- var container:=cutter.get_parent()
- while container and not (container is ScrollContainer):container=container.get_parent()
- if container:container.ensure_control_visible(cutter);await settle(4)
- var contact:=bounds(cutter).get_center()
- if not checked(root.get_visible_rect().has_point(contact) and (not container or bounds(container).has_point(contact)),"saw button center inside the actual scroll viewport"):return false
- for down in [true,false]:
-  var ev:=InputEventMouseButton.new()
-  ev.button_index=MOUSE_BUTTON_LEFT;ev.position=contact;ev.pressed=down
-  root.push_input(ev,true)
-  if down:await create_timer(1.1).timeout
- await settle(2)
- if not checked(farm.lapidary.snapshot().phase=="cut" and farm.coins==inherited-8,"selected face is saved before appraisal without a second charge"):return false
- if not await click_named(game,"AppraiseStone"):return false
- var v:Dictionary=farm.lapidary.snapshot()
- if not checked(v.phase=="empty" and v.last=={"lot":"dew","face":"across"} and v.album.get("dew",{}).has("across"),"certificate records the exact specimen and selected face"):return false
- await shot("04-workshop-certificate")
- key(KEY_ESCAPE);await settle(5)
- if not checked(field.first_person.active and not field.lapidary_desk.is_open() and hud.visible==was_hud and farm.yard.house_skin()=="firefly" and farm.load_game(false,false),"exit returns and both features reload safely"):return false
- return checked(farm.yard.house_skin()=="firefly" and farm.lapidary.snapshot()==v and farm.coins==inherited-8,"both systems persist together without second payout")
-
 func finish()->void:
  print("K33_INTEGRATION_RESULT ",checks-failures,"/",checks)
  if is_instance_valid(game):game.queue_free()
@@ -173,7 +102,7 @@ func run()->void:
  var legacy:=FileAccess.open(slot.path_join("farm.json"),FileAccess.WRITE)
  if legacy==null:quit(4);return
  legacy.store_string(JSON.stringify(old));legacy.close()
- if not checked(farm.load_game(false,false) and farm.coins==340 and farm.construction.level("house")==1 and farm.lapidary.snapshot().phase=="empty" and not farm.yard.owns_house_skin(),"on-disk pre-K33 fixture loads existing wallet and house without awarding new features"):quit(4);return
+ if not checked(farm.load_game(false,false) and farm.coins==340 and farm.construction.level("house")==1 and not farm.save_snapshot().has("lapidary") and not farm.yard.owns_house_skin(),"on-disk pre-K33 fixture loads existing wallet and house without awarding new features"):quit(4);return
  root.mode=Window.MODE_WINDOWED;root.size=Vector2i(1200,760) if pictures and not flags.has("--compact") else Vector2i(900,600)
  change_scene_to_file("res://scenes/main.tscn");await scene_changed
  game=current_scene
@@ -199,5 +128,4 @@ func run()->void:
   await styleshot("01-house-%d-base"%tier)
   var b:String=farm.yard.equip_house_skin("firefly")
   if not checked(b=="" and visible_skin() and farm.coins==220,"owned skin changes freely, independent of tier "+str(tier)):await finish();return
- if not flags.has("--house-only"):await stone_loop()
  await finish()

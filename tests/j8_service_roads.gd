@@ -1,4 +1,4 @@
-extends "res://tests/lapidary_street_native.gd"
+extends "res://tests/farm_native_route.gd"
 const Network=preload("res://scripts/farm_service_roads.gd")
 func _initialize()->void:
  print("ROAD_QA_PID ",OS.get_process_id())
@@ -18,19 +18,17 @@ func run()->void:
  prefix="J82-";root.size=Vector2i(1280,800)
  preload("res://tests/established_farm.gd").prepare(farm)
  farm.coins=1000;farm.muted=true;farm.weather="sun";farm.weather_mode="sun";farm.minute=760.
- farm.progress_data.lapidary_site=7
  if conflict:
   var tile:=Yard.cell(Vector2(21,19.6));farm.progress_data.yard.roads=[[tile.x,tile.y,"stone"]]
   farm.yard.setup(farm)
  var before:Dictionary=farm.yard.cells.duplicate(true)
- for t in [1,2,3,4]:check(farm.lapidary.workshop_upgrade(t),"existing transaction to level "+str(t+1))
  change_scene_to_file("res://scenes/main.tscn");await scene_changed;game=current_scene
  while not game._world_ready:await process_frame
- game.set_process(false);field=game.field_control;hud=game.hud;bench=game.world.lapidary_workshop;truck=game.world.pickup_model
+ game.set_process(false);field=game.field_control;hud=game.hud;truck=game.world.pickup_model
  var net:Node3D=game.world.service_roads
  if conflict:
   check(not net.installed and not net.withheld.is_empty() and net.get_child_count()==0,"existing paved cell vetoes road before mesh, physics or nav are added")
-  check(farm.save_game() and farm.load_game(false,false) and farm.yard.cells==before and farm.coins==385,"real save/reload preserves homeowner paving and wallet")
+  check(farm.save_game() and farm.load_game(false,false) and farm.yard.cells==before and farm.coins==1000,"real save/reload preserves homeowner paving and wallet")
   await finish();return
  if not checked(net.installed and net.surface and net.region and net.body,"service lane has real visual, nav and collider"):await finish();return
  check(net.surface.surface_get_array_index_len(0)==net.body.get_child(0).shape.get_faces().size(),"identical visible / physics triangles")
@@ -69,5 +67,5 @@ func run()->void:
  await camera_photo("freight-loop",Vector3(29,13.8,36),Vector3(17,.1,20),64.)
  await record("player-return")
  if not await path_walk([Vector2(14.7,22.9),Vector2(15.67,20.57),Vector2(18,19.6),Vector2(17.2,17.5),Vector2(17.1,13.75),Vector2(18.85,13.28)]):await finish();return
- check(farm.save_game() and farm.load_game(false,false) and farm.yard.cells==before and farm.coins==385 and farm.lapidary.workshop_tier()==5,"ledger, estate, receipt and old controls survive a complete lap")
+ check(farm.save_game() and farm.load_game(false,false) and farm.yard.cells==before and farm.coins==1000,"ledger, estate, receipt and old controls survive a complete lap")
  await finish()

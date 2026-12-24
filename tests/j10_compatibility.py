@@ -2,7 +2,7 @@
 
 python tests/j10_compatibility.py --godot PATH --project IMPORTED_WORKTREE --evidence NEW_OUTSIDE_PATH
 The ordinary first-person/action videos and visually graded comparisons are separate gates.
-The 40-domain suite remains unchanged; run it separately against the exact same source tree.
+The J12 cross-domain suite records retired feature contracts separately; run it against the same source tree.
 """
 from __future__ import annotations
 import argparse, hashlib, json, os, re, subprocess, time
@@ -13,8 +13,6 @@ CASES = {
     "first_person_walk": ("FIRST_PERSON_WALK", []),
     "farm_k17_yard_rest": ("YARD_REST_RESULT", []),
     "j9_landscape_walk": ("RESULT J9_LANDSCAPE_WALK", []),
-    "j9_workshop_joinery": ("RESULT J9_JOINERY", []),
-    "j9_jade_custody": ("J7_JADE_RESULT", []),
     "j8_weather_native": ("J8_WEATHER", ["--j8-weather-upgraded"]),
     "j9_art_direction": ("RESULT J9_ART_DIRECTION", []),
     "j9_cinematic": ("J9_CINEMATIC", ["--intro-test"]),
@@ -22,8 +20,10 @@ CASES = {
 # A shortened early exit printing 3/3 instead of the full 23-weather-check
 # fixture is not a pass. Deliberate suite changes require reviewing these floors.
 FROZEN_MINIMUM = dict(first_person_walk=39, farm_k17_yard_rest=29,
-                      j9_landscape_walk=25, j9_workshop_joinery=43, j9_jade_custody=125,
-                      j8_weather_native=23, j9_art_direction=131, j9_cinematic=83)
+                      j9_landscape_walk=21, # four removed workshop-tier assertions
+
+                      j8_weather_native=22, # one removed hall roof assertion
+                       j9_art_direction=131, j9_cinematic=83)
 # Team contracts landed with the remote forge/kitchen merge. Each can be run in an
 # empty headless slot. forge_no_queue is intentionally separate: its own runtime
 # guard requires a redirected OS user profile and a real renderer.
@@ -33,6 +33,8 @@ TEAM = {
     "forge_rhythm": (r"^FORGE RHYTHM checks=(\d+) failures=(\d+)(?:\s|$)", "count/fail", 78),
     "kitchen_practice": (r"^KITCHEN_PRACTICE (\d+)/(\d+)(?:\s|$)", "pass/total", 498),
 }
+RETIRED = {"j9_workshop_joinery": "workshop removed; historical floor 43",
+           "j9_jade_custody": "workshop removed; historical floor 125"}
 DIAGNOSTICS = re.compile(r"^(?:(?:SCRIPT|SHADER|USER) )?(?:ERROR|WARNING):|^Vulkan device lost|^Godot Engine has crashed", re.I)
 
 def inside(child: Path, root: Path) -> bool:
@@ -56,6 +58,7 @@ def main() -> int:
     if appdata and inside(out,Path(appdata).resolve()):
         parser.error("Refusing real profile paths. Choose a dedicated disposable evidence folder.")
     out.mkdir(parents=True, exist_ok=False)
+    (out/"retired.json").write_text(json.dumps(RETIRED,indent=2),encoding="utf-8")
     results=[]
     selected=args.only or (list(CASES)+list(TEAM) if args.with_team else list(CASES))
     for name in selected:
@@ -69,7 +72,7 @@ def main() -> int:
         source=project/"tests"/(name+".gd")
         folder=out/name; save=folder/"save"; save.mkdir(parents=True)
         logfile=folder/"engine.log"; console=folder/"console.txt"
-        cmd=[str(exe),"--headless","--audio-driver","Dummy","--path",str(project),"--log-file",str(logfile),"--script","res://tests/"+name+".gd","--","--test","--j7-light","--save-dir="+str(save),*flags]
+        cmd=[str(exe),"--headless","--audio-driver","Dummy","--path",str(project),"--log-file",str(logfile),"--script","res://tests/"+name+".gd","--","--test","--save-dir="+str(save),*flags]
         started=time.monotonic(); timed_out=False
         with console.open("wb") as f:
             process=subprocess.Popen(cmd,stdout=f,stderr=subprocess.STDOUT,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))

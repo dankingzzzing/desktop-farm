@@ -868,8 +868,6 @@ func _build_help() -> void:
  body.add_theme_constant_override("separation",10)
  scroll.add_child(body)
  _help_chapter(body,"走一走","WASD 移动 · 空格跳跃 · E 互动\nF7 切换实地与观景；实地按 C 进入芽芽漫步，Esc 返回。\n观景时用滚轮缩放、中键平移、右键旋转。")
- var station:Node3D=get_parent().world.lapidary_workshop
- if station:_help_chapter(body,"原石切割工坊",station.directions())
  _help_chapter(body,"照料农场","点击田畦播种、浇水、收获；杂草与小虫可逐个点击清理。\n实地靠近农场动物按 T 打开互动；第一人称先对准动物。第一人称对准鸡、雏鸡、鸭或兔按 F 抱起，再按 F 或右键轻放；Shift＋左键伸脚让路。\n第三人称 Shift＋左键可请挡路的小动物让开；Ctrl＋左键查看资料。奶牛可挤奶，绵羊可剪毛。")
  _help_chapter(body,"把地方布置成自己的样子","B 开荒手账 · G 庭院工坊 · F9 搬迁建筑\n工地蓝图台旁按 E 打开施工详情；在庭院可铺路、摆设、建花房。\n点击皮卡可选车型，从货仓装车出售。")
  _help_chapter(body,"发现与休息","F1 牧场 · F2 近看 · F3 农田 · F5 林间 · F6 全景。F4 打开图鉴。\n实地近看生灵或风景时按 N 写生；鱼咬钩时左键提竿，按住加力，松开卸力。\nF8 桌面小窗 · F11 全屏 · V 静赏 · Tab 隐藏界面 · P 暂停。")

@@ -3,6 +3,7 @@ extends RefCounted
 const Layout=preload("res://scripts/ranch_layout.gd")
 const Wilds=preload("res://scripts/wilds_terrain.gd")
 const Stream=preload("res://scripts/valley_stream.gd")
+const RoadClearance=preload("res://scripts/road_clearance.gd")
 const SAVE_KEY:="building_offsets"
 const TURN_KEY:="building_turns"
 const ROTATABLE:=["farmhouse","warehouse"]
@@ -152,6 +153,7 @@ func clearance_rects() -> Array[Rect2]:
 
 func yard_space(p: Vector2,radius: float,road: bool) -> String:
  if not p.is_finite() or not Wilds.contains(p):return "已超出陆地"
+ if not road and RoadClearance.edge_distance(p)<radius+RoadClearance.EDGE_BUFFER:return "请留出道路完整通行宽度"
  if Wilds.in_lake_margin(p,radius+.3) or Layout.pond_distance(p)<radius+.1 or Stream.sample(p).x<radius+.2 or Stream.inlet_distance(p)<radius+.2:
   return "请离水岸远一些"
  var area:=_circle_box(p,radius)

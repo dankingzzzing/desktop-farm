@@ -1,4 +1,4 @@
-extends "res://tests/lapidary_street_native.gd"
+extends "res://tests/farm_native_route.gd"
 ## Physical crossing, same sampled mesh surface vs actual engine ray, actionable seats,
 ## and full/desktop/occupied owner transitions, all in a private temporary save.
 func run()->void:
@@ -6,8 +6,7 @@ func run()->void:
  if not farm.test_mode or not flags.has("--save-dir="+slot) or slot==OS.get_user_data_dir() or not DirAccess.get_files_at(slot).is_empty():quit(2);return
  pictures=flags.has("--shots");private_dir=OS.get_environment("FARM_QA_IMAGE_DIR");prefix="J9-"
  root.size=Vector2i(1280,800);preload("res://tests/established_farm.gd").prepare(farm)
- farm.coins=1000;farm.muted=true;farm.weather="sun";farm.weather_mode="sun";farm.minute=760.;farm.progress_data.lapidary_site=7
- for i in [1,2,3,4]:check(farm.lapidary.workshop_upgrade(i),"authored tier retained")
+ farm.coins=1000;farm.muted=true;farm.weather="sun";farm.weather_mode="sun";farm.minute=760.
  change_scene_to_file("res://scenes/main.tscn");await scene_changed;game=current_scene
  while not game._world_ready:await process_frame
  game.set_process(false);field=game.field_control;hud=game.hud

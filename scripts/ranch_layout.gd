@@ -81,6 +81,10 @@ const CROSS_ROAD_WIDTH := 1.45
 const REAR_LANE_WIDTH := 1.32
 const GARDEN_ROAD_WIDTH := 1.20
 const FIELD_LANE_WIDTH := .52
+# A continuous foot connection across the retired building site. The pickup
+# remains on its dedicated street and the former apron becomes walkable meadow.
+const RECLAIMED_PATH_WIDTH:=1.50
+const RECLAIMED_PATH:=[Vector2(-.5,11.60),Vector2(.65,12.40),Vector2(3.20,13.36),Vector2(7.57,14.45)]
 const POND_CENTRE := Vector2(-12.2,4.1)
 const POND_RADII := Vector2(3.25,3.40)
 const POND_SWIM_RADII := Vector2(2.65,2.80)
@@ -206,7 +210,9 @@ static func plot_offset(index: int,point: Vector2) -> Vector2:
 static func road_sections(include_forge: bool=true) -> Array:
  var sections := [[MAIN_ROAD,ROAD_WIDTH],[HOUSE_APPROACH,REAR_LANE_WIDTH],[REAR_LANE,REAR_LANE_WIDTH],[CROSS_ROAD,CROSS_ROAD_WIDTH],[GARDEN_ROAD,GARDEN_ROAD_WIDTH]]
  for lane in FARM_LANES:sections.append([lane,FIELD_LANE_WIDTH])
- if include_forge:sections.append([FORGE_TRAIL,FORGE_PATH_WIDTH])
+ if include_forge:
+  sections.append([FORGE_TRAIL,FORGE_PATH_WIDTH])
+  sections.append([RECLAIMED_PATH,RECLAIMED_PATH_WIDTH])
  sections.append([[PUBLIC_STREET_START,PUBLIC_STREET_END],PUBLIC_STREET_WIDTH])
  sections.append([[PICKUP-Vector2(0.,.7),PICKUP_LINK,PICKUP_DEPARTURE],PICKUP_TRAVEL_WIDTH])
  sections.append([[PICKUP_LINK,PICKUP_EXIT_MOUTH],PICKUP_TRAVEL_WIDTH])

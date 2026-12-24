@@ -70,7 +70,6 @@ func run()->void:
  root.mode=Window.MODE_WINDOWED;root.size=Vector2i(1280,800)
  preload("res://tests/established_farm.gd").prepare(farm);farm.coins=1000;farm.muted=true
  farm.weather="sun";farm.weather_mode="sun";farm.minute=760.
- for t in [1,2,3,4]:farm.lapidary.workshop_upgrade(t)
  change_scene_to_file("res://scenes/main.tscn");await scene_changed;game=current_scene
  while not game._world_ready:await process_frame
  game.set_process(false);field=game.field_control;hud=game.hud

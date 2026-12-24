@@ -42,6 +42,6 @@ func _run()->void:
  if is_instance_valid(garage_entry):garage_entry.pressed.emit()
  check(hud.garage.panel.visible and is_instance_valid(hud.garage.panel.find_child("GarageStock",true,false)),"freight garage opens with warehouse")
  check(not hud.has_signal("casino_requested") and not hud.has_signal("casino_cycle_requested") and hud.garage.panel.find_child("*ToCasino",true,false)==null and not scene.has_method("_visit_casino"),"no casino trip entry or legacy dispatcher")
- check(is_instance_valid(farm.lapidary) and ResourceLoader.exists("res://assets/farm_workbench/service_bench.tscn"),"gem workshop and shared carpentry model retained")
+ check(not farm.save_snapshot().has("lapidary") and ResourceLoader.exists("res://assets/farm_workbench/service_bench.tscn"),"fresh saves omit retired workshop while shared carpentry model retained")
  print("FARM_WALLET_RESULT ",checks-failures,"/",checks)
  quit(0 if failures==0 else 1)

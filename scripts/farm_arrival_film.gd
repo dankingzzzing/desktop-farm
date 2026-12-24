@@ -10,20 +10,24 @@ var game:Node3D
 var world:Node3D
 var cam:=Camera3D.new()
 var home:=Vector3(2.8,0.,-9.338)
-var shop:=Vector3(4.15,0.,14.45)
+var shop:Node3D
+var shop_target:=Vector3.ZERO
+var shop_from:=Vector3.ZERO
+var shop_to:=Vector3.ZERO
 var field_at:=Vector3.ZERO
 var door:=Vector3.ZERO
 var face:=Vector3.FORWARD
 var walk_start:=Vector3.ZERO
+var walk_face:=Vector3.FORWARD
 var truck:=Node3D.new()
 var passenger:=Avatar.new()
 var axles:Array[Node3D]=[]
 var rolling_distance:=0.
+var pickup_arc:=PackedFloat32Array()
 var pickup_visible:=false
 var avatar_visible:=false
 var rain_visible:=false
 var last_t:=-1.
-var last_truck:=Vector3.ZERO
 var last_feet:=Vector3.ZERO
 var shot:=0
 var grazer:Node3D
@@ -47,19 +51,46 @@ var original_rain:Node3D
 var end_yaw:=0.
 var end_pitch:=1.
 var bed_edge:=Vector3.ZERO
+var compact_preview:=false
+var preview_background_visible:=true
+var preview_edges:Dictionary={}
 
 func setup(owner_game:Node3D)->void:
  game=owner_game;world=game.world;name="ArrivalFilmStage"
+ pickup_visible=world.pickup_model.visible
+ # Replay is also reachable from the transparent companion window. Its
+ # compact display hides the forge, outer ground and skyline; stage the full
+ # landscape transiently, leaving the actual desktop mode/window untouched.
+ compact_preview=game.desktop_mode and world._miniature
+ if compact_preview:
+  preview_background_visible=world.background_land.visible
+  for edge:Node3D in world.island_edges:
+   preview_edges[edge]=edge.visible;edge.hide()
+  world.background_land.show();world.set_wilds_visible(true)
  var house=world.get_node_or_null("Farmhouse")
  if is_instance_valid(house):
   home=house.global_position;showcase_house=house;house_was_visible=house.visible
   # The prologue previews the existing cottage prop for unbuilt starter
   # plots only; restoring its original visibility does not grant a house.
   house.show()
- if is_instance_valid(world.lapidary_workshop):shop=world.lapidary_workshop.global_position
+ # Anchor the workshop reveal to the remaining real west-facing forge,
+ # including its orientation. Never aim at coordinates of a retired building.
+ shop=world.get_node_or_null("ForgeWorkshop")
+ if is_instance_valid(shop):
+  shop_target=shop.to_global(Vector3(.2,2.2,1.0))
+  shop_from=shop.to_global(Vector3(5.8,3.05,8.3))
+  shop_to=shop.to_global(Vector3(4.9,2.88,7.6))
+ else:
+  shop_target=home+Vector3.UP*1.95
+  shop_from=home+Vector3(5.6,2.9,7.2)
+  shop_to=home+Vector3(4.7,2.6,6.9)
+ _build_pickup_arc()
  field_at=world.plot_position(0)
  door=game.field_control.global_position
  var direction:Vector2=Vector2(home.x-door.x,home.z-door.z).normalized()
+ if direction.length_squared()<.5:direction=Vector2(0.,-1.)
+ walk_start=door
+ walk_face=Vector3(direction.x,0.,direction.y)
  # Frame the walk toward the house without assuming the original plot layout.
  # Reject routes crossing a fence, water, obstruction or excessive grade.
  for deg in [0.,15.,-15.,30.,-30.,60.,-60.,90.,-90.,135.,-135.,180.]:
@@ -68,20 +99,26 @@ func setup(owner_game:Node3D)->void:
   var valid:=true
   for j in range(1,16):
    var at:=Vector2(door.x,door.z)-candidate*float(j)*.18
-   if not game.field_control._clear(at,last) or absf(world.height_at(at.x,at.y)-world.height_at(last.x,last.y))>.20:
+   var last_y:float=game.field_control.floor_height(last)
+   var at_y:float=game.field_control.floor_height(at)
+   # The actor plays this path in the opposite direction from the search.
+   # Check both ways, including the real walk surface of bridges/stone paths.
+   if not game.field_control._clear(at,last,last_y) or not game.field_control._clear(last,at,at_y) or absf(at_y-last_y)>.20:
     valid=false;break
    last=at
   if valid:
-   walk_start=world.ground_position(last);break
- if walk_start==Vector3.ZERO:walk_start=door
+   walk_start=Vector3(last.x,game.field_control.floor_height(last),last.y)
+   walk_face=Vector3(candidate.x,0.,candidate.y);break
  face=Vector3(direction.x,0.,direction.y)
  end_yaw=rad_to_deg(atan2(-face.x,-face.z))
  avatar_visible=game.field_control.avatar.visible;game.field_control.avatar.hide()
- pickup_visible=world.pickup_model.visible;world.pickup_model.hide()
+ world.pickup_model.hide()
  if is_instance_valid(game.weather_fx):
   original_rain=game.weather_fx;rain_visible=original_rain.visible;original_rain.hide()
  world._apply_sky(7.20,Art.daylight(7.20),.08)
  film_weather=world.environment.duplicate() as Environment
+ if compact_preview:
+  film_weather.background_mode=Environment.BG_SKY if film_weather.sky else Environment.BG_COLOR
  film_weather.fog_enabled=true;film_weather.fog_light_color=Color("c3c5ad")
  film_weather.fog_density=.0028;film_weather.fog_sky_affect=.17
  cam.name="ArrivalLens";cam.near=.28;cam.far=190.;cam.environment=film_weather
@@ -165,6 +202,23 @@ func _pose(p:Vector3,target:Vector3,lens:float,near_plane:float=.14,far_plane:fl
  cam.global_position=p;cam.look_at(target,Vector3.UP);cam.fov=lens
  cam.near=near_plane;cam.far=far_plane
 
+# The truck pose and tyre rotation must agree even after low FPS, replay seeking,
+# or an immediate skip. Build an absolute arc-length table from the real street
+# curve once per loaded layout instead of integrating rendered frame deltas.
+func _build_pickup_arc()->void:
+ pickup_arc.clear();pickup_arc.append(0.)
+ var initial:Vector3=world.pickup_street_pose(0.)
+ var previous:=Vector2(initial.x,initial.y)
+ for i in range(1,129):
+  var pose:Vector3=world.pickup_street_pose(float(i)/128.)
+  var point:=Vector2(pose.x,pose.y)
+  pickup_arc.append(pickup_arc[-1]+point.distance_to(previous))
+  previous=point
+func _wheel_distance(travel:float)->float:
+ var sample:=clampf(travel,0.,1.)*128.
+ var i:=mini(floori(sample),127)
+ return pickup_arc[-1]-lerpf(pickup_arc[i],pickup_arc[i+1],sample-i)
+
 func _ease(a:float,b:float,t:float)->float:
  return smoothstep(a,b,t)
 
@@ -185,7 +239,7 @@ func seek(t:float,delta:float)->void:
    _pose(home+Vector3(-3.35,2.40,7.05).lerp(Vector3(-2.10,2.28,6.72),u),home+Vector3.UP*2.25,56.,.18)
   else:
    var u:=_ease(6.,8.,t)
-   _pose(shop+Vector3(5.65,2.72,7.15).lerp(Vector3(5.1,2.50,6.35),u),shop+Vector3(.4,2.14,-.18),54.,.18)
+   _pose(shop_from.lerp(shop_to,u),shop_target,54.,.18)
  elif t<10.75:
   shot=2
   var u:=_ease(8.,10.75,t)
@@ -237,8 +291,7 @@ func seek(t:float,delta:float)->void:
   # Arrival follows the actual southern approach, not an inert truck on a stage.
   var track:Vector3=world.pickup_street_pose(1.-u)
   var next:Vector3=world.ground_position(Vector2(track.x,track.y))-Vector3.UP*.038
-  if prev>=13. and prev<18.:rolling_distance+=Vector2(next.x-last_truck.x,next.z-last_truck.z).length()
-  last_truck=next
+  rolling_distance=_wheel_distance(1.-u)
   truck.position=next;truck.rotation.y=track.z+PI
   for wheel in axles:wheel.rotation.x=rolling_distance/.282
   var hop:=_ease(16.05,17.62,t)
@@ -253,8 +306,14 @@ func seek(t:float,delta:float)->void:
  else:
   shot=4
   var u:=_ease(18.,21.8,t)
-  var feet:=walk_start.lerp(door,u);feet.y=world.height_at(feet.x,feet.z)
-  passenger.position=feet;passenger.rotation.y=atan2(face.x,face.z)
+  var feet:=walk_start.lerp(door,u)
+  # Restore the exact player support height at the handoff (e.g. a raised
+  # path), not the terrain hidden below it. If there is no clear approach,
+  # keep the actor at the safe actual door rather than inventing motion.
+  feet.y=lerpf(game.field_control.floor_height(Vector2(feet.x,feet.z)),door.y,smoothstep(.75,1.,u))
+  if walk_start.is_equal_approx(door):feet.y=door.y
+  passenger.position=feet
+  passenger.rotation.y=lerp_angle(atan2(walk_face.x,walk_face.z),atan2(face.x,face.z),_ease(19.8,21.2,t))
   var motion:=feet-last_feet if prev>=18. and prev<=t else Vector3.ZERO
   last_feet=feet;passenger.animate(delta,motion,false,"",0.,world,feet.y)
   var shoulder:=face.cross(Vector3.UP)*.78-face*2.85+Vector3.UP*1.33
@@ -263,15 +322,20 @@ func seek(t:float,delta:float)->void:
   var look:=feet+face*lerpf(.30,5.,alone)+Vector3.UP*lerpf(.63,1.12-tan(deg_to_rad(end_pitch))*5.,alone)
   if alone>.77:passenger.hide()
   _pose(eye,look,lerpf(49.,63.,alone),lerpf(.16,.065,alone),190.)
- if t<13. or t>=18.:last_truck=Vector3.ZERO
 
 func teardown()->void:
  if not world:return
+ if compact_preview:
+  world.set_wilds_visible(false);world.background_land.visible=preview_background_visible
+  for edge in preview_edges:
+   if is_instance_valid(edge):edge.visible=preview_edges[edge]
+  preview_edges.clear()
  if is_instance_valid(showcase_house):showcase_house.visible=house_was_visible
- world.pickup_model.visible=pickup_visible;game.field_control.avatar.visible=avatar_visible
+ game.field_control.avatar.visible=avatar_visible
  if is_instance_valid(original_rain):original_rain.visible=rain_visible
  world._lighting_stamp=Vector3(-999.,-999.,-999.)
  world.tick(0.)
+ world.pickup_model.visible=pickup_visible
  world.camera.current=true
  cam.current=false;cam.environment=null
  hide();world=null;queue_free()

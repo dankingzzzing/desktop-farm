@@ -70,10 +70,10 @@ func run()->void:
   for row:Array in POSES:await capture_pose(row)
   if improved:
    var wet_materials:Array=fx.roof_drips.workshop_runoff.coatings
-   check(wet_materials.size()>=2,"dedicated forge and hall roof materials")
+   check(wet_materials.size()>=2,"dedicated forge roof materials")
    if wet_materials.size():
     check(wet_materials[0].material.roughness<float(wet_materials[0].dry)*.72,"rain reduces roughness on real roof mesh")
-   for role in ["j8_forge","j8_lapidary"]:
+   for role in ["j8_forge"]:
     var hits:int=0
     for edge in fx.roof_drips.edges:
      if edge.role==role and is_instance_valid(edge.anchor) and edge.local_a.distance_to(edge.local_b)>1.:hits+=1
@@ -135,7 +135,7 @@ func surfaces()->void:
  var money:int=f.coins
  var paving:Vector2=preload("res://scripts/farm_yard.gd").center(origin+Vector2i.ONE)
  var p:Vector3=w.ground_position(paving)
- var hall:Node3D=w.lapidary_workshop
+ var hall:Node3D=w.forge_workshop
  var place:Vector3=hall.to_global(Vector3(0,2.95,-.9))
  var places={"pavers":[p+Vector3(.54,1.28,2.31),p],"roof":[place+Vector3(5.65,2.3,4.15),place]}
  for label in ["dry","wet"]:

@@ -1,5 +1,6 @@
 extends RefCounted
 const Layout=preload("res://scripts/ranch_layout.gd")
+const RoadClearance=preload("res://scripts/road_clearance.gd")
 var world: Node3D
 var mailbox: Node3D
 func setup(land: Node3D,blockers: Array[Vector3],paced: bool=false) -> void:
@@ -8,9 +9,9 @@ func setup(land: Node3D,blockers: Array[Vector3],paced: bool=false) -> void:
  preload("res://scripts/scene_refinement.gd").new().setup(world,blockers)
  _fishing_aprons(blockers)
  _clear_road_dressing(blockers)
- _prop_contacts();_outdoor_mud()
- mailbox=world.model("entrance_mailbox",world.ground_position(Vector2(.9,10.35)),.85,-.12);mailbox.name="EntranceMailbox";mailbox.set_meta("batchable",false)
- world.dressing_clearance.append(Rect2(.52,9.98,.76,.76))
+ _prop_contacts();_clear_road_dressing(blockers,true);_outdoor_mud()
+ mailbox=world.model("entrance_mailbox",world.ground_position(Vector2(1.15,10.35)),.85,-.12);mailbox.name="EntranceMailbox";mailbox.set_meta("batchable",false)
+ world.dressing_clearance.append(Rect2(.77,9.98,.76,.76))
  world.rabbit_enclosure=preload("res://scripts/rabbit_enclosure.gd").new();world.add_child(world.rabbit_enclosure);world.rabbit_enclosure.setup(world)
  world.buildings.track("rabbits",world.rabbit_enclosure)
  world.kitchen=preload("res://scripts/garden_kitchen.gd").new();world.add_child(world.kitchen);world.kitchen.setup(world)
@@ -52,30 +53,39 @@ func _clear_rabbits(blockers: Array[Vector3]):
    if Vector2(blockers[i].x,blockers[i].y).distance_to(old)<.04:blockers[i]=Vector3(target.x,target.y,blockers[i].z)
   for row in world.placements:
    if row["asset"]==asset and row["point"].distance_to(old)<.04:row["point"]=target
-func _clear_road_dressing(blockers: Array[Vector3]) -> void:
- var sections:=Layout.road_sections()
+func _clear_road_dressing(blockers: Array[Vector3],plants_only:bool=false) -> void:
+ # Run once before reserve/collision indexing, and once after nearby plants
+ # have found their prop contacts. Low intentional pavers are not obstacles.
  for prop in world.get_children():
   if not prop is Node3D:continue
   var asset: String=prop.get_meta("source_asset","")
-  if asset not in ["farm_crate","ranch_barrel","garden_cart","bench","forest_log","forest_stump","hay_bundle","firewood_stack","bush"] and not asset.begins_with("forest_berry"):continue
+  var plant:=asset in ["woodland_fern","woodland_flowers","flowers","kitchen_herbs","bank_reeds","forest_mushrooms"]
+  var solid:=asset in ["farm_crate","ranch_barrel","garden_cart","bench","forest_log","forest_stump","hay_bundle","firewood_stack","bush","farm_tools","forage_rack","farm_scarecrow"] or asset.begins_with("forest_berry")
+  var rock:=asset.begins_with("rock_")
+  if not plant and (plants_only or not solid and not rock):continue
   var at:=Vector2(prop.position.x,prop.position.z)
-  var box: AABB=world._geometry_bounds(prop)
-  var centre:=Vector2(box.get_center().x,box.get_center().z)
-  var radius:=minf(.45,maxf(box.size.x,box.size.z)*.38)
-  var on_road:=false
-  for road in sections:
-   var points: Array=road[0]
-   for i in points.size()-1:
-    if centre.distance_to(Geometry2D.get_closest_point_to_segment(centre,points[i],points[i+1]))<float(road[1])*.50+radius:
-     on_road=true
-     break
-   if on_road:break
-  if not on_road:continue
+  var box:AABB=world._geometry_bounds(prop)
+  if box.size.length_squared()<.002:continue
+  if rock and box.end.y-world.height_at(at.x,at.y)<.12:continue
+  var footprint:=Rect2(Vector2(box.position.x,box.position.z),Vector2(box.size.x,box.size.z))
+  if not RoadClearance.intersects(footprint,0. if plant else RoadClearance.EDGE_BUFFER):continue
+  # Remove only the authored decoration and its own reservations; never
+  # carry over invisible navigation/placement blockers from a removed mesh.
   for i in range(blockers.size()-1,-1,-1):
    if Vector2(blockers[i].x,blockers[i].y).distance_to(at)<.04:blockers.remove_at(i)
-  world.placements=world.placements.filter(func(row):return row["point"].distance_to(at)>.04)
-  world.remove_child(prop)
-  prop.queue_free()
+  world.placements=world.placements.filter(func(row):return row["asset"]!=asset or row["point"].distance_to(at)>.04)
+  for i in range(world.dressing_clearance.size()-1,-1,-1):
+   var rect:Rect2=world.dressing_clearance[i]
+   if rect.get_center().distance_to(at)<.055 and footprint.grow(.22).has_point(rect.get_center()):world.dressing_clearance.remove_at(i)
+  for i in range(world.dressing_obstacles.size()-1,-1,-1):
+   var rect:Rect2=world.dressing_obstacles[i].rect
+   if rect.get_center().distance_to(at)<.055:world.dressing_obstacles.remove_at(i)
+  var owner:String=prop.get_meta("ranch_building","")
+  if world.buildings.sites.has(owner):
+   var members:Array=world.buildings.sites[owner].members
+   for i in range(members.size()-1,-1,-1):
+    if members[i].node==prop:members.remove_at(i)
+  world.remove_child(prop);prop.queue_free()
 
 func _prop_contacts():
  var solids: Array[Rect2]=[Rect2(5.40,-10.45,3.90,3.30)]

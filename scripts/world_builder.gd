@@ -99,7 +99,6 @@ var aquatic_obstacles: Array[Rect2]=[]
 var basking_stones: Array[Dictionary]=[]
 var kitchen: Node3D
 var forge_workshop: Node3D
-var lapidary_workshop: Node3D
 var lake_harbor: Node3D
 var _plot_positions := PackedVector3Array()
 var _facilities_by_zone: Dictionary = {}
@@ -450,10 +449,6 @@ func build(paced: bool = false) -> void:
  buildings.prepare_obstacles()
  buildings.restore()
  _resolve_pickup_site()
- lapidary_workshop=preload("res://scripts/lapidary_workshop.gd").new()
- add_child(lapidary_workshop)
- lapidary_workshop.build(self)
- if lapidary_workshop.placed:expansion_nodes.append(lapidary_workshop)
  service_roads=preload("res://scripts/farm_service_roads.gd").new();add_child(service_roads);service_roads.build(self)
  batch_static()
  if profile:print("STARTUP batch_static() ",Time.get_ticks_msec()-stamp," ms")
@@ -902,6 +897,13 @@ func _configure_meadow(mat: ShaderMaterial) -> void:
   var end: Vector2=Layout.FORGE_TRAIL[i+1]
   forge_path.append(Vector4(start.x,start.y,end.x,end.y))
  mat.set_shader_parameter("forge_path",forge_path)
+ var reclaimed_path:=PackedVector4Array()
+ for i in Layout.RECLAIMED_PATH.size()-1:
+  var start:Vector2=Layout.RECLAIMED_PATH[i]
+  var finish:Vector2=Layout.RECLAIMED_PATH[i+1]
+  reclaimed_path.append(Vector4(start.x,start.y,finish.x,finish.y))
+ mat.set_shader_parameter("reclaimed_path",reclaimed_path)
+ mat.set_shader_parameter("reclaimed_path_half",Layout.RECLAIMED_PATH_WIDTH*.5)
  var street:Vector2=Layout.PUBLIC_STREET_START
  var edge:Vector2=Layout.PUBLIC_STREET_END
  mat.set_shader_parameter("public_street",Vector4(street.x,street.y,edge.x,edge.y))

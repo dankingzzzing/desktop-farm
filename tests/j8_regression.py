@@ -13,30 +13,49 @@ import subprocess
 import time
 
 TESTS = {
-    "save_recovery": "SAVE_RECOVERY", "organic_road": "ORGANIC_ROAD",
-    "farm_pipe_grid": "GRID_RESULT", "first_person_water": "WATER_VIEW",
-    "building_moves": "BUILDING MOVES", "ranch_roundtrip": "RANCH_ROUNDTRIP",
-    "farm_field_harvest_bee": "FARM_HARVEST_BEE_RESULT",
-    "farm_field_care_bee": "FARM_CARE_BEE_RESULT", "farm_pipe_editor_input": "FARM_PIPE_EDITOR_RESULT",
-    "field_watering": "WATER checks", "free_farm_economy": "FREE_FARM_RESULT",
-    "yard_economy": "YARD_ECONOMY", "k25_fishing_interface": "K25_FISHING_INTERFACE",
-    "k22_mortar_art": "K22_MORTAR", "lapidary_j7_jade_field": "RESULT J7_JADE_FIELD",
-    "lapidary_j6_custody": "J6_CUSTODY_RESULT", "kitchen_shell_tiers": "KITCHEN_SHELL_RESULT",
-    "forge_interior": "FORGE_INTERIOR", "warehouse_supplies": "WAREHOUSE_SUPPLIES",
-    "field_friends": "FIELD_FRIENDS", "k34_shelter_entry": "K34_ENTRY_RESULT",
-    "homestead_route": "UPGRADE ROUTE", "k33_integrated_visit": "K33_INTEGRATION_RESULT",
-    "j8_service_roads": "RESULT J82_ROADS", "j8_entrance_access_review": "RESULT J82_ACCESS",
-    "j8_pickup_clearance_review": "RESULT J82_SWEEP", "pickup_contact": "PICKUP_CONTACT",
-    "lapidary_street_native": "RESULT J8_STREET",
-    # Current J8 integration plus preserved real legacy processing/transactions.
-    "j8_pump_route": "J84_WATER_RESULT", "j8_water_balance": "J84_WATER_BALANCE_RESULT",
-    "j8_pump_atomic_review": "J84_ATOMIC_RESULT", "farm_pipe_network": "FARM_PIPE_NETWORK_RESULT",
-    "j8_roof_receiver_review": "RESULT J85_RUNOFF", "j8_compact_yard_review": "PICKUP_CONTACT",
-    "lapidary_craft_hall_art": "J8_HALL_MODEL_RESULT", "lapidary_j87_jade": "J7_JADE_RESULT",
-    "lapidary_j7_jade_geometry": "J7_JADE_RESULT", "lapidary_j3_free_cut": "J3_CUT_RESULT",
-    "lapidary_j4_finish_transactions": "J4_FINISH_LEDGER_RESULT",
-    "lapidary_j6_exchange_transactions": "J6_EXCHANGE_LEDGER_RESULT",
-
+    'save_recovery': 'SAVE_RECOVERY',
+    'organic_road': 'ORGANIC_ROAD',
+    'farm_pipe_grid': 'GRID_RESULT',
+    'first_person_water': 'WATER_VIEW',
+    'building_moves': 'BUILDING MOVES',
+    'ranch_roundtrip': 'RANCH_ROUNDTRIP',
+    'farm_field_harvest_bee': 'FARM_HARVEST_BEE_RESULT',
+    'farm_field_care_bee': 'FARM_CARE_BEE_RESULT',
+    'farm_pipe_editor_input': 'FARM_PIPE_EDITOR_RESULT',
+    'field_watering': 'WATER checks',
+    'free_farm_economy': 'FREE_FARM_RESULT',
+    'yard_economy': 'YARD_ECONOMY',
+    'k25_fishing_interface': 'K25_FISHING_INTERFACE',
+    'k22_mortar_art': 'K22_MORTAR',
+    'kitchen_shell_tiers': 'KITCHEN_SHELL_RESULT',
+    'forge_interior': 'FORGE_INTERIOR',
+    'warehouse_supplies': 'WAREHOUSE_SUPPLIES',
+    'field_friends': 'FIELD_FRIENDS',
+    'k34_shelter_entry': 'K34_ENTRY_RESULT',
+    'homestead_route': 'UPGRADE ROUTE',
+    'k33_integrated_visit': 'K33_INTEGRATION_RESULT',
+    'j8_service_roads': 'RESULT J82_ROADS',
+    'pickup_contact': 'PICKUP_CONTACT',
+    'j8_pump_route': 'J84_WATER_RESULT',
+    'j8_water_balance': 'J84_WATER_BALANCE_RESULT',
+    'j8_pump_atomic_review': 'J84_ATOMIC_RESULT',
+    'farm_pipe_network': 'FARM_PIPE_NETWORK_RESULT',
+    'j8_compact_yard_review': 'PICKUP_CONTACT',
+    'j12_no_workshop': 'J12_RETIREMENT_RESULT',
+}
+RETIRED = {
+    'lapidary_j7_jade_field': 'retired workshop or combined workshop-specific contract; old result marker RESULT J7_JADE_FIELD',
+    'lapidary_j6_custody': 'retired workshop or combined workshop-specific contract; old result marker J6_CUSTODY_RESULT',
+    'j8_entrance_access_review': 'retired workshop or combined workshop-specific contract; old result marker RESULT J82_ACCESS',
+    'j8_pickup_clearance_review': 'retired workshop or combined workshop-specific contract; old result marker RESULT J82_SWEEP',
+    'lapidary_street_native': 'retired workshop or combined workshop-specific contract; old result marker RESULT J8_STREET',
+    'j8_roof_receiver_review': 'retired workshop or combined workshop-specific contract; old result marker RESULT J85_RUNOFF',
+    'lapidary_craft_hall_art': 'retired workshop or combined workshop-specific contract; old result marker J8_HALL_MODEL_RESULT',
+    'lapidary_j87_jade': 'retired workshop or combined workshop-specific contract; old result marker J7_JADE_RESULT',
+    'lapidary_j7_jade_geometry': 'retired workshop or combined workshop-specific contract; old result marker J7_JADE_RESULT',
+    'lapidary_j3_free_cut': 'retired workshop or combined workshop-specific contract; old result marker J3_CUT_RESULT',
+    'lapidary_j4_finish_transactions': 'retired workshop or combined workshop-specific contract; old result marker J4_FINISH_LEDGER_RESULT',
+    'lapidary_j6_exchange_transactions': 'retired workshop or combined workshop-specific contract; old result marker J6_EXCHANGE_LEDGER_RESULT',
 }
 DIAGNOSTIC = re.compile(r"^(?:(?:SCRIPT|SHADER) )?(?:ERROR|WARNING):|^Vulkan device lost", re.I)
 def summarize(name, rc, lines, elapsed):
@@ -70,15 +89,13 @@ def main():
     if evidence.is_relative_to(project):
         parser.error("Choose a separate evidence directory: saves and logs must not enter source control.")
     evidence.mkdir(parents=True); status=[]
+    (evidence/"retired.json").write_text(json.dumps(RETIRED,indent=2,ensure_ascii=False),encoding="utf-8")
     for name in opts.only or TESTS:
         directory=evidence/name
-        # Some historical durability fixtures require a named, empty sandbox before any write.
-        slot_name={"lapidary_j4_finish_transactions":"j4-lapidary-finish-qa",
-                   "lapidary_j6_exchange_transactions":"j6-lapidary-exchange-qa"}.get(name,"save")
-        slot=directory/slot_name;slot.mkdir(parents=True)
+        slot=directory/"save";slot.mkdir(parents=True)
         log=directory/"engine.log"; start=time.monotonic()
         args=[str(engine),"--headless","--path",str(project),"--log-file",str(log),"--script",
-              f"res://tests/{name}.gd","--","--test","--j7-light",f"--save-dir={slot}"]
+              f"res://tests/{name}.gd","--","--test",f"--save-dir={slot}"]
         with (directory/"console.txt").open("wb") as stream:
             proc=subprocess.Popen(args,stdout=stream,stderr=subprocess.STDOUT,
                                   creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))

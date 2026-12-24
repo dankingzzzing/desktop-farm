@@ -42,16 +42,6 @@ func _hit(item: Dictionary,half: Vector3,offset:=Vector3.ZERO) -> void:
  var contact: Variant=AABB(center-half,half*2.).intersects_ray(_eye,_ray)
  if contact!=null:_offer(item,_eye.distance_to(contact))
 
-# Lapidary caps and its counter are thin front-to-back, not on a fixed
-# world axis. Test their local bounds along the true workshop facing.
-func _hit_lapidary(item:Dictionary,half:Vector3)->void:
- var bench:Node3D=world.lapidary_workshop
- var center:Vector3=bench.to_local(item.point)
- var local_eye:=bench.to_local(_eye)
- var local_ray:=bench.global_basis.inverse()*_ray
- var contact:Variant=AABB(center-half,half*2.).intersects_ray(local_eye,local_ray)
- if contact!=null:_offer(item,_eye.distance_to(bench.to_global(contact)))
-
 func _offer(item: Dictionary,depth: float) -> void:
  if depth<.001 or depth>=_closest:return
  _closest=depth
@@ -183,52 +173,6 @@ func _work() -> void:
   if not garage.is_empty():_offer(garage,field.story_pickup.contact.ray_depth(_eye,_ray))
  if world.kitchen.visible and world.kitchen.can_use_from(field.position):
   _hit({"kind":"kitchen","id":"kitchen","point":world.kitchen.position+Vector3(0.,1.10,-.03),"label":"使用厨房"},Vector3(1.22,.5,.44))
- if world.lapidary_workshop and world.lapidary_workshop.is_near(field.position):
-  var saw:Node3D=world.lapidary_workshop.free_saw
-  var on_entry:=false
-  if is_instance_valid(saw) and is_instance_valid(saw.entry) and saw.entry.is_visible_in_tree():
-   var before:=_closest
-   _hit_lapidary({"kind":"lapidary_free_saw","id":"free_saw","point":world.lapidary_workshop.saw_entry_point(),"label":"进入自由切割工位"},Vector3(.13,.07,.038))
-   on_entry=_closest<before
-  var finisher:Node3D=world.lapidary_workshop.finishing
-  if is_instance_valid(finisher) and is_instance_valid(finisher.entry) and finisher.entry.is_visible_in_tree():
-   var before:=_closest
-   _hit_lapidary({"kind":"lapidary_finishing","id":"finishing","point":world.lapidary_workshop.finish_entry_point(),"label":"进入磨抛鉴定工位"},Vector3(.13,.043,.037))
-   on_entry=on_entry or _closest<before
-  var shop:Node3D=world.lapidary_workshop
-  if shop.large_hall:
-   var before:=_closest
-   _hit_lapidary({"kind":"lapidary_storage","id":"raw_stock","point":shop.storage_entry_point(),"label":"核对当前原石与切件"},Vector3(.25,.083,.028))
-   if is_instance_valid(shop.appraisal_tab) and shop.appraisal_tab.is_visible_in_tree():
-    _hit_lapidary({"kind":"lapidary_appraisal","id":"mineral_loupe","point":shop.appraisal_entry_point(),"label":"在透光台查看当前切件"},Vector3(.151,.075,.032))
-   on_entry=on_entry or _closest<before
-  var plans:Node3D=world.lapidary_workshop.plans
-  if is_instance_valid(plans) and is_instance_valid(plans.entry) and plans.entry.is_visible_in_tree():
-   var before:=_closest
-   _hit_lapidary({"kind":"lapidary_plans","id":"workshop_plans","point":world.lapidary_workshop.plan_entry_point(),"label":"查看工坊蓝图与升级报价"},Vector3(.137,.059,.031))
-   on_entry=on_entry or _closest<before
-  var intake:Node3D=world.lapidary_workshop.intake
-  if is_instance_valid(intake) and is_instance_valid(intake.entry) and intake.entry.is_visible_in_tree():
-   var before:=_closest
-   _hit_lapidary({"kind":"lapidary_intake","id":"intake","point":world.lapidary_workshop.intake_entry_point(),"label":"到实体料架选原石"},Vector3(.135,.068,.035))
-   on_entry=on_entry or _closest<before
-  var settlement:Node3D=world.lapidary_workshop.settlement
-  if is_instance_valid(settlement) and is_instance_valid(settlement.entry) and settlement.entry.is_visible_in_tree():
-   var before:=_closest
-   _hit_lapidary({"kind":"lapidary_settlement","id":"settlement","point":world.lapidary_workshop.settlement_entry_point(),"label":"查看收藏、出售与成交记录"},Vector3(.135,.062,.036))
-   on_entry=on_entry or _closest<before
-  var collection:AABB=world.lapidary_workshop.archive_target_bounds()
-  if collection.has_volume():
-   var before:=_closest
-   _hit({"kind":"lapidary_collection","id":"workshop_collection","point":collection.get_center(),"label":"查看这件收藏"},collection.size*.5)
-   on_entry=on_entry or _closest<before
-  if not on_entry:
-   var study:Node3D=world.lapidary_workshop.mineral_study
-   var control:Dictionary=study.trace(_eye,_ray,field.position) if is_instance_valid(study) else {}
-   if not control.is_empty():
-    if reachable(control):_offer(control,float(control.distance))
-   else:
-    _hit_lapidary({"kind":"lapidary","id":"lapidary","point":world.lapidary_workshop.interaction_point(),"label":"旧手记 · "+world.lapidary_workshop.workflow_step},Vector3(.86,.42,.20))
  if world.forge_workshop.can_use_from(field.position):
   _hit({"kind":"forge","id":"forge","point":world.forge_workshop.interaction_point(),"label":"使用铸剑工位"},Vector3(.76,.5,.4))
  var gallery:Node3D=world.forge_workshop.collection_wall

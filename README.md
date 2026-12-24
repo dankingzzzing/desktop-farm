@@ -12,15 +12,17 @@
 
 首次导入完成后，也可以双击「启动桌面农场.cmd」运行。启动脚本支持环境变量 `FARM_ENGINE` 和 `tmp/godot_path.txt` 中的完整引擎路径，也会查找项目所在盘的 `Godot` 目录。Godot 按 F5 前会保存已打开的脚本。编辑使用单空格缩进的脚本时，可在「编辑器设置」中启用「高级设置」，再到「文本编辑器 → 行为 → 文件」关闭「保存时转换缩进」，以保留原有缩进。
 
+**J12 功能收敛：** 原石/珠宝工坊及交易入口已退役；原有购买、收藏等历史数据只作兼容保留，不参与经济或场景。历史 J1–J10 报告不再描述当前玩法。[退役边界与测试](docs/j12-retired-lapidary.md)
+
 **J11 运行稳定性与开场修复：** [验收总览](docs/j11-final.md) · [脚步材质错误修复](docs/j11-runtime.md) · [建筑共面与电影优化](docs/j11-cinematic.md) · [窗口稳定性及备用渲染驱动](docs/j11-window-stability.md)
 
-**J10 质量深化：** [水利设备与根部滴灌](docs/j10-water.md) · [翡翠 V5 与真切件](docs/j10-jade.md) · [珠宝工坊三工区](docs/j10-workshop.md) · [第一人称坐姿](docs/j10-seat.md) · [溪桥及货运路线](docs/j10-landscape.md) · [存档迁移](docs/j10-save-migration.md) · [独立验收与待验问题](docs/j10-acceptance.md) · [团队同步](docs/j10-remote-sync.md)
+**J10 质量深化：** [水利设备与根部滴灌](docs/j10-water.md) · [第一人称坐姿](docs/j10-seat.md) · [溪桥及货运路线](docs/j10-landscape.md) · [存档迁移](docs/j10-save-migration.md) · [独立验收与待验问题](docs/j10-acceptance.md) · [团队同步](docs/j10-remote-sync.md)
 
-**J9 视觉专项（独立验收记录）：** [统一美术规范](docs/j9-art-bible.md) · [独立逐轮评审](docs/j9-art-verdict.md) · [六机位景观](docs/j9-landscape.md) · [水利实机](docs/j9-irrigation.md) · [珠宝工坊](docs/j9-lapidary-workshop.md) · [翡翠 V4](docs/j9-jade.md) · [原生开场](docs/j9-cinematic.md) · [综合验收](docs/j9-final-acceptance.md)
+**J9 视觉专项（独立验收记录）：** [统一美术规范](docs/j9-art-bible.md) · [独立逐轮评审](docs/j9-art-verdict.md) · [六机位景观](docs/j9-landscape.md) · [水利实机](docs/j9-irrigation.md) · [原生开场](docs/j9-cinematic.md) · [综合验收](docs/j9-final-acceptance.md)
 
-**J8 全局重构：** [实测场景](docs/j8-scene-audit.md) · [道路与物流庭院](docs/j8-freight-rain-garden.md) · [全局天气](docs/j8-global-weather.md) · [田区水利](docs/j8-field-waterworks.md) · [六区珠宝工坊](docs/j8-workshop.md) · [翡翠 V3](docs/j8-jade.md) · [40 套回归与实机验收](docs/j8-final-acceptance.md)
+**J8 全局重构：** [实测场景](docs/j8-scene-audit.md) · [道路与物流庭院](docs/j8-freight-rain-garden.md) · [全局天气](docs/j8-global-weather.md) · [田区水利](docs/j8-field-waterworks.md) · [40 套回归与实机验收](docs/j8-final-acceptance.md)
 
-[农场建筑总册：20 处与各级实机图](docs/farm-k34-buildings.md) · [农舍三级外观与建筑模型图鉴](docs/farm-k33-buildings.md) · [珠宝工坊 J1：原石本体、矿场与重构验收表](docs/farm-j1-rough.md) · [原石工坊：选料、实际切面与采光窗](docs/farm-k36-gem-materials.md) · [原石工坊：从选料到手动推刀](docs/farm-k35-lapidary.md)
+[农场建筑总册：20 处与各级实机图](docs/farm-k34-buildings.md) · [农舍三级外观与建筑模型图鉴](docs/farm-k33-buildings.md)
 
 [漫画溪谷：看风、读晨报、对照建筑升级](docs/experiments/comic-valley-pass-2026-12-16.md)
 
@@ -41,18 +43,6 @@
 [工坊开屋与自由厨房：玩法、食材变化和实机核对](docs/experiments/craft-room-kitchen-2026-12-16.md)
 
 [空地怎么留：农场场景分层与操作复测](docs/experiments/farm-open-land-2026-12-17.md)
-
-## 珠宝工坊：把选来的原石做成藏品
-
-[原石工坊 J7：新版翡翠、轻操作和实机对照](docs/farm-j7-lapidary.md)
-
-按 **F7** 进入漫步、**C** 切到第一人称，出农场南门后沿路去铸剑工坊：珠宝工坊在它的正对面，两座工坊入口隔路相向。若已有布置占用新址，珠宝工坊会留在可用旧址，不搬玩家的建筑和摆设。对准工坊左侧实体料架按 **E**，先转动、近观、打斜光，再看报价并长按确认。溪露石、杏砂石、暮紫岩是可购批次；观察台的六种宝石样材不卖，也不扣费。
-
-拿到原石后到 **自由切割**：实体角键旋转，**Shift + 角键** 调倾角，偏移键移刀，锁住夹具再按住进给。松手暂停；重新读档从上一次保存的位置继续。切出的同一件再到 **磨抛鉴定**，选真实切面、粗磨、细磨、抛光，最后按鉴定取得实体证卡。鉴定不收购、不增金币。
-
-从右侧 **交割簿** 自选收藏或出售：先报价，再长按确认。收藏能在实体架上查看，出售只收游戏金币且不会上架。同一件只能交割一次。空台可点「查账」，查看回执和真实余料；余料不再结算。新档从一级木棚起步，缺等级的旧档保留三级；**工坊蓝图** 可免费对比五档，确认实装才扣币。
-
-[完整玩法和测量边界](docs/farm-j6-workshop-loop.md) · [从选料到重载展示的实机连帧](docs/screenshots/j6-workshop-loop/comparison.md) · [五级工坊同机位对照](docs/screenshots/j5-workshop/comparison.md)
 
 ## 从开荒到扩建
 

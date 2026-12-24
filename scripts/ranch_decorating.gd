@@ -176,18 +176,6 @@ func _update_mask() -> void:
  # One texture lookup per grass clump regardless of the number of paths and props.
  var image:=Image.create(MASK_SIZE,MASK_SIZE,false,Image.FORMAT_R8)
  var middle:=Vector2i.ONE*(MASK_SIZE/2)
- # A loaded full hall may sit on the old meadow. Paint only its *real*, rotated
- # floor in the already existing local grass mask; no persisted yard cells.
- var hall:Node3D=game.world.lapidary_workshop
- if is_instance_valid(hall) and hall.placed and hall.large_hall:
-  var deck:Rect2=preload("res://scripts/lapidary_craft_hall.gd").DECK
-  var bounds:=Rect2()
-  for q:Vector2 in [deck.position,Vector2(deck.end.x,deck.position.y),deck.end,Vector2(deck.position.x,deck.end.y)]:
-   var w:=hall.to_global(Vector3(q.x,0.,q.y));var pt:=Vector2(w.x,w.z)
-   if q==deck.position:bounds=Rect2(pt,Vector2.ZERO)
-   else:bounds=bounds.expand(pt)
-  var a:=middle+Vector2i((bounds.position*8.).floor());var b:=middle+Vector2i((bounds.end*8.).ceil())
-  image.fill_rect(Rect2i(a,b-a).intersection(Rect2i(0,0,MASK_SIZE,MASK_SIZE)),Color.WHITE)
  for at in Farm.yard.cells:
   var pixel:=middle+Vector2i(at)*roundi(8.*Farm.yard.TILE)
   image.fill_rect(Rect2i(pixel-Vector2i(4,4),Vector2i(8,8)),Color.WHITE)
