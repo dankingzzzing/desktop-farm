@@ -141,6 +141,7 @@ func _ready() -> void:
  add_child(music)
  _apply_quality()
  _world_ready=true
+ preload("res://scripts/startup_cache.gd").world_ready.call_deferred()
  field_control.set_active(true)
  hud.set_field_mode(true)
  if _loading:_loading.queue_free()
