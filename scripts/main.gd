@@ -51,7 +51,16 @@ var _residents_cache: Array = []
 var _residents_dirty:=true
 
 func _ready() -> void:
+ if not Farm.layout_migration_error.is_empty():
+  _abort_layout_upgrade(Farm.layout_migration_error)
+  return
  if not _check_animal_models():return
+ world=WorldScript.new()
+ var layout_error:String=world.prepare_layout_preflight()
+ if not layout_error.is_empty():
+  world.free();world=null
+  _abort_layout_upgrade(layout_error)
+  return
  var creator_reload:=get_tree().has_meta("creator_reload")
  var resume_desktop:=bool(get_tree().get_meta("creator_reload",false))
  if creator_reload:get_tree().remove_meta("creator_reload")
@@ -75,11 +84,15 @@ func _ready() -> void:
   _show_loading()
   await get_tree().process_frame
   await get_tree().process_frame
- world = WorldScript.new()
  world.name = "Ranch"
  add_child(world)
  if paced:world.hide()
  await world.build(paced)
+ if not world.build_completed:
+  var failure:="新布局场景装配未完整成功，已暂停以保护存档。"
+  Farm.reject_layout_migration(failure)
+  _abort_layout_upgrade(failure)
+  return
  world.show()
  world.forge_workshop.collection_wall.activate()
  residents = Node3D.new()
@@ -140,10 +153,18 @@ func _ready() -> void:
  music = preload("res://scripts/meadow_music.gd").new()
  add_child(music)
  _apply_quality()
- _world_ready=true
- preload("res://scripts/startup_cache.gd").world_ready.call_deferred()
  field_control.set_active(true)
  hud.set_field_mode(true)
+ _world_ready=true
+ if Farm.layout_migration_pending:
+  Farm.complete_layout_migration(self)
+  if Farm.layout_migration_pending:
+   _world_ready=false
+   var failure:="布局升级尚未达到场景就绪条件。"
+   Farm.reject_layout_migration(failure)
+   _abort_layout_upgrade(failure)
+   return
+ preload("res://scripts/startup_cache.gd").world_ready.call_deferred()
  if _loading:_loading.queue_free()
  if creator_reload:
   if resume_desktop:toggle_desktop()
@@ -154,6 +175,12 @@ func _ready() -> void:
  if intro and intro.active:
   intro.completed.connect(_show_farm_arrival.bind(creator_reload),CONNECT_ONE_SHOT)
  else:_show_farm_arrival(creator_reload)
+
+func _abort_layout_upgrade(reason:String)->void:
+ var warning:="本轮农场布局升级已安全停止。\n\n%s\n\n现有正式存档及备份未改写。本版暂不支持该旧布局；请使用上一版游戏调整自定义建筑、道路或装饰后，再重启新版。"%reason
+ push_error(warning)
+ if DisplayServer.get_name()!="headless":OS.alert(warning,"桌面农场 · 布局升级保护")
+ get_tree().quit(1)
 
 func _show_farm_arrival(creator_reload: bool) -> void:
  if creator_reload:hud.show_toast("创建者数据已保存并加载。")
@@ -447,7 +474,8 @@ func _notification(what: int) -> void:
   if _world_ready and is_instance_valid(farmhouse_visit) and farmhouse_visit.active:farmhouse_visit.focus_lost()
   elif _world_ready and is_instance_valid(field_control) and not order_field_locator.active:field_control.first_person.leave()
  if what == NOTIFICATION_WM_CLOSE_REQUEST:
-  Farm.save_game()
+  if Farm.layout_migration_pending:Farm.cancel_layout_migration()
+  elif _world_ready:Farm.save_game()
   get_tree().quit()
 
 func reload_after_creator() -> void:
@@ -849,7 +877,10 @@ func zoom(amount: float) -> void:
  _camera_dirty=true
 
 func camera_zoom_limits() -> Vector2:
- if desktop_mode:return Vector2(6.0,44.0)
+ # West/east farm spans about 83m by 35m; at 22° yaw the projected
+ # horizontal span is ~90m. A 67.5m orthographic height at 16:10 covers
+ # 108m and leaves the HUD allowance. Preserve closeups and ordinary views.
+ if desktop_mode:return Vector2(6.0,96.0)
  if field_control and field_control.active:return Vector2(3.2,32.0)
  match _view_mode:
   1:return Vector2(3.0,22.0)
@@ -961,8 +992,8 @@ func toggle_desktop() -> void:
   window.transparent = true
   get_viewport().transparent_bg = true
   window.content_scale_size = Vector2i(1440,900)
-  _camera_target = Vector3(8.0,.8,-.7)
-  _camera_size = 33.5
+  _camera_target = Vector3(-6.75,.8,1.45)
+  _camera_size = 67.5
   _camera_yaw = 22.0
   _camera_pitch = 34.0
   _pan = Vector3.ZERO

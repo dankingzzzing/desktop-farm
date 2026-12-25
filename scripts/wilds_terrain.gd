@@ -207,12 +207,45 @@ static func build(world: Node3D) -> void:
  node.material_override = world.ground_material
  node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
  world.ground_root.add_child(node)
+ _desktop_pasture(world,vertices,indices)
  # J9: carry the full-mode ground into real rolling hills, instead of ending
  # the camera view at the playable map's sheer cutaway.
  preload("res://scripts/j9_valley_apron.gd").build(world,outline,outside_heights,CENTRE)
  world.creek_crossing=preload("res://scripts/j9_creek_crossing.gd").new()
  world.ground_root.add_child(world.creek_crossing);world.creek_crossing.build(world)
  _lake(world,vertices)
+
+# Clip the real wilderness triangles to the desktop farm envelope; no
+# duplicated support in full-world view, and no flat floating island.
+static func _clip_desktop(poly:Array[Vector3],axis:int,limit:float,sign_value:float)->Array[Vector3]:
+ var result:Array[Vector3]=[]
+ if poly.is_empty():return result
+ var previous:Vector3=poly[-1];var prev_inside:bool=(previous[axis]-limit)*sign_value>=0.
+ for current:Vector3 in poly:
+  var current_inside:bool=(current[axis]-limit)*sign_value>=0.
+  if current_inside!=prev_inside:
+   result.append(previous.lerp(current,clampf((limit-previous[axis])/(current[axis]-previous[axis]),0.,1.)))
+  if current_inside:result.append(current)
+  previous=current;prev_inside=current_inside
+ return result
+
+static func _desktop_pasture(world:Node3D,vertices:PackedVector3Array,indices:PackedInt32Array)->void:
+ var mesh:=SurfaceTool.new();mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
+ for i in range(0,indices.size(),3):
+  var tri:Array[Vector3]=[vertices[indices[i]],vertices[indices[i+1]],vertices[indices[i+2]]]
+  if tri.all(func(p):return p.x> -12.6) or tri.all(func(p):return p.x< -49.) or tri.all(func(p):return p.z< -15.9) or tri.all(func(p):return p.z>19.1):continue
+  tri=_clip_desktop(tri,0,-49.,1.)
+  tri=_clip_desktop(tri,0,-12.6,-1.)
+  tri=_clip_desktop(tri,2,-15.9,1.)
+  tri=_clip_desktop(tri,2,19.1,-1.)
+  for j in range(1,tri.size()-1):
+   for p in [tri[0],tri[j],tri[j+1]]:
+    mesh.set_uv(Vector2(p.x,p.z)*.15)
+    mesh.add_vertex(p)
+ mesh.generate_normals()
+ var ground:=MeshInstance3D.new();ground.name="DesktopWestPasture"
+ ground.mesh=mesh.commit();ground.material_override=world.ground_material;ground.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+ world.ground_root.add_child(ground);world.desktop_pasture_ground=ground;ground.hide()
 
 static func _lake_bank(theta: float,offset: float) -> Vector2:
  return LAKE_CENTRE+Vector2.from_angle(theta)*(lake_radius(theta)+offset)

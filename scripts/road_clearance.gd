@@ -8,7 +8,6 @@ static func public_sections()->Array:
  var result:Array=[]
  for section in Layout.road_sections():
   if float(section[1])>=1.0:result.append(section)
- for line in Layout.OUTPOST_PATHS:result.append([line,1.1])
  return result
 
 static func edge_distance(p:Vector2)->float:

@@ -13,12 +13,15 @@ var saved_at:=0.0
 var _dir: String
 var _seen: Dictionary={}
 var _can_rotate:=false
+# Scene migration has not committed its authored geometry yet. This is a
+# storage-level interlock, not a new persistent status or file mutation.
+var write_hold_reason:=""
 
 func blocked() -> bool:
- return status in [Status.UNREADABLE,Status.NEWER,Status.CHANGED]
+ return not write_hold_reason.is_empty() or status in [Status.UNREADABLE,Status.NEWER,Status.CHANGED]
 
 func label() -> String:
- return LABELS[status]
+ return write_hold_reason if not write_hold_reason.is_empty() else LABELS[status]
 
 # Distinguish an empty (corrupt) file from a slot that has never been used.
 # A failed read is not proof that the file is corrupt or safe to overwrite.
@@ -37,6 +40,7 @@ func _bytes(path: String) -> Variant:
 func read(dir: String,schema: int,validate: Callable,allow_backup: bool) -> Dictionary:
  _dir=dir
  status=Status.EMPTY
+ write_hold_reason=""
  saved_at=0.
  _seen.clear()
  _can_rotate=false

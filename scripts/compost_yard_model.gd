@@ -3,7 +3,7 @@ extends Node3D
 const Craft := preload("res://scripts/mesh_craft.gd")
 const GRAIN := preload("res://assets/farm_compost/weathered_boards.gdshader")
 const SOURCE := "res://assets/farm_compost/slatted_timber_compost_bin_cc0.glb"
-const FOOT := Vector2(9.64,8.39)
+const FOOT := Vector2(-27.1,1.02)
 const DRESSING_HALF := Vector2(.72,.72)
 const WOOD := Color("81694d")
 const LIGHT := Color("a48861")

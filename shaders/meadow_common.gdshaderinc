@@ -6,6 +6,7 @@ uniform sampler2D ground_wear : filter_linear, repeat_disable;
 uniform vec4 wear_bounds = vec4(-22.0,-17.0,44.0,34.0);
 uniform sampler2D road_distance : filter_linear, repeat_disable;
 uniform vec4 forge_path[6];
+uniform int forge_path_count=0;
 uniform float forge_path_half = .60;
 uniform vec4 forge_apron = vec4(7.82,14.45,1.02,1.52);
 uniform vec4 public_street;
@@ -35,7 +36,9 @@ uniform vec2 pig_wallow_shift;
 uniform vec2 hen_yard_shift;
 uniform vec2 garden_shift;
 uniform vec4 field_paths[8];
-uniform vec4 outpost_paths[9];
+uniform vec4 pasture_paths[32];
+uniform float pasture_half_widths[32];
+uniform int pasture_path_count=0;
 // World-space habitat data follows paths, buildings, pens and tree roots.
 uniform sampler2D ground_habitat : filter_linear_mipmap,repeat_disable;
 uniform sampler2D ground_craft : filter_linear_mipmap,repeat_disable;
@@ -122,13 +125,8 @@ float road_edge(vec2 p){
    edge=min(edge,max(q.x,q.y));
   }
  }
- if(p.x>16.45&&p.x<27.70&&p.y>-8.70&&p.y<13.78){
-  for(int i=0;i<9;i++){
-   vec4 segment=outpost_paths[i];
-   vec2 span=segment.zw-segment.xy;
-   float t=clamp(dot(p-segment.xy,span)/max(dot(span,span),.001),0.,1.);
-   edge=min(edge,length(p-segment.xy-span*t)-.39);
-  }
+ if(p.x< -8.5&&p.x> -49.&&p.y> -16.5&&p.y<19.1){
+  for(int i=0;i<pasture_path_count;i++)edge=min(edge,linked_road(p,pasture_paths[i],pasture_half_widths[i]));
  }
  if(reclaimed_path_half>0.0&&p.x>-1.6&&p.x<8.8&&p.y>10.6&&p.y<15.6){
   for(int i=0;i<3;i++)edge=min(edge,linked_road(p,reclaimed_path[i],reclaimed_path_half));
@@ -142,8 +140,8 @@ float road_edge(vec2 p){
  if(service_road_bounds.z>0.0 && all(greaterThanEqual(p,service_road_bounds.xy)) && all(lessThan(p,service_road_bounds.xy+service_road_bounds.zw))) {
   edge=min(edge,texture(service_road_field,(p-service_road_bounds.xy)/service_road_bounds.zw).r-.5);
  }
- if(p.x<6.42||p.x>9.8||p.y<6.72||p.y>16.24)return edge;
- for(int i=0;i<6;i++){
+ if(p.x< -14.||p.x>.6||p.y< -10.5||p.y> -4.8)return edge;
+ for(int i=0;i<forge_path_count;i++){
   vec4 segment=forge_path[i];
   vec2 span=segment.zw-segment.xy;
   float u=clamp(dot(p-segment.xy,span)/max(.001,dot(span,span)),0.0,1.0);

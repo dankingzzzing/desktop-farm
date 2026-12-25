@@ -95,6 +95,8 @@ func refresh_solids() -> void:
    _add_solid(Rect2(Vector2(bounds.position.x,bounds.position.z),Vector2(bounds.size.x,bounds.size.z)),bounds.end.y)
  # These footprints combine walls and surfaces at different heights.
  if Farm.construction.built("kitchen"):_add_solid(world.kitchen.worktop_footprint())
+ if is_instance_valid(world.home_pickup_shelter):
+  for rect in world.home_pickup_shelter.solid_rects():_add_solid(rect)
  for rect in world.forge_workshop.solid_rects(0.):
   _add_solid(rect)
  for zone in Layout.SHELTERS:
@@ -241,7 +243,7 @@ func _gate_clear(zone: String,point: Vector2) -> bool:
  if Layout.OUTPOSTS.has(zone):
   var rect: Rect2=pens[zone]
   var gate_z: float=Layout.OUTPOSTS[zone].gate_z+world.buildings.horizontal(zone).y
-  return absf(point.x-rect.position.x)<.42 and absf(point.y-gate_z)<Layout.OUTPOST_GATE_WIDTH*.5-RADIUS
+  return absf(point.x-Layout.gate_x(zone,rect))<.42 and absf(point.y-gate_z)<Layout.OUTPOST_GATE_WIDTH*.5-RADIUS
  for gate in world.gates.entries:
   var relevant: bool=gate["zone"]==zone or (zone=="farm" and gate["zone"]=="field_link")
   if not relevant or float(gate["open"])<.72:continue
@@ -497,7 +499,7 @@ func _nearest_interaction() -> Dictionary:
    best={"kind":"mail","point":mailbox.position+Vector3.UP*.94,"label":"打开信箱"}
    score=mail_score
  if world.kitchen.visible and world.kitchen.can_use_from(position):
-  var counter: Vector3=world.kitchen.position+Vector3(0.,1.10,-.03)
+  var counter: Vector3=world.kitchen.interaction_point()
   best={"kind":"kitchen","point":counter,"label":"使用厨房"}
   score=_rank(counter)-.55
  for id in world.homestead.interaction_ids:
@@ -590,7 +592,7 @@ func _nearest_interaction() -> Dictionary:
  return best
 
 func in_pig_pen() -> bool:
- return Rect2(Layout.ZONES["pigs"]["rect"]).has_point(Vector2(position.x,position.z))
+ return world.buildings.translated_rect("pigs",Layout.ZONES["pigs"]["rect"]).has_point(Vector2(position.x,position.z))
 
 func toggle_knife() -> void:
  if not active or airborne or Farm.paused or game.hud.modal_open() or not in_pig_pen() or riding.busy() or is_instance_valid(held):return

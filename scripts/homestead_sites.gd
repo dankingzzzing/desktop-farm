@@ -27,7 +27,7 @@ const BLUE := Color("475f69")
 const FIELD_TANK := Vector2(15.62,-4.15)
 const MILL_SILO := Layout.MILL+Vector2(-2.03,-.31)
 const HOUSE_WING := Layout.HOUSE+Vector2(-1.21,-2.42)
-const KITCHEN_WING := Kitchen.POSITION+Vector2(.42,-1.87)
+const KITCHEN_WING := Kitchen.POSITION+Vector2(-.42,2.32)
 const WAREHOUSE_WING := Layout.WAREHOUSE+Vector2(2.81,1.56)
 const FUTURE_FOOTPRINTS := [
  Rect2(HOUSE_WING-Vector2(.66,1.06),Vector2(1.32,2.12)),
@@ -37,8 +37,8 @@ const FUTURE_FOOTPRINTS := [
  Rect2(MILL_SILO-Vector2(.98,.64),Vector2(1.96,1.28)),
 ]
 const MARKS := {
- "house":Vector2(1.12,-7.04),"fields":Vector2(8.29,-1.85),"coop":Vector2(3.55,1.42),
- "warehouse":Vector2(10.04,-5.81),"barns":Vector2(-1.27,2.49),"kitchen":Vector2(8.29,-7.33),
+ "house":Vector2(1.12,-7.04),"fields":Vector2(8.29,-1.85),"coop":Vector2(-29.15,-4.00),
+ "warehouse":Vector2(10.04,-5.81),"barns":Vector2(-32.45,-2.00),"kitchen":Vector2(1.35,-4.4),
  "mill":Layout.MILL+Vector2(1.55,1.19)
 }
 const SITE_MODELS := {
@@ -297,8 +297,8 @@ func _compose(parent: Node3D,blocks: Array,id: String,tier: int,phase: int) -> v
    size=Vector2(4.42,3.37)
    eave=2.29
   "kitchen":
-   position=Kitchen.POSITION-Vector2(0,.33)
-   size=Vector2(3.14,1.65)
+   position=Kitchen.POSITION+Vector2(0,.33)
+   size=Vector2(4.87,2.4)
    eave=1.92
   "mill":
    position=Layout.MILL
@@ -557,7 +557,7 @@ func _expansion(id: String,parent: Node3D,blocks: Array,phase: int) -> void:
   "warehouse":
    _canopy(parent,blocks,Layout.WAREHOUSE+Vector2(0,3.98),Vector2(3.12,1.13),2.23,Color("587a85"),phase,true)
   "kitchen":
-   var chimney: Vector3=world.kitchen.position+Vector3(-1.,2.71,-.65)
+   var chimney: Vector3=world.kitchen.to_global(Vector3(-1.,2.71,-.65))
    var stack:=Node3D.new()
    parent.add_child(stack)
    stack.position=chimney

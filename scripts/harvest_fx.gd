@@ -30,7 +30,7 @@ func launch(item: Dictionary):
    source=actor.position+Vector3(0,actor.height*.75,0)
   "plot":source=game.world.plot_position(int(item["id"]))+Vector3(0,.55,0)
   "nest":
-   source=game.world.ground_position(Layout.DUCK_HOME["position"]+Vector2(0,.7)) if item["type"]=="duck" else game.world.ground_position(Layout.SHELTERS["poultry"]["position"]+Vector2(0,.5))+game.world.buildings.displacement("poultry")
+   source=game.world.ground_position(Layout.duck_world(Vector2(0,.7))) if item["type"]=="duck" else game.world.ground_position(Layout.SHELTERS["poultry"]["position"]+Vector2(0,.5))+game.world.buildings.displacement("poultry")
    source.y+=.65
   "kitchen":source=game.world.ground_position(preload("res://scripts/garden_kitchen.gd").POSITION)+Vector3(0,1.6,0)
   "apiary":source=game.world.ground_position(Vector2(14.40+int(item["id"])*.94,-6.25-int(item["id"])*.12))+Vector3.UP*.85

@@ -26,7 +26,7 @@ func setup(parent: Node3D,above: float,seed_value: int) -> void:
    var zone: String=layout.zone_for(type);house=land.shelter_nodes.get(zone);d=layout.SHELTERS.get(zone,{})
   if house and not d.is_empty():
    _roof_ceiling=land._geometry_bounds(house).end.y+.22
-   _home_rect=Rect2(Vector2(d["position"])-Vector2(d["width"]*.5,0),Vector2(d["width"],d["depth"]))
+   _home_rect=layout.duck_rect(Rect2(-d.width*.5,0,d.width,d.depth)) if type=="duck" else Rect2(Vector2(d["position"])-Vector2(d["width"]*.5,0),Vector2(d["width"],d["depth"]))
 
 func _anchor() -> void:
  var parent: Node3D=get_parent()

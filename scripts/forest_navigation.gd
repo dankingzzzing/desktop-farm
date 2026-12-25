@@ -52,6 +52,7 @@ func _static_clearance(p: Vector2) -> float:
 
 func _placed_clear(p: Vector2,radius: float) -> bool:
  if not world.buildings.keep_clear(p,radius):return false
+ if world.Layout.outpost_reserved(p):return false
  if world.buildings.footprint("rabbits").grow(radius+.20).has_point(p):return false
  if world.buildings.footprint("farmhouse").grow(radius+.16).has_point(p):return false
  for placed in Farm.progress_data.get("decor",[]):

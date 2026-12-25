@@ -54,11 +54,18 @@ func setup(world: Node3D,parent: Node3D) -> void:
  world._foliage_materials.append(_mat)
  for zone in ["cattle","poultry","sheep","pigs"]:
   var key: String="Ribbon"+zone.capitalize()
-  world.buildings.track(zone,_patch(parent,key,SWEEPS[key]))
+  world.buildings.track(zone,_patch(parent,key,_translated(SWEEPS[key],zone)))
 
 func fallow(parent: Node3D,zone: String) -> void:
  var key: String="Fallow"+zone.capitalize()
- if SWEEPS.has(key):_patch(parent,key,SWEEPS[key])
+ if SWEEPS.has(key):_patch(parent,key,_translated(SWEEPS[key],"poultry" if zone=="coop" else zone))
+
+func _translated(rows:Array,zone:String)->Array:
+ var result:=rows.duplicate(true)
+ var d:=Layout.site_shift(zone)
+ for row in result:
+  row[0]+=d.x;row[1]+=d.y
+ return result
 
 func unused_rows(parent: Node3D,open: int) -> void:
  for i in ROWS.size():

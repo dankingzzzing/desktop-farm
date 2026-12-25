@@ -1,6 +1,7 @@
 extends Node3D
 ## A swept patch in each pen, not one new inventory item per mesh.
 ## Visuals read the durable receipt. Collection can also happen via the existing ledger.
+const Layout:=preload("res://scripts/ranch_layout.gd")
 const Craft:=preload("res://scripts/mesh_craft.gd")
 const MARKS:={"poultry":Vector2(1.66,4.06),"sheep":Vector2(-2.84,-3.48),
  "cattle":Vector2(-2.76,5.36),"pigs":Vector2(1.62,-1.39),"rabbits":Vector2(10.08,-15.06)}
@@ -27,7 +28,7 @@ func setup(land:Node3D)->void:
  for pen:String in MARKS:
   var patch:=template.duplicate() as Node3D
   patch.name="Bedding_"+pen
-  patch.position=land.ground_position(MARKS[pen])
+  patch.position=land.ground_position(Vector2(MARKS[pen])+Layout.site_shift(pen))
   add_child(patch)
   for i in 2:
    var clod:=unit.duplicate() as Node3D

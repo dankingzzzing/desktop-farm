@@ -132,7 +132,7 @@ func _birch_marks(bark: Mesh) -> ArrayMesh:
 func _batch_background() -> void:
  var kept: Array[Node3D]=[]
  for prop in background_props:
-  if not is_instance_valid(prop) or not prop.is_inside_tree() or prop.has_meta("cleared_harbor") or prop.has_meta("ranch_building"):continue
+  if not is_instance_valid(prop) or not prop.is_inside_tree() or prop.has_meta("cleared_harbor") or prop.has_meta("ranch_building") or prop.has_meta("live_habitat"):continue
   var asset: String=prop.get_meta("source_asset","")
   if not asset.begins_with("shelter_") and asset not in ["windmill","stream_waterwheel","waterwheel_support"]:kept.append(prop)
  background_props=kept
@@ -140,7 +140,7 @@ func _batch_background() -> void:
   if not node is Node3D or not node.has_meta("source_asset") or node.has_meta("cleared_harbor"):continue
   # F9 owns these props (e.g. the logs and hay north of the warehouse).
   # A static background batch would both hide them in F8 and free the originals.
-  if node.has_meta("ranch_building") or String(node.get_meta("source_asset","")).begins_with("shelter_"):continue
+  if node.has_meta("ranch_building") or node.has_meta("live_habitat") or String(node.get_meta("source_asset","")).begins_with("shelter_"):continue
   if String(node.get_meta("source_asset","")) in ["windmill","stream_waterwheel","waterwheel_support"]:
    background_dynamic.append(node);continue
   if (node.position.x< -16.5 or node.position.x>16.5 or node.position.z< -13.2 or node.position.z>13.2) and not background_props.has(node):background_props.append(node)
@@ -281,7 +281,7 @@ func _night_lanterns() -> void:
  for type in ["cat","dog","duck"]:
   var d: Dictionary=Layout.DUCK_HOME if type=="duck" else Layout.PET_HOMES[type]
   var eave: float={"cat":1.18,"dog":1.37,"duck":1.35}[type]
-  var p: Vector2=d["position"]+Vector2(d["width"]*.5-.05,d["depth"]+.08)
+  var p: Vector2=Layout.duck_world(Vector2(d.width*.5-.05,d.depth+.08)) if type=="duck" else d["position"]+Vector2(d["width"]*.5-.05,d["depth"]+.08)
   _lamp(Vector3(p.x,world.pet_home_nodes[type].position.y+eave-.30,p.y),type+"_home",.63,2.1,.58)
  glass=world._detail_materials["MAT_Lantern_glass"]
 
@@ -301,7 +301,7 @@ func tick(daylight: float,time: float,delta: float=0.0) -> void:
  var residents: Node=world.get_parent().get("residents")
  if residents:
   for actor in residents.get_children():
-   if actor.data["type"]=="goata" or Layout.OUTPOSTS.has(actor.habitat_key):actor.visible=world.background_land.visible
+   if actor.data["type"]=="goata":actor.visible=world.background_land.visible
  var night:=smoothstep(.05,.83,1.0-daylight)
  glass.set_shader_parameter("night_amount",night)
  for lamp in lanterns:lamp["light"].light_energy=lamp["energy"]*night

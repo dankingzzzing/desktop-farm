@@ -50,7 +50,7 @@ func fit(tier: int) -> void:
   if child.name in JOINERY.NAMES:matches+=1
  check(matches==1 and part.mesh.get_surface_count()==1,"single visible room batch")
  var bounds:=part.get_aabb()
- check(bounds.position.z>=-1.375 and bounds.end.z<=-.051 and bounds.position.x>=-1.66 and bounds.end.x<=1.66 and bounds.position.y>=.12 and bounds.end.y<=2.15,"interior clear of deck and eaves")
+ check(bounds.position.z>=-1.80 and bounds.end.z<=-.051 and bounds.position.x>=-2.50 and bounds.end.x<=2.50 and bounds.position.y>=.12 and bounds.end.y<=2.15,"interior clear of deck and eaves")
  var data:=part.mesh.surface_get_arrays(0)
  var points: PackedVector3Array=data[Mesh.ARRAY_VERTEX]
  var indices: PackedInt32Array=data[Mesh.ARRAY_INDEX]
@@ -71,11 +71,11 @@ func fit(tier: int) -> void:
 
 func place_player(distance: float) -> void:
  var player: Node3D=game.field_control
- var p: Vector2=kitchen.POSITION+Vector2(0,distance)
+ var p: Vector2=kitchen.world_point(Vector2(0,distance))
  player.position=Vector3(p.x,player.floor_height(p),p.y)
  player.velocity=Vector2.ZERO
  player.avatar.reset_feet()
- game._camera_yaw=0.
+ game._camera_yaw=rad_to_deg(kitchen.YAW)
  if player.first_person.active:player.first_person.pitch=-10.
  game._update_camera()
 
@@ -99,15 +99,27 @@ func walk_in(tier: int) -> void:
  key(KEY_F7)
  var player: Node3D=game.field_control
  player.refresh_homestead_bounds()
- var p: Vector2=kitchen.POSITION+Vector2(0,2.10)
+ var p: Vector2=kitchen.world_point(Vector2(0,2.40))
  var clear:=true
- for i in 14:
-  var target:=p-Vector2(0,.10)
+ for i in 17:
+  var target:=p+Vector2(0,.10)
   if not player._clear(target,p,player.floor_height(p)):
    clear=false
    print("KITCHEN blocked ",target)
   p=target
  check(clear,"open front approach")
+ check(is_equal_approx(kitchen.DECK.size.x*kitchen.DECK.size.y,18.),"expanded physical deck")
+ # At eye-level, sweep across the wide entry instead of checking only a
+ # single point. Serving station and back cabinets must not block it.
+ var left: Vector2=kitchen.world_point(Vector2(-.80,.86))
+ var right: Vector2=kitchen.world_point(Vector2(.80,.86))
+ var traversable:=true
+ var prior:=left
+ for i in range(1,17):
+  var at:=left.lerp(right,i/16.)
+  if not player._clear(at,prior,player.floor_height(prior)):traversable=false
+  prior=at
+ check(traversable,"expanded deck has at least 1.60m clear lateral walk")
  place_player(.66)
  check(kitchen.can_use_from(player.position) and player._nearest_interaction().get("kind")=="kitchen","third-person prompt")
  key(KEY_C)

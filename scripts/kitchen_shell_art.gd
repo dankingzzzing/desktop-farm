@@ -1,6 +1,6 @@
 extends RefCounted
-## Only the frame above and behind the existing kitchen line. Deck, collision,
-## sink, cook pot, chimney and construction orders use the original transforms.
+## Full-width roof over the enlarged walkable kitchen. The hearth, flue and
+## counter controls retain their local points; new wing furnishings sit behind them.
 const Craft:=preload("res://scripts/mesh_craft.gd")
 const Trim:=preload("res://scripts/homestead_trim.gd")
 const NAMES:=["TimberLeanTo","TiledHearthGable","LanternBakehouse"]
@@ -24,6 +24,7 @@ static func build(parent:Node3D,tier:int,pane:Material) -> Node3D:
 		1:_shed(c)
 		2:_tiled(c)
 		3:_bakehouse(c)
+	_side_frames(c,tier)
 	Trim._mount(anchor,c,"ShellWoodBrickAndRoof")
 	if tier==3:
 		var glass:=Craft.new()
@@ -33,12 +34,12 @@ static func build(parent:Node3D,tier:int,pane:Material) -> Node3D:
 	return anchor
 
 static func _backs(c:RefCounted,sill:float,finish:Color,beam:Color) -> void:
-	for x:float in [-1.46,1.46]:
+	for x:float in [-2.32,2.32]:
 		c.box(Vector3(x,1.14,-1.19),Vector3(.143,2.03,.140),"Posts",beam)
 		c.box(Vector3(x,.209,-1.185),Vector3(.188,.162,.173),"PostFeet",MORTAR)
-	c.box(Vector3(0,(sill+.18)*.5,-1.224),Vector3(2.91,sill-.18,.096),"RearWall",finish)
-	c.box(Vector3(0,sill,-1.166),Vector3(2.96,.108,.111),"Lintel",beam)
-	c.box(Vector3(0,.265,-1.159),Vector3(3.02,.134,.082),"BaseTrim",beam)
+	c.box(Vector3(0,(sill+.18)*.5,-1.224),Vector3(4.63,sill-.18,.096),"RearWall",finish)
+	c.box(Vector3(0,sill,-1.166),Vector3(4.67,.108,.111),"Lintel",beam)
+	c.box(Vector3(0,.265,-1.159),Vector3(4.72,.134,.082),"BaseTrim",beam)
 
 static func _panel(c:RefCounted,x0:float,x1:float,a:Vector2,b:Vector2,thick:float,tint:Color) -> void:
 	if x1-x0<.018 or b.x-a.x<.009:return
@@ -52,8 +53,8 @@ static func _panel(c:RefCounted,x0:float,x1:float,a:Vector2,b:Vector2,thick:floa
 
 ## Roof profiles are split at the live flue instead of covering its centerline.
 static func _skin(c:RefCounted,profile:Array[Vector2],tone:Color,ridges:int,thick:float=.07) -> void:
-	const X_MIN:=-1.67
-	const X_MAX:=1.67
+	const X_MIN:=-2.48
+	const X_MAX:=2.48
 	var width:float=(X_MAX-X_MIN)/float(ridges)
 	for segment in profile.size()-1:
 		var a:Vector2=profile[segment]
@@ -79,15 +80,15 @@ static func _skin(c:RefCounted,profile:Array[Vector2],tone:Color,ridges:int,thic
 
 static func _shed(c:RefCounted) -> void:
 	_backs(c,1.63,OAT,OAK)
-	for i in 12:
-		var x:float=-1.39+i*.251
+	for i in 18:
+		var x:float=-2.1375+i*.251
 		c.box(Vector3(x,1.93,-1.218),Vector3(.229,.544,.070),"ShedBoard"+str(i%3),OAK.lightened(.09*float(i%3)))
-	for x:float in [-1.515,1.515]:
+	for x:float in [-2.32,2.32]:
 		c.rod(Vector3(x,1.44,-1.132),Vector3(x,2.118,-.267),.052,"RafterBrace",OAK,.042,6)
 		c.rod(Vector3(x,2.289,-1.31),Vector3(x,2.105,-.184),.045,"EaveRafter",OAK_DARK,.038,6)
-	_skin(c,[Vector2(-1.324,2.323),Vector2(-.095,2.130)],GREEN,14)
-	c.box(Vector3(0,2.110,-.092),Vector3(3.35,.092,.086),"Fascia",OAK)
-	for x:float in [-1.55,1.55]:
+	_skin(c,[Vector2(-1.324,2.323),Vector2(-.095,2.130),Vector2(.92,2.025)],GREEN,20)
+	c.box(Vector3(0,2.110,-.092),Vector3(4.94,.092,.086),"Fascia",OAK)
+	for x:float in [-2.32,2.32]:
 		c.rod(Vector3(x,2.11,-.083),Vector3(x,2.11,-.040),.022,"TimberPeg",OAT,.021,7)
 
 static func _tiled(c:RefCounted) -> void:
@@ -101,17 +102,17 @@ static func _tiled(c:RefCounted) -> void:
 				c.box(Vector3(x,y,-.956),Vector3(.271,.143,.114),"BrickReturns",BRICK)
 		c.rod(Vector3(x,1.77,-1.08),Vector3(x,2.16,-.28),.052,"OakBrace",OAK_DARK,.041,6)
 	c.box(Vector3(.683,1.981,-1.176),Vector3(1.23,.314,.095),"OatGable",OAT)
-	var profile:Array[Vector2]=[Vector2(-1.336,2.23),Vector2(-1.069,2.423),Vector2(-.747,2.595),Vector2(-.432,2.484),Vector2(-.219,2.330),Vector2(-.070,2.210)]
-	_skin(c,profile,BRICK,22,.076)
-	for end_x:float in [-1.655,1.655]:
+	var profile:Array[Vector2]=[Vector2(-1.336,2.23),Vector2(-1.069,2.423),Vector2(-.747,2.595),Vector2(-.432,2.484),Vector2(-.219,2.330),Vector2(-.070,2.210),Vector2(1.03,2.03)]
+	_skin(c,profile,BRICK,30,.076)
+	for end_x:float in [-2.465,2.465]:
 		for i in profile.size()-1:
 			var a:Vector2=profile[i]
 			var b:Vector2=profile[i+1]
 			c.rod(Vector3(end_x,a.y+.005,a.x),Vector3(end_x,b.y+.005,b.x),.039,"GableCaps",COPPER,.039,8)
 	# Hollow tile ends are tucked into the fascia and well above the sink.
-	c.box(Vector3(0,2.179,-.087),Vector3(3.30,.093,.088),"TerracottaFascia",OAK_DARK)
-	for i in 15:
-		var x:float=-1.54+i*.219
+	c.box(Vector3(0,2.179,-.087),Vector3(4.94,.093,.088),"TerracottaFascia",OAK_DARK)
+	for i in 22:
+		var x:float=-2.30+i*.219
 		c.rod(Vector3(x,2.235,-.229),Vector3(x,2.208,-.075),.041,"RolledTileEnds",COPPER,.036,8)
 
 static func _bakehouse(c:RefCounted) -> void:
@@ -121,10 +122,10 @@ static func _bakehouse(c:RefCounted) -> void:
 		c.box(Vector3(x,1.889,-1.108),Vector3(.141,.686,.187),"Shoulders",SLATE)
 		c.rod(Vector3(x,1.857,-1.058),Vector3(x,2.22,-.189),.048,"BakehouseBrace",SLATE,.039,8)
 		c.box(Vector3(x,2.173,-.175),Vector3(.181,.175,.151),"BeadedJoint",COPPER)
-	var profile:Array[Vector2]=[Vector2(-1.352,2.363),Vector2(-1.067,2.540),Vector2(-.787,2.585),Vector2(-.592,2.517),Vector2(-.312,2.369),Vector2(-.059,2.265)]
-	_skin(c,profile,SLATE,16,.084)
-	c.box(Vector3(0,2.235,-.074),Vector3(3.32,.085,.112),"DarkEave",SLATE)
-	c.box(Vector3(0,2.247,-.022),Vector3(3.32,.029,.036),"CopperEave",COPPER)
+	var profile:Array[Vector2]=[Vector2(-1.352,2.363),Vector2(-1.067,2.540),Vector2(-.787,2.585),Vector2(-.592,2.517),Vector2(-.312,2.369),Vector2(-.059,2.265),Vector2(1.22,2.12)]
+	_skin(c,profile,SLATE,22,.084)
+	c.box(Vector3(0,2.235,-.074),Vector3(4.94,.085,.112),"DarkEave",SLATE)
+	c.box(Vector3(0,2.247,-.022),Vector3(4.94,.029,.036),"CopperEave",COPPER)
 	# The square ventilation lantern aligns with the workroom behind and stays
 	# only to the right of the old stove's independent flue.
 	c.box(Vector3(.877,2.515,-.751),Vector3(1.636,.099,.576),"GlazingSill",SLATE)
@@ -139,3 +140,28 @@ static func _bakehouse(c:RefCounted) -> void:
 	for x:float in [.131,.509,.878,1.249,1.630]:
 		c.rod(Vector3(x,2.710,-1.074),Vector3(x,2.836,-.878),.018,"CopperSeams",BRASS,.017,7)
 		c.rod(Vector3(x,2.836,-.878),Vector3(x,2.712,-.677),.018,"CopperSeams",BRASS,.017,7)
+
+## New timber wings and a front roof edge actually cover the larger work area.
+## Posts remain behind the front of the existing solid worktop; the whole
+## 2.7m central aisle and the 2.4m entry ramp are physically unobstructed.
+static func _side_frames(c:RefCounted,tier:int)->void:
+	var tint:Color=OAK if tier==1 else OAK_DARK if tier==2 else SLATE
+	var fascia:Color=OAT if tier==1 else BRICK if tier==2 else COPPER
+	var front:float=[.92,1.03,1.22][tier-1]
+	var height:float=[2.025,2.03,2.12][tier-1]
+	for side:float in [-1.,1.]:
+		var x:=side*2.323
+		c.box(Vector3(x,1.08,-.25),Vector3(.146,1.92,.156),"WingPost",tint)
+		c.box(Vector3(x,.226,-.25),Vector3(.20,.19,.21),"WingFoot",MORTAR)
+		c.rod(Vector3(x,1.58,-.25),Vector3(x,height-.075,front-.12),.053,"PorchBrace",tint,.045,6)
+		c.rod(Vector3(x,height-.10,front-.05),Vector3(x,2.20,-1.25),.05,"WingRafter",tint,.05,6)
+		c.box(Vector3(x,1.28,-1.10),Vector3(.088,1.70,.083),"WingRearMullion",tint)
+		for row in 2+tier:
+			var y:float=.62+float(row)*.25
+			c.box(Vector3(x,y,-.78),Vector3(.071,.205,.87),"SideLattice",fascia)
+	c.box(Vector3(0,height-.016,front+.003),Vector3(4.94,.093,.069),"ExtendedEave",tint)
+	if tier>=2:
+		for x:float in [-2.2,-1.5,1.5,2.2]:
+			c.box(Vector3(x,height-.082,front-.013),Vector3(.105,.098,.111),"CarvedEaveKey",fascia)
+	if tier==3:
+		c.box(Vector3(0,height+.012,front+.051),Vector3(4.98,.031,.03),"CopperFrontEdge",COPPER)

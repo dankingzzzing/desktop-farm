@@ -172,7 +172,7 @@ func _work() -> void:
   var garage: Dictionary=field.story_pickup.contact.garage(field)
   if not garage.is_empty():_offer(garage,field.story_pickup.contact.ray_depth(_eye,_ray))
  if world.kitchen.visible and world.kitchen.can_use_from(field.position):
-  _hit({"kind":"kitchen","id":"kitchen","point":world.kitchen.position+Vector3(0.,1.10,-.03),"label":"使用厨房"},Vector3(1.22,.5,.44))
+  _hit({"kind":"kitchen","id":"kitchen","point":world.kitchen.interaction_point(),"label":"使用厨房"},Vector3(1.22,.5,.44))
  if world.forge_workshop.can_use_from(field.position):
   _hit({"kind":"forge","id":"forge","point":world.forge_workshop.interaction_point(),"label":"使用铸剑工位"},Vector3(.76,.5,.4))
  var gallery:Node3D=world.forge_workshop.collection_wall

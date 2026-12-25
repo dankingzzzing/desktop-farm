@@ -1,14 +1,33 @@
 extends Node3D
 
 # Native, editable geometry, merged by material after construction. Open front
-# and a shallow rear awning keep the worktop readable from the farm camera.
-const POSITION=Vector2(7.35,-8.85)
+# and open working aisle keep the worktop readable from the farm camera.
+const POSITION=Vector2(4.35,-3.25)
+const YAW:=PI
 const DECK_TOP:=.1205
-const DECK_HALF_WIDTH:=1.725
-const DECK_REAR:=-1.375
-const DECK_FRONT:=1.30
-const RAMP_END:=1.94
-const RAMP_HALF_WIDTH:=.78
+const DECK_HALF_WIDTH:=2.5
+const DECK_REAR:=-1.8
+const DECK_FRONT:=1.8
+const RAMP_END:=2.44
+const RAMP_HALF_WIDTH:=1.20
+const DECK:=Rect2(-DECK_HALF_WIDTH,DECK_REAR,2.*DECK_HALF_WIDTH,DECK_FRONT-DECK_REAR)
+const CLEAR_WORKING_AISLE:=Rect2(-1.35,.20,2.70,1.40)
+
+# Half-turn leaves the existing geometry, utensils and local reach unchanged.
+static func world_point(local_xz:Vector2)->Vector2:
+ return POSITION-local_xz
+
+static func local_point(point:Vector2)->Vector2:
+ return POSITION-point
+
+static func world_rect(rect:Rect2)->Rect2:
+ return Rect2(world_point(rect.end),rect.size)
+
+static func prep_wing_center()->Vector2:
+ return world_point(Vector2(.42,-2.32))
+
+func interaction_point()->Vector3:
+ return to_global(Vector3(0.,1.10,-.03))
 var world: Node3D
 var steam: GPUParticles3D
 var parts: Array[MeshInstance3D]=[]
@@ -46,10 +65,10 @@ func fit_interior(tier: int) -> void:
   _shell=preload("res://scripts/kitchen_shell_art.gd").build(self,tier,world.window_material)
 
 func setup(land: Node3D):
- world=land;name="GardenKitchenModel";position=world.ground_position(POSITION)
+ world=land;name="GardenKitchenModel";position=world.ground_position(POSITION);rotation.y=YAW
  var wood=world.material("kitchen_oak",Color("bc9862"));var stone=world.material("kitchen_stone",Color("b4b29b"));var iron=world.material("kitchen_iron",Color("555d55"));var terracotta=world.material("kitchen_clay",Color("bf8664"))
- _box(Vector3(0,.045,0),Vector3(3.45,.09,2.75),stone)
- for i in 12:_box(Vector3(-1.52+i*.277,.103,0),Vector3(.268,.035,2.60),wood)
+ _box(Vector3(0,.045,0),Vector3(5.,.09,3.60),stone)
+ for i in 18:_box(Vector3(-2.3375+i*.275,.103,0),Vector3(.269,.035,3.50),wood)
 
  for x in [-.94,-.47]:_cylinder(Vector3(x,1.116,-.60),.201,.025,iron)
  _vessel(Vector3(-.94,1.13,-.60),.27,.33,terracotta)
@@ -73,9 +92,10 @@ func setup(land: Node3D):
  steam=GPUParticles3D.new();steam.name="CookingSteam";steam.position=Vector3(-.94,1.55,-.60);steam.amount=10;steam.lifetime=1.8;steam.emitting=false;steam.visibility_aabb=AABB(Vector3(-1,-1,-1),Vector3(2,3,2))
  var particle=ParticleProcessMaterial.new();particle.direction=Vector3.UP;particle.spread=15;particle.initial_velocity_min=.20;particle.initial_velocity_max=.35;particle.gravity=Vector3(0,.04,0);particle.scale_min=.065;particle.scale_max=.11;particle.color=Color(.94,.95,.89,.28);steam.process_material=particle
  var sphere=SphereMesh.new();sphere.radius=.7;sphere.height=1.4;sphere.radial_segments=8;sphere.rings=4;var vapor=StandardMaterial3D.new();vapor.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA;vapor.albedo_color=Color(1,1,1,.20);vapor.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED;sphere.material=vapor;steam.draw_pass_1=sphere;add_child(steam)
- world.dressing_clearance.append(Rect2(POSITION-Vector2(1.82,1.48),Vector2(3.64,2.96)))
+ world.dressing_clearance.append(world_rect(DECK.grow(.12)))
+ world.dressing_clearance.append(world_rect(Rect2(-RAMP_HALF_WIDTH,DECK_FRONT,RAMP_HALF_WIDTH*2.,RAMP_END-DECK_FRONT)))
 func walk_height(point: Vector2, terrain: float) -> float:
- var local:=point-POSITION
+ var local:=local_point(point)
  if absf(local.x)>DECK_HALF_WIDTH or local.y<DECK_REAR or local.y>RAMP_END:
   return terrain
  if local.y<=DECK_FRONT:
@@ -86,11 +106,11 @@ func walk_height(point: Vector2, terrain: float) -> float:
  return lerpf(position.y+DECK_TOP,terrain+.012,slope)
 
 func worktop_footprint() -> Rect2:
- return Rect2(POSITION+Vector2(-1.66,DECK_REAR),Vector2(3.32,1.30))
+ return world_rect(Rect2(-DECK_HALF_WIDTH,DECK_REAR,DECK_HALF_WIDTH*2.,1.725))
 
 func can_use_from(point: Vector3) -> bool:
- var local:=point-position
- return absf(local.x)<1.62 and local.z>=.20 and local.z<=1.77 and absf(local.y-DECK_TOP)<.33
+ var local:=to_local(point)
+ return absf(local.x)<1.62 and local.z>=.20 and local.z<=DECK_FRONT+.32 and absf(local.y-DECK_TOP)<.33
 
 func _front_ramp(wood: Material) -> void:
  var surface:=SurfaceTool.new()
@@ -99,7 +119,7 @@ func _front_ramp(wood: Material) -> void:
   var vertices: Array[Vector3]=[]
   for corner in [Vector2(-1,0),Vector2(1,0),Vector2(1,1),Vector2(-1,1)]:
    var local:=Vector2(corner.x*RAMP_HALF_WIDTH,lerpf(DECK_FRONT,RAMP_END,(row+corner.y)/6.))
-   var p:=POSITION+local
+   var p:=world_point(local)
    var top:=walk_height(p,world.height_at(p.x,p.y))
    vertices.append(Vector3(local.x,top-position.y,local.y))
   for index in [0,1,2,0,2,3]:surface.add_vertex(vertices[index])

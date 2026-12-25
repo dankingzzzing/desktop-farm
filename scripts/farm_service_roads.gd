@@ -9,8 +9,7 @@ const LIFT:=.045
 const STEP:=.5
 const BOUNDS:=Rect2(5.5,11.5,28.,19.)
 const LINKS:=[Vector3(7.573,27.856,1.5),Vector3(9.8,28.4,1.5),Vector3(12.,28.3,1.5),Vector3(15.3,26.7,1.5),Vector3(18.,26.2,1.5)]
-const ACCESS:=[Vector3(18.,19.6,1.4),Vector3(17.2,17.5,1.4),Vector3(17.1,13.75,1.4)]
-const GATE:=[Vector3(17.1,13.75,.825),Vector3(18.85,13.28,.825)]
+# The two obsolete east-pasture spurs are retired; keep the real pickup loop.
 const Yard=preload("res://scripts/farm_yard.gd")
 var installed:=false
 var withheld:=""
@@ -33,7 +32,7 @@ static func line_distance(p:Vector2,line:Array)->float:
 static func edge(p:Vector2)->float:
  if not BOUNDS.has_point(p):return INF
  var ring:=absf(p.distance_to(Vector2(clampf(p.x,LEFT,RIGHT),Z))-RADIUS)-HALF
- return minf(minf(ring,line_distance(p,LINKS)),minf(line_distance(p,ACCESS),line_distance(p,GATE)))
+ return minf(ring,line_distance(p,LINKS))
 static func loop_points(n:=16)->Array[Vector2]:
  var route:Array[Vector2]=[Vector2(LEFT,Z-RADIUS),Vector2(RIGHT,Z-RADIUS)]
  for i in range(1,n+1):

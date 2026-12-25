@@ -184,7 +184,7 @@ func _valid_saved_offset(value: Variant, allow_rotation_y:=false) -> Vector3:
  return delta
 
 func restore() -> void:
- var saved: Variant=Farm.progress_data.get(SAVE_KEY,{})
+ var saved:Variant=Farm.layout_migration_plan.get("offsets",{}) if Farm.layout_migration_pending else Farm.progress_data.get(SAVE_KEY,{})
  var orientations:Variant=Farm.progress_data.get(TURN_KEY,{})
  if saved is Dictionary:
   for id in sites:
@@ -438,8 +438,8 @@ func _update_ground_materials() -> void:
   if not material is ShaderMaterial:continue
   material.set_shader_parameter("relocated_ground",rectangles)
   material.set_shader_parameter("relocated_ground_count",_offsets.size())
-  material.set_shader_parameter("pig_wallow_shift",horizontal("pigs"))
-  material.set_shader_parameter("hen_yard_shift",horizontal("poultry"))
+  material.set_shader_parameter("pig_wallow_shift",horizontal("pigs")+Layout.site_shift("pigs"))
+  material.set_shader_parameter("hen_yard_shift",horizontal("poultry")+Layout.site_shift("poultry"))
   material.set_shader_parameter("garden_shift",horizontal("farm"))
 
 func keep_clear(point: Vector2,radius: float) -> bool:

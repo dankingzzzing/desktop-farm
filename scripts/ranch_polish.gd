@@ -13,11 +13,11 @@ var stream_stones: Array[Vector3]=[]
 var _rng:=RandomNumberGenerator.new()
 
 func _place(asset: String,p: Vector2,s: float=1.0,yaw: float=0.0,flatten: float=1.0) -> Node3D:
- if not Land.contains(p):return null
+ if not Land.contains(p) and not Layout.in_west_pasture(p):return null
  var node: Node3D=world.model(asset,world.ground_position(p),s,yaw)
  node.scale.y*=flatten;node.set_meta("batchable",true)
  counts[asset]=int(counts.get(asset,0))+1
- if p.x< -16.5 or p.y< -13.2 or p.x>16.5:background_props.append(node)
+ if not Layout.in_west_pasture(p) and (p.x< -16.5 or p.y< -13.2 or p.x>16.5):background_props.append(node)
  if asset in ["ranch_barrel","firewood_stack","farm_crate","farm_tools","courtyard_paver","hay_bundle","forage_rack","scattered_straw","farm_scarecrow"]:
   world.buildings.track(world.buildings.authored_site_at(p),node)
  return node
@@ -61,17 +61,17 @@ func _homestead() -> void:
 
 func _pens() -> void:
  # Bulky furnishings stay at the outside margins, beyond the animals' clear movement area.
- _furniture("hay_bundle",Vector2(-8.09,6.75),.56,PI*.5,Vector2(.17,.26))
- _furniture("firewood_stack",Vector2(-8.10,7.37),.42,PI*.5,Vector2(.14,.22))
- _furniture("forage_rack",Vector2(-9.65,-2.04),.62,PI*.5,Vector2(.19,.36))
- _furniture("hay_bundle",Vector2(-9.62,-3.15),.53,.20,Vector2(.25,.18))
- _furniture("farm_crate",Vector2(6.95,-1.98),.40,PI*.5,Vector2(.12,.15))
+ _furniture("hay_bundle",Vector2(-8.09,6.75)+Layout.site_shift("cattle"),.56,PI*.5,Vector2(.17,.26))
+ _furniture("firewood_stack",Vector2(-8.10,7.37)+Layout.site_shift("cattle"),.42,PI*.5,Vector2(.14,.22))
+ _furniture("forage_rack",Vector2(-9.65,-2.04)+Layout.site_shift("sheep"),.62,PI*.5,Vector2(.19,.36))
+ _furniture("hay_bundle",Vector2(-9.62,-3.15)+Layout.site_shift("sheep"),.53,.20,Vector2(.25,.18))
+ _furniture("farm_crate",Vector2(6.95,-1.98)+Layout.site_shift("pigs"),.40,PI*.5,Vector2(.12,.15))
  # Loose straw is thin actual geometry and does not obstruct beds or doorways.
- for row in [[Vector2(-7.5,7.7),.85],[Vector2(-7.6,5.6),.65],[Vector2(-8.9,-2.3),.75],[Vector2(4.4,4.2),.70],[Vector2(5.4,4.7),.85],[Vector2(2.3,5.7),.6],[Vector2(6.45,2.1),.52]]:
+ for row in [[Vector2(-7.5,7.7)+Layout.site_shift("cattle"),.85],[Vector2(-7.6,5.6)+Layout.site_shift("cattle"),.65],[Vector2(-8.9,-2.3)+Layout.site_shift("sheep"),.75],[Vector2(4.4,4.2)+Layout.site_shift("poultry"),.70],[Vector2(5.4,4.7)+Layout.site_shift("poultry"),.85],[Vector2(2.3,5.7)+Layout.site_shift("poultry"),.6],[Vector2(6.45,2.1)+Layout.site_shift("poultry"),.52]]:
   var p: Vector2=row[0];_place("scattered_straw",p,row[1],_rng.randf()*TAU)
  # Side-wall nest area already exists inside the coop; keep the accessible entrance open.
- _furniture("hay_bundle",Vector2(6.87,3.45),.40,PI*.5,Vector2(.13,.19))
- _furniture("farm_tools",Vector2(-10.25,-4.3),.65,-.4,Vector2(.25,.18))
+ _furniture("hay_bundle",Vector2(6.87,3.45)+Layout.site_shift("poultry"),.40,PI*.5,Vector2(.13,.19))
+ _furniture("farm_tools",Vector2(-10.25,-4.3)+Layout.site_shift("sheep"),.65,-.4,Vector2(.25,.18))
 
 func _field_corner() -> void:
  _furniture("farm_scarecrow",Vector2(15.76,6.67),.85,-.3,Vector2(.4,.25))

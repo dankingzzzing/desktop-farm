@@ -149,7 +149,7 @@ var _last_contact := BENCH
 func build(land: Node3D) -> void:
  name="ForgeWorkshop"
  position=land.ground_position(Layout.FORGE_CENTER)
- rotation.y=-PI*.5
+ rotation.y=Layout.FORGE_YAW
  _carpentry()
  _build_roof()
  collection_wall=preload("res://scripts/forge_collection_wall.gd").new()

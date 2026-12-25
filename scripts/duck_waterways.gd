@@ -9,21 +9,20 @@ func setup(land: Node3D):world=land
 func swimming(p: Vector2,radius: float=.24) -> bool:
  return minf(Layout.pond_distance(p),minf(Stream.sample(p).x,Stream.inlet_distance(p)))<-radius-.08
 func on_land(p: Vector2) -> bool:
- var home: Vector2=Layout.DUCK_HOME["position"]
- if Rect2(home-Vector2(1.8,.1),Vector2(3.6,Layout.DUCK_HOME["ramp_end"]-home.y+.35)).has_point(p):return false
+ if Rect2(-1.8,-.10,3.6,Layout.DUCK_HOME.ramp_end+.45).has_point(Layout.duck_local(p)):return false
  return minf(Layout.pond_distance(p),minf(Stream.sample(p).x,Stream.inlet_distance(p)))>.08
 func surface_height(p: Vector2) -> float:return Layout.POND_WATER_Y if Layout.pond_distance(p)<.01 else Stream.sample(p).y
 func allowed(p: Vector2,radius: float) -> bool:
- if not BOUNDS.has_point(p) or not Land.contains(p):return false
+ if not BOUNDS.has_point(p) or (not Land.contains(p) and not Layout.in_west_pasture(p)):return false
  if not world.buildings.keep_clear(p,radius):return false
  for rect in world.aquatic_obstacles:
   if rect.grow(radius+.10).has_point(p):return false
  for stone in world.basking_stones:
   if ((p-stone["centre"])/(stone["radii"]+Vector2.ONE*(radius+.07))).length()<1.:return false
- var home=Layout.DUCK_HOME;var a: Vector2=home["position"]
- if Rect2(a+Vector2(-home["width"]*.5,0),Vector2(home["width"],home["depth"])).has_point(p):
-  return absf(p.x-a.x)<home["width"]*.5-radius-.06 and p.y>a.y+radius+.06
- if Rect2(a+Vector2(-1.43,home["depth"]-.02),Vector2(2.86,home["ramp_end"]-a.y-home["depth"]+.06)).has_point(p):return true
+ var home=Layout.DUCK_HOME;var q:=Layout.duck_local(p)
+ if Rect2(-home.width*.5,0,home.width,home.depth).has_point(q):
+  return absf(q.x)<home.width*.5-radius-.06 and q.y>radius+.06
+ if Rect2(-1.43,home.depth-.02,2.86,home.ramp_end-home.depth+.06).has_point(q):return true
  for zone in ["cattle","sheep","pigs","poultry","companions","meadow","rabbits"]:
   if world.buildings.translated_rect(zone,Layout.ZONES[zone].rect).grow(radius+.06).has_point(p):return false
  var d=minf(Layout.pond_distance(p),minf(Stream.sample(p).x,Stream.inlet_distance(p)))

@@ -18,6 +18,7 @@ static func fit(site: Node3D,grade: int) -> void:
  var dispatch:=site.get_node("DispatchBay") as Node3D
  if grade==1:_plain_door(dispatch)
  _main_roof(dispatch,grade)
+ _loading_joinery(dispatch,grade)
  if grade>=2:_freight_arch(site.get_node("FrontCanopy"),grade)
  if grade>=3:_annex(site.get_node("SortingAnnex"))
 
@@ -194,3 +195,24 @@ static func _annex(annex: Node3D) -> void:
  for y in [.914,1.427]:
   c.box(Vector3(.703,float(y),0),Vector3(.067,.065,1.959),"SashCoping",OAK)
  Trim._mount(annex,c,"SortingCornerWindows")
+
+## Loading rails are genuine narrow wooden/iron shapes on the existing door
+## plane. They do not add a duplicate door, new collider or invented storage.
+static func _loading_joinery(dispatch:Node3D,grade:int)->void:
+ var c:=Craft.new()
+ var front:=3.553
+ for side:float in [-1.,1.]:
+  var centre:=side*.776
+  # The rails and hangers sit proud of the older leaves, never coplanar.
+  c.box(Vector3(centre,1.767,front),Vector3(1.28,.056,.043),"DoorTrack",IRON)
+  for x:float in [centre-.425,centre+.425]:
+   c.box(Vector3(x,1.686,front+.027),Vector3(.065,.173,.036),"RollerStrap",IRON)
+   c.rod(Vector3(x,1.770,front+.044),Vector3(x,1.770,front+.067),.048,"RollerDisc",BRASS,-1.,10)
+  if grade>=2:
+   c.box(Vector3(side*1.475,.58,front),Vector3(.114,.768,.105),"LoadingJamb",OAK)
+   for y:float in [.28,.48,.68]:
+    c.box(Vector3(side*1.475,y,front+.067),Vector3(.12,.035,.03),"RubRail",IRON)
+  if grade==3:
+   for x:float in [side*.29,side*.53]:
+    c.rod(Vector3(x,1.735,front+.042),Vector3(x,1.735,front+.067),.018,"TrackFastener",BRASS,-1.,8)
+ Trim._mount(dispatch,c,"VisibleHangingJoinery")

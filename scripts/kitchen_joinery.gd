@@ -30,6 +30,7 @@ func build(parent: Node3D,tier: int) -> MeshInstance3D:
   1:_trestles()
   2:_hearth()
   3:_banquet()
+ _wing_cupboards(tier)
  var label: String=NAMES[tier-1]
  Trim._mount(parent,craft,label)
  return parent.get_node(NodePath(label)) as MeshInstance3D
@@ -171,3 +172,32 @@ func _banquet() -> void:
  _box(-1.,1.953,-.312,.863,.259,.056,COPPER)
  for y in [1.841,2.050]:_box(-1.,y,-.272,.90,.04,.047,BRASS)
  for i in 4:_box(-1.322+.214*i,1.948,-.274,.023,.192,.03,Color("f1a56b"))
+
+## Real-height additional cabinetry at the two ends of the original counter.
+## Storage is clearly distinct from the clickable cooking pot and serving desk.
+func _wing_cupboards(tier:int)->void:
+ var edge:=.918
+ var tint:Color=[OAK,Color("809577"),JADE][tier-1]
+ for side:float in [-1.,1.]:
+  var x:=side*1.93
+  _box(x,.92,-.68,.74,.10,.97,HONEY if tier==1 else MORTAR)
+  for a:float in [-.294,.294]:
+   _box(x+a,.501,-.68,.069,.743,.87,tint)
+  _box(x,.31,-.68,.62,.063,.86,HONEY)
+  _box(x,.50,-1.062,.65,.72,.061,tint)
+  if tier>=2:
+   _box(x,.655,-.229,.63,.40,.047,tint)
+   _box(x,.667,-.195,.145,.03,.04,BRASS)
+  else:
+   _disc(x,.35,-.64,.116,.18,CLAY)
+   _plate(x,.35,-.35,.139)
+  _box(x,1.53,-1.064,.70,.056,.25,tint)
+  _box(x,1.46,-1.143,.055,.15,.074,tint)
+  if side<0:
+   for i in 2:_jar(x-.15+.30*i,1.558,-1.037,.19+.035*i,Color("e7c995") if i==0 else JADE)
+   for i in 3:_plate(x,edge+.052+.046*i,-.66,.173)
+  else:
+   _jar(x-.16,edge+.052,-.72,.241,CLAY)
+   _jar(x+.15,edge+.052,-.72,.19,JADE)
+   if tier>=3:
+    for i in 2:_plate(x,1.558+.047*i,-.99,.14)

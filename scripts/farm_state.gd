@@ -267,6 +267,10 @@ const PRODUCTS := {
 const CROPS := ["carrot","pumpkin","wheat","carrot","pumpkin","wheat"]
 const CropCatalog = preload("res://scripts/crop_catalog.gd")
 const Layout = preload("res://scripts/ranch_layout.gd")
+const LayoutMigration=preload("res://scripts/j15_layout_migration.gd")
+var layout_migration_error:=""
+var layout_migration_pending:=false
+var layout_migration_plan:Dictionary={}
 const CROP_DATA = CropCatalog.DATA
 const PLOT_COUNT := Layout.STARTING_PLOTS
 const SAVE_SCHEMA := 15
@@ -367,6 +371,11 @@ func switch_homestead_slot() -> void:
  if slot.blocked():
   message.emit("目标存档暂时无法安全写入，已留在当前农场。")
   return
+ if not data.is_empty():
+  var plan:=LayoutMigration.inspect(data.get("progress_data",{}))
+  if not plan.ok:
+   message.emit("目标存档布局无法升级，仍保留当前农场："+str(plan.reason))
+   return
  var original_report:=offline_report
  save_dir=target
  _adopt_slot(slot,data,true)
@@ -391,6 +400,9 @@ func switch_homestead_slot() -> void:
 # Only an explicitly empty slot starts a new Tier I workshop. Unreadable
 # existing saves still get the protected legacy default, never overwritten.
 func new_farm(announce: bool=true, fresh_slot:bool=false) -> void:
+ if not layout_migration_error.is_empty() or layout_migration_pending:return
+ layout_migration_plan.clear()
+ _save_slot.write_hold_reason=""
  _automation_receipts.clear()
  dish_mail.data.clear()
  recipe_mastery.clear()
@@ -427,6 +439,7 @@ func new_farm(announce: bool=true, fresh_slot:bool=false) -> void:
  smithy.setup(self)
  lots.setup(self);cultivation.setup(self)
  market.setup(self)
+ progress_data[LayoutMigration.KEY]=LayoutMigration.VERSION
  if announce:changed.emit()
 
 func ensure_pond_ducks(wanted: int=3) -> void:
@@ -1173,10 +1186,39 @@ func save_snapshot() -> Dictionary:
  return _save_data().duplicate(true)
 
 func save_status_text() -> String:
+ if not layout_migration_error.is_empty():return "只读保护 · 旧布局无法安全迁移"
+ if layout_migration_pending:return "布局预检中，暂不写入存档"
  return _save_slot.label()
 
 func save_blocked() -> bool:
- return _save_slot.blocked()
+ return not layout_migration_error.is_empty() or layout_migration_pending or _save_slot.blocked()
+
+func reject_layout_migration(reason:String)->void:
+ layout_migration_error=reason
+ layout_migration_pending=false
+ layout_migration_plan.clear()
+ # Guard the underlying storage as well as the normal save entry point.
+ _save_slot.status=SaveSlot.Status.CHANGED
+ _save_slot.write_hold_reason="只读保护 · 旧布局未完成升级"
+ offline_report=reason
+ paused=true
+ save_status_changed.emit()
+
+func cancel_layout_migration()->void:
+ if layout_migration_pending:reject_layout_migration("启动尚未完成；已保留原有存档及备份。")
+
+# Only the actual fully assembled Main scene is permitted to release both
+# guards. Successful static preflight alone never authorizes persistence.
+func complete_layout_migration(game:Node)->void:
+ if not layout_migration_pending or not layout_migration_error.is_empty():return
+ if not is_instance_valid(game) or not game.is_inside_tree() or not bool(game.get("_world_ready")):return
+ var land:Variant=game.get("world")
+ if not land is Node3D or not is_instance_valid(land) or not land.is_inside_tree() or not bool(land.get("build_completed")):return
+ progress_data[LayoutMigration.SAVE_KEY]=Dictionary(layout_migration_plan.get("offsets",{})).duplicate(true)
+ progress_data[LayoutMigration.KEY]=LayoutMigration.VERSION
+ layout_migration_pending=false;layout_migration_plan.clear()
+ _save_slot.write_hold_reason=""
+ save_status_changed.emit()
 
 func save_game() -> bool:
  if save_blocked():return false
@@ -1184,6 +1226,7 @@ func save_game() -> bool:
  return _write_save(_save_data(),SaveSlot.MAIN,true)
 
 func _write_save(data: Dictionary,filename: String,rotate_backup: bool=false) -> bool:
+ if save_blocked():return false
  var ok:=_save_slot.write(save_dir,data,filename,rotate_backup,_saved_data_valid)
  save_status_changed.emit()
  return ok
@@ -1268,8 +1311,18 @@ func _adopt_slot(slot: SaveSlot,data: Dictionary,simulate_offline: bool) -> void
  _automation_receipts.clear()
  _save_slot=slot
  offline_report=""
- if not data.is_empty():_restore_save(data,simulate_offline)
- if save_blocked():
+ layout_migration_error="";layout_migration_pending=false;layout_migration_plan={}
+ if not data.is_empty():
+  var plan:=LayoutMigration.inspect(data.get("progress_data",{}))
+  if not plan.ok:
+   reject_layout_migration(plan.reason)
+   return
+  if plan.get("legacy",false):
+   layout_migration_plan=plan;layout_migration_pending=true
+   _save_slot.write_hold_reason="布局升级待场景验收 · 暂不写入"
+  _restore_save(data,simulate_offline)
+ # Even a wholly default legacy farm stays pending until Main is ready.
+ if not layout_migration_pending and _save_slot.blocked():
   offline_report=save_status_text()+"。本次进度不会保存，请检查存档和版本后重启。"
  elif slot.status==SaveSlot.Status.RECOVERED:
   offline_report="主存档无法读取，已从上一份有效存档恢复。"+offline_report

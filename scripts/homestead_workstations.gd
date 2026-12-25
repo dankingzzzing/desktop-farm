@@ -16,9 +16,9 @@ const STATIONS := {
  "sluice_north":{"point":Vector2(15.88,-1.23),"site":"fields","tier":2,"half":Vector2(.17,.16),"height":.405,"label":"开北渠 · 前六畦"},
  "sluice_south":{"point":Vector2(15.88,4.04),"site":"fields","tier":2,"half":Vector2(.17,.16),"height":.405,"label":"开南渠 · 后六畦"},
  "packing":{"point":Vector2(12.55,-6.44),"site":"warehouse","tier":1,"half":Vector2(.58,.33),"height":.87,"label":"分箱预留货物"},
- "egg_cabinet":{"point":Vector2(2.15,8.65),"site":"coop","tier":2,"half":Vector2(.46,.43),"height":.90,"label":"打开集蛋柜"},
- "feed_counter":{"point":Vector2(-2.88,11.48),"site":"barns","tier":2,"half":Vector2(.72,.61),"height":.89,"label":"给畜棚集中添料"},
- "serving":{"point":Kitchen.POSITION+Vector2(-1.24,1.52),"site":"kitchen","tier":2,"half":Vector2(.54,.28),"height":.86,"label":"查看出餐台委托"},
+ "egg_cabinet":{"point":Vector2(-28.25,.75),"site":"coop","tier":2,"half":Vector2(.46,.43),"height":.90,"label":"打开集蛋柜"},
+ "feed_counter":{"point":Vector2(-33.18,4.18),"site":"barns","tier":2,"half":Vector2(.72,.61),"height":.89,"label":"给畜棚集中添料"},
+ "serving":{"point":Kitchen.POSITION-Vector2(-1.94,1.36),"site":"kitchen","tier":2,"half":Vector2(.54,.28),"height":.86,"label":"查看出餐台委托"},
  "grist":{"point":Layout.MILL+Vector2(-1.41,1.68),"site":"mill","tier":1,"half":Vector2(.68,.49),"height":1.30,"label":"投两份小麦 · 磨面粉"}
 }
 
@@ -26,6 +26,8 @@ var world: Node3D
 var models: Dictionary={}
 var sluices: Dictionary={}
 var reserve_stock: Node3D
+var reserve_capacity_slots:Array[Node3D]=[]
+var reserve_batch_markers:Array[Node3D]=[]
 var loading_rack: Node3D
 var egg_tray: Node3D
 var nest_window: MeshInstance3D
@@ -41,7 +43,9 @@ func setup(land: Node3D) -> void:
   var model:=Node3D.new()
   model.name=id
   model.position=world.ground_position(STATIONS[id]["point"])
-  if id=="serving":model.position.y=world.kitchen.walk_height(STATIONS[id]["point"],model.position.y)
+  if id=="serving":
+   model.position.y=world.kitchen.walk_height(STATIONS[id]["point"],model.position.y)
+   model.rotation.y=Kitchen.YAW
   # The egg drawer faces the open southern court; neither workstation occupies the cross lane.
   add_child(model)
   models[id]=model
@@ -71,8 +75,15 @@ func refresh(blocks: Array[Dictionary]) -> void:
   blocks.append({"rect":Rect2(Vector2(model.position.x,model.position.z)-half,half*2.),"top_y":model.position.y+height})
 
 func update_indicators() -> void:
- reserve_stock.visible=Farm.construction.operations.kept_total()>0
- loading_rack.visible=Farm.construction.level("warehouse")>=2
+ var kept:int=Farm.construction.operations.kept_total()
+ reserve_stock.visible=kept>0
+ var grade:=clampi(Farm.construction.level("warehouse"),0,3)
+ loading_rack.visible=grade>=2
+ # One slot indicates eight available reservation places, not eight fabricated sacks.
+ var capacity:int=[0,1,3,5][grade]
+ for i in reserve_capacity_slots.size():
+  reserve_capacity_slots[i].visible=i<capacity
+  reserve_batch_markers[i].visible=i<capacity and kept>i*8
  # Actual harvestable hen eggs, capped at the three visible tray places.
  var eggs:=0
  for a in Farm.animals:
@@ -211,6 +222,27 @@ func _packing(anchor: Node3D) -> void:
   c.rod(edge-Vector3.RIGHT*.115,edge+Vector3.RIGHT*.115,.079,"Roll%d"%i,[Trim.TEAL,Trim.VANILLA,Trim.BRICK][i],-1.,10)
   c.rod(edge-Vector3.RIGHT*.025,edge+Vector3.RIGHT*.025,.083,"Band",BRASS,-1.,10)
  Trim._mount(loading_rack,c,"WrappingShelf")
+ # Low inspection strip at the rear of the bench, out of the loading aisle.
+ # Capacity is physically readable at I / II / III (1 / 3 / 5 eight-unit bays).
+ # A small active marker means at least one reserved unit in that batch.
+ for i in 5:
+  var slot:=Node3D.new()
+  slot.name="ReserveCapacitySlot%d"%i
+  anchor.add_child(slot)
+  slot.position=Vector3(-.438+i*.17,.586,-.263)
+  reserve_capacity_slots.append(slot)
+  var trim:=Craft.new()
+  trim.box(Vector3(0,.105,0),Vector3(.145,.21,.028),"Recess",Trim.SHADE)
+  trim.box(Vector3(0,.009,.018),Vector3(.151,.018,.064),"TagLedge",OAK)
+  for x:float in [-.069,.069]:
+   trim.box(Vector3(x,.105,.02),Vector3(.017,.219,.045),"TagEdge",WOOD)
+  trim.mount(slot)
+  var marker:=Node3D.new();marker.name="ReservedBatchMarker";slot.add_child(marker)
+  var card:=Craft.new()
+  card.box(Vector3(0,.098,.022),Vector3(.105,.156,.018),"CreamManifest",CREAM)
+  for y:float in [.074,.111]:card.box(Vector3(0,y,.034),Vector3(.072,.009,.005),"InkLine",SAGE)
+  card.mount(marker)
+  reserve_batch_markers.append(marker)
 
 func _scale(c: Craft) -> void:
  var foot:=Vector3(-.277,.517,-.021)

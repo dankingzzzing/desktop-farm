@@ -37,7 +37,7 @@ func setup(host: Node3D) -> void:
   world.shelter_nodes[id]=shelter
   var straw:=Vector2(rect.end.x-.57,rect.position.y+.72)
   world.model("hay_bundle",world.ground_position(straw),.54,.33,developed)
-  _fence(developed,rect,float(spec.gate_z),Color(spec.color))
+  _fence(developed,rect,float(spec.gate_z),Color(spec.color),id)
   sites[id]={"fixture":chest,"brush":brush,"developed":developed}
  refresh()
 
@@ -68,14 +68,17 @@ func pick(origin: Vector3,direction: Vector3,from: Vector3=Vector3.INF) -> Strin
   if distance<nearest:nearest=distance;chosen=id
  return chosen
 
-func _fence(parent: Node3D,rect: Rect2,gate: float,trim: Color) -> void:
+func _fence(parent: Node3D,rect: Rect2,gate: float,trim: Color,id:String) -> void:
  var craft=Craft.new()
  var north_east:=Vector2(rect.end.x,rect.position.y)
  var south_west:=Vector2(rect.position.x,rect.end.y)
  var half:=Layout.OUTPOST_GATE_WIDTH*.5
- var first:=Vector2(rect.position.x,gate-half)
- var last:=Vector2(rect.position.x,gate+half)
- var segments:=[[rect.position,north_east],[north_east,rect.end],[rect.end,south_west],[rect.position,first],[last,south_west]]
+ var x:=Layout.gate_x(id,rect)
+ var first:=Vector2(x,gate-half)
+ var last:=Vector2(x,gate+half)
+ var segments:=[[rect.position,north_east],[rect.end,south_west]]
+ if Layout.gate_east(id):segments.append_array([[rect.position,south_west],[north_east,first],[last,rect.end]])
+ else:segments.append_array([[north_east,rect.end],[rect.position,first],[last,south_west]])
  var used:={}
  var wood:=Color("b6a081")
  for segment in segments:

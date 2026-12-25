@@ -59,13 +59,15 @@ func apply(world: Node3D,parent: Node3D,id: String,finish: Dictionary) -> void:
    var kitchen:=id=="kitchen"
    var at: Vector2=Kitchen.POSITION if kitchen else Layout.WAREHOUSE+Vector2(0,3.98)
    var anchor:=_anchor(world,parent,at)
-   var front:=.54 if kitchen else .73
-   var y:=2.10 if kitchen else 2.23
-   if kitchen:_awning(3.27,y,front,.86)
+   if kitchen:anchor.rotation.y=Kitchen.YAW
+   var grade:=clampi(Farm.construction.level("kitchen"),1,3)
+   var front:float=[.92,1.03,1.22][grade-1]+.50 if kitchen else .73
+   var y:float=[2.025,2.03,2.12][grade-1]-.22 if kitchen else 2.23
+   if kitchen:_awning(3.27,y,front,.56)
    else:_dispatch_roof(front,y)
    for side in [-1.,1.]:
-    _planter(Vector3(side*1.40,1.38 if kitchen else .94,front-.12),.52)
-    if kitchen:c.rod(Vector3(side*1.41,1.3,-.58),Vector3(side*1.41,2.13,.43),.033,"Oak",OAK)
+    _planter(Vector3(side*(2.21 if kitchen else 1.40),1.38 if kitchen else .94,-.34 if kitchen else front-.12),.40 if kitchen else .52)
+    if kitchen:c.rod(Vector3(side*2.21,1.3,-.58),Vector3(side*2.21,2.08,-.05),.033,"Oak",OAK)
    if fancy:
     _garland(Vector3(0,y-.05,front+.06),3.16)
     if not kitchen:

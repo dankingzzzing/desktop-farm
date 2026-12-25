@@ -5,13 +5,14 @@ var world: Node3D
 var mailbox: Node3D
 func setup(land: Node3D,blockers: Array[Vector3],paced: bool=false) -> void:
  world=land
- _clear_rabbits(blockers);_clear_kitchen(blockers)
+ _clear_rabbits(blockers);_clear_kitchen(blockers);_clear_forge(blockers)
  preload("res://scripts/scene_refinement.gd").new().setup(world,blockers)
  _fishing_aprons(blockers)
  _clear_road_dressing(blockers)
- _prop_contacts();_clear_road_dressing(blockers,true);_outdoor_mud()
- mailbox=world.model("entrance_mailbox",world.ground_position(Vector2(1.15,10.35)),.85,-.12);mailbox.name="EntranceMailbox";mailbox.set_meta("batchable",false)
- world.dressing_clearance.append(Rect2(.77,9.98,.76,.76))
+ _prop_contacts();_clear_road_dressing(blockers,true);_clear_forge(blockers);_outdoor_mud()
+ mailbox=world.model("entrance_mailbox",world.ground_position(Vector2(.86,-7.36)),.85,-.12);mailbox.name="EntranceMailbox";mailbox.set_meta("batchable",false)
+ world.dressing_clearance.append(Rect2(.48,-7.74,.76,.76))
+ world.buildings.track("farmhouse",mailbox)
  world.rabbit_enclosure=preload("res://scripts/rabbit_enclosure.gd").new();world.add_child(world.rabbit_enclosure);world.rabbit_enclosure.setup(world)
  world.buildings.track("rabbits",world.rabbit_enclosure)
  world.kitchen=preload("res://scripts/garden_kitchen.gd").new();world.add_child(world.kitchen);world.kitchen.setup(world)
@@ -88,7 +89,7 @@ func _clear_road_dressing(blockers: Array[Vector3],plants_only:bool=false) -> vo
   world.remove_child(prop);prop.queue_free()
 
 func _prop_contacts():
- var solids: Array[Rect2]=[Rect2(5.40,-10.45,3.90,3.30)]
+ var solids: Array[Rect2]=[Rect2(1.85,-5.05,5.00,3.60)]
  for prop in world.get_children():
   if not prop is Node3D:continue
   var asset: String=prop.get_meta("source_asset","")
@@ -111,7 +112,7 @@ func _prop_contacts():
     if not preload("res://scripts/compact_land.gd").contains(q):continue
     plant.position=world.ground_position(q);p=q;break
 func _outdoor_mud():
- var centre=Vector2(1.65,-3.55);var builder=SurfaceTool.new();builder.begin(Mesh.PRIMITIVE_TRIANGLES)
+ var centre=Vector2(1.65,-3.55)+Layout.site_shift("pigs");var builder=SurfaceTool.new();builder.begin(Mesh.PRIMITIVE_TRIANGLES)
  var points=[centre]
  for i in 32:
   var angle=i*TAU/32.;var extent=.96+sin(i*2.3)*.07+cos(i*.91)*.05;points.append(centre+Vector2(cos(angle)*.72,sin(angle)*.82)*extent)
@@ -124,21 +125,40 @@ func _outdoor_mud():
 
 func _rabbit_life():
  # The complete rear fence sits behind the hutch; the hutch is not a fence.
- for pos in [Vector2(14.05,-13.7),Vector2(11.25,-13.65)]:
+ for old in [Vector2(14.05,-13.7),Vector2(11.25,-13.65)]:
+  var pos:Vector2=old+Layout.site_shift("rabbits")
   var p=world.ground_position(pos)
   world.buildings.track("rabbits",world.model("forest_log",p,.25,.25))
   world.dressing_obstacles.append({"zone":"rabbits","rect":Rect2(pos-Vector2(.34,.21),Vector2(.68,.42))})
   world.dressing_clearance.append(Rect2(pos-Vector2(.36,.25),Vector2(.72,.5)))
- var point=Vector2(15.55,-14.35)
+ var point=Vector2(15.55,-14.35)+Layout.site_shift("rabbits")
  world.buildings.track("rabbits",world.model("hay_bundle",world.ground_position(point),.40,.12))
  world.dressing_obstacles.append({"zone":"rabbits","rect":Rect2(point-Vector2(.39,.30),Vector2(.78,.60))})
  for offset in [Vector2(-.43,.28),Vector2(-.25,.43),Vector2(.37,.36)]:
   world.buildings.track("rabbits",world.model("kitchen_herbs",world.ground_position(point+offset),.50))
 
+# The newly authored workshop needs its door, annex and real working deck,
+# not the old woodland dressing. Only generated props existing before the
+# player's saved decorations are instantiated are eligible.
+func _clear_forge(blockers:Array[Vector3])->void:
+ var zones:=[Layout.FORGE_FLOOR_BOUNDS.grow(.26),Layout.FORGE_GALLERY_BOUNDS.grow(.26),Rect2(Layout.FORGE_APRON_CENTER-Layout.FORGE_APRON_HALF,Layout.FORGE_APRON_HALF*2.).grow(.14)]
+ for prop in world.get_children():
+  if not prop is Node3D or prop.has_meta("ranch_building"):continue
+  var asset:String=prop.get_meta("source_asset","")
+  if not (asset.begins_with("oak_") or asset.begins_with("rock_") or asset.begins_with("forest_") or asset in ["ranch_barrel","farm_crate","garden_cart","bench","bush","woodland_fern","woodland_flowers","leaf_litter","farm_tools","flowers"]):continue
+  var box:AABB=world._geometry_bounds(prop)
+  var rect:=Rect2(Vector2(box.position.x,box.position.z),Vector2(box.size.x,box.size.z))
+  if not zones.any(func(area):return area.intersects(rect)):continue
+  var p:=Vector2(prop.position.x,prop.position.z)
+  for j in range(blockers.size()-1,-1,-1):
+   if p.distance_to(Vector2(blockers[j].x,blockers[j].y))<.06:blockers.remove_at(j)
+  world.placements=world.placements.filter(func(row):return row.point.distance_to(p)>.05)
+  world.remove_child(prop);prop.queue_free()
+
 func _clear_kitchen(blockers: Array[Vector3]):
  # The user's requested gap is a working kitchen, not another prop display.
  # Keep the two buildings; remove the old rock, tree, barrel, tools and paving.
- var area=Rect2(5.04,-11.65,4.39,6.05)
+ var area=Rect2(1.65,-5.23,5.40,5.04)
  for prop in world.get_children():
   if not prop is Node3D:continue
   var asset: String=prop.get_meta("source_asset","")

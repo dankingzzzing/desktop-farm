@@ -29,7 +29,7 @@ void vertex(){
  VERTEX.y+=displacement*wind_strength*interior*(1.0-container_mode);
 }
 void fragment(){
- if(island_mode&&(world.x< -16.5||world.z< -13.2))discard;
+ if(island_mode&&(world.x< -16.5||world.z< -13.2) && !(world.x>=-49.&&world.x<=-12.6&&world.z>=-15.9&&world.z<=19.1))discard;
  float t=breeze_time;
  vec2 p=world.xz+vec2(world.y*11.7,world.y*5.3);
  vec4 a=texture(water_flow,p*.16+vec2(t*.010,-t*.006));

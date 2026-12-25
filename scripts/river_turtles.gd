@@ -143,7 +143,7 @@ func clear(p: Vector2) -> bool:
  for rect in shore_obstacles:
   if rect.has_point(p):return false
  var a: Vector2=Layout.DUCK_HOME["position"]
- if Rect2(a+Vector2(-1.8,-.3),Vector2(3.6,3.9)).grow(.35).has_point(p):return false
+ if Rect2(-1.8,-.3,3.6,Layout.DUCK_HOME.ramp_end+.3).grow(.35).has_point(Layout.duck_local(p)):return false
  for rect in world.aquatic_obstacles:
   if rect.grow(.40).has_point(p):return false
  var on_rock=false

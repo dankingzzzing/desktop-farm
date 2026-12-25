@@ -14,6 +14,7 @@ func setup(land: Node3D) -> void:
   for nest in 3:
    var x: float=(-.78+nest*.78) if type=="duck" else (-.70+nest*.70)
    var base: Vector3=world.ground_position(anchor)+Vector3(x,.25 if type=="duck" else .49,.62 if type=="duck" else .27)
+   if type=="duck":base=world.ground_position(anchor)+Vector3(.62,.25,-x)
    slots.append({"type":type,"position":base})
    for i in 3:
     var egg:=MeshInstance3D.new();egg.name="%s_Nest%d_Egg%d"%[type,nest,i]

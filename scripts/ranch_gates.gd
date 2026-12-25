@@ -23,8 +23,8 @@ func setup(land: Node3D) -> void:
  for zone in ["cattle","sheep","pigs","poultry"]:
   var data: Dictionary = Layout.ZONES[zone]
   var r: Rect2 = data["rect"]
-  var x: float = r.end.x if r.position.x<0 else r.position.x
-  _gate(zone,Vector2(x,data["gate_z"]),data["gate_width"],data["fence_height"],-1.0 if x<0 else 1.0)
+  var x: float = Layout.gate_x(zone,r)
+  _gate(zone,Vector2(x,data["gate_z"]),data["gate_width"],data["fence_height"],-1.0 if Layout.gate_east(zone) else 1.0)
  _field_fence("farm",Layout.FARM_RECT,Layout.FARM_GATE_Z,true)
  _gate("farm",Vector2(Layout.FARM_RECT.position.x,Layout.FARM_GATE_Z),Layout.FIELD_GATE_WIDTH,Layout.FARM_FENCE_HEIGHT,1.0)
  _gate("field_link",Vector2(Layout.FARM_RECT.end.x,Layout.FIELD_LINK_Z),Layout.FIELD_GATE_WIDTH,Layout.FARM_FENCE_HEIGHT,1.0,Farm.fields.EXTENSION)

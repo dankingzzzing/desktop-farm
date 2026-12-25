@@ -18,7 +18,7 @@ func setup(land: Node3D) -> void:
  for id in Layout.OUTPOSTS:
   var anchor: Vector2=Layout.OUTPOSTS[id].shelter
   covers[id]={"rect":Layout.outpost_shelter(id),"roof_y":world.height_at(anchor.x,anchor.y)+2.2}
- covers["pond"]={"rect":Rect2(Layout.DUCK_HOME["position"]-Vector2(Layout.DUCK_HOME["width"]*.5,0),Vector2(Layout.DUCK_HOME["width"],Layout.DUCK_HOME["depth"]))}
+ covers["pond"]={"rect":Layout.duck_rect(Rect2(-Layout.DUCK_HOME.width*.5,0,Layout.DUCK_HOME.width,Layout.DUCK_HOME.depth))}
  covers["companions"]={"rect":Rect2(-4.15,-9.60,4.55,1.85)}
  roost_root=Node3D.new();roost_root.name="HenRoostBranches";add_child(roost_root)
  world.buildings.track("poultry",roost_root)
@@ -42,7 +42,7 @@ func _sync_roosts() -> void:
  var timber: Material=world.material("low_hen_roost_oak",Color("ad8a54"))
  for a in flock:
   if a["type"]!="chicken":continue
-  var p: Vector2=COOP_SLOTS[int(a["shelter_slot"])]
+  var p:Vector2=COOP_SLOTS[int(a["shelter_slot"])]+Layout.site_shift("poultry")
   var shift: Vector2=world.buildings.horizontal("poultry")
   p=world.animal_free_point("chicken",p+shift,float(Farm.CATALOG["chicken"]["radius"])*1.12*Layout.animal_scale("chicken"))-shift
   roost_points.append(p)
@@ -97,11 +97,13 @@ func target(type: String,ordinal: int,radius: float) -> Vector3:
  if Layout.REST_SLOTS.has(zone):
   for offset in Layout.REST_SLOTS[zone]:slots.append(Vector2(Layout.SHELTERS[zone]["position"])+offset)
  elif zone=="poultry":
-  slots=COOP_SLOTS
+  slots=COOP_SLOTS.map(func(p):return p+Layout.site_shift("poultry"))
   var flock: Array=Farm.animals.filter(func(a):return Layout.zone_for(a["type"])==zone)
   if ordinal<flock.size():ordinal=int(flock[ordinal].get("shelter_slot",ordinal))
- elif zone=="pond":slots=[Vector2(-13.34,-1.05),Vector2(-12.58,-1.05),Vector2(-11.82,-1.05),Vector2(-11.06,-1.05),Vector2(-13.34,-.05),Vector2(-12.58,-.05),Vector2(-11.82,-.05),Vector2(-11.06,-.05)]
- elif zone=="meadow":slots=[Vector2(-9.72,-7.90),Vector2(-8.08,-7.90)]
+ elif zone=="pond":
+  for z in [.55,1.55]:
+   for x in [-1.14,-.38,.38,1.14]:slots.append(Layout.duck_world(Vector2(x,z)))
+ elif zone=="meadow":slots=[Vector2(-9.72,-7.90)+Layout.site_shift("meadow"),Vector2(-8.08,-7.90)+Layout.site_shift("meadow")]
  var chosen: Vector2=slots[ordinal%slots.size()]+world.buildings.horizontal(zone)
  return world.walk_position(world.animal_free_point(type,chosen,radius))
 
@@ -120,7 +122,7 @@ func safely_covered(type: String,p: Vector3,radius: float) -> bool:
  # A free bed inside the same house is valid when a neighbour occupies a
  # preferred bed. No outdoor location is treated as rain shelter.
  var zone: String=world.animal_zone(type)
- if zone=="pond":return p.z<Layout.DUCK_HOME["position"].y+Layout.DUCK_HOME["depth"]-.16
+ if zone=="pond":return Layout.duck_local(Vector2(p.x,p.z)).y<Layout.DUCK_HOME.depth-.16
  if zone=="poultry":return p.z<Layout.SHELTERS["poultry"]["position"].y+Layout.SHELTERS["poultry"]["depth"]+world.buildings.horizontal(zone).y-.16
  if zone=="cattle":
   var body: Rect2=preload("res://scripts/rest_presentation.gd").footprint(type,p)

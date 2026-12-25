@@ -114,6 +114,8 @@ var pickup_model: Node3D
 var pickup_parking := Vector3.ZERO
 var pickup_uses_street:=true
 var _miniature:=false
+var desktop_pasture_ground:MeshInstance3D
+var home_pickup_shelter:Node3D
 var _mini_bay_free:=true
 var _pickup_sample:=-1.
 var _pickup_eta:=0.
@@ -198,6 +200,7 @@ func _prepare_facility_pads() -> void:
  _register_ground_pad(Layout.FORGE_GALLERY_BOUNDS.get_center(),Layout.FORGE_GALLERY_BOUNDS.size*.5+Vector2(.08,.08),_unleveled_height(Layout.FORGE_CENTER.x,Layout.FORGE_CENTER.y))
  var homestead_level := _unleveled_height(Layout.HOUSE.x,Layout.HOUSE.y)
  _register_ground_pad(Layout.HOUSE+Vector2(0,.25)*Layout.HOUSE_SCALE,Vector2(2.16,2.30)*Layout.HOUSE_SCALE,homestead_level)
+ _register_ground_pad(Vector2(4.35,-3.25),Vector2(2.55,1.95))
  for facility in Layout.facilities():
   if facility["zone"]=="pond":continue
   var p: Vector2 = facility["position"]
@@ -212,7 +215,7 @@ func _prepare_facility_pads() -> void:
   _register_ground_pad(pad.get_center(),pad.size*.5+Vector2(.14,.20))
  for data in Layout.PET_HOMES.values():
   _register_ground_pad(Vector2(data["position"])+Vector2(0,data["depth"]*.5),Vector2(data["width"]*.5+.45,data["depth"]*.5+.40),homestead_level)
- _register_ground_pad(Layout.DUCK_HOME["position"]+Vector2(0,Layout.DUCK_HOME["depth"]*.5),Vector2(Layout.DUCK_HOME["width"]*.5+.18,Layout.DUCK_HOME["depth"]*.5+.20))
+ _register_ground_pad(Layout.duck_world(Vector2(0,Layout.DUCK_HOME.depth*.5)),Vector2(Layout.DUCK_HOME.depth*.5+.20,Layout.DUCK_HOME.width*.5+.18))
  for i in Layout.MAX_PLOTS:_register_ground_pad(Layout.plot_center(i),Vector2(.98,1.03))
  # The bank platform takes precedence over the neighbouring barn's terrain falloff.
  for facility in Layout.facilities():
@@ -241,7 +244,7 @@ func _prepare_ground_wear() -> void:
  _vegetation_rects.append(Rect2(Vector2(coop["position"])+Vector2(-.95,coop["depth"]-.05),Vector2(1.90,1.35)))
  for home in Layout.PET_HOMES.values():
   _vegetation_rects.append(Rect2(Vector2(home["position"])-Vector2(home["width"]*.5+.08,.08),Vector2(home["width"]+.16,home["depth"]+.48)))
- _vegetation_rects.append(Rect2(Layout.DUCK_HOME["position"]-Vector2(1.84,.12),Vector2(3.68,3.65)))
+ _vegetation_rects.append(Layout.duck_rect(Rect2(-1.84,-.12,3.68,Layout.DUCK_HOME.ramp_end+.30)))
  _vegetation_rects.append(Rect2(Layout.HOUSE-Vector2(2.18,1.93)*Layout.HOUSE_SCALE,Vector2(4.36,4.55)*Layout.HOUSE_SCALE))
  _vegetation_rects.append(Rect2(Layout.MILL-Vector2(.93,.93),Vector2(1.86,1.86)))
  _vegetation_rects.append(Rect2(Layout.WAREHOUSE-Vector2(2.55,.18),Vector2(5.10,3.98)))
@@ -353,11 +356,47 @@ func meadow_normal(x: float,z: float) -> Vector3:
  var e := .05
  return Vector3(height_at(x-e,z)-height_at(x+e,z),2.0*e,height_at(x,z-e)-height_at(x,z+e)).normalized()
 
-func build(paced: bool = false) -> void:
+var _layout_preflight_ready:=false
+var build_completed:=false
+
+# Pure scene-free validation before any mesh/animal/interaction is constructed.
+func prepare_layout_preflight()->String:
+ if not Farm.layout_migration_error.is_empty():return Farm.layout_migration_error
+ if _layout_preflight_ready:return ""
  buildings.setup(self)
+ _prepare_facility_pads()
+ if Farm.layout_migration_pending:
+  var migration=preload("res://scripts/j15_layout_migration.gd")
+  var plan:Dictionary=migration.inspect(Farm.progress_data)
+  if not plan.ok:
+   Farm.reject_layout_migration(plan.reason)
+   return plan.reason
+  if plan.get("needs_ground",false):
+   var target:Vector2=plan.farm_shift
+   var area:Rect2=migration.farm_support()
+   area.position+=target
+   # Same full attachment envelope and terrain/water checks as the F9 move
+   # system. Old Y is ignored, not added twice.
+   var grounded:Dictionary=buildings._check_ground("farm",area,target,0)
+   if grounded.has("error"):
+    var reason:="旧菜园位移无法在新地形安全落地："+str(grounded.error)
+    Farm.reject_layout_migration(reason)
+    return reason
+   var shift:Vector3=grounded.shift
+   plan.offsets["farm"]=[shift.x,shift.y,shift.z]
+  Farm.layout_migration_plan=plan
+ _layout_preflight_ready=true
+ return ""
+
+func build(paced:bool=false)->void:
+ build_completed=false
+ var layout_error:=prepare_layout_preflight()
+ if not layout_error.is_empty():
+  push_error(layout_error)
+  return
  duck_waterways=preload("res://scripts/duck_waterways.gd").new();duck_waterways.setup(self)
  var stamp:=Time.get_ticks_msec()
- var profile: bool="--profile-startup" in OS.get_cmdline_user_args()
+ var profile:bool="--profile-startup" in OS.get_cmdline_user_args() or bool(get_tree().get_meta("j15_phase_smoke",false))
  var rng := RandomNumberGenerator.new()
  rng.seed = 20261020
  water_material = ShaderMaterial.new()
@@ -373,7 +412,6 @@ func build(paced: bool = false) -> void:
  lake_water_material = ShaderMaterial.new()
  lake_water_material.shader=preload("res://shaders/lake_water.gdshader")
  lake_water_material.set_shader_parameter("water_flow",water_material.get_shader_parameter("water_flow"))
- _prepare_facility_pads()
  ground_root = Node3D.new()
  ground_root.name = "Meadow"
  add_child(ground_root)
@@ -437,7 +475,7 @@ func build(paced: bool = false) -> void:
  for node in get_children():
   if node is Node3D and node not in previous_children and not node.has_meta("cleared_harbor"):expansion_nodes.append(node)
  for node in ground_root.get_children():
-  if node is Node3D and node not in previous_ground:expansion_nodes.append(node)
+  if node is Node3D and node not in previous_ground and node!=desktop_pasture_ground and node!=creek_crossing:expansion_nodes.append(node)
  var plinth:=get_node_or_null("WindmillStoneFooting") as Node3D
  if plinth:expansion_nodes.append(plinth)
  if profile:print("STARTUP Wilds.dress(self,rng) ",Time.get_ticks_msec()-stamp," ms")
@@ -449,10 +487,17 @@ func build(paced: bool = false) -> void:
  buildings.prepare_obstacles()
  buildings.restore()
  _resolve_pickup_site()
+ var living_courts=preload("res://scripts/homestead_living_courts.gd").new();add_child(living_courts);living_courts.build(self)
  service_roads=preload("res://scripts/farm_service_roads.gd").new();add_child(service_roads);service_roads.build(self)
+ home_pickup_shelter=preload("res://scripts/home_pickup_shelter.gd").new();add_child(home_pickup_shelter);home_pickup_shelter.build(self)
+ if home_pickup_shelter.installed:expansion_nodes.append(home_pickup_shelter)
  batch_static()
  if profile:print("STARTUP batch_static() ",Time.get_ticks_msec()-stamp," ms")
  stamp=Time.get_ticks_msec()
+ # Every required owning subsystem must exist before the caller may create
+ # residents, interaction controls or commit the in-memory migration marker.
+ build_completed=is_instance_valid(kitchen) and is_instance_valid(homestead) and is_instance_valid(forge_workshop) and is_instance_valid(gates) and is_instance_valid(service_roads) and is_instance_valid(home_pickup_shelter) and is_instance_valid(creek_crossing) and is_instance_valid(desktop_pasture_ground)
+ if not build_completed:push_error("J15 world assembly incomplete")
 
 func material(key: String,color: Color,roughness: float = 0.9) -> StandardMaterial3D:
  if _materials.has(key):return _materials[key]
@@ -802,6 +847,21 @@ static func _verge_pocket(point: Vector2) -> float:
   cluster=maxf(cluster,1.-smoothstep(.18,1.,d))
  return cluster
 
+# New pasture paths lie beyond the 33x26.4m historical distance texture.
+# Evaluate their exact union; retain the authored texture for all old J14 roads.
+func _pasture_verge_edge(p:Vector2,image:Image)->float:
+ var edge:=INF
+ for route in [Layout.PASTURE_SPINE]+Layout.PASTURE_WALKS+Layout.OUTPOST_PATHS:
+  var half:float=.725 if route==Layout.PASTURE_SPINE else .55
+  for i in route.size()-1:
+   var a:Vector2=route[i];var b:Vector2=route[i+1]
+   var nearest:=Geometry2D.get_closest_point_to_segment(p,a,b)
+   edge=minf(edge,p.distance_to(nearest)-half)
+ var uv:Vector2=(p-Vector2(-16.5,-13.2))/Vector2(33,26.4)
+ if uv.x>=0. and uv.x<1. and uv.y>=0. and uv.y<1.:
+  edge=minf(edge,(image.get_pixel(int(uv.x*image.get_width()),int(uv.y*image.get_height())).r-.5)*.8)
+ return edge
+
 func _road_verge_instances(image: Image) -> Array:
  var groups: Array = [[],[],[]]
  var garden_groups: Array = [[],[],[]]
@@ -812,6 +872,7 @@ func _road_verge_instances(image: Image) -> Array:
  # Only follow the exposed perimeter of the union of roads. Junctions remain open.
  for section in Layout.road_sections(false):
   var points: Array = section[0]
+  var pasture_route:bool=points==Layout.PASTURE_SPINE or Layout.PASTURE_WALKS.has(points) or Layout.OUTPOST_PATHS.has(points)
   var half: float = section[1]*.5+.075
   for i in points.size()-1:
    var a: Vector2 = points[i]
@@ -837,9 +898,11 @@ func _road_verge_instances(image: Image) -> Array:
      for adjustment in 3:
       var sample_uv: Vector2=(p-Vector2(-16.5,-13.2))/Vector2(33,26.4)
       var sample_distance: float=(image.get_pixel(clampi(int(sample_uv.x*image.get_width()),0,image.get_width()-1),clampi(int(sample_uv.y*image.get_height()),0,image.get_height()-1)).r-.5)*.8
+      if pasture_route:sample_distance=_pasture_verge_edge(p,image)
       p+=outward*clampf(.075-sample_distance,-.045,.045)
      var uv := (p-Vector2(-16.5,-13.2))/Vector2(33,26.4)
      var distance := (image.get_pixel(clampi(int(uv.x*image.get_width()),0,image.get_width()-1),clampi(int(uv.y*image.get_height()),0,image.get_height()-1)).r-.5)*.8
+     if pasture_route:distance=_pasture_verge_edge(p,image)
      if distance<.033 or distance>.14:continue
      var cell := Vector2i(roundi(p.x/.18),roundi(p.y/.18))
      if seen.has(cell):continue
@@ -896,6 +959,8 @@ func _configure_meadow(mat: ShaderMaterial) -> void:
   var start: Vector2=Layout.FORGE_TRAIL[i]
   var end: Vector2=Layout.FORGE_TRAIL[i+1]
   forge_path.append(Vector4(start.x,start.y,end.x,end.y))
+ mat.set_shader_parameter("forge_path_count",forge_path.size())
+ forge_path.resize(6)
  mat.set_shader_parameter("forge_path",forge_path)
  var reclaimed_path:=PackedVector4Array()
  for i in Layout.RECLAIMED_PATH.size()-1:
@@ -933,10 +998,14 @@ func _configure_meadow(mat: ShaderMaterial) -> void:
   var centre: Vector2=rect.get_center()
   lanes.append(Vector4(centre.x,centre.y,rect.size.x*.5,rect.size.y*.5))
  mat.set_shader_parameter("field_paths",lanes)
- var outpost_paths:=PackedVector4Array()
- for route in Layout.OUTPOST_PATHS:
-  for i in route.size()-1:outpost_paths.append(Vector4(route[i].x,route[i].y,route[i+1].x,route[i+1].y))
- mat.set_shader_parameter("outpost_paths",outpost_paths)
+ var paths:=PackedVector4Array();var widths:=PackedFloat32Array()
+ for route in [Layout.PASTURE_SPINE]+Layout.PASTURE_WALKS+Layout.OUTPOST_PATHS:
+  for i in route.size()-1:
+   paths.append(Vector4(route[i].x,route[i].y,route[i+1].x,route[i+1].y))
+   widths.append(.725 if route==Layout.PASTURE_SPINE else .55)
+ mat.set_shader_parameter("pasture_path_count",paths.size())
+ paths.resize(32);widths.resize(32)
+ mat.set_shader_parameter("pasture_paths",paths);mat.set_shader_parameter("pasture_half_widths",widths)
 
 func _cultivated_positions(mat: ShaderMaterial) -> void:
  var beds:=PackedVector4Array();var yaws:=PackedFloat32Array();var regions:=PackedVector4Array()
@@ -991,7 +1060,7 @@ func _structures() -> void:
  forge_workshop=preload("res://scripts/forge_workshop.gd").new()
  add_child(forge_workshop)
  forge_workshop.build(self)
- expansion_nodes.append(forge_workshop) # outside the compact island terrain
+ # The smithy now lies on the homestead island.
  dressing_clearance.append(Rect2(Layout.FORGE_PAD_CENTER-Layout.FORGE_PAD,Layout.FORGE_PAD*2.))
  dressing_clearance.append(Layout.FORGE_GALLERY_BOUNDS.grow(.11))
  dressing_clearance.append(Rect2(Layout.FORGE_APRON_CENTER-Layout.FORGE_APRON_HALF,Layout.FORGE_APRON_HALF*2.))
@@ -1010,17 +1079,19 @@ func _structures() -> void:
  for zone in Layout.SHELTERS:
   var shelter := model("shelter_"+zone,ground_position(Layout.SHELTERS[zone]["position"]))
   shelter.name = "Shelter_"+zone
+  shelter.set_meta("live_habitat",true)
   shelter_nodes[zone] = shelter
   buildings.track(zone,shelter)
  outpost_view=preload("res://scripts/outpost_view.gd").new()
  add_child(outpost_view);outpost_view.setup(self)
- expansion_nodes.append(outpost_view)
+ # West pastures are visible in both game views.
  for type in Layout.PET_HOMES:
   var home := model("home_"+type,ground_position(Layout.PET_HOMES[type]["position"]))
   home.name = "Home_"+type
+  home.set_meta("live_habitat",true)
   pet_home_nodes[type] = home
- var duck_home:=model("home_duck",ground_position(Layout.DUCK_HOME["position"]))
- duck_home.name="Home_duck";pet_home_nodes["duck"]=duck_home
+ var duck_home:=model("home_duck",ground_position(Layout.DUCK_HOME["position"]),1.,Layout.DUCK_YAW)
+ duck_home.name="Home_duck";duck_home.set_meta("live_habitat",true);pet_home_nodes["duck"]=duck_home
  _duck_walkway()
  nests=preload("res://scripts/nest_harvest.gd").new();add_child(nests);nests.setup(self)
  model("garden_cart",ground_position(Vector2(9.35,-7.75)),.65,-.28)
@@ -1035,6 +1106,8 @@ func _structures() -> void:
   var parent: Node3D=outpost_view.developed_root(zone) if Layout.OUTPOSTS.has(zone) else self
   var prop := model(facility["model"],ground_position(facility["position"]),facility["model_scale"],facility["yaw"],parent)
   prop.name = "%s_%s" % [facility["zone"],facility["role"]]
+  prop.set_meta("live_habitat",true)
+  prop.set_meta("batchable",false)
   if not Layout.OUTPOSTS.has(zone):buildings.track(zone,prop)
   facility["node"] = prop
   # Save the height while the mesh is still attached to this node.
@@ -1069,19 +1142,22 @@ func ground_position(point: Vector2) -> Vector3:
 func _duck_walkway() -> void:
  var home: Dictionary=Layout.DUCK_HOME
  var a: Vector2=home["position"]
- var front: float=a.y+home["depth"]
- var top: float=height_at(a.x,a.y)+home["floor"]
- var bottom: float=home["ramp_end"]
+ var front:float=home.depth
+ var top:float=height_at(a.x,a.y)+home.floor
+ var bottom:float=home.ramp_end
+ var river_y:float=Stream.sample(Layout.duck_world(Vector2(0,bottom))).y-.17*Layout.ANIMAL_SCALE
  var root:=Node3D.new();root.name="DuckhouseShoreWalk";add_child(root)
  var timber:=material("duck_walk_timber",Color("ad8955"))
- var angle:=atan2(top-Layout.DUCK_FLOAT_Y,bottom-front)
+ var angle:=atan2(top-river_y,bottom-front)
  for i in 12:
   var t: float=(i+.5)/12.0
-  var plank:=cube(Vector3(a.x,lerpf(top,Layout.DUCK_FLOAT_Y,t)-.025,lerpf(front,bottom,t)),Vector3(2.86,.05,(bottom-front)/12.0-.008),timber,root)
-  plank.rotation.x=angle
- for x in [a.x-1.31,a.x+1.31]:
-  var start:=Vector3(x,top-.07,front)
-  var finish:=Vector3(x,Layout.DUCK_FLOAT_Y-.07,bottom)
+  var p:=Layout.duck_world(Vector2(0,lerpf(front,bottom,t)))
+  var plank:=cube(Vector3(p.x,lerpf(top,river_y,t)-.025,p.y),Vector3(2.86,.05,(bottom-front)/12.0-.008),timber,root)
+  plank.rotation=Vector3(angle,Layout.DUCK_YAW,0.)
+ for x in [-1.31,1.31]:
+  var aa:=Layout.duck_world(Vector2(x,front));var bb:=Layout.duck_world(Vector2(x,bottom))
+  var start:=Vector3(aa.x,top-.07,aa.y)
+  var finish:=Vector3(bb.x,river_y-.07,bb.y)
   var d:=finish-start
   var support:=cube((start+finish)*.5,Vector3(.065,d.length(),.075),timber,root)
   support.basis=Basis(Quaternion(Vector3.UP,d.normalized()))
@@ -1100,11 +1176,13 @@ func _animal_floor_at_home(type: String,x: float,z: float,life_scale: float) -> 
  if type=="duck":
   var home: Dictionary=Layout.DUCK_HOME
   var a: Vector2=home["position"]
-  var front: float=a.y+home["depth"]
-  var top: float=height_at(a.x,a.y)+home["floor"]
-  if absf(x-a.x)<1.43 and z>=front and z<=home["ramp_end"]:
-   return lerpf(top,Layout.POND_WATER_Y-.17*Layout.ANIMAL_SCALE*life_scale,inverse_lerp(front,home["ramp_end"],z))
-  if Rect2(a-Vector2(home["width"]*.5,0),Vector2(home["width"],home["depth"])).has_point(Vector2(x,z)):
+  var front:float=home.depth
+  var top:float=height_at(a.x,a.y)+home.floor
+  var local:=Layout.duck_local(Vector2(x,z))
+  var end:=Layout.duck_world(Vector2(0,home.ramp_end))
+  if absf(local.x)<1.43 and local.y>=front and local.y<=home.ramp_end:
+   return lerpf(top,Stream.sample(end).y-.17*Layout.ANIMAL_SCALE*life_scale,inverse_lerp(front,home.ramp_end,local.y))
+  if Rect2(-home.width*.5,0,home.width,home.depth).has_point(local):
    return top+.07
   var p:=Vector2(x,z);var shore:=minf(Layout.pond_distance(p),minf(Stream.sample(p).x,Stream.inlet_distance(p)))
   var weight:=smoothstep(-.28,.18,shore)
@@ -1457,8 +1535,8 @@ func _fences() -> void:
   var panels: Array[Transform3D] = []
   var seen: Dictionary = {}
   var r: Rect2 = data["rect"]
-  var inner_x: float = r.end.x if r.position.x < 0 else r.position.x
-  var outer_x: float = r.position.x if r.position.x < 0 else r.end.x
+  var inner_x: float = Layout.gate_x(zone,r)
+  var outer_x: float = r.position.x if Layout.gate_east(zone) else r.end.x
   var centre_z: float = data["gate_z"]
   var gate_half: float = data["gate_width"]*.5
   var segments := [[Vector2(r.position.x,r.end.y),Vector2(r.end.x,r.end.y)],[Vector2(outer_x,r.position.y),Vector2(outer_x,r.end.y)],[Vector2(inner_x,r.position.y),Vector2(inner_x,centre_z-gate_half)],[Vector2(inner_x,centre_z+gate_half),Vector2(inner_x,r.end.y)]]
@@ -1924,7 +2002,7 @@ func grass_allowed(x: float,z: float) -> bool:
  if chicken_sand_weight(x,z)>.32:return false
  if _path_mask.has(Vector2i(floori(x/.16),floori(z/.16))):return false
  if Layout.pond_distance(Vector2(x,z))<.18:return false
- if Rect2(Layout.DUCK_HOME["position"]-Vector2(1.95,.2),Vector2(3.90,3.75)).has_point(Vector2(x,z)):return false
+ if Layout.duck_rect(Rect2(-1.95,-.2,3.90,Layout.DUCK_HOME.ramp_end+.30)).has_point(Vector2(x,z)):return false
  if Rect2(POND.x-.95,7.60,1.90,1.65).has_point(Vector2(x,z)):return false
  var p := Vector2(x,z)
  for rectangle in _vegetation_rects:
@@ -1992,6 +2070,8 @@ func set_wilds_visible(enabled: bool) -> void:
  _drive_pickup()
  for node in expansion_nodes:
   if is_instance_valid(node):node.visible=enabled
+ if is_instance_valid(desktop_pasture_ground):desktop_pasture_ground.visible=not enabled
+ if is_instance_valid(creek_crossing):creek_crossing.visible=true
  if homestead:homestead.refresh()
 
 func _pickup_street_safe()->bool:

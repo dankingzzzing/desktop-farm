@@ -46,6 +46,9 @@ func setup(land: Node3D,splashes: GPUParticles3D) -> void:
   _edge(mill.global_transform*Vector3(cos(a),5.975,sin(a)),mill.global_transform*Vector3(cos(b),5.975,sin(b)),"windmill")
 
 func _roof(node: Node3D,size: Vector3,centre_z: float,role: String) -> void:
+ if not is_instance_valid(node) or not node.is_inside_tree():
+  push_error("Rain shelter anchor missing: "+role)
+  return
  var start:=edges.size()
  for side_sign in [-1,1]:
   var x: float=side_sign*(size.x*.5+.035)

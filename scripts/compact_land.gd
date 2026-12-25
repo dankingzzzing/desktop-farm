@@ -52,7 +52,7 @@ static func _field_extension(outline: Array) -> Dictionary:
 # Extrude its terrain, not the movable pen. Use the original seam, in outline
 # order (east to west), so the grass, cut wall and underside meet vertex for vertex.
 static func _north_bank(outline: Array) -> Dictionary:
- var pen: Rect2=Layout.ZONES.rabbits.rect
+ var pen:=Rect2(9.,-17.2,7.,4.6) # original north turf seam, not the relocated rabbit habitat
  var first:=-1
  var last:=-1
  for i in outline.size():

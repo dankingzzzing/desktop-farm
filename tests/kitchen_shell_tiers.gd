@@ -13,7 +13,7 @@ func fit(tier:int) -> void:
 	var mesh:=shell.get_node("ShellWoodBrickAndRoof") as MeshInstance3D
 	var bounds:=mesh.get_aabb()
 	var height:Vector2=[Vector2(2.30,2.39),Vector2(2.59,2.69),Vector2(2.80,2.89)][tier-1]
-	check(bounds.end.y>=height.x and bounds.end.y<=height.y and bounds.position.z>=-1.40 and bounds.end.z<.02 and bounds.position.x>=-1.712 and bounds.end.x<=1.714,"three different structural envelopes, front approach untouched: "+str(bounds))
+	check(bounds.end.y>=height.x and bounds.end.y<=height.y and bounds.position.z>=-1.40 and bounds.end.z>[.90,1.01,1.20][tier-1] and bounds.end.z<[1.04,1.15,1.34][tier-1] and bounds.position.x<=-2.43 and bounds.end.x>=2.43 and bounds.position.x>=-2.55 and bounds.end.x<=2.55,"three wider structural envelopes, front approach untouched: "+str(bounds))
 	var data:=mesh.mesh.surface_get_arrays(0)
 	var points:PackedVector3Array=data[Mesh.ARRAY_VERTEX]
 	var indices:PackedInt32Array=data[Mesh.ARRAY_INDEX]
@@ -53,8 +53,8 @@ func _photo(tier:int) -> void:
 	_proof_cam=Camera3D.new()
 	_proof_cam.fov=42.
 	game.add_child(_proof_cam)
-	_proof_cam.global_position=kitchen.global_position+Vector3(2.72,2.28,3.85)
-	_proof_cam.look_at(kitchen.global_position+Vector3(0.,1.38,-.25))
+	_proof_cam.global_position=kitchen.to_global(Vector3(3.72,2.55,5.05))
+	_proof_cam.look_at(kitchen.to_global(Vector3(0.,1.38,-.25)))
 	_proof_cam.make_current()
 	game.hud.root.hide()
 	for i in 3:await process_frame

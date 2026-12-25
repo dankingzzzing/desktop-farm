@@ -54,9 +54,10 @@ func _trail(world: Node3D,p: Vector2) -> bool:
 	if p.x>15.65:
 		for strip: Rect2 in Layout.FIELD_PATHS:
 			if strip.has_point(p):return true
-		for route in Layout.OUTPOST_PATHS:
+	if p.x< -8.5:
+		for route in [Layout.PASTURE_SPINE]+Layout.PASTURE_WALKS+Layout.OUTPOST_PATHS:
 			for i in route.size()-1:
-				if p.distance_to(Geometry2D.get_closest_point_to_segment(p,route[i],route[i+1]))<.39:return true
+				if p.distance_to(Geometry2D.get_closest_point_to_segment(p,route[i],route[i+1]))<(.725 if route==Layout.PASTURE_SPINE else .55):return true
 	if p.y<-6. and Wilds.harbor_route_distance(p,_lake_trail)<.36:return true
 	# The grass mask is authored before relocating the garden lanes.
 	var local: Vector2=p-world.buildings.horizontal("farm")
