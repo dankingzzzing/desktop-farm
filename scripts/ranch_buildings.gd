@@ -153,10 +153,11 @@ func clearance_rects() -> Array[Rect2]:
 
 func yard_space(p: Vector2,radius: float,road: bool) -> String:
  if not p.is_finite() or not Wilds.contains(p):return "已超出陆地"
- if not road and RoadClearance.edge_distance(p)<radius+RoadClearance.EDGE_BUFFER:return "请留出道路完整通行宽度"
+ if not road and RoadClearance.all_edge(p)<radius+RoadClearance.EDGE_BUFFER:return "请留出道路完整通行宽度"
  if Wilds.in_lake_margin(p,radius+.3) or Layout.pond_distance(p)<radius+.1 or Stream.sample(p).x<radius+.2 or Stream.inlet_distance(p)<radius+.2:
   return "请离水岸远一些"
  var area:=_circle_box(p,radius)
+ if is_instance_valid(world.creek_crossing) and world.creek_crossing.protection_intersects(area):return "请留出石桥、桥头与座椅通行空间"
  var low:=INF
  var high:=-INF
  for corner in [area.position,area.end,Vector2(area.position.x,area.end.y),Vector2(area.end.x,area.position.y)]:
@@ -234,6 +235,7 @@ func check(id: String,target: Vector2,residents: Node3D=null,requested_turn:int=
   var row: Dictionary=decor.rows[index]
   moving.append(_circle_box(Vector2(row.x,row.z),Farm.journey.DECOR[row.key].radius+CLEARANCE))
  for rect in moving:
+  if is_instance_valid(world.creek_crossing) and world.creek_crossing.protection_intersects(rect):return {"error":"建筑不能阻断石桥及桥头座椅"}
   for other in sites:
    if other==id:continue
    # Hand-placed neighbours were composed together. Still test relocated neighbours.

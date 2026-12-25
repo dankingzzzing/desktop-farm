@@ -37,8 +37,8 @@ const FUTURE_FOOTPRINTS := [
  Rect2(MILL_SILO-Vector2(.98,.64),Vector2(1.96,1.28)),
 ]
 const MARKS := {
- "house":Vector2(1.12,-7.04),"fields":Vector2(8.29,-1.85),"coop":Vector2(-29.15,-4.00),
- "warehouse":Vector2(10.04,-5.81),"barns":Vector2(-32.45,-2.00),"kitchen":Vector2(1.35,-4.4),
+ "house":Vector2(1.12,-7.04),"fields":Vector2(8.29,-1.85),"coop":Vector2(-28.40,-1.35),
+ "warehouse":Vector2(10.04,-5.81),"barns":Vector2(-31.40,-1.00),"kitchen":Vector2(1.35,-4.4),
  "mill":Layout.MILL+Vector2(1.55,1.19)
 }
 const SITE_MODELS := {

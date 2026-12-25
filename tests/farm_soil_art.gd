@@ -54,7 +54,7 @@ func run() -> void:
   var face:Vector3=(verts[c]-verts[a]).cross(verts[b]-verts[a])
   if face.length_squared()>1e-11 and face.dot(norms[a]+norms[b]+norms[c])<=0.:winding=false
  check(finite and winding,"mesh normals finite, unit length and front-facing")
- check(absf(box.size.x-1.90)<.0001 and absf(box.size.z-2.)<.0001,"soil does not widen into the walkways")
+ check(absf(box.size.x-1.70)<.0001 and absf(box.size.z-1.80)<.0001,"J15 trimmed shoulder: 1.70 x 1.80 m local soil, original roots and scale")
  check(is_equal_approx(box.position.y,-.054) and box.end.y<=.118 and box.end.y>=.116,"original grade and overlapping buried contact skirt")
  var err:=0.
  var samples:=0
@@ -63,7 +63,7 @@ func run() -> void:
    err=maxf(err,absf(hit_height(data,x,z)-Art.surface_height(x,z)))
    samples+=1
  check(err<.0012,"at %d compatible root positions rendered soil differs by %.2f mm"%([samples,err*1000.]))
- check(hit_height(data,.944,.99)==-INF,"rounded edge really removes the outer corner")
+ check(hit_height(data,.844,.89)==-INF,"rounded edge really removes the outer corner")
  change_scene_to_file("res://scenes/main.tscn")
  await scene_changed
  var game:=current_scene

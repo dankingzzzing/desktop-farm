@@ -69,7 +69,7 @@ func _clear_road_dressing(blockers: Array[Vector3],plants_only:bool=false) -> vo
   if box.size.length_squared()<.002:continue
   if rock and box.end.y-world.height_at(at.x,at.y)<.12:continue
   var footprint:=Rect2(Vector2(box.position.x,box.position.z),Vector2(box.size.x,box.size.z))
-  if not RoadClearance.intersects(footprint,0. if plant else RoadClearance.EDGE_BUFFER):continue
+  if not RoadClearance.intersects(footprint,0. if plant else RoadClearance.EDGE_BUFFER,true):continue
   # Remove only the authored decoration and its own reservations; never
   # carry over invisible navigation/placement blockers from a removed mesh.
   for i in range(blockers.size()-1,-1,-1):

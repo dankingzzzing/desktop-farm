@@ -6,19 +6,20 @@ const HOUSE_SCALE := 1.05
 const MILL := Vector2(-25.5,-17.4)
 const WAREHOUSE := Vector2(12.0,-10.25)
 # Two finished street entrances remain aligned across the main road.
-const PUBLIC_STREET_START:=Vector2(7.57,13.55)
-const PUBLIC_STREET_END:=Vector2(7.57,28.55)
+const FREIGHT_SHIFT:=Vector2(0,-8.)
+const PUBLIC_STREET_START:=Vector2(7.57,9.05)
+const PUBLIC_STREET_END:=Vector2(7.57,20.55)
 const PUBLIC_STREET_WIDTH:=2.42
 const LEGACY_PICKUP:=Vector2(2.6,9.90)
-const PICKUP:=Vector2(10.08,21.58)
+const PICKUP:=Vector2(10.08,13.58)
 const PICKUP_YAW:=0.
 const PICKUP_HALF:=Vector2(1.23,2.13)
-const PICKUP_DEPARTURE:=Vector2(10.08,27.58)
-const PICKUP_LINK:=Vector2(PICKUP_DEPARTURE.x,25.29)
-const PICKUP_EXIT_MOUTH:=Vector2(PUBLIC_STREET_START.x,27.95)
+const PICKUP_DEPARTURE:=Vector2(10.08,19.58)
+const PICKUP_LINK:=Vector2(PICKUP_DEPARTURE.x,17.29)
+const PICKUP_EXIT_MOUTH:=Vector2(PUBLIC_STREET_START.x,19.95)
 const PICKUP_TRAVEL_WIDTH:=1.98
 const PICKUP_BAY_MARK:=Vector4(PICKUP.x,PICKUP.y,PICKUP_HALF.x,PICKUP_HALF.y)
-const COURTYARD_LAMPS := [Vector2(-1.8,10.8),Vector2(6.11,10.32),Vector2(7.8,8.7),Vector2(1.10,8.13)]
+const COURTYARD_LAMPS := [Vector2(-1.8,10.8),Vector2(6.11,10.32),Vector2(6.25,7.85),Vector2(1.10,8.13)]
 const FORGE_CENTER := Vector2(-10.65,-8.30)
 const FORGE_YAW := PI*.5
 const FORGE_DECK := Rect2(-3.30,-1.94,6.60,5.42)
@@ -55,48 +56,51 @@ const PIG_SCALE := .50
 const MAX_RESIDENTS := 32
 const HABITAT_CAPACITY := {"cattle":6,"sheep":6,"pigs":6,"poultry":8,"rabbits":6,"pond":8,"companions":4,"meadow":2}
 const OUTPOSTS := {
- "warehouse_pasture":{"name":"仓后牧场","animal":"milk_goat","rect":Rect2(-38.3,-13.3,7.28,6.10),"gate_z":-9.85,
-  "shelter":Vector2(-34.3,-13.03),"feed":Vector2(-32.04,-8.72),"water":Vector2(-37.16,-8.27),"spawn":[Vector2(-35.06,-8.39),Vector2(-33.67,-8.45)],
+ "warehouse_pasture":{"name":"仓后牧场","animal":"milk_goat","rect":Rect2(-29.05,-11.8,7.28,6.10),"gate_z":-8.35,
+  "shelter":Vector2(-25.05,-11.53),"feed":Vector2(-22.79,-7.22),"water":Vector2(-27.91,-6.77),"spawn":[Vector2(-25.81,-6.89),Vector2(-24.42,-6.95)],
   "color":"a0ad72","location":"溪西牧场，沿公共牧道抵达。"},
- "south_pasture":{"name":"南原牧场","animal":"cow","rect":Rect2(-47.8,-14.1,8.04,6.45),"gate_z":-10.92,
-  "shelter":Vector2(-43.39,-13.73),"feed":Vector2(-41.03,-9.9),"water":Vector2(-46.49,-8.86),"spawn":[Vector2(-44.96,-9.55),Vector2(-43.08,-9.08)],
+ "south_pasture":{"name":"南原牧场","animal":"cow","rect":Rect2(-38.9,-12.7,8.04,6.45),"gate_z":-9.52,
+  "shelter":Vector2(-34.49,-12.33),"feed":Vector2(-32.13,-8.5),"water":Vector2(-37.59,-7.46),"spawn":[Vector2(-36.06,-8.15),Vector2(-34.18,-7.68)],
   "color":"c7a36c","location":"溪西牧场，沿公共牧道抵达。"},
- "east_pasture":{"name":"东坡牧场","animal":"sheep","rect":Rect2(-35,12.4,7.38,6.00),"gate_z":15.82,
-  "shelter":Vector2(-30.76,12.68),"feed":Vector2(-28.69,17.12),"water":Vector2(-33.95,17.1),"spawn":[Vector2(-31.91,17.11),Vector2(-30.4,17.12)],
+ "east_pasture":{"name":"东坡牧场","animal":"sheep","rect":Rect2(-20.35,11.1,7.38,6.00),"gate_z":14.52,
+  "shelter":Vector2(-16.11,11.38),"feed":Vector2(-14.04,15.82),"water":Vector2(-19.3,15.8),"spawn":[Vector2(-17.26,15.81),Vector2(-15.75,15.82)],
   "color":"92aead","location":"溪西牧场，沿公共牧道抵达。"}
 }
 const OUTPOST_CAPACITY := 2
 const OUTPOST_GATE_WIDTH := 1.85
 const OUTPOST_FENCE_HEIGHT := .72
 # Primary pedestrian spine joins actual east-facing gates to the west bank.
-const PASTURE_SPINE := [Vector2(-20.42,-7.62),Vector2(-22.5,-7.35),Vector2(-30.85,-7.35),
- Vector2(-30.85,10.95),Vector2(-26.6,10.95),Vector2(-26.6,13.40),Vector2(-24.8,13.40)]
+const PASTURE_SPINE := [Vector2(-20.42,-7.62),Vector2(-21.25,-4.90),Vector2(-29.95,-4.90),
+ Vector2(-29.95,14.95),Vector2(-29.05,14.95)]
+const HOME_PASTURE_LINK := [Vector2(-3.3,-6.35),Vector2(-5.65,-2.65),Vector2(-6.55,-1.05),
+ Vector2(-13.9,-1.05),Vector2(-13.9,-6.35),Vector2(-14.6,-10.3),Vector2(-16.72,-10.18)]
 const PASTURE_WALKS := [
- [Vector2(-16.72,-10.18),Vector2(-14.6,-10.3),Vector2(-13.9,-6.35),Vector2(-13.9,-1.60),Vector2(-9.3,.9)],
- [Vector2(-30.85,-4.90),Vector2(-29.8,-4.90)],
- [Vector2(-30.85,5.30),Vector2(-29.8,5.30)],
- [Vector2(-30.85,-3.80),Vector2(-31.9,-3.80)],
- [Vector2(-30.85,7.60),Vector2(-31.75,7.60)],
- [Vector2(-22.5,-7.35),Vector2(-22.5,-11.10),Vector2(-23.9,-11.10)],
- [Vector2(-22.5,-7.35),Vector2(-22.5,-3.55)],
- [Vector2(-22.5,-3.55),Vector2(-22.4,-1.4),Vector2(-18.8,-1.8)],
- [Vector2(-30.85,.75),Vector2(-29.25,.75)],
- [Vector2(-30.85,4.18),Vector2(-32.05,4.18)]
+ [Vector2(-29.95,-2.25),Vector2(-29.05,-2.25)],
+ [Vector2(-29.95,7.40),Vector2(-29.05,7.40)],
+ [Vector2(-29.95,-2.80),Vector2(-30.85,-2.80)],
+ [Vector2(-29.95,8.50),Vector2(-30.85,8.50)],
+ [Vector2(-29.95,3.35),Vector2(-22.2,3.35),Vector2(-22.2,.25),Vector2(-18.30,.25)],
+ [Vector2(-29.95,5.18),Vector2(-31.05,5.18)],
+ [Vector2(-29.95,12.50),Vector2(-31.50,12.50)]
 ]
 const OUTPOST_PATHS := [
- [Vector2(-30.85,-7.35),Vector2(-30.85,-9.85),Vector2(-31.02,-9.85)],
- [Vector2(-30.85,-6.4),Vector2(-39.1,-6.4),Vector2(-39.1,-10.92),Vector2(-39.76,-10.92)],
- [Vector2(-30.85,10.95),Vector2(-35.9,10.95),Vector2(-35.9,15.82),Vector2(-35.0,15.82)]
+ [Vector2(-20.42,-7.62),Vector2(-21.,-7.60),Vector2(-21.,-8.35),Vector2(-21.77,-8.35)],
+ [Vector2(-29.95,-4.90),Vector2(-29.95,-9.52),Vector2(-30.86,-9.52)],
+ [Vector2(-29.95,10.95),Vector2(-21.2,10.95),Vector2(-21.2,14.52),Vector2(-20.35,14.52)]
 ]
+const COMPOST := Vector2(-32.65,12.50)
+const EGG_CABINET := Vector2(-24.,1.82)
+const FEED_COUNTER := Vector2(-32.13,5.18)
+const WEST_PASTURE_BOUNDS := Rect2(-40.6,-14.2,28.0,32.6)
 const ROAD_WIDTH := 2.10
 const CROSS_ROAD_WIDTH := 1.45
 const REAR_LANE_WIDTH := 1.32
-const GARDEN_ROAD_WIDTH := 1.20
-const FIELD_LANE_WIDTH := .52
+const GARDEN_ROAD_WIDTH := 1.35
+const FIELD_LANE_WIDTH := preload("res://scripts/farm_field_routes.gd").WIDTH
 # A continuous foot connection across the retired building site. The pickup
 # remains on its dedicated street and the former apron becomes walkable meadow.
 const RECLAIMED_PATH_WIDTH:=1.50
-const RECLAIMED_PATH:=[Vector2(-.5,11.60),Vector2(.65,12.40),Vector2(3.20,13.36),Vector2(7.57,14.45)]
+const RECLAIMED_PATH:=[Vector2(-.5,11.60),Vector2(1.20,10.40),Vector2(4.60,9.65),PUBLIC_STREET_START]
 const POND_CENTRE := Vector2(-12.2,4.1)
 const POND_RADII := Vector2(3.25,3.40)
 const POND_SWIM_RADII := Vector2(2.65,2.80)
@@ -131,7 +135,7 @@ static func pond_outline() -> PackedVector2Array:
 
 const POND_WATER_Y := -.17
 const DUCK_FLOAT_Y := POND_WATER_Y-.17*ANIMAL_SCALE
-const DUCK_HOME := {"position":Vector2(-22.10,-3.72),"width":3.38,"depth":2.0625,"entry":3.068,"floor":.12,"ramp_end":4.45}
+const DUCK_HOME := {"position":Vector2(-22.10,-2.25),"width":3.38,"depth":2.0625,"entry":3.068,"floor":.12,"ramp_end":4.45}
 const DUCK_YAW:=PI*.5
 static func duck_world(local:Vector2)->Vector2:return Vector2(DUCK_HOME.position)+Vector2(local.y,-local.x)
 static func duck_local(p:Vector2)->Vector2:
@@ -146,12 +150,12 @@ const PET_HOMES := {
  "dog":{"position":Vector2(-.65,-9.60),"width":2.10,"depth":1.85,"entry":1.65}
 }
 const SHELTERS := {
- "rabbits":{"position":Vector2(-21.3,10.2),"width":5.8,"depth":2.6,"clearance":1.4,"floor":.078,"blocked":[Rect2(-2.9,-.10,5.8,.20),Rect2(-2.9,0,.14,2.6),Rect2(2.76,0,.14,2.6)]},
- "cattle":{"position":Vector2(-36.05,-5.6),"width":5.40,"depth":4.60,"clearance":1.72,"blocked":[Rect2(-2.70,-.11,5.40,.24),Rect2(-2.67,0,.18,4.59),Rect2(2.49,0,.18,4.59),Rect2(-.52,.16,1.04,.62)]},
- "sheep":{"position":Vector2(-36.75,5.1),"width":4.40,"depth":3.00,"clearance":1.96,"blocked":[Rect2(-2.20,-.10,4.40,.20),Rect2(-2.20,0,.19,3.00),Rect2(2.01,0,.19,3.00)]},
- "pigs":{"position":Vector2(-25.5,2.2),"width":4.20,"depth":3.40,"clearance":1.32,"entry":3.30,"blocked":[Rect2(-2.1,-.13,4.2,.26),Rect2(-2.1,0,.15,3.4),Rect2(1.95,0,.15,3.4),Rect2(-2.1,3.28,.45,.24),Rect2(1.65,3.28,.45,.24)]},
- "poultry":{"position":Vector2(-25.1,-6.2),"width":3.445,"depth":2.625,"pad_width":3.80,"clearance":1.03,"entry":1.95,"floor":.34,"ramp":1.1875,"blocked":[Rect2(-1.7225,-.0875,3.445,.175),Rect2(-1.7225,0,.143,2.625),Rect2(1.5795,0,.143,2.625),Rect2(-1.7225,2.4625,.7475,.325),Rect2(.975,2.4625,.7475,.325),Rect2(-1.56,.125,3.12,.60)]},
- "meadow":{"position":Vector2(-26.2,-12.4),"width":3.60,"depth":2.60,"clearance":2.20,"floor":.09,"blocked":[Rect2(-1.8,-.06,3.6,.12),Rect2(-1.8,0,.12,2.6),Rect2(1.68,0,.12,2.6)]}
+ "rabbits":{"position":Vector2(-25.55,11.75),"width":5.8,"depth":2.6,"clearance":1.4,"floor":.078,"blocked":[Rect2(-2.9,-.10,5.8,.20),Rect2(-2.9,0,.14,2.6),Rect2(2.76,0,.14,2.6)]},
+ "cattle":{"position":Vector2(-35,-4.6),"width":5.40,"depth":4.60,"clearance":1.72,"blocked":[Rect2(-2.70,-.11,5.40,.24),Rect2(-2.67,0,.18,4.59),Rect2(2.49,0,.18,4.59),Rect2(-.52,.16,1.04,.62)]},
+ "sheep":{"position":Vector2(-35.85,6),"width":4.40,"depth":3.00,"clearance":1.96,"blocked":[Rect2(-2.20,-.10,4.40,.20),Rect2(-2.20,0,.19,3.00),Rect2(2.01,0,.19,3.00)]},
+ "pigs":{"position":Vector2(-24.75,4.3),"width":4.20,"depth":3.40,"clearance":1.32,"entry":3.30,"blocked":[Rect2(-2.1,-.13,4.2,.26),Rect2(-2.1,0,.15,3.4),Rect2(1.95,0,.15,3.4),Rect2(-2.1,3.28,.45,.24),Rect2(1.65,3.28,.45,.24)]},
+ "poultry":{"position":Vector2(-24.35,-3.55),"width":3.445,"depth":2.625,"pad_width":3.80,"clearance":1.03,"entry":1.95,"floor":.34,"ramp":1.1875,"blocked":[Rect2(-1.7225,-.0875,3.445,.175),Rect2(-1.7225,0,.143,2.625),Rect2(1.5795,0,.143,2.625),Rect2(-1.7225,2.4625,.7475,.325),Rect2(.975,2.4625,.7475,.325),Rect2(-1.56,.125,3.12,.60)]},
+ "meadow":{"position":Vector2(-19.3,2.7),"width":3.60,"depth":2.60,"clearance":2.20,"floor":.09,"blocked":[Rect2(-1.8,-.06,3.6,.12),Rect2(-1.8,0,.12,2.6),Rect2(1.68,0,.12,2.6)]}
 }
 const REST_SLOTS := {
  "rabbits":[Vector2(-1.9,.75),Vector2(0,.75),Vector2(1.9,.75),Vector2(-1.9,1.85),Vector2(0,1.85),Vector2(1.9,1.85)],
@@ -176,11 +180,13 @@ const FIELD_SECTIONS := [
  {"name":"菜园北区"},
  {"name":"菜园南区"},
  {"name":"扩建田","gate":"field_extension","rect":Rect2(17.78,-3.36,7.45,4.75),"gate_z":-.94,"fixture":Vector2(17.56,-2.07)},
- {"name":"育种试验田","gate":"field_breeding","rect":Rect2(17.78,2.57,7.45,4.90),"gate_z":4.98,"fixture":Vector2(17.56,3.84)},
+ {"name":"育种试验田","gate":"field_breeding","rect":Rect2(17.78,2.57,7.45,4.90),"gate_z":4.98,"fixture":Vector2(17.56,6.80)},
  {"name":"露水田","gate":"field_dew","rect":Rect2(26.50,-3.36,7.45,4.75),"gate_z":-.94,"fixture":Vector2(26.28,-2.07),"affinity":"water"},
- {"name":"向阳田","gate":"field_sun","rect":Rect2(26.50,2.57,7.45,4.90),"gate_z":4.98,"fixture":Vector2(26.28,3.84),"affinity":"fire"}
+ {"name":"向阳田","gate":"field_sun","rect":Rect2(26.50,2.57,7.45,4.90),"gate_z":4.98,"fixture":Vector2(26.28,6.80),"affinity":"fire"}
 ]
 const MAX_PLOTS := 36
+## Historical J14 strip authoring. Retained only for old review fixtures;
+## current drawing, footfalls and build clearance use RoadContract.field_sections.
 const FIELD_PATHS := [
  Rect2(15.76,1.62,1.60,.70),
  Rect2(16.62,-1.22,.74,6.49),
@@ -191,6 +197,8 @@ const FIELD_PATHS := [
  Rect2(25.87,-1.24,7.87,.60),
  Rect2(25.87,4.68,7.87,.60)
 ]
+## Immutable lane-Z hydraulic authoring anchors. Actual walking lanes are
+## derived from the plot positions and field transforms in FieldRoutes.
 const FARM_LANES := [
  [Vector2(7.95,-.70),Vector2(10.0,-.70),Vector2(12.4,-.70),Vector2(15.85,-.70)],
  [Vector2(8.95,1.97),Vector2(11.2,1.97),Vector2(13.6,1.97),Vector2(15.85,1.97)],
@@ -228,33 +236,55 @@ static func plot_offset(index: int,point: Vector2) -> Vector2:
  # Matches a 3D Y rotation: the 2D x/z frame has the opposite angular sign.
  return (point*plot_scale(index)).rotated(-plot_yaw(index))
 
-static func road_sections(include_forge: bool=true) -> Array:
+# One cubic for the actual truck pose, road surface and placement checks.
+static func pickup_pose(travel:float)->Vector3:
+ var a:=PICKUP;var d:=PICKUP_EXIT_MOUTH
+ var b:=PICKUP+Vector2(0,3.24);var c:=d-Vector2(0,1.60)
+ var t:=clampf(travel,0.,1.);var u:=1.-t
+ var p:=u*u*u*a+3.*u*u*t*b+3.*u*t*t*c+t*t*t*d
+ var slope:=u*u*(b-a)+2.*u*t*(c-b)+t*t*(d-c)
+ return Vector3(p.x,p.y,atan2(slope.x,slope.y))
+
+static func pickup_route()->Array[Vector2]:
+ var route:Array[Vector2]=[]
+ for i in 33:
+  var p:=pickup_pose(i/32.)
+  route.append(Vector2(p.x,p.y))
+ return route
+
+static func road_rectangles(include_pickup:bool=true)->Array[Rect2]:
+ var result:Array[Rect2]=[Rect2(FORGE_APRON_CENTER-FORGE_APRON_HALF,FORGE_APRON_HALF*2.)]
+ if include_pickup:result.append(Rect2(PICKUP-PICKUP_HALF,PICKUP_HALF*2.))
+ return result
+
+static func road_sections(include_forge: bool=true,include_pickup:bool=true) -> Array:
+ # Private lanes are produced by FieldRoutes from the actual field transform.
  var sections := [[MAIN_ROAD,ROAD_WIDTH],[HOUSE_APPROACH,REAR_LANE_WIDTH],[REAR_LANE,REAR_LANE_WIDTH],[CROSS_ROAD,CROSS_ROAD_WIDTH],[GARDEN_ROAD,GARDEN_ROAD_WIDTH]]
- for lane in FARM_LANES:sections.append([lane,FIELD_LANE_WIDTH])
  if include_forge:
   sections.append([FORGE_TRAIL,FORGE_PATH_WIDTH])
   sections.append([RECLAIMED_PATH,RECLAIMED_PATH_WIDTH])
+ sections.append([HOME_PASTURE_LINK,1.20])
  sections.append([PASTURE_SPINE,1.45])
  for walk in PASTURE_WALKS+OUTPOST_PATHS:sections.append([walk,1.10])
+ sections.append([[GARDEN_ROAD[0],PUBLIC_STREET_START],1.35])
  sections.append([[PUBLIC_STREET_START,PUBLIC_STREET_END],PUBLIC_STREET_WIDTH])
- sections.append([[PICKUP-Vector2(0.,.7),PICKUP_LINK,PICKUP_DEPARTURE],PICKUP_TRAVEL_WIDTH])
- sections.append([[PICKUP_LINK,PICKUP_EXIT_MOUTH],PICKUP_TRAVEL_WIDTH])
+ if include_pickup:sections.append([pickup_route(),PICKUP_TRAVEL_WIDTH])
  return sections
 const ZONES := {
- "rabbits":{"name":"兔子繁育小院","rect":Rect2(-24.8,10.2,7.,4.6),"fence_height":.53,"gate_width":1.4,"gate_z":13.4,"facility_scale":.42,"feed":Vector2(-23.8,14.2),"water":Vector2(-18.6,14.2),"spawn":[Vector2(-22.8,13.8),Vector2(-20.3,13.7),Vector2(-22.3,13.2),Vector2(-19.6,13.2)]},
- "cattle":{"name":"奶牛区","rect":Rect2(-38.7,-5.6,6.8,9.1),"fence_height":.74,"gate_width":2.80,"gate_z":-3.8,"facility_scale":.80,"feed":Vector2(-37.2,2.85),"water":Vector2(-33.6,2.85),"spawn":[Vector2(-35.7,-0.15),Vector2(-33.9,-0.15),Vector2(-37.3,-0.15),Vector2(-35.7,1.9),Vector2(-33.9,1.9),Vector2(-37.3,1.9)]},
- "sheep":{"name":"绵羊区","rect":Rect2(-40.15,5.1,8.4,5.2),"fence_height":.64,"gate_width":2.10,"gate_z":7.6,"facility_scale":.62,"feed":Vector2(-39.35,9),"water":Vector2(-32.35,9),"spawn":[Vector2(-34.85,8.95),Vector2(-38.55,8.4),Vector2(-36.65,8.8),Vector2(-33.35,8.2)]},
- "pigs":{"name":"小猪区","rect":Rect2(-29.8,2.2,6.8,5.85),"fence_height":.46,"gate_width":1.95,"gate_z":5.3,"facility_scale":.60,"feed":Vector2(-27.7,7.42),"water":Vector2(-24.8,7.45),"spawn":[Vector2(-26.25,6.6),Vector2(-28.3,4.55),Vector2(-27.4,5.05),Vector2(-24.6,5.05)]},
- "poultry":{"name":"小鸡院子","rect":Rect2(-29.8,-6.2,6.6,6.1),"fence_height":.53,"gate_width":1.25,"gate_z":-4.9,"facility_scale":.48,"feed":Vector2(-29.25,-1.9),"water":Vector2(-23.75,-1.9),"spawn":[Vector2(-27.9,-4.8),Vector2(-25.7,-2.3),Vector2(-24.25,-3),Vector2(-27,-1.9),Vector2(-26.6,-3.3)]},
+ "rabbits":{"name":"兔子繁育小院","rect":Rect2(-29.05,11.75,7.,4.6),"fence_height":.53,"gate_width":1.4,"gate_z":14.95,"facility_scale":.42,"feed":Vector2(-28.05,15.75),"water":Vector2(-22.85,15.75),"spawn":[Vector2(-27.05,15.35),Vector2(-24.55,15.25),Vector2(-26.55,14.75),Vector2(-23.85,14.75)]},
+ "cattle":{"name":"奶牛区","rect":Rect2(-37.65,-4.6,6.8,9.1),"fence_height":.74,"gate_width":2.80,"gate_z":-2.8,"facility_scale":.80,"feed":Vector2(-36.15,3.85),"water":Vector2(-32.55,3.85),"spawn":[Vector2(-34.65,0.85),Vector2(-32.85,0.85),Vector2(-36.25,0.85),Vector2(-34.65,2.9),Vector2(-32.85,2.9),Vector2(-36.25,2.9)]},
+ "sheep":{"name":"绵羊区","rect":Rect2(-39.25,6,8.4,5.2),"fence_height":.64,"gate_width":2.10,"gate_z":8.5,"facility_scale":.62,"feed":Vector2(-38.45,9.9),"water":Vector2(-31.45,9.9),"spawn":[Vector2(-33.95,9.85),Vector2(-37.65,9.3),Vector2(-35.75,9.7),Vector2(-32.45,9.1)]},
+ "pigs":{"name":"小猪区","rect":Rect2(-29.05,4.3,6.8,5.85),"fence_height":.46,"gate_width":1.95,"gate_z":7.4,"facility_scale":.60,"feed":Vector2(-26.95,9.52),"water":Vector2(-24.05,9.55),"spawn":[Vector2(-25.5,8.7),Vector2(-27.55,6.65),Vector2(-26.65,7.15),Vector2(-23.85,7.15)]},
+ "poultry":{"name":"小鸡院子","rect":Rect2(-29.05,-3.55,6.6,6.1),"fence_height":.53,"gate_width":1.25,"gate_z":-2.25,"facility_scale":.48,"feed":Vector2(-28.5,0.75),"water":Vector2(-23,0.75),"spawn":[Vector2(-27.15,-2.15),Vector2(-24.95,0.35),Vector2(-23.5,-0.35),Vector2(-26.25,0.75),Vector2(-25.85,-0.65)]},
  "companions":{"name":"门前伴宠区","rect":Rect2(-4.95,-10.5,6.35,5.4),"fence_height":0.0,"gate_width":0.0,"facility_scale":.36,"feed":Vector2(-4.2,-7.25),"water":Vector2(.35,-7.25),"spawn":[Vector2(-1.55,-7.05),Vector2(-.20,-7.10),Vector2(-1.55,-5.90),Vector2(-.20,-5.90)]},
- "pond":{"name":"鸭子池塘","rect":Rect2(-15.45,-2.0,6.5,10.0),"fence_height":0.0,"gate_width":0.0,"facility_scale":1.0,"feed":Vector2(-18.80,-1.80),"water":Vector2(-11.0,4.6),"spawn":[Vector2(-17.62,-3.8),Vector2(-17.53,-2.8),Vector2(-17.32,-2.1)]},
- "meadow":{"name":"外围草地","rect":Rect2(-28.5,-12.1,4.6,3.3),"fence_height":0.0,"gate_width":0.0,"facility_scale":.50,"feed":Vector2(-27.9,-9.15),"water":Vector2(-24.6,-9.15),"spawn":[Vector2(-26.8,-10.9),Vector2(-24.9,-10.1),Vector2(-26,-9.8)]}
+ "pond":{"name":"鸭子池塘","rect":Rect2(-15.45,-2.0,6.5,10.0),"fence_height":0.0,"gate_width":0.0,"facility_scale":1.0,"feed":Vector2(-17.50,.25),"water":Vector2(-11.0,4.6),"spawn":[Vector2(-17.62,-3.8),Vector2(-17.53,-2.8),Vector2(-17.32,-2.1)]},
+ "meadow":{"name":"外围草地","rect":Rect2(-21.6,3,4.6,3.3),"fence_height":0.0,"gate_width":0.0,"facility_scale":.50,"feed":Vector2(-21,5.95),"water":Vector2(-17.7,5.95),"spawn":[Vector2(-19.9,4.2),Vector2(-18,5),Vector2(-19.1,5.3)]}
 }
 const TYPE_ZONE := {"cow":"cattle","sheep":"sheep","milk_goat":"sheep","alpaca":"meadow","goata":"wildlife","pig":"pigs","chicken":"poultry","chick":"poultry","duck":"pond","rabbit":"rabbits","cat":"companions","dog":"companions"}
 const CLEARANCE := {"cow":1.34,"sheep":.91,"milk_goat":.84,"pig":.86,"alpaca":.90,"goata":.84,"chicken":.45,"chick":.28,"duck":.50,"rabbit":.46,"cat":.52,"dog":.76}
 
-const PASTURE_LAYOUT_VERSION:=15
-const SITE_SHIFTS := {
+const PASTURE_LAYOUT_VERSION:=16
+const SITE_SHIFTS_V15 := {
  "cattle":Vector2(-30.3,-7.3),
  "sheep":Vector2(-30.15,10.2),
  "pigs":Vector2(-30.4,7.85),
@@ -265,9 +295,20 @@ const SITE_SHIFTS := {
  "south_pasture":Vector2(-67.5,-24.2),
  "east_pasture":Vector2(-62.12,23.74)
 }
+const SITE_SHIFTS := {
+ "cattle":Vector2(-29.25,-6.3),
+ "sheep":Vector2(-29.25,11.1),
+ "pigs":Vector2(-29.65,9.95),
+ "poultry":Vector2(-29.65,-5.25),
+ "rabbits":Vector2(-38.05,28.95),
+ "meadow":Vector2(-10.4,12),
+ "warehouse_pasture":Vector2(-47.45,-0.15),
+ "south_pasture":Vector2(-58.6,-22.8),
+ "east_pasture":Vector2(-47.47,22.44)
+}
 # Legacy authored anchors remain reproducible for save migrations and fixed local details.
 static func site_shift(id:String)->Vector2:return SITE_SHIFTS.get(id,Vector2.ZERO)
-static func in_west_pasture(p:Vector2)->bool:return Rect2(-49.,-15.9,36.4,35.0).has_point(p)
+static func in_west_pasture(p:Vector2)->bool:return WEST_PASTURE_BOUNDS.has_point(p)
 static func gate_east(id:String)->bool:return id in ["cattle","sheep","warehouse_pasture","south_pasture"]
 static func gate_x(id:String,rect:Rect2)->float:return rect.end.x if gate_east(id) else rect.position.x
 
@@ -284,7 +325,9 @@ static func outpost_shelter(id: String) -> Rect2:
  return Rect2(anchor-Vector2(1.80,0.),Vector2(3.60,2.60))
 
 static func outpost_reserved(point: Vector2) -> bool:
- if point.x> -16. or point.x< -50. or point.y>20. or point.y< -16.:return false
+ if not WEST_PASTURE_BOUNDS.grow(1.2).has_point(point):return false
+ for service:Vector2 in [COMPOST,EGG_CABINET,FEED_COUNTER]:
+  if service.distance_to(point)<1.3:return true
  for id:String in SITE_SHIFTS:
   var zone:Dictionary=zone_data(id)
   if Rect2(zone.rect).grow(.85).has_point(point):return true

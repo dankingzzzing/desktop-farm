@@ -38,6 +38,7 @@ func surface(game: Node3D,point: Vector3) -> String:
 	var p:=Vector2(point.x,point.z)
 	var world: Node3D=game.world
 	if _pond_boards.has_point(p) or world.lake_harbor.deck_height(p)>-INF:return "timber"
+	if is_instance_valid(world.creek_crossing) and world.creek_crossing.deck_height(p)>-INF:return "stone"
 	var terrain: float=world.walk_height_at(p.x,p.y)
 	if Farm.construction.built("kitchen") and world.kitchen.walk_height(p,terrain)!=terrain:return "timber"
 	if Layout.FORGE_FLOOR_BOUNDS.has_point(p) and world.forge_workshop.floor_at(p,terrain)>terrain:
@@ -51,19 +52,8 @@ func surface(game: Node3D,point: Vector3) -> String:
 	return "dirt" if _trail(world,p) else "grass"
 
 func _trail(world: Node3D,p: Vector2) -> bool:
-	if p.x>15.65:
-		for strip: Rect2 in Layout.FIELD_PATHS:
-			if strip.has_point(p):return true
-	if p.x< -8.5:
-		for route in [Layout.PASTURE_SPINE]+Layout.PASTURE_WALKS+Layout.OUTPOST_PATHS:
-			for i in route.size()-1:
-				if p.distance_to(Geometry2D.get_closest_point_to_segment(p,route[i],route[i+1]))<(.725 if route==Layout.PASTURE_SPINE else .55):return true
 	if p.y<-6. and Wilds.harbor_route_distance(p,_lake_trail)<.36:return true
-	# The grass mask is authored before relocating the garden lanes.
-	var local: Vector2=p-world.buildings.horizontal("farm")
-	if Layout.FARM_RECT.has_point(local):p=local
-	elif Layout.FARM_RECT.has_point(p):return false
-	return world._path_mask.has(Vector2i(floori(p.x/.16),floori(p.y/.16)))
+	return world.authored_road_edge(p)<=0.
 
 func tick(game: Node3D,delta: float,away: bool) -> void:
 	var field: Node3D=game.field_control

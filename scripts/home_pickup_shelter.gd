@@ -18,9 +18,14 @@ const ROOF:=Color("58716b")
 var installed:=false
 var withheld:=""
 var _post_rects:Array[Rect2]=[]
+var _land:Node3D
+var _guides:MeshInstance3D
+var marked_tier:=-1
+var marked_wheels:Array[Rect2]=[]
 
 func build(world:Node3D)->void:
  name="PickupRepairCanopy"
+ _land=world
  if not world.pickup_uses_street:
   withheld="existing alternate pickup bay retained"
   return
@@ -48,6 +53,14 @@ func build(world:Node3D)->void:
   c.box(Vector3(p.x,roof_y+.21,p.y),Vector3(.20,.16,.26),"IronHead",STEEL)
   c.rod(Vector3(p.x,roof_y-.02,p.y),Vector3(.96,roof_y+.23,p.y),.071,"ShortKnee",DARK,.067,8)
   c.rod(Vector3(p.x,roof_y+.31,p.y),Vector3(-1.47,roof_y+.035,p.y),.084,"Cantilever",DARK,.072,8)
+  if p.y<0.:
+   # Lower eave gutter routes to the sheltered rear support, never a pipe
+   # standing in the street or across the moving wheels.
+   var down:=Vector3(p.x+.062,roof_y-.07,p.y)
+   c.rod(down,Vector3(down.x,y+.11,down.z),.035,"CopperDownpipe",Color("aa805a"),.035,10)
+   c.rod(Vector3(down.x,y+.115,down.z),Vector3(down.x+.06,y+.115,down.z),.037,"CopperSpout",Color("aa805a"),.037,10)
+   for h:float in [.45,1.34,2.20]:
+    c.rod(Vector3(down.x,h+y,down.z),Vector3(down.x+.057,h+y,down.z),.043,"PipeCollar",STEEL,.043,8)
  # Low, sloping timber canopy with regularly spaced standing seams. The
  # underside sits above the tallest (2.02m) existing vehicle.
  const WEST:=-1.62
@@ -64,6 +77,23 @@ func build(world:Node3D)->void:
   if i<12:
    var z_edge:=z+ROOF_LOCAL.size.y/26.
    c.rod(Vector3(WEST,roof_y+.09,z_edge),Vector3(EAST,roof_y+.46,z_edge),.018,"StandingSeams",STEEL,.018,6)
+ # Timber soffit gives the canopy thickness from first-person eye height.
+ # It stays tucked above the existing high fixed lintels.
+ for i in 14:
+  var x:float=lerpf(WEST,EAST,(i+.5)/14.)
+  var top:=Vector3(x,roof_y+.235+(x-(WEST+EAST)*.5)*.37/(EAST-WEST)-.084,.05)
+  var board:=BoxMesh.new()
+  board.size=Vector3(run.length()/14.-.004,.038,ROOF_LOCAL.size.y-.14)
+  c.add(board,Transform3D(base,top),"SoffitBoard%d"%(i%3),OAK.lightened(.04*float(i%3)))
+ for z:float in [ROOF_LOCAL.position.y-.022,ROOF_LOCAL.end.y+.022]:
+  var fascia:=BoxMesh.new();fascia.size=Vector3(run.length()+.045,.16,.066)
+  c.add(fascia,Transform3D(base,Vector3((WEST+EAST)*.5,roof_y+.19,z)),"TimberEndFascia",DARK)
+ # The gutter slopes toward the back with an overhead return to the post.
+ # No ground rails or extra props occupy the open vehicle approach.
+ var gutter:=Color("a9835f")
+ c.rod(Vector3(WEST-.042,roof_y+.019,ROOF_LOCAL.end.y),Vector3(WEST-.042,roof_y-.014,ROOF_LOCAL.position.y),.045,"LowEaveGutter",gutter,.045,10)
+ c.rod(Vector3(WEST-.042,roof_y-.014,ROOF_LOCAL.position.y),Vector3(1.992,roof_y-.064,ROOF_LOCAL.position.y),.036,"RearGutterReturn",gutter,.036,10)
+ c.rod(Vector3(1.992,roof_y-.064,ROOF_LOCAL.position.y),Vector3(1.992,roof_y-.07,POSTS[0].y),.035,"RearGutterReturn",gutter,.035,10)
  for x:float in [WEST,EAST]:
   var h:=roof_y+.235+(x-(WEST+EAST)*.5)*.37/(EAST-WEST)
   c.box(Vector3(x,h-.018,.05),Vector3(.082,.092,ROOF_LOCAL.size.y+.05),"EaveBoard",DARK)
@@ -74,6 +104,12 @@ func build(world:Node3D)->void:
  # carriageway. The fixtures are ornamental; the vehicle is the garage UI.
  for y:float in [1.03,1.54]:c.box(Vector3(1.93,y,-.645),Vector3(.087,.081,3.01),"ToolBoardRail",DARK)
  c.box(Vector3(1.93,1.28,-.72),Vector3(.077,.60,1.40),"ToolBoard",OAK)
+ for z:float in [-1.40,-.04]:
+  c.box(Vector3(1.884,1.28,z),Vector3(.028,.62,.054),"ToolFrame",DARK)
+ for y:float in [.995,1.565]:
+  c.box(Vector3(1.884,y,-.72),Vector3(.028,.054,1.44),"ToolFrame",DARK)
+ for i in 7:
+  c.rod(Vector3(1.884,1.42,-1.32+i*.20),Vector3(1.857,1.42,-1.32+i*.20),.017,"ToolHook",Color("b39158"),.014,6)
  for i in 4:
   var z:float=-1.2+i*.30
   c.rod(Vector3(1.87,1.49,z),Vector3(1.87,1.15,z),.022,"ToolHandle",DARK,.018,8)
@@ -91,6 +127,44 @@ func build(world:Node3D)->void:
   world.buildings.reserve_fixed(rect)
   world.dressing_clearance.append(rect)
  installed=true
+ # Only the actual live actor supplies the parking profile. Its selection
+ # changing (never unlocking alone) regenerates the thin ground guides.
+ world.pickup_model.parking_profile_changed.connect(refresh_parking_guides)
+ refresh_parking_guides()
+
+func refresh_parking_guides()->void:
+ if not installed:return
+ var actor:Node3D=_land.pickup_model
+ marked_tier=actor.displayed_tier()
+ marked_wheels.assign(actor.parking_wheel_rects())
+ if is_instance_valid(_guides):
+  remove_child(_guides);_guides.queue_free()
+  _guides=null
+ if marked_wheels.is_empty():return
+ var st:=SurfaceTool.new();st.begin(Mesh.PRIMITIVE_TRIANGLES)
+ # A wheel-size U shaped inlay has no curb and no collider. It remains
+ # visible when a delivery has left the real bay, which is intentionally empty.
+ const INLAY:=.027
+ for rect:Rect2 in marked_wheels:
+  var lo:=rect.position;var hi:=rect.end
+  _stripe(st,Rect2(lo-Vector2(INLAY,INLAY),Vector2(INLAY,rect.size.y+INLAY)))
+  _stripe(st,Rect2(Vector2(hi.x,lo.y-INLAY),Vector2(INLAY,rect.size.y+INLAY)))
+  _stripe(st,Rect2(lo-Vector2(0,INLAY),Vector2(rect.size.x,INLAY)))
+ st.generate_normals()
+ _guides=MeshInstance3D.new();_guides.name="ParkingWheelGuides";_guides.mesh=st.commit()
+ var mat:=StandardMaterial3D.new()
+ mat.albedo_color=Color("c5b28e");mat.roughness=.96;mat.cull_mode=BaseMaterial3D.CULL_DISABLED
+ _guides.material_override=mat;_guides.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+ add_child(_guides)
+
+func _stripe(st:SurfaceTool,rect:Rect2)->void:
+ var points:Array[Vector2]=[rect.position,Vector2(rect.end.x,rect.position.y),rect.end,Vector2(rect.position.x,rect.end.y)]
+ var vertices:=PackedVector3Array()
+ for point:Vector2 in points:
+  var at:=Layout.PICKUP+point.rotated(-Layout.PICKUP_YAW)
+  var grounded:Vector3=_land.ground_position(at)+Vector3.UP*.017
+  vertices.append(to_local(grounded))
+ for i in [0,2,1,0,3,2]:st.add_vertex(vertices[i])
 
 func solid_rects()->Array[Rect2]:
  return _post_rects.duplicate() if installed and is_visible_in_tree() else []

@@ -1,10 +1,12 @@
 extends RefCounted
-## Pre-J15 compatibility gate. No scene nodes, saves, property edits or refunds.
+## Historic epoch 0 / 15 to compact epoch 16 compatibility gate. No scene nodes, saves, property edits or refunds.
 ## Conservative by design: legacy pasture moves/rotations cannot be preserved
 ## while retaining the new entrances and fixed kitchen/forge. Stop instead.
 const Layout=preload("res://scripts/ranch_layout.gd")
 const Yard=preload("res://scripts/farm_yard.gd")
 const Journey=preload("res://scripts/ranch_journey.gd")
+const Bridge=preload("res://scripts/j10_creek_verge.gd")
+const Roads=preload("res://scripts/road_clearance.gd")
 const VERSION:=Layout.PASTURE_LAYOUT_VERSION
 const KEY:="pasture_layout_version"
 const SAVE_KEY:="building_offsets"
@@ -44,12 +46,17 @@ static func protected_parcels()->Dictionary:
  result["kitchen"]=Rect2(1.10,-5.95,6.10,6.03)
  result["duck_house_and_ramp"]=Layout.duck_rect(Rect2(-2.02,-.40,4.04,Layout.DUCK_HOME.ramp_end+.6))
  result["duck_feed"]=centered(Layout.ZONES.pond.feed,Vector2(.62,.62))
- result["compost"]=centered(Vector2(-27.1,1.02),Vector2(.86,.86))
+ result["compost"]=centered(Layout.COMPOST,Vector2(.86,.86))
+ result["egg_cabinet"]=centered(Layout.EGG_CABINET,Vector2(.60,.57))
+ result["feed_counter"]=centered(Layout.FEED_COUNTER,Vector2(.86,.75))
+ result["pickup_bay"]=centered(Layout.PICKUP,Layout.PICKUP_HALF+Vector2(.25,.25))
+ result["new_street_lamp"]=centered(Vector2(6.25,7.85),Vector2(.28,.28))
  result["mailbox"]=Rect2(.43,-7.79,.86,.86)
  return result
 
 static func _corridors()->Array:
- var routes:Array=[[Layout.PASTURE_SPINE,.725],[Layout.FORGE_TRAIL,Layout.FORGE_PATH_WIDTH*.5]]
+ var routes:Array=[[Layout.PASTURE_SPINE,.725],[Layout.HOME_PASTURE_LINK,.6],[Layout.FORGE_TRAIL,Layout.FORGE_PATH_WIDTH*.5],[Layout.pickup_route(),1.37]]
+ for road in load("res://scripts/farm_service_roads.gd").route_sections():routes.append([road[0],float(road[1])*.5])
  for route in Layout.PASTURE_WALKS+Layout.OUTPOST_PATHS:routes.append([route,.55])
  return routes
 
@@ -66,6 +73,7 @@ static func _intersects_route(rect:Rect2)->bool:
  return false
 
 static func _conflict(rect:Rect2,parcels:Dictionary)->String:
+ if Bridge.protects(rect):return "stone_bridge"
  for id:String in parcels:
   if rect.intersects(parcels[id]):return id
  return "new_route" if _intersects_route(rect) else ""
@@ -79,6 +87,10 @@ static func inspect(progress:Variant)->Dictionary:
  if not number(version) or float(version)!=floorf(float(version)) or float(version)<0:return _reject("旧档布局版号无效。")
  if int(version)>VERSION:return _reject("存档布局版本比本程序更新。")
  if int(version)==VERSION:return {"ok":true,"legacy":false,"needs_ground":false}
+ # Epoch 15 had different pen/transport origins; nonzero pen offsets must
+ # never be applied to the new origins. The unchanged farm is the only
+ # explicitly surveyed movable legacy site supported in both epochs.
+ if int(version) not in [0,15]:return _reject("无法识别的历史场景布局版本；原档和备份保留。")
  var raw:Variant=progress.get(SAVE_KEY,{})
  var rotations:Variant=progress.get(TURN_KEY,{})
  if not raw is Dictionary or not rotations is Dictionary:return _reject("旧档包含无法安全辨识的手动布局。")
@@ -154,7 +166,18 @@ static func inspect(progress:Variant)->Dictionary:
   var r:=centered(Vector2(row.x,row.z),Vector2.ONE*1.55)
   var clash:=_conflict(r,parcels)
   if not clash.is_empty():return _reject("玩家装饰与新场景「%s」重叠；未移动装饰。"%clash)
+  # Paid paving can legitimately overlay an ordinary dirt route. A solid
+  # paid furnishing cannot block the new wider public/external field lanes.
+  # Use its actual catalog radius here, without altering any owned item.
+  var radius:float=Journey.DECOR[key].get("radius",.4)
+  var actual:=centered(Vector2(row.x,row.z),Vector2.ONE*radius)
+  var routes:Array=Layout.road_sections()
+  routes.append_array(Roads.field_sections({"farm":farm_shift},[0,1,2,3,4,5]))
+  for route in routes:
+   var line:Array=route[0];var expanded:=actual.grow(float(route[1])*.5+Roads.EDGE_BUFFER)
+   for i in line.size()-1:
+    if Roads._segment_rect(line[i],line[i+1],expanded):return _reject("玩家装饰阻断新公共道路；原装饰保留。")
   if farm_shift!=Vector2.ZERO:
    for part:Rect2 in farm_parts():
     if r.intersects(Rect2(part.position+farm_shift,part.size)):return _reject("不能安全区分自移菜园的附属装饰与独立装饰。")
- return {"ok":true,"legacy":true,"needs_ground":farm_shift!=Vector2.ZERO,"farm_shift":farm_shift,"offsets":offsets}
+ return {"ok":true,"legacy":true,"source_version":int(version),"needs_ground":farm_shift!=Vector2.ZERO,"farm_shift":farm_shift,"offsets":offsets}

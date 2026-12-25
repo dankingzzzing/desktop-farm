@@ -3,6 +3,7 @@ extends Node3D
 ## visible arch, walk-support height and physics collision from the same samples.
 const Stream=preload("res://scripts/valley_stream.gd")
 const Verge=preload("res://scripts/j10_creek_verge.gd")
+const Yard=preload("res://scripts/farm_yard.gd")
 const SAMPLE:=Verge.SAMPLE
 const REACH:=Verge.REACH
 const WIDTH:=Verge.WIDTH
@@ -19,6 +20,7 @@ var body:StaticBody3D
 var seat:Node3D
 var owner_clear:=false
 var reservation:Rect2
+var seat_reservation:Rect2
 var _last:=""
 func build(w:Node3D)->void:
  farm=w.get_node('/root/Farm');land=w;name="OrchardCreekCrossing"
@@ -74,10 +76,13 @@ func build(w:Node3D)->void:
   faces.append_array(PackedVector3Array([p0,p1,p2,p0,p2,p3]))
  var shape:=ConcavePolygonShape3D.new();shape.set_faces(faces);shape.backface_collision=true
  var cs:=CollisionShape3D.new();cs.shape=shape;body.add_child(cs)
- var spot:=left-axis*.95+along*1.16
+ var spot:=Verge.seat_point()
  seat=w.model("bench",w.ground_position(spot),.85,atan2(axis.x,axis.y),deck)
  seat.name="CreekSeat"
- reservation=Rect2(centre-Vector2(3.85,2.25),Vector2(7.7,4.5))
+ var seat_box:AABB=w._geometry_bounds(seat)
+ seat_reservation=Rect2(Vector2(seat_box.position.x,seat_box.position.z),Vector2(seat_box.size.x,seat_box.size.z)).grow(Verge.SEAT_MARGIN)
+ reservation=seat_reservation
+ for corner:Vector2 in Verge.deck_polygon():reservation=reservation.expand(corner)
  visibility_changed.connect(_layers)
  farm.changed.connect(_refresh)
  _refresh.call_deferred()
@@ -101,13 +106,33 @@ func deck_height(p:Vector2)->float:
  return lerpf(_height(lerpf(-REACH,REACH,float(i)/STEPS)),_height(lerpf(-REACH,REACH,float(i+1)/STEPS)),n-i)
 func _layers()->void:
  if is_instance_valid(body):body.collision_layer=1 if owner_clear and is_visible_in_tree() else 0
+func protection_intersects(rect:Rect2)->bool:
+ return Verge.protects(rect,seat_reservation)
+
+func refresh_after_layout()->void:
+ # Initial deferred refresh may run before F9 restore. Force one check
+ # against the final actual attached buildings, not merely the saved hash.
+ _last=""
+ _refresh()
+
 func _refresh()->void:
  var key:=str([farm.yard.cells.hash(),farm.progress_data.get("decor",[]).hash(),farm.progress_data.get(land.buildings.SAVE_KEY,{}).hash(),farm.progress_data.get(land.buildings.TURN_KEY,{}).hash()])
  if key==_last:return
- _last=key;owner_clear=not farm.yard.overlaps(reservation)
- for row:Dictionary in farm.progress_data.get("decor",[]):
-  var rr:float=farm.journey.DECOR.get(row.get("key",""),{}).get("radius",.38)
-  if reservation.grow(rr).has_point(Vector2(row.x,row.z)):owner_clear=false;break
- for id:String in land.buildings.sites:
-  if land.buildings.footprint(id).intersects(reservation):owner_clear=false;break
+ _last=key;owner_clear=true
+ for cell:Vector2i in farm.yard.cells:
+  var p:=Yard.center(cell)
+  if protection_intersects(Rect2(p-Vector2.ONE*Yard.TILE*.5,Vector2.ONE*Yard.TILE)):
+   owner_clear=false;break
+ if owner_clear:
+  for row:Dictionary in farm.progress_data.get("decor",[]):
+   var rr:float=farm.journey.DECOR.get(row.get("key",""),{}).get("radius",.38)
+   if protection_intersects(Rect2(Vector2(row.x,row.z)-Vector2.ONE*rr,Vector2.ONE*rr*2.)):
+    owner_clear=false;break
+ if owner_clear:
+  for id:String in land.buildings.sites:
+   var spec:Dictionary=land.buildings.sites[id]
+   for part:Rect2 in spec.get("parts",[spec.footprint]):
+    if protection_intersects(land.buildings.translated_rect(id,part)):
+     owner_clear=false;break
+   if not owner_clear:break
  deck.visible=owner_clear;_layers()

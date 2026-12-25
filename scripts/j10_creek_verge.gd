@@ -6,6 +6,9 @@ const Stream=preload("res://scripts/valley_stream.gd")
 const SAMPLE:=116
 const REACH:=2.25
 const WIDTH:=1.38
+const LANDING_MARGIN:=.24
+const SHOULDER_MARGIN:=.17
+const SEAT_MARGIN:=.20
 static var along:=Vector2.ZERO
 static var axis:=Vector2.ZERO
 static var centre:=Vector2.ZERO
@@ -19,7 +22,7 @@ static func nearby(p:Vector2)->bool:
 static func clears_grass(p:Vector2)->bool:
  if not nearby(p):return false
  _axes();var d:=p-centre
- return absf(d.dot(axis))<REACH+.24 and absf(d.dot(along))<WIDTH*.5+.17
+ return absf(d.dot(axis))<REACH+LANDING_MARGIN and absf(d.dot(along))<WIDTH*.5+SHOULDER_MARGIN
 static func bank_landing(p:Vector2,box:AABB)->Vector2:
  _axes()
  var offs:=Vector2(box.get_center().x,box.get_center().z)-centre
@@ -31,3 +34,35 @@ static func bank_landing(p:Vector2,box:AABB)->Vector2:
  # A clipped clump joins the nearer shoulder. Preserve species, scale, RNG
  # consumption and bank side; no flowers are created in the middle of the river.
  return p+along*((1. if side>=0. else -1.)*clear-side)
+
+
+# The old 7.7×4.5 world-axis rectangle was a broad visual reservation, not
+# the occupied masonry. Protect the actual oriented deck/landings and the
+# independent bench, including the same margins used to clear bank grass.
+static func deck_polygon()->PackedVector2Array:
+ _axes()
+ var u:=axis*(REACH+LANDING_MARGIN);var v:=along*(WIDTH*.5+SHOULDER_MARGIN)
+ return PackedVector2Array([centre-u-v,centre+u-v,centre+u+v,centre-u+v])
+
+static func seat_point()->Vector2:
+ _axes()
+ return centre-axis*(REACH+.95)+along*1.16
+
+static func seat_reservation()->Rect2:
+ # bench.glb local geometry spans x [-.925,.925], z [-.315,.28];
+ # the actual assembly is scaled .85 and oriented with the bridge.
+ _axes()
+ var yaw:=atan2(axis.x,axis.y)
+ var p:=seat_point()
+ var area:=Rect2(p,Vector2.ZERO)
+ for x:float in [-.925,.925]:
+  for z:float in [-.315,.28]:
+   area=area.expand(p+(Vector2(x,z)*.85).rotated(-yaw))
+ return area.grow(SEAT_MARGIN+.005)
+
+static func protects(rect:Rect2,actual_seat:Rect2=Rect2())->bool:
+ if not rect.has_area():return false
+ var bench:=actual_seat if actual_seat.has_area() else seat_reservation()
+ if rect.intersects(bench):return true
+ var corners:=PackedVector2Array([rect.position,Vector2(rect.end.x,rect.position.y),rect.end,Vector2(rect.position.x,rect.end.y)])
+ return not Geometry2D.intersect_polygons(deck_polygon(),corners).is_empty()

@@ -85,23 +85,36 @@ func assemble(world:Node3D,section:int,state:Dictionary) -> void:
 				_build_inlet()
 				_build_gate(at,Vector3.LEFT)
 			else:
-				# Put the motor wholly outside the perimeter fence while its service
-				# connection goes beneath the fence/ground, rather than through the rail.
-				var offset:=Vector3(.36,0.,.035)
+				# Pumping headworks occupy the exterior north/south headland,
+				# not the newly widened gate-to-gate walking corridor. Keep the
+				# authored source cell and all paid topology exactly where saved.
 				var canonical:=Grid._xz(section,Grid.SOURCE)
-				var seat:=Vector3(at.x+offset.x,at.y-Grid.LIFT+float(world.height_at(canonical.x+offset.x,canonical.y+offset.z))-float(world.height_at(canonical.x,canonical.y)),at.z+offset.z)
-				var under:=at+Vector3.DOWN*.21
+				var shift:=Grid._shift(world,section)
+				var station_xz:=Grid.pump_position(section)
+				var seat:=to_local(Grid._ground(world,station_xz,shift))
 				var gate_center:=seat+PumpArt.OUT+Vector3.FORWARD*.20
 				var entry:=gate_center+Vector3.BACK*.20
 				var exit:=gate_center+Vector3.FORWARD*.20
-				var rise:=Vector3(exit.x,under.y,exit.z)
 				_build_gate(gate_center,Vector3.FORWARD)
 				for port:Vector3 in PumpArt.suction():_put(_service_route,seat+port)
 				for port:Vector3 in PumpArt.discharge():_put(_service_route,seat+port)
-				for port:Vector3 in [entry,gate_center,exit,rise,under,at]:_put(_service_route,port)
-				kit.rod(at,under,.027,"BuriedIntake",DARK,.027,10)
-				kit.rod(under,rise,.027,"BuriedIntake",DARK,.027,10)
-				kit.rod(rise,exit,.027,"BuriedIntake",DARK,.027,10)
+				for port:Vector3 in [entry,gate_center,exit]:_put(_service_route,port)
+				var exit_xz:=station_xz+Vector2(PumpArt.OUT.x,PumpArt.OUT.z-.40)
+				var buried:Array[Vector3]=[]
+				var pivots:Array[Vector2]=[exit_xz,Vector2(exit_xz.x,canonical.y),canonical]
+				for i in range(pivots.size()-1):
+					var pieces_count:=maxi(1,ceili(pivots[i].distance_to(pivots[i+1])/.20))
+					for step in pieces_count:
+						var p:=pivots[i].lerp(pivots[i+1],float(step)/pieces_count)
+						_put(buried,to_local(Grid._ground(world,p,shift,-.21)))
+				_put(buried,to_local(Grid._ground(world,canonical,shift,-.21)))
+				var previous:=exit
+				for p:Vector3 in buried:
+					kit.rod(previous,p,.027,"BuriedIntake",DARK,.027,10)
+					_put(_service_route,p)
+					previous=p
+				kit.rod(previous,at,.027,"BuriedIntake",DARK,.027,10)
+				_put(_service_route,at)
 				if entry.distance_to(seat+PumpArt.OUT)>.001:
 					kit.rod(entry,seat+PumpArt.OUT,.027,"BuriedIntake",DARK,.027,10)
 				station=PumpArt.new();station.name="Waterworks";station.position=seat;add_child(station)

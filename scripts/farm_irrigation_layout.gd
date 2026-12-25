@@ -2,6 +2,7 @@ extends RefCounted
 ## Surveyed centerlines in the same authoring space as RanchLayout. Physical
 ## tubes follow the soil; buried lane crossings retain a continuous route.
 const Layout := preload("res://scripts/ranch_layout.gd")
+const FieldRoutes := preload("res://scripts/farm_field_routes.gd")
 const PIPE_LIFT := .060
 const SPOUT_LIFT := .160
 const ROW_OFFSET := .640
@@ -43,10 +44,8 @@ static func draw(world:Node3D,section:int,valve:Vector2,lane_z:float,open_beds:P
  var branches:Array[PackedVector3Array]=[]
  var nozzles:Array[PackedVector3Array]=[]
  var bed_columns:Dictionary={}
- var crossings:Array[float]=[]
- # Older home field paths have two vertical lanes between tile columns.
- if section<2:
-  for j in [3,4]:crossings.append(Layout.FARM_LANES[j][0].x)
+ # All six working fields now share the same pedestrian picking lanes.
+ var crossings:=FieldRoutes.column_crossings(Layout,section)
  for row in 2:
   var indices:=rows[row]
   if indices.is_empty():
@@ -97,5 +96,5 @@ static func _point(world:Node3D,anchor:Vector3,p:Vector2,depth:float) -> Vector3
 static func _bury(coordinate:float,crossings:Array[float]) -> float:
  var depth:=0.
  for road:float in crossings:
-  depth=maxf(depth,CROSSING_DEPTH*(1.-smoothstep(.36,.58,absf(coordinate-road))))
+  depth=maxf(depth,CROSSING_DEPTH*(1.-smoothstep(FieldRoutes.WIDTH*.5,FieldRoutes.WIDTH*.5+.24,absf(coordinate-road))))
  return depth

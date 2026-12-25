@@ -86,6 +86,7 @@ func _bank(world: Node3D,parent: Node3D,mat: ShaderMaterial,east: bool) -> void:
 
 func _clear(world: Node3D,p: Vector2,east: bool) -> bool:
  if world.homestead.clears_grass(p):return false
+ if preload("res://scripts/road_clearance.gd").all_edge(p)<.28:return false
  if not east:
   return Wilds.harbor_route_distance(p,route)>1.09 and not Wilds.in_lake_margin(p,1.5)
  if not Wilds.contains(p):return false

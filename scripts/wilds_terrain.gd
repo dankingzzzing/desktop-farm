@@ -233,11 +233,12 @@ static func _desktop_pasture(world:Node3D,vertices:PackedVector3Array,indices:Pa
  var mesh:=SurfaceTool.new();mesh.begin(Mesh.PRIMITIVE_TRIANGLES)
  for i in range(0,indices.size(),3):
   var tri:Array[Vector3]=[vertices[indices[i]],vertices[indices[i+1]],vertices[indices[i+2]]]
-  if tri.all(func(p):return p.x> -12.6) or tri.all(func(p):return p.x< -49.) or tri.all(func(p):return p.z< -15.9) or tri.all(func(p):return p.z>19.1):continue
-  tri=_clip_desktop(tri,0,-49.,1.)
-  tri=_clip_desktop(tri,0,-12.6,-1.)
-  tri=_clip_desktop(tri,2,-15.9,1.)
-  tri=_clip_desktop(tri,2,19.1,-1.)
+  var bounds:Rect2=world.Layout.WEST_PASTURE_BOUNDS
+  if tri.all(func(p):return p.x>bounds.end.x) or tri.all(func(p):return p.x<bounds.position.x) or tri.all(func(p):return p.z<bounds.position.y) or tri.all(func(p):return p.z>bounds.end.y):continue
+  tri=_clip_desktop(tri,0,bounds.position.x,1.)
+  tri=_clip_desktop(tri,0,bounds.end.x,-1.)
+  tri=_clip_desktop(tri,2,bounds.position.y,1.)
+  tri=_clip_desktop(tri,2,bounds.end.y,-1.)
   for j in range(1,tri.size()-1):
    for p in [tri[0],tri[j],tri[j+1]]:
     mesh.set_uv(Vector2(p.x,p.z)*.15)
@@ -344,11 +345,24 @@ static func _scree(world: Node3D,p: Vector2,radius: float,route: PackedVector2Ar
  for chip: Vector3 in [Vector3(.83,.30,1.18),Vector3(.94,.06,.78),Vector3(1.30,.38,.53)]:
   var at:=p+(downhill*chip.x+across*chip.y)*radius
   if not contains(at) or Land.contains(at) or in_lake_margin(at,.9) or STREAM.sample(at).x<.5:continue
-  if world.Layout.FIELD_LAND.grow(.45).has_point(at) or world.Layout.outpost_reserved(at):continue
+  if world.Layout.FIELD_LAND.grow(.45).has_point(at) or world.Layout.outpost_reserved(at) or _compact_road_keepout(world,at):continue
   if harbor_route_distance(at,route)<1.3 or _slope(world,at)>.55:continue
   var pebble: Node3D=world.model("verge_pebble_1",world.ground_position(at)-Vector3.UP*.05,
    chip.z,downhill.angle()+chip.x)
   pebble.set_meta("batchable",true)
+
+static func _compact_road_keepout(world:Node3D,p:Vector2)->bool:
+ # Keep newly available woodland behind player-owned paths and furnishings.
+ var account:=world.get_node_or_null("/root/Farm")
+ if account:
+  if account.yard.overlaps(Rect2(p-Vector2.ONE*1.25,Vector2.ONE*2.5)):return true
+  for item:Dictionary in account.progress_data.get("decor",[]):
+   var radius:float=account.journey.DECOR.get(item.get("key",""),{}).get("radius",.4)
+   if p.distance_to(Vector2(item.x,item.z))<radius+1.25:return true
+ # Freight and pasture circulation now leave the original island. Woodland
+ # roots are selected outside their actual public road envelope.
+ if p.x< -42. or p.x>34. or p.y< -15. or p.y>22.:return false
+ return preload("res://scripts/road_clearance.gd").edge_distance(p)<1.15
 
 static func dress(world: Node3D, rng: RandomNumberGenerator) -> void:
  var island := coast()
@@ -363,6 +377,7 @@ static func dress(world: Node3D, rng: RandomNumberGenerator) -> void:
   var p := Vector2(rng.randf_range(GRID_MIN.x, GRID_MAX.x),
    rng.randf_range(GRID_MIN.y, GRID_MAX.y))
   if not contains(p):continue
+  if _compact_road_keepout(world,p):continue
   if fields.has_point(p) or world.Layout.outpost_reserved(p) or Geometry2D.is_point_in_polygon(p, island):continue
   if in_lake(p):continue
   var h: float = world.height_at(p.x, p.y)
@@ -380,6 +395,7 @@ static func dress(world: Node3D, rng: RandomNumberGenerator) -> void:
    if trees >= limit:break
    var p: Vector2 = centre + Vector2.from_angle(rng.randf() * TAU) * sqrt(rng.randf()) * 7.5
    if not contains(p):continue
+   if _compact_road_keepout(world,p):continue
    if fields.has_point(p) or world.Layout.outpost_reserved(p) or Geometry2D.is_point_in_polygon(p, island):continue
    if in_lake(p):continue
    var h: float = world.height_at(p.x, p.y)
@@ -410,6 +426,7 @@ static func dress(world: Node3D, rng: RandomNumberGenerator) -> void:
   var p := Vector2(rng.randf_range(GRID_MIN.x, GRID_MAX.x),
    rng.randf_range(GRID_MIN.y, GRID_MAX.y))
   if not contains(p):continue
+  if _compact_road_keepout(world,p):continue
   if fields.has_point(p) or world.Layout.outpost_reserved(p) or Geometry2D.is_point_in_polygon(p, island):continue
   if in_lake(p):continue
   var h: float = world.height_at(p.x, p.y)

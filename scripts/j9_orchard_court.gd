@@ -2,9 +2,13 @@ extends Node3D
 ## A shaded, walk-in apple court built on the empty grass bay beyond the workshop.
 ## One tree over a curved low retaining seat, incoming paving and a reachable bench.
 const Stamp=preload("res://scripts/j9_asset_copse.gd")
-const SPACE:=Rect2(.02,18.12,6.30,6.22)
-const TREE:=Vector2(1.93,20.14)
-const CHAIR:=Vector2(3.51,22.46)
+# Bring the rest court inward without letting its stone wall obstruct the
+# new pedestrian connection. The logistics group moves eight metres; this
+# garden moves only 5.5 metres, preserving its quiet southern verge.
+const REST_SHIFT:=Vector2(0.,-5.5)
+const SPACE:=Rect2(Vector2(.02,18.12)+REST_SHIFT,Vector2(6.30,6.22))
+const TREE:=Vector2(1.93,20.14)+REST_SHIFT
+const CHAIR:=Vector2(3.51,22.46)+REST_SHIFT
 var seat:Node3D
 var farm:Node
 var land:Node3D
@@ -39,7 +43,7 @@ func build(w:Node3D)->void:
   _slab(st,p+Vector2.from_angle(a)*.035,.34,.28,.115,a+.04,i+22,rocks[(i+2)%4],.203)
  # An irregular fan of fieldstone at street level, not a second parallel road.
  var pads:=[Vector2(6.05,22.70),Vector2(5.47,22.57),Vector2(4.94,22.45),Vector2(4.48,22.34),Vector2(4.18,21.99),Vector2(4.18,21.62),Vector2(4.47,21.35)]
- for i in pads.size():_slab(st,pads[i],.38,.265,.046,rand.randf_range(-.4,.4),48+i,rocks[(i+2)%4])
+ for i in pads.size():_slab(st,pads[i]+REST_SHIFT,.38,.265,.046,rand.randf_range(-.4,.4),48+i,rocks[(i+2)%4])
  st.generate_normals();var m:=MeshInstance3D.new();m.mesh=st.commit();m.name="CurvedDryStoneAndSetts";var mat:=StandardMaterial3D.new();mat.roughness=.94;mat.vertex_color_use_as_albedo=true;mat.vertex_color_is_srgb=true;mat.cull_mode=BaseMaterial3D.CULL_DISABLED;m.material_override=mat;add_child(m)
  # Set the high-pruned espalier behind, not between player and workshop door.
  # Use the same foliage material and light response as the existing kitchen orchard.
@@ -47,7 +51,7 @@ func build(w:Node3D)->void:
  apple.scale=Vector3(.83,1.10,.89);apple.name="PrunedApple"
  var litter:Array[Transform3D]=[]
  for p:Vector2 in [Vector2(2.29,21.23),Vector2(2.82,21.76),Vector2(3.91,22.85),Vector2(4.65,22.62)]:
-  litter.append(Stamp.at(_pt(p,.033),Vector3.ONE*.46,rand.randf()*TAU))
+  litter.append(Stamp.at(_pt(p+REST_SHIFT,.033),Vector3.ONE*.46,rand.randf()*TAU))
  Stamp.place(self,"leaf_litter",litter)
  var beds:Array[Transform3D]=[];var flowers:Array[Transform3D]=[]
  for i in range(14):

@@ -12,14 +12,14 @@ func _initialize()->void:
  call_deferred("run")
 
 func aim_plot(index:int)->void:
- var centre:=Layout.plot_center(index)
+ var centre:Vector2=Layout.plot_center(index)+game.world.buildings.horizontal(Layout.field_building(Layout.field_for_plot(index)))
  var row:=index%6
  var p:=centre+Vector2(.99,1.26 if row<3 else -1.26)
  field.position=Vector3(p.x,field.floor_height(p),p.y)
  field.velocity=Vector2.ZERO
  field.avatar.reset_feet()
  var look:=field.position+Vector3.UP*1.12
- var target:Vector3=game.world.ground_position(centre)+Vector3.UP*.20
+ var target:Vector3=game.world.plot_position(index)+Vector3.UP*.20
  var direction:=look.direction_to(target)
  game._camera_yaw=rad_to_deg(atan2(-direction.x,-direction.z))
  field.first_person.pitch=-rad_to_deg(asin(direction.y))
@@ -82,7 +82,7 @@ func verify_geometry()->void:
   var max_rise:float=0.
   var inside:=true
   for m:MeshInstance3D in group.find_children("*","MeshInstance3D",true,false):
-   for v in m.global_transform*m.mesh.get_faces():
+   for v in (garden._sections[Layout.field_building(section)].global_transform.affine_inverse()*m.global_transform)*m.mesh.get_faces():
     var closest:int=-1
     var distance:=INF
     for index in Layout.field_plots(section):

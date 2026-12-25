@@ -4,6 +4,7 @@ const Layout=preload("res://scripts/ranch_layout.gd")
 const Clear=preload("res://scripts/road_clearance.gd")
 const Wilds=preload("res://scripts/wilds_terrain.gd")
 const Stream=preload("res://scripts/valley_stream.gd")
+const Bridge=preload("res://scripts/j10_creek_verge.gd")
 var total:=0
 var failed:=0
 func check(ok:bool,label:String)->void:
@@ -18,7 +19,7 @@ func run()->void:
  for id:String in Layout.SITE_SHIFTS:
   var d:Dictionary=Layout.zone_data(id)
   var r:Rect2=d.rect
-  check(r.end.x< -17.0,id+" on actual west side")
+  check(r.end.x<=Layout.WEST_PASTURE_BOUNDS.end.x and r.get_center().x< -16.5,id+" on surveyed compact west land")
   for old:Rect2 in parcels:check(not r.intersects(old),id+" does not overlap a previous parcel")
   parcels.append(r)
   var contained:=true
@@ -40,8 +41,34 @@ func run()->void:
  var segments:=0
  for route in [Layout.PASTURE_SPINE]+Layout.PASTURE_WALKS+Layout.OUTPOST_PATHS:
   segments+=route.size()-1
- check(segments<=32,"shader path capacity")
+ check(segments>0,"all authored paths retained in world-space distance field")
  check(Layout.duck_local(Layout.duck_world(Vector2(.3,1.8))).is_equal_approx(Vector2(.3,1.8)),"duckhouse world mapping round trip.")
  check(Stream.sample(Layout.duck_world(Vector2(0,Layout.DUCK_HOME.ramp_end))).x<=.1,"ramp ends in creek.")
+ var bounds:=parcels[0]
+ for r:Rect2 in parcels:bounds=bounds.merge(r)
+ check(bounds.size.x* bounds.size.y<=975.*.805,"nine actual pens compacted by at least 19.5 percent without narrowing them")
+ var expected:=[Vector2(6.8,9.1),Vector2(8.4,5.2),Vector2(6.8,5.85),Vector2(6.6,6.1),Vector2(7.,4.6),Vector2(4.6,3.3),Vector2(7.28,6.1),Vector2(8.04,6.45),Vector2(7.38,6.)]
+ for i in parcels.size():check(parcels[i].size.is_equal_approx(expected[i]),"pen "+str(i)+" full original dimensions")
+ check(Layout.SITE_SHIFTS_V15.size()==Layout.SITE_SHIFTS.size() and Layout.PASTURE_LAYOUT_VERSION==16,"historical J15 epoch frozen, compact epoch separate")
+ Clear.configure({"farm":Vector2(.5,0.)},[0,1,2,3,4,5])
+ check(Clear.all_edge(Vector2(11.7,-2.15))<-.20,"moved base north picking aisle actual shifted center")
+ check(Clear.all_edge(Vector2(17.24,1.97))<-.25,"shifted base east gate connects to surveyed side corridor")
+ check(Clear.all_edge(Vector2(25.865,1.98))<-.25,"second field aisle connected")
+ check(Clear.all_edge(Vector2(20.2,1.98))<-.25,"cross aisle between pairs visible and connected")
+ check(Clear.all_edge(Vector2(20.2,-2.15))<-.05,"extension column center lane present")
+ check(Layout.pickup_pose(0.)==Vector3(Layout.PICKUP.x,Layout.PICKUP.y,0.),"pickup path begins at actual parked site")
+ Bridge.deck_polygon()
+ var old_keepout:=Rect2(Bridge.centre-Vector2(3.85,2.25),Vector2(7.7,4.5))
+ var goat:Rect2=Layout.OUTPOSTS.warehouse_pasture.rect.grow_individual(.48,.08,.08,.08)
+ check(goat.intersects(old_keepout),"reproduces the old false bridge/compact goat overlap")
+ check(not Bridge.protects(goat),"real oriented bridge landings and bench clear of compact goat footprint")
+ for id:String in Layout.SITE_SHIFTS:
+  var footprint:Rect2=Layout.zone_data(id).rect
+  if Layout.OUTPOSTS.has(id):footprint=footprint.grow_individual(.48,.08,.08,.08)
+  check(not Bridge.protects(footprint),id+" true bridge footprint remains clear")
+ check(Bridge.protects(Rect2(Bridge.centre-Vector2.ONE*.20,Vector2.ONE*.40)),"an actual deck intersection remains rejected")
+ check(Bridge.protects(Rect2(Bridge.seat_point()-Vector2.ONE*.10,Vector2.ONE*.20)),"actual bench remains protected independently")
+ var bank:=Bridge.centre-Bridge.axis*Bridge.REACH
+ check(Bridge.protects(Rect2(bank-Vector2.ONE*.12,Vector2.ONE*.24)),"physical west landing retains its safety reservation")
  print("J15_LAYOUT_RESULT ",total-failed,"/",total)
  quit(0 if failed==0 else 1)

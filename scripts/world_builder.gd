@@ -4,6 +4,8 @@ const Layout = preload("res://scripts/ranch_layout.gd")
 const Stream = preload("res://scripts/valley_stream.gd")
 const Wilds = preload("res://scripts/wilds_terrain.gd")
 const Art = preload("res://scripts/art_direction.gd")
+const RoadContract=preload("res://scripts/road_clearance.gd")
+const RoadField=preload("res://scripts/farm_road_field.gd")
 const POND := Layout.POND_CENTRE
 const VIEW_TARGET = Layout.VIEW_TARGET
 const VIEW_SIZE = Layout.VIEW_SIZE
@@ -64,6 +66,12 @@ var shelter_nodes: Dictionary = {}
 var outpost_view: Node3D
 var pet_home_nodes: Dictionary = {}
 var path_curves: Array = []
+var _public_road_field:Dictionary={}
+var _field_road_field:Dictionary={}
+var _field_road_signature: String=""
+var _public_road_pickup:=true
+var _road_fields_ready:=false
+var _road_freight_active:=true
 var garden: Node3D
 var creek_crossing: Node3D
 var gates: Node3D
@@ -249,8 +257,8 @@ func _prepare_ground_wear() -> void:
  _vegetation_rects.append(Rect2(Layout.MILL-Vector2(.93,.93),Vector2(1.86,1.86)))
  _vegetation_rects.append(Rect2(Layout.WAREHOUSE-Vector2(2.55,.18),Vector2(5.10,3.98)))
  _vegetation_rects.append(Rect2(POND.x-.95,7.60,1.90,1.65))
- _vegetation_rects.append(Layout.FARM_RECT.grow(.08))
- _vegetation_rects.append(Layout.FIELD_LAND)
+ # Mutable field envelopes are rendered from actual F9 positions, not
+ # permanently erased from the original landscape.
  _vegetation_rects.append(Rect2(Layout.PICKUP-Vector2(.95,1.70),Vector2(1.90,3.40)))
  for node in get_children():
   if node is Node3D and (String(node.get_meta("source_asset","")).begins_with("rock_") or String(node.get_meta("source_asset","")) in ["ranch_barrel","farm_crate","garden_cart","bench","forest_log","forest_stump"]):
@@ -416,6 +424,7 @@ func build(paced:bool=false)->void:
  ground_root.name = "Meadow"
  add_child(ground_root)
  _lighting()
+ _refresh_road_layout(true)
  _terrain()
  if profile:print("STARTUP _terrain() ",Time.get_ticks_msec()-stamp," ms")
  stamp=Time.get_ticks_msec()
@@ -486,9 +495,11 @@ func build(paced:bool=false)->void:
  update_state()
  buildings.prepare_obstacles()
  buildings.restore()
+ creek_crossing.refresh_after_layout()
  _resolve_pickup_site()
  var living_courts=preload("res://scripts/homestead_living_courts.gd").new();add_child(living_courts);living_courts.build(self)
  service_roads=preload("res://scripts/farm_service_roads.gd").new();add_child(service_roads);service_roads.build(self)
+ _refresh_road_layout()
  home_pickup_shelter=preload("res://scripts/home_pickup_shelter.gd").new();add_child(home_pickup_shelter);home_pickup_shelter.build(self)
  if home_pickup_shelter.installed:expansion_nodes.append(home_pickup_shelter)
  batch_static()
@@ -497,7 +508,11 @@ func build(paced:bool=false)->void:
  # Every required owning subsystem must exist before the caller may create
  # residents, interaction controls or commit the in-memory migration marker.
  build_completed=is_instance_valid(kitchen) and is_instance_valid(homestead) and is_instance_valid(forge_workshop) and is_instance_valid(gates) and is_instance_valid(service_roads) and is_instance_valid(home_pickup_shelter) and is_instance_valid(creek_crossing) and is_instance_valid(desktop_pasture_ground)
- if not build_completed:push_error("J15 world assembly incomplete")
+ # A migrated world must preserve the actual continuous crossing before
+ # the write hold can release. Existing current-version property conflicts
+ # still preserve their property and remain recoverable through F9.
+ if Farm.layout_migration_pending and not creek_crossing.owner_clear:build_completed=false
+ if not build_completed:push_error("J16 world assembly or protected bridge incomplete")
 
 func material(key: String,color: Color,roughness: float = 0.9) -> StandardMaterial3D:
  if _materials.has(key):return _materials[key]
@@ -827,7 +842,71 @@ func _ribbon(points: Array,width: float,_mat: Material,_y_offset: float = .025) 
 
 func _paths() -> void:
  path_material = ground_material
- for section in Layout.road_sections():_ribbon(section[0],section[1],path_material)
+ _path_mask.clear();path_curves.clear()
+ for section in Layout.road_sections(true,pickup_uses_street):_ribbon(section[0],section[1],path_material)
+
+func _road_offsets(use_saved:bool=false)->Dictionary:
+ var result:Dictionary={}
+ var raw:Variant=Farm.layout_migration_plan.get("offsets",{}) if Farm.layout_migration_pending else Farm.progress_data.get("building_offsets",{})
+ for section in Layout.FIELD_SECTIONS.size():
+  var id:String=Layout.field_building(section)
+  if use_saved and raw is Dictionary:
+   var shift:Vector3=buildings._valid_saved_offset(raw.get(id))
+   result[id]=Vector2(shift.x,shift.z)
+  else:result[id]=buildings.horizontal(id)
+ return result
+
+func _active_field_sections()->Array:
+ var opened:Array=[]
+ for section in Layout.FIELD_SECTIONS.size():
+  if Farm.fields.is_open(section):opened.append(section)
+ return opened
+
+func _field_envelopes(offsets:Dictionary)->PackedVector4Array:
+ var result:=PackedVector4Array()
+ for id in ["farm","field_extension","field_breeding","field_dew","field_sun"]:
+  var rect:Rect2=Layout.FARM_RECT
+  if id!="farm":
+   for row in Layout.FIELD_SECTIONS:
+    if row.get("gate","")==id:rect=row.rect;break
+  rect.position+=Vector2(offsets.get(id,Vector2.ZERO))
+  var c:=rect.get_center();result.append(Vector4(c.x,c.y,rect.size.x*.5,rect.size.y*.5))
+ return result
+
+func _bind_road_fields(mat:ShaderMaterial,offsets:Dictionary)->void:
+ if mat==null:return
+ mat.set_shader_parameter("compact_public_road",_public_road_field.get("texture"))
+ mat.set_shader_parameter("compact_public_bounds",_public_road_field.get("bounds",Vector4.ZERO))
+ mat.set_shader_parameter("compact_field_road",_field_road_field.get("texture"))
+ mat.set_shader_parameter("compact_field_bounds",_field_road_field.get("bounds",Vector4.ZERO))
+ mat.set_shader_parameter("field_envelopes",_field_envelopes(offsets))
+
+func _refresh_road_layout(use_saved:bool=false)->void:
+ var offsets:=_road_offsets(use_saved)
+ var opened:=_active_field_sections()
+ var signature:=var_to_str([offsets,opened])
+ var changed:bool=signature!=_field_road_signature
+ var public_changed:=not _road_fields_ready or _public_road_pickup!=pickup_uses_street
+ if public_changed:
+  _public_road_pickup=pickup_uses_street
+  _public_road_field=RoadField.raster(Layout.road_sections(true,pickup_uses_street),Layout.road_rectangles(pickup_uses_street))
+ if changed or not _road_fields_ready:
+  _field_road_signature=signature
+  _field_road_field=RoadField.raster(RoadContract.field_sections(offsets,opened))
+ # Freight circuit is physical only once its owner actually installs it.
+ # While assembling, reserve the proposed path against dressing; a withheld
+ # installation later clears the query and its separate meadow mask.
+ var freight:bool=service_roads==null or (bool(service_roads.installed) and not _miniature)
+ if changed or public_changed or not _road_fields_ready or freight!=_road_freight_active:
+  _road_freight_active=freight
+  RoadContract.configure(offsets,opened,pickup_uses_street,freight)
+ _road_fields_ready=true
+ if changed or public_changed:
+  for mat in [ground_material,grass_material,forest_grass_material]:
+   if mat is ShaderMaterial:_bind_road_fields(mat,offsets)
+
+func authored_road_edge(p:Vector2)->float:
+ return RoadContract.all_edge(p)
 
 # Loose gravel settles in short runs by gates, bends and the doorstep. It
 # should not read as a perfectly maintained border tracing both road edges.
@@ -837,7 +916,8 @@ const VERGE_POCKETS: Array[Vector3]=[
  Vector3(-.13,-5.73,1.11),Vector3(2.36,-7.02,1.23),
  Vector3(4.68,-.51,.90),Vector3(8.43,-1.23,.77),
  Vector3(10.51,.94,.54),Vector3(13.56,4.35,.66),
- Vector3(15.54,2.14,.47)
+ Vector3(15.54,2.14,.47),
+ Vector3(-30.73,-1.3,.87),Vector3(-29.15,6.0,.88),Vector3(-30.73,9.6,.87),Vector3(-29.15,13.65,.87),Vector3(-21.25,-4.10,.85)
 ]
 
 static func _verge_pocket(point: Vector2) -> float:
@@ -847,22 +927,7 @@ static func _verge_pocket(point: Vector2) -> float:
   cluster=maxf(cluster,1.-smoothstep(.18,1.,d))
  return cluster
 
-# New pasture paths lie beyond the 33x26.4m historical distance texture.
-# Evaluate their exact union; retain the authored texture for all old J14 roads.
-func _pasture_verge_edge(p:Vector2,image:Image)->float:
- var edge:=INF
- for route in [Layout.PASTURE_SPINE]+Layout.PASTURE_WALKS+Layout.OUTPOST_PATHS:
-  var half:float=.725 if route==Layout.PASTURE_SPINE else .55
-  for i in route.size()-1:
-   var a:Vector2=route[i];var b:Vector2=route[i+1]
-   var nearest:=Geometry2D.get_closest_point_to_segment(p,a,b)
-   edge=minf(edge,p.distance_to(nearest)-half)
- var uv:Vector2=(p-Vector2(-16.5,-13.2))/Vector2(33,26.4)
- if uv.x>=0. and uv.x<1. and uv.y>=0. and uv.y<1.:
-  edge=minf(edge,(image.get_pixel(int(uv.x*image.get_width()),int(uv.y*image.get_height())).r-.5)*.8)
- return edge
-
-func _road_verge_instances(image: Image) -> Array:
+func _road_verge_instances(_obsolete_texture:Image=null) -> Array:
  var groups: Array = [[],[],[]]
  var garden_groups: Array = [[],[],[]]
  var seen := {}
@@ -870,9 +935,9 @@ func _road_verge_instances(image: Image) -> Array:
  rng.seed = 48116
  var style_rng:=RandomNumberGenerator.new()
  # Only follow the exposed perimeter of the union of roads. Junctions remain open.
- for section in Layout.road_sections(false):
+ var verge_roads:=Layout.road_sections(false,false)
+ for section in verge_roads:
   var points: Array = section[0]
-  var pasture_route:bool=points==Layout.PASTURE_SPINE or Layout.PASTURE_WALKS.has(points) or Layout.OUTPOST_PATHS.has(points)
   var half: float = section[1]*.5+.075
   for i in points.size()-1:
    var a: Vector2 = points[i]
@@ -890,29 +955,26 @@ func _road_verge_instances(image: Image) -> Array:
      cursor+=rng.randf_range(.22,.40)+(.40 if rng.randf()<.32 else .0)
     for fraction in samples:
      var p := start.lerp(finish,fraction)
-     if float(section[1])<.7 and not Layout.FARM_RECT.grow(-.12).has_point(p):continue
      # Pebbles follow the soil's exposed edge, including the small eroded shoulder.
      var outward: Vector2=(p-(a+b)*.5).normalized()
      if side in [0,2]:outward=Vector2(0,-1 if side==0 else 1)
      else:outward=Vector2(1 if side==1 else -1,0)
      for adjustment in 3:
-      var sample_uv: Vector2=(p-Vector2(-16.5,-13.2))/Vector2(33,26.4)
-      var sample_distance: float=(image.get_pixel(clampi(int(sample_uv.x*image.get_width()),0,image.get_width()-1),clampi(int(sample_uv.y*image.get_height()),0,image.get_height()-1)).r-.5)*.8
-      if pasture_route:sample_distance=_pasture_verge_edge(p,image)
+      var sample_distance:float=RoadContract.edge_for(p,verge_roads)
       p+=outward*clampf(.075-sample_distance,-.045,.045)
-     var uv := (p-Vector2(-16.5,-13.2))/Vector2(33,26.4)
-     var distance := (image.get_pixel(clampi(int(uv.x*image.get_width()),0,image.get_width()-1),clampi(int(uv.y*image.get_height()),0,image.get_height()-1)).r-.5)*.8
-     if pasture_route:distance=_pasture_verge_edge(p,image)
+     var distance:float=RoadContract.edge_for(p,verge_roads)
+     if RoadContract.all_edge(p)<.05:continue
      if distance<.033 or distance>.14:continue
      var cell := Vector2i(roundi(p.x/.18),roundi(p.y/.18))
      if seen.has(cell):continue
      seen[cell] = true
-     var farm_edge:=Layout.FARM_RECT.has_point(p)
+     var farm_edge:=false
      var pocket:=_verge_pocket(p)
      # Stable at each site: styling one pocket cannot resample the next road.
      style_rng.seed=hash(cell)^425091
-     if style_rng.randf()>lerpf(.053 if farm_edge else .085,.92,pocket):continue
+     if style_rng.randf()>lerpf(.035 if farm_edge else .045,.92,pocket):continue
      p+=outward*style_rng.randf_range(-.016,.074)
+     if RoadContract.all_edge(p)<.025:continue
      var scale_value:=lerpf(.37,.92,pow(style_rng.randf(),1.46))*lerpf(.79,1.12,pocket)
      if farm_edge:scale_value*=.80
      var tilt:=style_rng.randf_range(-.12,.12)
@@ -922,8 +984,7 @@ func _road_verge_instances(image: Image) -> Array:
  return [groups,garden_groups]
 
 func _road_verges() -> void:
- var image: Image=load("res://assets/terrain/road_distance.png").get_image()
- var batches:=_road_verge_instances(image)
+ var batches:=_road_verge_instances()
  var groups: Array=batches[0]
  var garden_groups: Array=batches[1]
  var mark_art=preload("res://scripts/farm_path_verge_art.gd")
@@ -950,37 +1011,10 @@ func _configure_meadow(mat: ShaderMaterial) -> void:
  mat.set_shader_parameter("painter_field",load("res://assets/grass/meadow_field.png"))
  mat.set_shader_parameter("ground_wear",ground_wear_texture)
  mat.set_shader_parameter("wear_bounds",GROUND_FIELD_BOUNDS)
- mat.set_shader_parameter("road_distance",load("res://assets/terrain/road_distance.png"))
+ _bind_road_fields(mat,_road_offsets(not is_instance_valid(service_roads) and buildings._offsets.is_empty()))
  if mat==ground_material:
   mat.set_shader_parameter("cart_lane",Vector4(Layout.MAIN_ROAD[0].x,Layout.ROAD_WIDTH*.5,Layout.MAIN_ROAD[-1].y,Layout.MAIN_ROAD[0].y))
   mat.set_shader_parameter("cross_lane",Vector4(Layout.CROSS_ROAD[0].y,Layout.CROSS_ROAD_WIDTH*.5,Layout.CROSS_ROAD[0].x,Layout.CROSS_ROAD[-1].x))
- var forge_path:=PackedVector4Array()
- for i in Layout.FORGE_TRAIL.size()-1:
-  var start: Vector2=Layout.FORGE_TRAIL[i]
-  var end: Vector2=Layout.FORGE_TRAIL[i+1]
-  forge_path.append(Vector4(start.x,start.y,end.x,end.y))
- mat.set_shader_parameter("forge_path_count",forge_path.size())
- forge_path.resize(6)
- mat.set_shader_parameter("forge_path",forge_path)
- var reclaimed_path:=PackedVector4Array()
- for i in Layout.RECLAIMED_PATH.size()-1:
-  var start:Vector2=Layout.RECLAIMED_PATH[i]
-  var finish:Vector2=Layout.RECLAIMED_PATH[i+1]
-  reclaimed_path.append(Vector4(start.x,start.y,finish.x,finish.y))
- mat.set_shader_parameter("reclaimed_path",reclaimed_path)
- mat.set_shader_parameter("reclaimed_path_half",Layout.RECLAIMED_PATH_WIDTH*.5)
- var street:Vector2=Layout.PUBLIC_STREET_START
- var edge:Vector2=Layout.PUBLIC_STREET_END
- mat.set_shader_parameter("public_street",Vector4(street.x,street.y,edge.x,edge.y))
- mat.set_shader_parameter("public_street_half",Layout.PUBLIC_STREET_WIDTH*.5)
- mat.set_shader_parameter("pickup_bay",Layout.PICKUP_BAY_MARK)
- var head:Vector2=Layout.PICKUP_LINK
- var end:Vector2=Layout.PICKUP_EXIT_MOUTH
- mat.set_shader_parameter("pickup_drive",Vector4(head.x,head.y,end.x,end.y))
- mat.set_shader_parameter("pickup_drive_half",Layout.PICKUP_TRAVEL_WIDTH*.5)
- mat.set_shader_parameter("forge_path_half",Layout.FORGE_PATH_WIDTH*.5)
- mat.set_shader_parameter("forge_apron",Vector4(Layout.FORGE_APRON_CENTER.x,Layout.FORGE_APRON_CENTER.y,
-  Layout.FORGE_APRON_HALF.x,Layout.FORGE_APRON_HALF.y))
  mat.set_shader_parameter("pond_centre",POND)
  mat.set_shader_parameter("pond_radii",Layout.POND_RADII)
  mat.set_shader_parameter("pond_distance",load("res://assets/terrain/pond_distance.png"))
@@ -993,20 +1027,6 @@ func _configure_meadow(mat: ShaderMaterial) -> void:
  mat.set_shader_parameter("wilds_trails",trails)
  _cultivated_positions(mat)
  mat.set_shader_parameter("cultivated_count",Farm.construction.field_count()+Farm.plots.size()-Layout.STARTING_PLOTS)
- var lanes:=PackedVector4Array()
- for rect in Layout.FIELD_PATHS:
-  var centre: Vector2=rect.get_center()
-  lanes.append(Vector4(centre.x,centre.y,rect.size.x*.5,rect.size.y*.5))
- mat.set_shader_parameter("field_paths",lanes)
- var paths:=PackedVector4Array();var widths:=PackedFloat32Array()
- for route in [Layout.PASTURE_SPINE]+Layout.PASTURE_WALKS+Layout.OUTPOST_PATHS:
-  for i in route.size()-1:
-   paths.append(Vector4(route[i].x,route[i].y,route[i+1].x,route[i+1].y))
-   widths.append(.725 if route==Layout.PASTURE_SPINE else .55)
- mat.set_shader_parameter("pasture_path_count",paths.size())
- paths.resize(32);widths.resize(32)
- mat.set_shader_parameter("pasture_paths",paths);mat.set_shader_parameter("pasture_half_widths",widths)
-
 func _cultivated_positions(mat: ShaderMaterial) -> void:
  var beds:=PackedVector4Array();var yaws:=PackedFloat32Array();var regions:=PackedVector4Array()
  for i in Layout.MAX_PLOTS:
@@ -1022,10 +1042,12 @@ func _cultivated_positions(mat: ShaderMaterial) -> void:
  mat.set_shader_parameter("cultivated_regions",regions)
 
 func update_cultivated_positions() -> void:
+ if _road_fields_ready:_refresh_road_layout()
  for mat in [ground_material,grass_material,forest_grass_material]:
   if mat is ShaderMaterial:_cultivated_positions(mat)
 
 func set_cultivated_count(count: int) -> void:
+ if _road_fields_ready and service_roads!=null:_refresh_road_layout()
  for mat in [ground_material,grass_material,forest_grass_material]:
   if mat:mat.set_shader_parameter("cultivated_count",count)
 
@@ -2018,7 +2040,6 @@ func grass_allowed(x: float,z: float) -> bool:
  for data in Layout.PET_HOMES.values():
   var anchor: Vector2 = data["position"]
   if Rect2(anchor-Vector2(data["width"]*.5+.35,.35),Vector2(data["width"]+.70,data["depth"]+.95)).has_point(p):return false
- if Layout.FARM_RECT.grow(.12).has_point(p):return false
  for facility in facilities:
   var half: Vector2 = facility["half"]+Vector2(.17,.17)
   var offset := p-Vector2(facility["position"])
@@ -2067,6 +2088,7 @@ func set_wilds_visible(enabled: bool) -> void:
  _miniature=not enabled
  if _miniature:_mini_bay_free=_compact_bay_clear()
  if service_roads:service_roads.set_full_view(enabled)
+ _refresh_road_layout()
  _drive_pickup()
  for node in expansion_nodes:
   if is_instance_valid(node):node.visible=enabled
@@ -2079,20 +2101,30 @@ func _pickup_street_safe()->bool:
  # public lane. Never place a parked truck over a user's structure/decor/tile.
  var park:=Rect2(Layout.PICKUP-Layout.PICKUP_HALF,Layout.PICKUP_HALF*2.)
  if Farm.yard.overlaps(park):return false
- var drive_count:=16
- for i in drive_count+1:
-  var pos:=pickup_street_pose(float(i)/drive_count)
-  var r:=Rect2(Vector2(pos.x,pos.y)-Vector2(1.18,1.94),Vector2(2.36,3.88))
-  for id in buildings.sites:
-   for part:Rect2 in buildings.sites[id].parts:
-    if buildings.translated_rect(id,part).intersects(r):return false
-  for decor:Dictionary in Farm.progress_data.get("decor",[]):
-   var p:=Vector2(decor.x,decor.z)
-   var radius:float=Farm.journey.DECOR.get(decor.get("key",""),{}).get("radius",.4)
-   if r.grow(radius).has_point(p):return false
-  for prop:Rect2 in buildings._obstacles:
-   if prop.has_point(Layout.PICKUP):continue # the initially indexed authored parking bay
-   if r.intersects(prop):return false
+ for i in 97:
+  var pos:=pickup_street_pose(i/96.)
+  var center:=Vector2(pos.x,pos.y)
+  # A maximum service envelope (all upgraded vehicle classes fit) plus
+  # the currently assembled actor's actual rotated contact pieces.
+  var polygons:Array=[Rect2(Vector2(-1.18,-2.05),Vector2(2.36,4.10))]
+  for hull:AABB in pickup_model.contact.boxes:
+   polygons.append(Rect2(Vector2(hull.position.x,hull.position.z),Vector2(hull.size.x,hull.size.z)))
+  for local:Rect2 in polygons:
+   var corners:=[local.position,Vector2(local.end.x,local.position.y),local.end,Vector2(local.position.x,local.end.y)]
+   var points:=PackedVector2Array()
+   for corner:Vector2 in corners:points.append(center+corner.rotated(-pos.z))
+   var r:=Rect2(points[0],Vector2.ZERO)
+   for point:Vector2 in points:r=r.expand(point)
+   for id in buildings.sites:
+    for part:Rect2 in buildings.sites[id].parts:
+     if buildings.translated_rect(id,part).intersects(r):return false
+   for decor:Dictionary in Farm.progress_data.get("decor",[]):
+    var p:=Vector2(decor.x,decor.z)
+    var radius:float=Farm.journey.DECOR.get(decor.get("key",""),{}).get("radius",.4)
+    if r.grow(radius).has_point(p):return false
+   for prop:Rect2 in buildings._obstacles:
+    if prop.has_point(Layout.PICKUP):continue # initially indexed parking reservation
+    if r.intersects(prop):return false
  return true
 
 func _resolve_pickup_site()->void:
@@ -2100,21 +2132,14 @@ func _resolve_pickup_site()->void:
  var pos:=Layout.PICKUP if pickup_uses_street else Layout.LEGACY_PICKUP
  pickup_parking=ground_position(pos)-Vector3.UP*.075
  if not pickup_uses_street:
+  _paths()
   # Preserve the longstanding visual delivery run when a player-owned bay
   # forces the vehicle back. The expanded hall must not cut across that run.
   buildings.reserve_fixed(Rect2(pos-Layout.PICKUP_HALF,Layout.PICKUP_HALF*2.+Vector2(0,6.)))
  _drive_pickup()
 
 func pickup_street_pose(travel:float)->Vector3:
- # Cubic curve makes the truck tangent to the parked bay and eventually
- # joins the street on its underlying terrain, not by sliding sideways.
- var a:=Layout.PICKUP;var d:=Layout.PICKUP_EXIT_MOUTH
- var b:=Layout.PICKUP+Vector2(0,3.24)
- var c:=Layout.PICKUP_EXIT_MOUTH-Vector2(0,1.60)
- var t:=clampf(travel,0.,1.);var u:=1.-t
- var p:=u*u*u*a+3.*u*u*t*b+3.*u*t*t*c+t*t*t*d
- var slope:=u*u*(b-a)+2.*u*t*(c-b)+t*t*(d-c)
- return Vector3(p.x,p.y,atan2(slope.x,slope.y))
+ return Layout.pickup_pose(travel)
 
 func _update_pickup() -> void:
  if not pickup_model:return

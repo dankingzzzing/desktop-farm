@@ -73,6 +73,25 @@ func run()->void:
  farm.cancel_layout_migration()
  check(same(main,backup,a,b),"cancelled shifted primary and backup byte-identical")
 
+ # The previous J15 epoch used different pen origins. Both refusal and
+ # admitted zero-offset migration still hold both files without rewriting.
+ var prior:Dictionary=legacy.duplicate(true)
+ prior.progress_data["pasture_layout_version"]=15
+ prior.progress_data["building_offsets"]={"cattle":[1.,0.,0.]}
+ if not fixture(main,backup,prior):push_error("cannot write isolated epoch15 conflict");quit(95);return
+ a=FileAccess.get_file_as_bytes(main);b=FileAccess.get_file_as_bytes(backup)
+ check(farm.load_game(false,false) and farm.save_blocked(),"epoch15 moved pen locked, not interpreted against new origin")
+ deny_all(farm,prior,"epoch15 conflict")
+ check(same(main,backup,a,b),"epoch15 conflict primary and backup byte-identical")
+ prior.progress_data.erase("building_offsets")
+ if not fixture(main,backup,prior):push_error("cannot write epoch15 default");quit(96);return
+ a=FileAccess.get_file_as_bytes(main);b=FileAccess.get_file_as_bytes(backup)
+ check(farm.load_game(false,false) and farm.layout_migration_pending and farm.save_blocked(),"epoch15 default awaits real scene")
+ check(farm.progress_data["pasture_layout_version"]==15,"prior epoch unchanged while waiting")
+ farm.cancel_layout_migration()
+ deny_all(farm,prior,"epoch15 canceled")
+ check(same(main,backup,a,b),"epoch15 canceled primary and backup byte-identical")
+
  # Already-current files are not affected by a previous canceled attempt.
  if not fixture(main,backup,current):push_error("cannot write isolated current fixture");quit(94);return
  check(farm.load_game(false,false) and not farm.save_blocked() and not farm.layout_migration_pending,"already current valid save reads normally")

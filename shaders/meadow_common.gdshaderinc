@@ -4,7 +4,11 @@ uniform vec4 meadow_light : source_color = vec4(.49,.65,.31,1.0);
 uniform sampler2D painter_field : filter_linear_mipmap, repeat_enable;
 uniform sampler2D ground_wear : filter_linear, repeat_disable;
 uniform vec4 wear_bounds = vec4(-22.0,-17.0,44.0,34.0);
-uniform sampler2D road_distance : filter_linear, repeat_disable;
+uniform sampler2D compact_public_road : hint_default_white,filter_linear,repeat_disable;
+uniform vec4 compact_public_bounds;
+uniform sampler2D compact_field_road : hint_default_white,filter_linear,repeat_disable;
+uniform vec4 compact_field_bounds;
+uniform vec4 field_envelopes[5];
 uniform vec4 forge_path[6];
 uniform int forge_path_count=0;
 uniform float forge_path_half = .60;
@@ -98,6 +102,13 @@ float pond_shore(vec2 p){vec2 uv=(p-vec2(-17.2,-.70))/vec2(9.60);if(any(lessThan
 float vegetation_amount(vec2 p){
  vec2 uv=(p-wear_bounds.xy)/wear_bounds.zw;
  float field=smoothstep(.045,.34,stream_shore(p));
+ for(int i=0;i<5;i++){
+  vec4 rect=field_envelopes[i];
+  if(rect.z>0.0){
+   vec2 edge=abs(p-rect.xy)-rect.zw;
+   field*=smoothstep(-.04,.12,max(edge.x,edge.y));
+  }
+ }
  for(int i=0;i<relocated_ground_count;i++){
   vec4 rect=relocated_ground[i];
   vec2 edge=abs(p-rect.xy)-rect.zw;
@@ -106,48 +117,24 @@ float vegetation_amount(vec2 p){
  if(any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.))))return field;
  return texture(ground_wear,uv).a*field;
 }
+float compact_field_edge(vec2 p){
+ if(compact_field_bounds.z<=0.0)return .5;
+ vec2 uv=(p-compact_field_bounds.xy)/compact_field_bounds.zw;
+ if(any(lessThan(uv,vec2(0.)))||any(greaterThanEqual(uv,vec2(1.))))return .5;
+ return texture(compact_field_road,uv).r-.5;
+}
 float road_edge(vec2 p){
- vec2 uv=(p-vec2(-16.5,-13.2))/vec2(33.0,26.4);
- float edge=.4;
- if(all(greaterThanEqual(uv,vec2(0.)))&&all(lessThanEqual(uv,vec2(1.))))edge=(texture(road_distance,uv).r-.5)*.8;
- if(dot(garden_shift,garden_shift)>.001){
-  vec4 garden=vec4(8.75,-3.45,16.20,7.55);
-  if(all(greaterThanEqual(p,garden.xy))&&all(lessThanEqual(p,garden.zw)))edge=.4;
-  vec2 local=p-garden_shift;
-  if(all(greaterThanEqual(local,garden.xy))&&all(lessThanEqual(local,garden.zw))){
-   edge=(texture(road_distance,(local-vec2(-16.5,-13.2))/vec2(33.0,26.4)).r-.5)*.8;
-  }
+ float edge=compact_field_edge(p);
+ if(compact_public_bounds.z>0.0){
+  vec2 uv=(p-compact_public_bounds.xy)/compact_public_bounds.zw;
+  if(all(greaterThanEqual(uv,vec2(0.)))&&all(lessThan(uv,vec2(1.))))
+   edge=min(edge,texture(compact_public_road,uv).r-.5);
  }
- if(p.x>15.65&&p.x<33.92&&p.y>-1.35&&p.y<5.4){
-  for(int i=0;i<8;i++){
-   vec4 path=field_paths[i];
-   vec2 q=abs(p-path.xy)-path.zw;
-   edge=min(edge,max(q.x,q.y));
-  }
- }
- if(p.x< -8.5&&p.x> -49.&&p.y> -16.5&&p.y<19.1){
-  for(int i=0;i<pasture_path_count;i++)edge=min(edge,linked_road(p,pasture_paths[i],pasture_half_widths[i]));
- }
- if(reclaimed_path_half>0.0&&p.x>-1.6&&p.x<8.8&&p.y>10.6&&p.y<15.6){
-  for(int i=0;i<3;i++)edge=min(edge,linked_road(p,reclaimed_path[i],reclaimed_path_half));
- }
- if(p.x>5.8&&p.x<12.0&&p.y>12.1&&p.y<30.3){
-  edge=min(edge,linked_road(p,public_street,public_street_half));
-  edge=min(edge,linked_road(p,pickup_drive,pickup_drive_half));
-  vec2 bay=abs(p-pickup_bay.xy)-pickup_bay.zw;
-  edge=min(edge,max(bay.x,bay.y));
- }
+ // Physical freight road mask is the service-road owner's exact authored
+ // circuit, enabled/disabled together with its mesh and NavigationRegion.
  if(service_road_bounds.z>0.0 && all(greaterThanEqual(p,service_road_bounds.xy)) && all(lessThan(p,service_road_bounds.xy+service_road_bounds.zw))) {
   edge=min(edge,texture(service_road_field,(p-service_road_bounds.xy)/service_road_bounds.zw).r-.5);
  }
- if(p.x< -14.||p.x>.6||p.y< -10.5||p.y> -4.8)return edge;
- for(int i=0;i<forge_path_count;i++){
-  vec4 segment=forge_path[i];
-  vec2 span=segment.zw-segment.xy;
-  float u=clamp(dot(p-segment.xy,span)/max(.001,dot(span,span)),0.0,1.0);
-  edge=min(edge,length(p-segment.xy-span*u)-forge_path_half);
- }
- edge=min(edge,(length((p-forge_apron.xy)/forge_apron.zw)-1.0)*forge_apron.z);
  return edge;
 }
 vec4 meadow_field(vec3 p){return texture(painter_field,p.xz*.043+vec2(.17,.29));}
@@ -173,7 +160,7 @@ float turned_soil(vec2 p,int index,float grit){
  vec4 bed=cultivated_beds[index];float angle=cultivated_yaws[index];
  vec2 d=p-bed.xy;
  vec2 q=vec2(cos(angle)*d.x-sin(angle)*d.y,sin(angle)*d.x+cos(angle)*d.y)/max(bed.zw,vec2(.2));
- vec2 edge=abs(q)-vec2(.86,.91);
+ vec2 edge=abs(q)-vec2(.76,.81);
  float distance=length(max(edge,vec2(0.)))+min(max(edge.x,edge.y),0.)-.09;
  return 1.-smoothstep(-.02,.17,distance+(grit-.5)*.045);
 }
@@ -188,19 +175,7 @@ uniform vec4 cross_lane;
 // This visual region follows the repositionable garden. Expansion lanes
 // use their actual existing rectangles; no duplicate layout/physics layer.
 float garden_lane_tint(vec2 p){
- vec2 local=p-garden_shift;
- float home=smoothstep(8.56,9.04,local.x)*(1.-smoothstep(15.96,16.24,local.x));
- home*=smoothstep(-3.23,-2.91,local.y)*(1.-smoothstep(7.,7.47,local.y));
- if(p.x>15.7 && p.x<34. && p.y>-1.47 && p.y<5.55){
-  float bed_lane=0.;
-  for(int i=0;i<8;i++){
-   vec4 path=field_paths[i];
-   vec2 q=abs(p-path.xy)-path.zw;
-   bed_lane=max(bed_lane,1.-smoothstep(-.04,.12,max(q.x,q.y)));
-  }
-  home=max(home,bed_lane);
- }
- return home;
+ return 1.-smoothstep(-.04,.12,compact_field_edge(p));
 }
 vec3 crossroads(vec3 soil,vec2 p,float wash,float crumbs,float sweep,float px){
  vec2 d=p-vec2(cart_lane.x,cross_lane.x);
@@ -405,7 +380,8 @@ vec3 meadow_color(vec3 p){
 #endif
   soil*=mix(1.,.68,wetness*(.68+.32*crumbs));
   // The pickup court is packed gravel, not a second copy of the field loam.
-  // Narrow, interrupted wear bands follow the actual turning radius.
+  // The actual signed road field owns all 4.2m of the freight surface;
+  // wheel marks are tonal detail, not the surface itself.
   if(service_road_bounds.z>0. && all(greaterThanEqual(p.xz,service_road_bounds.xy)) && all(lessThan(p.xz,service_road_bounds.xy+service_road_bounds.zw))){
    float sd=texture(service_road_field,(p.xz-service_road_bounds.xy)/service_road_bounds.zw).r-.5;
    float centre=abs(length(p.xz-vec2(clamp(p.x,service_loop_axis.x,service_loop_axis.y),service_loop_axis.z))-service_loop_axis.w);
@@ -421,33 +397,27 @@ vec3 meadow_color(vec3 p){
    float braid=smoothstep(.12,.75,fieldgrain*.65+wash*.26+crumbs*.09);
    float shoulderwear=smoothstep(1.03,1.95,centre+(fieldgrain-.50)*.79);
    float settle=smoothstep(.31,.82,fieldgrain)*shoulderwear;
-   float loading=1.-smoothstep(.28,1.28,length((p.xz-vec2(13.10,23.35))/vec2(3.40,1.42))+.20*(wash-.5));
+   float loading=1.-smoothstep(.28,1.28,length((p.xz-vec2(13.10,service_loop_axis.z+.45))/vec2(3.40,1.42))+.20*(wash-.5));
    float exitsoil=1.-smoothstep(12.2,18.5,p.x+(fieldgrain-.5)*1.8);
    vec3 gravel=mix(vec3(.226,.174,.109),vec3(.388,.313,.203),braid);
-   gravel=mix(gravel,vec3(.215,.221,.148)*(.90+.18*wash),settle*.78);
+   gravel=mix(gravel,vec3(.275,.229,.159)*(.94+.12*wash),settle*.36);
    gravel=mix(gravel,mix(vec3(.268,.174,.098),vec3(.335,.243,.146),wash),.54*exitsoil);
    gravel=mix(gravel,vec3(.191,.150,.108)*(.82+.40*wash),loading*.81);
    gravel+=grains*vec3(.055,.049,.033);
    gravel*=1.-(.15+.06*wetness)*wheel;
    gravel*=1.-wetness*(.19+.11*fieldgrain);
-   // The whole banked turning envelope stays rollable but the unused
-   // shoulders grow back into meadow. Derive both wheel lines from the
-   // actual shortened path; junctions and loading pads stay hard-wearing.
-   float irregular=(fieldgrain-.5)*.81+(sweep-.5)*.26;
-   float treadblend=smoothstep(.29,.80,abs(centre-.72)+irregular);
-   float middle=(1.-smoothstep(.23,.63,centre))*smoothstep(.31,.69,fieldgrain);
-   float regrowth=max(treadblend*.95,middle*.73);
-   // Bed-side lane stays a dependable swept work surface. Toward the far
-   // meadow a hay cart only presses two broken, narrow wheel bands.
-   float fieldside=smoothstep(23.0,25.8,p.z+(fieldgrain-.5)*1.4);
-   float tracks=(1.-smoothstep(.052,.18,abs(centre-.72)+.040*sin(p.x*1.6)))*(.38+.52*fieldgrain);
-   regrowth=mix(regrowth,1.-tracks,max(fieldside,smoothstep(21.7,24.9,p.x))*.93);
-   float shared=smoothstep(13.3,17.4,p.x+(sweep-.5)*.97);
-   float ringzone=1.-smoothstep(2.1,2.43,centre);
-   vec3 meadow_cover=mix(grass*.86,grass*vec3(1.03,.99,.88),smoothstep(.25,.66,fieldgrain));
-   vec3 lane=mix(gravel,meadow_cover,regrowth*shared*ringzone*(1.-loading));
-   soil=mix(mix(soil,ground,shared*ringzone*(1.-loading)),lane,(1.-smoothstep(-.08,.11,sd))*.99);
-   pencil*=1.-shared*ringzone;lip*=1.-shared*ringzone;
+   // Keep the centre and shoulders legible across the entire real turning
+   // envelope. Regrowth is confined to the final narrow, frayed edge of the
+   // existing SDF, never a world-x blend that erases the far turning lane.
+   float frayed=sd+(fieldgrain-.5)*.10+(sweep-.5)*.055;
+   float edge_tuft=smoothstep(-.32,.045,frayed);
+   float tufts=smoothstep(.45,.82,fieldgrain*.62+wash*.24+crumbs*.14);
+   vec3 meadow_cover=mix(grass*.90,grass*vec3(1.03,.99,.88),smoothstep(.25,.66,fieldgrain));
+   vec3 lane=mix(gravel,meadow_cover,edge_tuft*(.16+.29*tufts)*(1.-.35*loading));
+   float service_mix=1.-smoothstep(-.095,.075,frayed);
+   soil=mix(soil,lane,service_mix);
+   pencil*=1.-service_mix*.70;
+   lip*=1.-service_mix*.55;
   }
   // On the retained public workshop street the banks are porous rather
   // than a hard painted outline. Reuse sampled grain, no additional texture
@@ -477,7 +447,7 @@ vec3 meadow_color(vec3 p){
   float soil_grit=meadow_noise(p.xz*34.);
   float spill=0.0;
   for(int i=0;i<6 && section*6+i<cultivated_count;i++)spill=max(spill,turned_soil(p.xz,section*6+i,soil_grit));
-  ground=mix(ground,vec3(.234,.156,.088)*(.93+soil_grit*.10),spill*.78);
+  ground=mix(ground,vec3(.234,.156,.088)*(.93+soil_grit*.10),spill*.78*smoothstep(-.025,.11,compact_field_edge(p.xz)));
  }
  // Exposed alpine stone is painted into the actual raised terrain. This
  // shares the walking surface and cannot intersect a second thin rock plane.

@@ -58,7 +58,7 @@ func run()->void:
  # Isolate the exact southern shoulder assembly of one of the real rendered
  # beds, not a synthetic geometric proxy. The same mirrored local model is
  # authored at every quality bed across the six sections.
- var real:PackedVector3Array=detail.global_transform*detail.mesh.get_faces()
+ var real:PackedVector3Array=(garden._sections[Layout.field_building(0)].global_transform.affine_inverse()*detail.global_transform)*detail.mesh.get_faces()
  var region:=AABB(Vector3(-.9,-.025,.55),Vector3(1.8,.42,.39))
  for i in range(0,real.size(),3):
   var a:=real[i]-ground

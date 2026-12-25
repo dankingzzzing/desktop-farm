@@ -2,6 +2,7 @@ extends Node3D
 ## Bridges committed farm operations to strictly cosmetic, bounded world actors.
 ## It does not own a timer, economy, setting, input, or movement obstacle.
 const Layout := preload("res://scripts/ranch_layout.gd")
+const FieldRoutes := preload("res://scripts/farm_field_routes.gd")
 const Machinery := preload("res://scripts/farm_automation_machinery.gd")
 const Bee := preload("res://scripts/farm_automation_bee.gd")
 const Pipe := preload("res://scripts/farm_irrigation_pipes.gd")
@@ -97,9 +98,7 @@ static func berth(section:int,kind:String) -> Vector2:
  return Vector2(far_a.x+1.16,z)
 
 static func service_lane_z(section:int) -> float:
- if section<0 or section>=Layout.FIELD_SECTIONS.size():return INF
- if section<2:return Layout.FARM_LANES[section*2][0].y
- return float(Layout.FIELD_SECTIONS[section].gate_z)
+ return FieldRoutes.lane_z(Layout,section)
 
 func _key(section:int,kind:String) -> Vector2i:
  return Vector2i(section,KINDS.find(kind))

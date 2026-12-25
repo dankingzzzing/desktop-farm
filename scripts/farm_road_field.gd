@@ -1,0 +1,51 @@
+extends RefCounted
+const RANGE:=.50
+const STEP:=.095
+const PAD:=.65
+
+static func raster(routes:Array,rectangles:Array=[])->Dictionary:
+ var bounds:=Rect2()
+ var first:=true
+ for route in routes:
+  for p:Vector2 in route[0]:
+   var area:=Rect2(p-Vector2.ONE*(float(route[1])*.5+PAD),Vector2.ONE*(float(route[1])+2.*PAD))
+   bounds=area if first else bounds.merge(area);first=false
+ for raw:Rect2 in rectangles:
+  var area:=raw.grow(PAD)
+  bounds=area if first else bounds.merge(area);first=false
+ if first:return {"texture":null,"bounds":Vector4.ZERO}
+ # Bound allocation even after arbitrary legal F9 placements. At ordinary
+ # farm spans, this yields ~.095m pixels and avoids ambiguous old UV clamps.
+ var width:=clampi(ceili(bounds.size.x/STEP),8,1536)
+ var height:=clampi(ceili(bounds.size.y/STEP),8,1536)
+ var step:=bounds.size/Vector2(width,height)
+ var bytes:=PackedByteArray();bytes.resize(width*height);bytes.fill(255)
+ for road in routes:
+  var half:float=float(road[1])*.5
+  var line:Array=road[0]
+  for i in line.size()-1:
+   var a:Vector2=line[i];var b:Vector2=line[i+1]
+   var area:=Rect2(a,Vector2.ZERO).expand(b).grow(half+PAD)
+   var lo:Vector2i=Vector2i(((area.position-bounds.position)/step).floor()).max(Vector2i.ZERO)
+   var hi:Vector2i=Vector2i(((area.end-bounds.position)/step).ceil()).min(Vector2i(width-1,height-1))
+   var span:=b-a;var length:=maxf(.00001,span.length_squared())
+   for y in range(lo.y,hi.y+1):
+    var row:=y*width
+    for x in range(lo.x,hi.x+1):
+     var p:=bounds.position+(Vector2(x,y)+Vector2.ONE*.5)*step
+     var d:float=(p-a-span*clampf((p-a).dot(span)/length,0.,1.)).length()-half
+     var shade:=clampi(roundi((.5+d/(RANGE*2.))*255.),0,255)
+     if shade<bytes[row+x]:bytes[row+x]=shade
+ for rect:Rect2 in rectangles:
+  var area:=rect.grow(PAD)
+  var lo:Vector2i=Vector2i(((area.position-bounds.position)/step).floor()).max(Vector2i.ZERO)
+  var hi:Vector2i=Vector2i(((area.end-bounds.position)/step).ceil()).min(Vector2i(width-1,height-1))
+  for y in range(lo.y,hi.y+1):
+   for x in range(lo.x,hi.x+1):
+    var p:=bounds.position+(Vector2(x,y)+Vector2.ONE*.5)*step
+    var q:Vector2=(p-rect.get_center()).abs()-rect.size*.5
+    var d:=Vector2(maxf(q.x,0.),maxf(q.y,0.)).length()+minf(maxf(q.x,q.y),0.)
+    var shade:=clampi(roundi((.5+d/(RANGE*2.))*255.),0,255)
+    if shade<bytes[y*width+x]:bytes[y*width+x]=shade
+ var image:=Image.create_from_data(width,height,false,Image.FORMAT_L8,bytes)
+ return {"texture":ImageTexture.create_from_image(image),"image":image,"bounds":Vector4(bounds.position.x,bounds.position.y,bounds.size.x,bounds.size.y)}

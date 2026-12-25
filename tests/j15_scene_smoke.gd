@@ -39,12 +39,35 @@ func run()->void:
   if now-started>160000:push_error("world not ready");quit(5);return
  print("J15_SMOKE world ready ",Time.get_ticks_msec()-started,"ms")
  if farm.layout_migration_pending or farm.save_blocked():push_error("layout write gate did not complete");quit(6);return
- if int(farm.progress_data.get("pasture_layout_version",0))!=15:push_error("layout epoch not committed");quit(7);return
+ if int(farm.progress_data.get("pasture_layout_version",0))!=16:push_error("layout epoch not committed");quit(7);return
  if not game.world.buildings.horizontal("farm").is_equal_approx(Vector2(.5,0.)):push_error("original field horizontal shift missing");quit(8);return
  for home in game.world.pet_home_nodes.values():
   if not is_instance_valid(home) or not home.is_inside_tree():push_error("active pet habitat was removed by background batching");quit(9);return
  for row:Dictionary in game.world.facilities:
   var node:Node3D=row.get("node")
   if not is_instance_valid(node) or not node.is_inside_tree():push_error("active feed/water facility removed: "+str(row.zone));quit(10);return
+ if not game.world.pickup_uses_street:push_error("compact pickup fell back from actual parking");quit(14);return
+ if not game.world.service_roads.installed:push_error("compact freight disabled: "+str(game.world.service_roads.withheld));quit(15);return
+ if not game.world.home_pickup_shelter.installed:push_error("compact garage canopy withheld: "+str(game.world.home_pickup_shelter.withheld));quit(16);return
+ var bridge:Node3D=game.world.creek_crossing
+ if not bridge.owner_clear or not bridge.deck.visible or bridge.body.collision_layer!=1:
+  push_error("compact bridge visual and physics owner gate disagreed");quit(17);return
+ # Exact existing J15/J16 physical sampling method, no changed height,
+ # collision mask or hit threshold. Native independent repeats it later.
+ await physics_frame
+ await physics_frame
+ var hits:=0
+ for i in range(1,24):
+  var p:Vector2=bridge.centre+bridge.axis*lerpf(-bridge.REACH,bridge.REACH,i/24.)
+  var h:float=bridge.deck_height(p)
+  if not is_finite(h):continue
+  var query:=PhysicsRayQueryParameters3D.create(Vector3(p.x,h+.19,p.y),Vector3(p.x,h-.19,p.y),1)
+  var hit:Dictionary=game.world.get_world_3d().direct_space_state.intersect_ray(query)
+  if hit.get("collider")==bridge.body:hits+=1
+ if hits!=23:push_error("real compact bridge body support %d/23"%hits);quit(18);return
+ var old_bench:Rect2=preload("res://scripts/j10_creek_verge.gd").seat_reservation()
+ if not old_bench.encloses(bridge.seat_reservation):push_error("preflight bench protection smaller than actual imported bounds");quit(19);return
+ print("J16_SMOKE real bridge body support ",hits,"/23")
+ print("J15_SMOKE actual compact freight and garage installed")
  print("J15_SMOKE success")
  quit(0)

@@ -89,7 +89,8 @@ func check_cabbage_rest(garden:Node3D) -> void:
    soil.append_array(source.global_transform*source.mesh.get_faces())
   check(soil.size()>0 and soil.size()%3==0,"actual soil root has triangles")
   var got_sprouts:=true
-  for pose:Transform3D in garden._planting(j,"cabbage",.1,false):
+  for authored:Transform3D in garden._planting(j,"cabbage",.1,false):
+   var pose:Transform3D=garden.beds[j].global_transform*authored
    var surface:=_soil_top_at(soil,pose.origin)
    got_sprouts=got_sprouts and is_finite(surface) and absf(pose.origin.y-surface)<.015
   check(got_sprouts,"cabbage sprouts keep their own surface anchor in bed "+str(j))
@@ -105,7 +106,8 @@ func check_cabbage_rest(garden:Node3D) -> void:
    var deepest:=0.
    var shortest:=INF
    var all_contact:=true
-   for pose:Transform3D in garden._planting(j,"cabbage",growth,false):
+   for authored:Transform3D in garden._planting(j,"cabbage",growth,false):
+    var pose:Transform3D=garden.beds[j].global_transform*authored
     var bed_top:=_soil_top_at(soil,pose.origin)
     all_contact=all_contact and is_finite(bed_top)
     var min_x:=INF

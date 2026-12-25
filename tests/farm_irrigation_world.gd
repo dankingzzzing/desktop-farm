@@ -36,7 +36,7 @@ func survey_authored_map(land:Node3D,helpers:Node3D) -> void:
    if model!=null:model.free()
    continue
   var pipe:=model as Node3D
-  var anchor:Vector3=design.anchor
+  var anchor:Vector3=design.anchor+land.buildings.displacement(Layout.field_building(section))
   for row in 2:
    var path:PackedVector3Array=pipe.flow_path(row,2)
    var fits:=path.size()>=2 and path.size()<=FLOW.MAX_PIPE_POINTS
@@ -56,7 +56,7 @@ func survey_authored_map(land:Node3D,helpers:Node3D) -> void:
     if not mouth.is_finite():
      correct=false
      continue
-    var bed:=Layout.plot_center(index)
+    var bed:Vector2=Layout.plot_center(index)+land.buildings.horizontal(Layout.field_building(section))
     var world_mouth:=land.to_global(anchor+mouth)
     var ground:Vector3=land.plot_position(index)
     var soil:=land.to_global(ground+Vector3.UP*float(land.garden.surface_height(0.,0.)))
@@ -115,7 +115,7 @@ func _run() -> void:
  var below_vertical:Dictionary={}
  var road_z:float=helpers.service_lane_z(0)
  for local:Vector3 in pipe.flow_path(1,2):
-  var point:=land.to_local(pipe.to_global(local))
+  var point:Vector3=land.to_local(pipe.to_global(local))-land.buildings.displacement(Layout.field_building(0))
   var roof:float=land.height_at(point.x,point.z)
   if absf(point.z-road_z)<.23:below_horizontal=point.y<roof-.09
   for x:float in [11.2,13.6]:
@@ -138,7 +138,7 @@ func _run() -> void:
  if exact:
   for i in 2:
    var n:=i*2
-   var desired:Vector2=Layout.plot_center(n)
+   var desired:Vector2=Layout.plot_center(n)+land.buildings.horizontal(Layout.field_building(0))
    var wetted:=north.to_global(centers[i])
    var outlet:=north.to_global(nozzles[i])
    exact=exact and Vector2(wetted.x,wetted.z).is_equal_approx(desired) and outlet.is_equal_approx(pipe.to_global(pipe.nozzle(0,2-n))) and wetted.distance_to(outlet)<1.

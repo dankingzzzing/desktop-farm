@@ -16,8 +16,8 @@ const STATIONS := {
  "sluice_north":{"point":Vector2(15.88,-1.23),"site":"fields","tier":2,"half":Vector2(.17,.16),"height":.405,"label":"开北渠 · 前六畦"},
  "sluice_south":{"point":Vector2(15.88,4.04),"site":"fields","tier":2,"half":Vector2(.17,.16),"height":.405,"label":"开南渠 · 后六畦"},
  "packing":{"point":Vector2(12.55,-6.44),"site":"warehouse","tier":1,"half":Vector2(.58,.33),"height":.87,"label":"分箱预留货物"},
- "egg_cabinet":{"point":Vector2(-28.25,.75),"site":"coop","tier":2,"half":Vector2(.46,.43),"height":.90,"label":"打开集蛋柜"},
- "feed_counter":{"point":Vector2(-33.18,4.18),"site":"barns","tier":2,"half":Vector2(.72,.61),"height":.89,"label":"给畜棚集中添料"},
+ "egg_cabinet":{"point":Layout.EGG_CABINET,"site":"coop","tier":2,"half":Vector2(.46,.43),"height":.90,"label":"打开集蛋柜"},
+ "feed_counter":{"point":Layout.FEED_COUNTER,"site":"barns","tier":2,"half":Vector2(.72,.61),"height":.89,"label":"给畜棚集中添料"},
  "serving":{"point":Kitchen.POSITION-Vector2(-1.94,1.36),"site":"kitchen","tier":2,"half":Vector2(.54,.28),"height":.86,"label":"查看出餐台委托"},
  "grist":{"point":Layout.MILL+Vector2(-1.41,1.68),"site":"mill","tier":1,"half":Vector2(.68,.49),"height":1.30,"label":"投两份小麦 · 磨面粉"}
 }

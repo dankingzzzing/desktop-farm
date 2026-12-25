@@ -11,6 +11,7 @@ func hold_for(count:int)->void:
 func film_mark(id:String)->void:
  print("J10_WATER_MOVIE ",id," frame=",Engine.get_process_frames())
 func normal_pose(name_:String)->bool:
+ if name_=="headworks":return show_service_side()
  if not j9_camera(name_):return false
  game.hud.show();walk.first_person._reticle.show();walk._update_prompt()
  return true
@@ -56,19 +57,25 @@ func aisle_check(service:Node3D)->void:
  # for clearance. Independently sweep the player's radius past visible assets.
  var meshes:Array=service.station.find_children("*","MeshInstance3D",true,false)
  meshes.append_array(service.get_node("GateValve").find_children("*","MeshInstance3D",true,false))
- meshes.append_array(game.world.garden.field_fixtures[2].find_children("*","MeshInstance3D",true,false))
+ for sec in [2,3]:meshes.append_array(game.world.garden.field_fixtures[sec].find_children("*","MeshInstance3D",true,false))
  var rects:Array[Rect2]=[]
  for obj:MeshInstance3D in meshes:
   if not obj.is_visible_in_tree():continue
   var a:AABB=obj.global_transform*obj.get_aabb()
   rects.append(Rect2(a.position.x,a.position.z,a.size.x,a.size.z))
- var nodes:=PackedVector2Array([Vector2(17.05,2.35),Vector2(17.36,.14),Vector2(17.36,-1.09),Vector2(16.94,-1.68),Vector2(16.94,-3.21)])
+ var first:Rect2=game.world.buildings.translated_rect("farm",Layout.FARM_RECT)
+ var second:Rect2=game.world.buildings.translated_rect("field_extension",Layout.FIELD_SECTIONS[2].rect)
+ var x:float=(first.end.x+second.position.x)*.5
+ var a:float=Layout.FIELD_SECTIONS[2].gate_z+game.world.buildings.horizontal("field_extension").y
+ var b:float=Layout.FIELD_SECTIONS[3].gate_z+game.world.buildings.horizontal("field_breeding").y
+ var middle:float=Layout.FIELD_LINK_Z+game.world.buildings.horizontal("farm").y
+ var nodes:=PackedVector2Array([Vector2(x,b),Vector2(x,middle),Vector2(x,a-.30)])
  var near:=INF;var bad:=0;var count:=0;var last:=nodes[0];var tight:=last
  for i in range(1,nodes.size()):
   var steps:=ceili(nodes[i-1].distance_to(nodes[i])/.025)
   for j in range(steps+1):
    var p:Vector2=nodes[i-1].lerp(nodes[i],float(j)/steps)
-   var edge:=minf(p.x-16.20,17.78-p.x)-.055
+   var edge:=minf(p.x-first.end.x,second.position.x-p.x)-.055
    for r:Rect2 in rects:edge=minf(edge,p.distance_to(p.clamp(r.position,r.end)))
    if edge<near:
     near=edge;tight=p
@@ -80,7 +87,11 @@ func aisle_check(service:Node3D)->void:
 func show_service_side()->bool:
  var pump:Node3D=devices.irrigation_pipe(0).station
  var focus:=pump.to_global(Vector3(.25,.135,.18))
- for offset:Vector2 in [Vector2(1.02,.70),Vector2(.88,1.05),Vector2(1.30,.42),Vector2(.76,1.26)]:
+ var left:Rect2=game.world.buildings.translated_rect("farm",Layout.FARM_RECT)
+ var right:Rect2=game.world.buildings.translated_rect("field_extension",Layout.FIELD_SECTIONS[2].rect)
+ var gate_z:float=Layout.FIELD_SECTIONS[2].gate_z+game.world.buildings.horizontal("field_extension").y
+ var roadside:=Vector2((left.end.x+right.position.x)*.5,gate_z-.30)-Vector2(focus.x,focus.z)
+ for offset:Vector2 in [roadside,Vector2(1.02,.70),Vector2(.88,1.05),Vector2(1.30,.42),Vector2(.76,1.26)]:
   var foot:=Vector2(focus.x,focus.z)+offset
   if not walk._clear(foot,foot+Vector2(.015,.018),walk.floor_height(foot)):continue
   stand(foot)
@@ -127,12 +138,14 @@ func run()->void:
  movie=args.has("--film") and DisplayServer.get_name()!="headless"
  preload("res://tests/established_farm.gd").prepare(farm)
  farm.coins=486;farm.weather="sun";farm.weather_mode="sun";farm.minute=675.
+ farm.progress_data["building_offsets"]={"farm":[.5,0.,0.]}
  farm.automation_action.connect(func(kind:String,index:int):events.append([kind,index]))
  root.mode=Window.MODE_WINDOWED;root.size=Vector2i(1280,800) if movie else Vector2i(900,600)
  change_scene_to_file("res://scenes/main.tscn");await scene_changed
  game=current_scene
  while not game._world_ready:await process_frame
  game.set_process(false);walk=game.field_control;live=game.world.camera;editor=game.pipe_editor;devices=game.world.garden.automation_world
+ verify(game.world.buildings.horizontal("farm").is_equal_approx(Vector2(.5,0.)),"real player-equivalent displaced field loaded")
  for i in 3:dry(i)
  verify(farm.save_game() and game.open_pipe_editor(0),"private starting farm and player pipe editor")
  await frames(2)

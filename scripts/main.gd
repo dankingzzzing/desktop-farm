@@ -877,9 +877,8 @@ func zoom(amount: float) -> void:
  _camera_dirty=true
 
 func camera_zoom_limits() -> Vector2:
- # West/east farm spans about 83m by 35m; at 22° yaw the projected
- # horizontal span is ~90m. A 67.5m orthographic height at 16:10 covers
- # 108m and leaves the HUD allowance. Preserve closeups and ordinary views.
+ # Compact west/east farm spans about 75m by 33m; leave the HUD
+ # allowance and manual zoom without restoring the oversized old viewport.
  if desktop_mode:return Vector2(6.0,96.0)
  if field_control and field_control.active:return Vector2(3.2,32.0)
  match _view_mode:
@@ -992,8 +991,8 @@ func toggle_desktop() -> void:
   window.transparent = true
   get_viewport().transparent_bg = true
   window.content_scale_size = Vector2i(1440,900)
-  _camera_target = Vector3(-6.75,.8,1.45)
-  _camera_size = 67.5
+  _camera_target = Vector3(-3.15,.8,2.10)
+  _camera_size = 61.0
   _camera_yaw = 22.0
   _camera_pitch = 34.0
   _pan = Vector3.ZERO

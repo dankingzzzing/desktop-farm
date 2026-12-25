@@ -2,6 +2,8 @@ extends Node3D
 ## Authoring coordinates for player-laid irrigation. Rendering, hit testing,
 ## earthwork and watering share the same grid, terrain and field displacement.
 const Layout := preload("res://scripts/ranch_layout.gd")
+const FieldRoutes := preload("res://scripts/farm_field_routes.gd")
+const SoilArt := preload("res://scripts/farm_soil_art.gd")
 const SIZE := Vector2i(7,5)
 const SOURCE := Vector2i(6,2)
 const MISS := Vector2i(-1,-1)
@@ -18,8 +20,7 @@ static func _section_ok(section:int) -> bool:
 	return section>=0 and section<Layout.FIELD_SECTIONS.size()
 
 static func _lane(section:int) -> float:
-	if section<2:return Layout.FARM_LANES[section*2][0].y
-	return float(Layout.FIELD_SECTIONS[section].gate_z)
+	return FieldRoutes.lane_z(Layout,section)
 
 static func _xz(section:int,c:Vector2i) -> Vector2:
 	var first:=section*Layout.PLOTS_PER_FIELD
@@ -36,6 +37,13 @@ static func _xz(section:int,c:Vector2i) -> Vector2:
 		3:z=z1
 		4:z=z1+PAD_OFFSET
 	return Vector2(x,z)
+
+# Hardware outside the fence keeps a clear gate-to-gate pedestrian lane. The
+# source cell, grid, nozzle positions and save identity are not relocated.
+static func pump_position(section:int)->Vector2:
+	var source:=_xz(section,SOURCE)
+	var rect:Rect2=Layout.FARM_RECT if section<2 else Layout.FIELD_SECTIONS[section].rect
+	return Vector2(source.x+.36,rect.position.y+.38 if section%2==0 else rect.end.y-.38)
 
 static func _shift(world:Node3D,section:int) -> Vector3:
 	return world.buildings.displacement(Layout.field_building(section))
@@ -58,18 +66,19 @@ static func _rail_lift(section:int,p:Vector2) -> float:
 	var column_pitch:=(far_x-a.x)*.5
 	var dx:=absf(p.x-clampf(a.x+roundf((p.x-a.x)/column_pitch)*column_pitch,a.x,far_x))
 	var dz:=minf(absf(p.y-a.y),absf(p.y-b_z))
-	var bed:float=(1.-smoothstep(.73,.96,dx))*(1.-smoothstep(.71,.94,dz))
-	var cross_z:=1.-smoothstep(.18,.43,absf(p.y-_lane(section)))
-	var cross_x:=0.
-	if section<2:
-		var gap:=minf(absf(p.x-Layout.FARM_LANES[3][0].x),absf(p.x-Layout.FARM_LANES[4][0].x))
-		cross_x=1.-smoothstep(.15,.35,gap)
+	var scale:=Layout.plot_scale(first)
+	var bed:=maxf(0.,SoilArt.surface_height(dx/scale.x,dz/scale.y)-.006)
+	var half_lane:=FieldRoutes.WIDTH*.5
+	var cross_z:=1.-smoothstep(half_lane,half_lane+.24,absf(p.y-_lane(section)))
+	var gap:=INF
+	for x:float in FieldRoutes.column_crossings(Layout,section):gap=minf(gap,absf(p.x-x))
+	var cross_x:=1.-smoothstep(half_lane,half_lane+.24,gap)
 	var source_exempt:=smoothstep(.18,.46,p.distance_to(Vector2(far_x+END_MARGIN,_lane(section))))
 	# A buried perimeter main joins surface laterals at each shoulder. The stem
 	# at the service valve stays exposed; the connected teeth approach from below.
 	var axial:=1.-smoothstep(.13,.58,absf(p.x-(far_x+END_MARGIN)))
 	var buried:=.235*axial*smoothstep(.12,.58,absf(p.y-_lane(section)))
-	return LIFT+.113*bed-.074*maxf(cross_x,cross_z)*source_exempt-buried
+	return LIFT+bed-.132*maxf(cross_x,cross_z)*source_exempt-buried
 
 static func rail(world:Node3D,section:int,cell:Vector2i) -> Vector3:
 	if not is_instance_valid(world) or not _section_ok(section) or not contains(cell):return Vector3.INF

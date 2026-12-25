@@ -53,7 +53,7 @@ func refresh(garden: Node3D,section: int,level: int,opened: int) -> void:
   if level>=4:_walls(base_craft,base,sign_z)
   # One carefully composed channel stone per section, not 6 identical gems.
   # Crystal remains a semantic render node, not a competing water outlet.
-  if level>=5 and i==first:_crystal(base_craft,crystals,base+Vector3(.72,.035,sign_z*.73),gem)
+  if level>=5 and i==first:_crystal(base_craft,crystals,base+Vector3(.64,.035,sign_z*.73),gem)
  Trim._mount(box,base_craft,"GardenBeds")
  if level>=3 and choice in ["quality","giant"]:
   Trim._mount(box,branch,"QualityBedDetails" if choice=="quality" else "GiantBedDetails")
@@ -74,9 +74,9 @@ func _reserve_edging(c: Craft,p:Vector3,side:float,level:int)->void:
  # shoulder. It has no brass spouts, fake tap or animated water.
  var z:=side*.805
  if level<4:
-  c.box(p+Vector3(0,.049,z),Vector3(1.60,.092,.074),"ReserveTimber",WOOD)
-  c.box(p+Vector3(0,.101,z),Vector3(1.55,.014,.069),"Cap",SAND)
- for x in [-.765,.765]:
+  c.box(p+Vector3(0,.049,z),Vector3(1.56,.092,.074),"ReserveTimber",WOOD)
+  c.box(p+Vector3(0,.101,z),Vector3(1.52,.014,.069),"Cap",SAND)
+ for x in [-.747,.747]:
   c.box(p+Vector3(x,.060,z),Vector3(.074,.122,.108),"Stake",WOOD)
   c.box(p+Vector3(x,.128,z),Vector3(.078,.015,.108),"EndGrain",LIGHT)
  for x in [-.50,.50]:
@@ -109,7 +109,7 @@ func _quality(c:Craft,p:Vector3,side:float)->void:
 func _breeding(c:Craft,p:Vector3,side:float)->void:
  # A compact lapped timber support, unlike the grading rest it is an upright
  # silhouette. It is deliberately contained along the edge, not a fence.
- var q:=p+Vector3(-.53,0.,side*.716)
+ var q:=p+Vector3(-.515,0.,side*.716)
  for x in [-.23,.23]:
   c.box(q+Vector3(x,.065,0),Vector3(.105,.13,.11),"StoneSeat",STONE)
   c.box(q+Vector3(x,.181,0),Vector3(.054,.25,.057),"BreedingUpright",WOOD)
@@ -125,13 +125,13 @@ func _walls(c:Craft,p:Vector3,head:float)->void:
  # The outer edge does not exceed the original soil rectangle (±.893, ±.9m).
  # Gaps between members intentionally avoid coplanar surfaces.
  for side in [-1.,1.]:
-  c.box(p+Vector3(side*.854,.064,0),Vector3(.050,.122,1.50),"SideBoard",WOOD)
-  c.box(p+Vector3(side*.854,.129,0),Vector3(.064,.021,1.52),"SideLip",SAND)
-  c.box(p+Vector3(0,.054,side*.829),Vector3(1.62,.104,.046),"EndBoard",WOOD)
-  c.box(p+Vector3(0,.112,side*.829),Vector3(1.63,.019,.060),"EndLip",SAND)
+  c.box(p+Vector3(side*.758,.064,0),Vector3(.050,.122,1.50),"SideBoard",WOOD)
+  c.box(p+Vector3(side*.758,.129,0),Vector3(.064,.021,1.52),"SideLip",SAND)
+  c.box(p+Vector3(0,.054,(head*.805 if side==head else side*.767)),Vector3(1.48,.104,.046),"EndBoard",WOOD)
+  c.box(p+Vector3(0,.112,(head*.805 if side==head else side*.767)),Vector3(1.49,.019,.060),"EndLip",SAND)
   for end in [-1.,1.]:
    # Reserve head stakes have already been installed at the head.
-   var corner:=p+Vector3(side*.834,.050,end*.805)
+   var corner:=p+Vector3(side*.745,.050,end*.761)
    if end!=head:c.box(corner,Vector3(.078,.104,.097),"CornerFoot",STONE)
 
 func _crystal(c:Craft,crystals:Craft,p:Vector3,tint:Color)->void:

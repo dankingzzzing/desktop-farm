@@ -1,5 +1,7 @@
 extends Node3D
 
+signal parking_profile_changed
+
 const BOX := preload("res://assets/environment/farm_crate.glb")
 const Craft := preload("res://scripts/mesh_craft.gd")
 const Contact := preload("res://scripts/model_contact.gd")
@@ -63,6 +65,7 @@ func _ready() -> void:
   _boxes.append(crate)
 
 func configure(paint: Dictionary,engine: int,rack: int,tier: int=2) -> void:
+ var profile_changed:=tier!=_type
  _type=tier
  contact.configure(tier,engine,rack)
  _pickup.visible=tier==2
@@ -80,12 +83,15 @@ func configure(paint: Dictionary,engine: int,rack: int,tier: int=2) -> void:
    if tier==3:_freight(paint)
    else:_cycle(Color(paint["body"]),Color(paint["roof"]),tier==1)
   _other.show()
+  if profile_changed:parking_profile_changed.emit()
   return
  if _other:_other.hide()
  for material in body_paint:material.albedo_color=Color(paint["body"])
  for material in top_paint:material.albedo_color=Color(paint["roof"])
  var stamp:=Vector2i(engine,rack)
- if stamp==_part_stamp:return
+ if stamp==_part_stamp:
+  if profile_changed:parking_profile_changed.emit()
+  return
  _part_stamp=stamp
  if _attachments:
   remove_child(_attachments)
@@ -123,6 +129,35 @@ func configure(paint: Dictionary,engine: int,rack: int,tier: int=2) -> void:
     craft.box(Vector3(x,1.292,-.83),Vector3(.076,.031,1.17),"RackCaps",RAIL)
   if rack>1:craft.rod(Vector3(-.675,1.27,-.29),Vector3(.675,1.27,-.29),.025,"RackPosts",IRON)
  craft.mount(_attachments)
+ if profile_changed:parking_profile_changed.emit()
+
+func displayed_tier()->int:return _type
+
+## Footprint centres from the exact wheel positions used by the four visible
+## vehicle chassis variants. The licensed freight GLB is measured from the
+## real fitted wheel meshes; never infer its track from the larger cab.
+func parking_wheel_rects()->Array[Rect2]:
+ var result:Array[Rect2]=[]
+ if _type<=1:
+  result.append(_wheel_guide(Vector2(0.,.70),.085))
+  if _type==0:result.append(_wheel_guide(Vector2(0.,-.65),.085))
+  else:
+   for side:float in [-1.,1.]:result.append(_wheel_guide(Vector2(side*.51,-.65),.085))
+ elif _type==2:
+  for side:float in [-1.,1.]:
+   for z:float in [.99,-1.03]:result.append(_wheel_guide(Vector2(side*.735,z),.145))
+ elif is_instance_valid(_other):
+  var relative:=global_transform.affine_inverse()
+  for wheel:MeshInstance3D in _other.find_children("*","MeshInstance3D",true,false):
+   if not String(wheel.name).to_lower().contains("wheel") or not wheel.mesh:continue
+   var bounds:AABB=(relative*wheel.global_transform)*wheel.get_aabb()
+   var centre:=bounds.get_center()
+   result.append(_wheel_guide(Vector2(centre.x,centre.z),bounds.size.x*.5+.04))
+ return result
+
+func _wheel_guide(p:Vector2,half_width:float)->Rect2:
+ var half:=Vector2(half_width,.175)
+ return Rect2(p-half,half*2.)
 
 func _pickup_trim() -> void:
  var c:=Craft.new()
