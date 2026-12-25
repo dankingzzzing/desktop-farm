@@ -14,13 +14,13 @@ const GRIT:=[Color("9ca399"),Color("b4a28b"),Color("aea793"),Color("a38674"),Col
 var _courtyard:=Courtyard.new()
 
 func build(tool:SurfaceTool,kind:String,pattern:int,side:float) -> void:
- var bed:=BASE_STONE if kind=="stone" else (BASE_SLATE if kind=="bluestone" else BASE_COBBLE)
- var radius:=side*(.499 if kind=="cobble" else .492)
- _quad(tool,Vector3(-radius,.0045,-radius),Vector3(radius,.0045,-radius),
-  Vector3(radius,.0045,radius),Vector3(-radius,.0045,radius),bed)
+ # The separate connected roadbed supplies the substrate. No square duplicate
+ # under each slab group, and no extra per-tile sidewall.
  match kind:
   "stone":_ashlar(tool,pattern,side)
-  "bluestone":_slate(tool,pattern,side)
+  "bluestone":
+   if pattern>=3:_slate_junction(tool,pattern-3,side)
+   else:_slate(tool,pattern,side)
   "cobble":_cobble(tool,pattern,side)
 
 func _tri(tool:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,color:Color) -> void:
@@ -100,6 +100,24 @@ func _slate(tool:SurfaceTool,pattern:int,size:float) -> void:
    var center:=Vector3(at.x+.006,.053,at.y-.004)
    _tri(tool,center,top[k],top[j],tone.lightened(.024*float(k%3)))
   lo+=span
+
+func _slate_junction(tool:SurfaceTool,pattern:int,size:float)->void:
+ # Four independently chipped, square-ish setts create a neutral meeting
+ # face for perpendicular lanes instead of privileging one strip axis.
+ for row in 2:
+  for col in 2:
+   var i:=row*2+col
+   var at:=Vector2((float(col)-.5)*size*.48,(float(row)-.5)*size*.48)
+   var half:=Vector2.ONE*(size*.235-.006)
+   var tint:=SLATE.lightened(.042*float(posmod(i*3+pattern,4)))
+   var low:=_sheet_ring(at,half,-.015,.035,float(i+pattern))
+   var lip:=_sheet_ring(at,half,.018,.041,float(i+pattern))
+   var top:=_sheet_ring(at,half*.94,.048,.040,float(i+pattern))
+   for k in 8:
+    var j:=(k+1)%8
+    _quad(tool,low[k],low[j],lip[j],lip[k],tint.darkened(.20))
+    _quad(tool,lip[k],lip[j],top[j],top[k],tint.darkened(.07))
+    _tri(tool,Vector3(at.x,.049,at.y),top[k],top[j],tint.lightened(.065))
 
 func _river_ring(at:Vector2,span:Vector2,y:float,scale:float,phase:float,points:int) -> PackedVector3Array:
  var ring:=PackedVector3Array()

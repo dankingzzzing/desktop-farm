@@ -385,13 +385,27 @@ func _preview(p: Vector2) -> void:
   _point=Yard.center(at)
   var draw: Dictionary=patch if painting else {}
   if not painting:route.stamp(draw,at,tool,road_width)
-  var quote: Dictionary=Farm.yard.quote(draw,route.checks if painting else {})
+  elif route.smart and route.error!="":
+   # Failed smart searches return only the destination stamp. Include the
+   # origin in display only so a blocked start is never silently hidden.
+   draw=draw.duplicate()
+   route.stamp(draw,route.start,tool,road_width)
+  var blocked:Dictionary={}
+  var cache:Dictionary=route.checks if painting else {}
+  # The full brush remains atomic. Color only actual new blocked cells,
+  # rather than tinting all legal shoulders or a lack-of-funds preview red.
+  for tile:Vector2i in draw:
+   if draw[tile]=="" or Farm.yard.cells.has(tile):continue
+   if not cache.has(tile):cache[tile]=Farm.yard.road_error(tile)
+   if cache[tile]!="":blocked[tile]=cache[tile]
+  var quote: Dictionary=Farm.yard.quote(draw,cache)
   if painting and route.error!="":quote={"error":route.error}
   var bad:=quote.has("error")
-  ghost=Paving.new().preview(game.world,draw,bad,_heights)
+  ghost=Paving.new().preview(game.world,draw,false,_heights,blocked)
   game.world.add_child(ghost)
   if Time.get_ticks_msec()<_message_time:return
-  if bad:say(quote.error,true)
+  if not blocked.is_empty():say("%d 格冲突 · 整笔不施工\n%s"%[blocked.size(),quote.error],true)
+  elif bad:say("整笔不施工 · "+quote.error,true)
   elif quote.before.is_empty():say("这里没有铺过路。" if tool=="" else "已是这种路面。")
   else:say("%d 格  ·  %s %d 金币"%[quote.before.size(),"预计退回" if quote.cost<0 else "预计支付",absi(quote.cost)])
  elif tab==DECOR and Farm.journey.DECOR.has(tool):

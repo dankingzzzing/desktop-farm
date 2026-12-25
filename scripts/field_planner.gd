@@ -18,6 +18,7 @@ var repeat: Button
 var crops: Dictionary={}
 var modes: Array[Button]=[]
 var cards: Array[Button]=[]
+var row_buttons: Array[Button]=[]
 var draft: Dictionary={}
 var crop: String
 var mode: int
@@ -71,6 +72,13 @@ func build(owner: Node,header: Control,normal: VBoxContainer) -> void:
   modes.append(b)
  hint=ui.hud.text(page,"",16,ui.BOOK_MUTED)
  hint.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+ # Row actions refer to the same 3×2 tile ordering shown beneath them.
+ var row_bar:=_grid(2)
+ for row in 2:
+  var add_row:=_button(row_bar,"",_fill_row.bind(row),36)
+  add_row.name="PlanSowRow%d"%row
+  add_row.tooltip_text="只补本排未种、未安排的空畦；不覆盖已有计划"
+  row_buttons.append(add_row)
  var grid:=_grid(3)
  for i in Layout.PLOTS_PER_FIELD:
   var card:=_button(grid,"",_mark.bind(i),56)
@@ -160,6 +168,19 @@ func _mark(offset: int) -> void:
  else:draft[index]=entry
  refresh()
 
+func _row_empty(row:int)->Array[int]:
+ var result:Array[int]=[]
+ if row not in [0,1] or not Farm.fields.is_open(ui.field_index):return result
+ var first:int=ui.field_index*Layout.PLOTS_PER_FIELD+row*3
+ for index in range(first,first+3):
+  if Farm.construction.plot_open(index) and Farm.plots[index].crop=="" and not draft.has(index):result.append(index)
+ return result
+
+func _fill_row(row:int)->void:
+ if not page.visible or Farm.paused or not Farm.crop_lock_reason(crop).is_empty():return
+ for index in _row_empty(row):draft[index]={"index":index,"crop":crop,"mode":mode}
+ refresh()
+
 func _fill() -> void:
  for index in Layout.field_plots(ui.field_index):
   if Farm.construction.plot_open(index) and Farm.plots[index].crop=="" and not draft.has(index):
@@ -225,6 +246,10 @@ func refresh() -> void:
   elif open:available+=1
   b.text="%02d  %s"%[index+1,title]
   b.icon=ui.hud.Cartoon.texture(key) if key!="" else null
+ for row in row_buttons.size():
+  var count:=_row_empty(row).size()
+  row_buttons[row].text=("北排" if row==0 else "南排")+" · 补种 %d 畦"%count
+  row_buttons[row].disabled=count==0 or Farm.paused or not Farm.crop_lock_reason(crop).is_empty()
  fill.disabled=available==0
  clear.disabled=planned==0
  repeat.disabled=not Farm.fields.replant_plan(ui.field_index).rows.any(func(row):return not draft.has(row.index))

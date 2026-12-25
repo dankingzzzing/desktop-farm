@@ -83,11 +83,15 @@ func check_cabbage_rest(garden:Node3D) -> void:
  for j:int in [1,9,Layout.MAX_PLOTS-1]:
   var soil:=PackedVector3Array()
   var planted_bed:Node3D=garden._soil_beds[j]
+  if planted_bed is MeshInstance3D and planted_bed.mesh:
+   soil.append_array(planted_bed.global_transform*planted_bed.mesh.get_faces())
   for source:MeshInstance3D in planted_bed.find_children("*","MeshInstance3D",true,false):
    soil.append_array(source.global_transform*source.mesh.get_faces())
+  check(soil.size()>0 and soil.size()%3==0,"actual soil root has triangles")
   var got_sprouts:=true
   for pose:Transform3D in garden._planting(j,"cabbage",.1,false):
-   got_sprouts=got_sprouts and absf(pose.origin.y-_soil_top_at(soil,pose.origin))<.015
+   var surface:=_soil_top_at(soil,pose.origin)
+   got_sprouts=got_sprouts and is_finite(surface) and absf(pose.origin.y-surface)<.015
   check(got_sprouts,"cabbage sprouts keep their own surface anchor in bed "+str(j))
   var previous_height:=0.
   for stage in 3:
@@ -100,8 +104,10 @@ func check_cabbage_rest(garden:Node3D) -> void:
    var shallowest:=INF
    var deepest:=0.
    var shortest:=INF
+   var all_contact:=true
    for pose:Transform3D in garden._planting(j,"cabbage",growth,false):
     var bed_top:=_soil_top_at(soil,pose.origin)
+    all_contact=all_contact and is_finite(bed_top)
     var min_x:=INF
     var max_x:=-INF
     var low:=INF
@@ -127,7 +133,7 @@ func check_cabbage_rest(garden:Node3D) -> void:
     shallowest=minf(shallowest,bed_top-low)
     deepest=maxf(deepest,bed_top-low)
     shortest=minf(shortest,high-bed_top)
-   check(smallest_foot>required_foot and shallowest>.014 and deepest<.086 and shortest>maxf(required_above,previous_height+.033),
+   check(all_contact and is_finite(smallest_foot) and is_finite(shallowest) and is_finite(deepest) and is_finite(shortest) and smallest_foot>required_foot and shallowest>.014 and deepest<.086 and shortest>maxf(required_above,previous_height+.033),
     "cabbage bed %d stage %.2f grounded width %.3f m, no floating or burying the head"%[j,growth,smallest_foot])
    previous_height=shortest
    print("CABBAGE_SOIL_SEAT bed=",j," stage=",growth," min_contact_m=",snappedf(smallest_foot,.001)," soil_overlap_m=",Vector2(shallowest,deepest)," shortest_m=",shortest)
