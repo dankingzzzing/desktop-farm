@@ -72,52 +72,55 @@ func _sheet_ring(at:Vector2,half:Vector2,y:float,chamfer:float,tuck:float) -> Pa
   Vector2(-half.x,half.y-chamfer*.78),Vector2(-half.x,-half.y+chamfer*.46)]
  for i in profile.size():
   var p:=profile[i]
-  points.append(Vector3(at.x+p.x,y+sin(float(i)*1.71+tuck)*.0017,at.y+p.y))
+  # The same seeded chip perturbation follows each tier, so edges stay joined.
+  var nudge:=Vector2(sin(float(i)*2.33+tuck),cos(float(i)*1.41+tuck))*.0028
+  points.append(Vector3(at.x+p.x+nudge.x,y+sin(float(i)*1.71+tuck)*.0017,at.y+p.y+nudge.y))
  return points
 
+# One buried stone with a shallow chipped bevel, rather than several stacked
+# sheets. Keep the existing local tile footprint and a readable 42–47 mm crown.
+func _slate_block(tool:SurfaceTool,at:Vector2,half:Vector2,tint:Color,phase:float,top_y:float)->void:
+ var chip:=.014+.013*(.5+.5*sin(phase*1.17))
+ var low:=_sheet_ring(at,half*.974,-.018,chip,phase)
+ var shoulder:=_sheet_ring(at,half,.012,chip+.007,phase)
+ var top:=_sheet_ring(at+Vector2(.004,-.002),half*.95,top_y,chip+.01,phase)
+ for k in 8:
+  var j:=(k+1)%8
+  var side:=tint.darkened(.18+.018*cos(phase+float(k)*1.7))
+  _quad(tool,low[k],low[j],shoulder[j],shoulder[k],side)
+  _quad(tool,shoulder[k],shoulder[j],top[j],top[k],tint.darkened(.045))
+  var center:=Vector3(at.x+.004,top_y+.0008,at.y-.002)
+  _tri(tool,center,top[k],top[j],tint.lightened(.008*float(k%3)))
+
 func _slate(tool:SurfaceTool,pattern:int,size:float) -> void:
- # Long thin split-stone strips, stepped ledge and a lightly uneven face.
- # A 30 mm layer is visible even without its cool pigment.
- var weights:=PackedFloat32Array([.31,.38,.31])
+ # Vary coursing and chipped corners; branches use the same stone construction
+ # at a different aspect ratio. Their visible top emerges ~3cm from the bed.
+ var weights:=PackedFloat32Array([.30,.34,.36])
  match pattern:
-  1:weights=PackedFloat32Array([.33,.29,.38])
-  2:weights=PackedFloat32Array([.38,.33,.29])
+  1:weights=PackedFloat32Array([.35,.29,.36])
+  2:weights=PackedFloat32Array([.38,.32,.30])
  var lo:=-size*.5
  for i in weights.size():
   var span:=weights[i]*size
-  var at:=Vector2((float(posmod(i+pattern,3))-1.)*.014,lo+span*.5)
-  var half:=Vector2(size*.46-.007*float((i+pattern)%2),span*.5-.012)
-  var tone:=SLATE.lightened(.055*float(posmod(i*3+pattern,4)))
-  var low:=_sheet_ring(at,half*.975,-.018,.051,float(pattern))
-  var lip:=_sheet_ring(at,half,.014,.065,float(pattern))
-  var ledge:=_sheet_ring(at+Vector2(.006,-.004),half*.979,.030,.055,float(pattern))
-  var top:=_sheet_ring(at+Vector2(.006,-.004),half*.926,.052,.059,float(pattern))
-  for k in 8:
-   var j:=(k+1)%8
-   _quad(tool,low[k],low[j],lip[j],lip[k],tone.darkened(.28))
-   _quad(tool,lip[k],lip[j],ledge[j],ledge[k],tone.darkened(.17+.035*float(k%3)))
-   _quad(tool,ledge[k],ledge[j],top[j],top[k],tone.lightened(.13))
-   var center:=Vector3(at.x+.006,.053,at.y-.004)
-   _tri(tool,center,top[k],top[j],tone.lightened(.024*float(k%3)))
+  var phase:=float(pattern*5+i*3)+.3
+  var at:=Vector2((float(posmod(i+pattern,3))-1.)*.011,lo+span*.5)
+  var half:=Vector2(size*.472-.010*float((i+pattern)%2),span*.5-.009)
+  var tone:=SLATE.lightened(.035*float(posmod(i*3+pattern,4)))
+  var height:=.043+.003*float(posmod(i+pattern,2))
+  _slate_block(tool,at,half,tone,phase,height)
   lo+=span
 
 func _slate_junction(tool:SurfaceTool,pattern:int,size:float)->void:
- # Four independently chipped, square-ish setts create a neutral meeting
- # face for perpendicular lanes instead of privileging one strip axis.
+ # Four subtly different footprint setts meeting perpendicular courses.
+ # No directional privilege, identical buried slab structure to the straight.
  for row in 2:
   for col in 2:
    var i:=row*2+col
+   var phase:=float(i*3+pattern*7)+.5
    var at:=Vector2((float(col)-.5)*size*.48,(float(row)-.5)*size*.48)
-   var half:=Vector2.ONE*(size*.235-.006)
-   var tint:=SLATE.lightened(.042*float(posmod(i*3+pattern,4)))
-   var low:=_sheet_ring(at,half,-.015,.035,float(i+pattern))
-   var lip:=_sheet_ring(at,half,.018,.041,float(i+pattern))
-   var top:=_sheet_ring(at,half*.94,.048,.040,float(i+pattern))
-   for k in 8:
-    var j:=(k+1)%8
-    _quad(tool,low[k],low[j],lip[j],lip[k],tint.darkened(.20))
-    _quad(tool,lip[k],lip[j],top[j],top[k],tint.darkened(.07))
-    _tri(tool,Vector3(at.x,.049,at.y),top[k],top[j],tint.lightened(.065))
+   var half:=Vector2(size*.234-.003*cos(phase),size*.234-.003*sin(phase))
+   var tint:=SLATE.lightened(.034*float(posmod(i*3+pattern,4)))
+   _slate_block(tool,at,half,tint,phase,.042+.004*float(posmod(i+pattern,2)))
 
 func _river_ring(at:Vector2,span:Vector2,y:float,scale:float,phase:float,points:int) -> PackedVector3Array:
  var ring:=PackedVector3Array()

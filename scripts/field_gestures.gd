@@ -5,6 +5,9 @@ extends RefCounted
 # visual clock can harvest, pay a reward, alter the camera or steer a resident.
 const LENGTH:={"gate":.53,"seed":.57,"water":.76,"pet":.94,"harvest":.62,"gather":.62}
 const Watering=preload("res://scripts/field_watering.gd")
+const WorkProps=preload("res://scripts/field_work_props.gd")
+const LABOUR:={"compost":.70,"weed":.68,"pest":.65}
+var work:WorkProps
 var watering: Watering
 var kind:=""
 var progress:=0.
@@ -57,6 +60,10 @@ func set_camera(camera: Camera3D,hands: Array[Node3D]) -> void:
   sleeve.position=Vector3(.037 if i==0 else -.037,.257,0.)
 
 func dispose() -> void:
+ if is_instance_valid(work):
+  work.reset()
+  work.queue_free()
+  work=null
  if is_instance_valid(watering):
   watering.hide()
   watering.queue_free()
@@ -68,6 +75,7 @@ func dispose() -> void:
  _sleeves=null
 
 func clear() -> void:
+ if is_instance_valid(work):work.reset()
  _stride_blend=0.
  if is_instance_valid(watering):watering.hide()
  kind=""
@@ -80,12 +88,24 @@ func clear() -> void:
 
 func paint_water(avatar: Node3D) -> void:
  if kind=="water":watering.pose(avatar,_camera,_gloves,progress,reach)
+ if is_instance_valid(work) and work.mode==kind and not kind.is_empty():
+  work.pose(avatar,_camera,_gloves,progress,reach,lift)
+
+func seed_colour(color:Color)->void:
+ if kind=="seed" and is_instance_valid(work):work.seed_colour(color)
+
+func confirm_harvest(crop:String,variant:String,giant:bool)->void:
+ if kind=="harvest" and is_instance_valid(_camera) and is_instance_valid(work):
+  work.confirm_harvest(crop,variant,giant)
 
 func play(verb: String,avatar: Node3D,point: Vector3,actor: Node3D) -> void:
- if not LENGTH.has(verb) or not point.is_finite():return
+ if (not LENGTH.has(verb) and not LABOUR.has(verb)) or not point.is_finite():return
  clear()
  kind=verb
  var origin:=avatar.global_position
+ if is_instance_valid(_camera) and kind in ["seed","harvest","compost","weed","pest"]:
+  if not is_instance_valid(work):work=WorkProps.new()
+  work.prepare(_camera,kind,point,origin)
  if kind=="water":
   if not is_instance_valid(watering):watering=Watering.new()
   watering.prepare(_camera if is_instance_valid(_camera) else avatar,origin,point)
@@ -100,12 +120,12 @@ func step(delta: float,available: bool) -> void:
  if not available:
   clear()
   return
- progress+=maxf(0.,delta)/float(LENGTH[kind])
+ progress+=maxf(0.,delta)/float(LENGTH.get(kind,LABOUR.get(kind,.62)))
  if progress>=1.:
   clear()
   return
  var t:=progress
- var picking:=kind=="harvest" or kind=="gather"
+ var picking:=kind in ["harvest","gather","weed","pest"]
  var contact:=.57 if picking else (.31 if kind=="pet" else .39)
  reach=smoothstep(.02,contact,t)*(1.-smoothstep(.63 if picking else .74,1.,t))
  lift=smoothstep(.57,.74,t)*(1.-smoothstep(.74,.98,t)) if picking else 0.
@@ -114,6 +134,9 @@ func step(delta: float,available: bool) -> void:
   "seed":sweep=(smoothstep(.16,.63,t)*2.-1.)*reach
   "water":sweep=sin((t-.19)*PI*1.4)*reach
   "pet":sweep=sin((t-.27)*TAU*2.8)*reach
+  "compost":sweep=(smoothstep(.24,.57,t)-.35)*reach
+  "weed":sweep=sin((t-.32)*PI*2.1)*reach
+  "pest":sweep=(smoothstep(.18,.55,t)*1.5-.58)*reach
  if is_instance_valid(_camera) and is_instance_valid(_sleeves):
   _paint_sleeves()
 
@@ -123,6 +146,9 @@ func bow() -> float:
   "water":return .12*reach
   "pet":return (.07+.20*low)*reach+.026*sweep
   "gate":return .07*reach-.05*sweep
+  "compost":return .14*reach
+  "weed":return .20*reach-.13*lift
+  "pest":return .12*reach
  return 0.
 
 func pose_arm(i: int,arm: Node3D,elbow: Node3D,hand: Node3D) -> void:
@@ -150,12 +176,18 @@ func pose_arm(i: int,arm: Node3D,elbow: Node3D,hand: Node3D) -> void:
    cross=-side*.54+.17*sweep
    twist=.57*sweep
    bend=-.59
+  "compost":
+   pitch=-1.02-.23*sweep;cross=-side*.27+.31*sweep;bend=-.56;twist=.67*sweep
+  "weed":
+   pitch=-.78-.37*lift;cross=-side*.23+.13*sweep;bend=-.35-.85*lift;twist=-.22*sweep
+  "pest":
+   pitch=-1.33+.21*sweep;cross=-side*.18+.67*sweep;bend=-.42-.31*lift;twist=.41*sweep
   "harvest","gather":
    pitch=(-.84 if kind=="harvest" else -1.22+.46*low)-.17*lift
    cross=-side*(.40+.12*lift)
    bend=-.36-.78*lift
    twist=-side*.22*lift
- if i==0 and kind in ["gate","seed","pet"]:
+ if i==0 and kind in ["gate","seed","pet","compost","weed","pest"]:
   # Counterbalance instead of mirroring both arms.
   pitch=.18
   cross=-.20
@@ -247,6 +279,13 @@ func _paint_sleeves() -> void:
     x+=.16*sweep
     y+=.17*reach-.055*sweep
     roll=.17*sweep
+   "compost":
+    x+=.36*reach-.15*sweep;y-=.12*reach;roll=.38*sweep
+   "weed":
+    x+=.15*sweep+.13*lift;y+=.29*lift-.14*reach;roll=-.39*sweep
+   "pest":
+    # Sweep across the plant without putting the net hoop over the aiming dot.
+    x+=.57*reach-.43*sweep;y+=.10*lift+(.055*sin(progress*PI*1.4)-.17)*reach;roll=.53*sweep
    "harvest","gather":
     x+=side*(.12*lift-.06*reach)
     y+=.15*lift+(.08*reach if kind=="gather" else -.08*reach)

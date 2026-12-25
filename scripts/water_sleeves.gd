@@ -9,7 +9,9 @@ func pose(avatar: Node3D,grips: Array,frame: Transform3D) -> void:
  if gloves.is_empty():
   for i in 2:
    gloves.append(_part(avatar.hands[i].get_node("FieldGlove"),avatar.get_parent()))
-   sleeves.append(_part(avatar.arms[i].get_child(0),avatar.get_parent()))
+   var sleeve:MeshInstance3D=avatar.make_water_sleeve(i)
+   avatar.get_parent().add_child(sleeve)
+   sleeves.append(sleeve)
  for i in 2:
   var wrist: Vector3=grips[i].global_position
   var shoulder:=frame*Vector3(float(i*2-1)*.36,.215,-.18)

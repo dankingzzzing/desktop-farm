@@ -63,6 +63,24 @@ static func _triangle(st:SurfaceTool,verts:Array,uvs:Array,order:Array) -> void:
   st.set_uv(uvs[i])
   st.add_vertex(verts[i])
 
+static func _sheet_offset(axis:Vector3,wing:Vector3,length:float,width:float,lift:float,bowl:float,curl:float,teeth:int,t:float,f:float)->Vector3:
+ var curve:=pow(maxf(0.,sin(PI*t)),.65)
+ var edge:=1.+.12*cos(PI*t*teeth)*f*f if teeth>0 else 1.
+ var radial:=axis*(sin(t*1.64)*length)
+ var sag:=lift*t + bowl*sin(t*PI*.78) + curl*pow(t,5.)
+ var ripple:=curve*pow(absf(f),1.6)*(width*.27 + .012*sin(t*PI*5.))
+ return radial+wing*(width*f*curve*edge)+Vector3.UP*(sag+ripple)
+
+static func _sheet_normal(axis:Vector3,wing:Vector3,length:float,width:float,lift:float,bowl:float,curl:float,teeth:int,t:float,f:float)->Vector3:
+ # Evaluate cap normals just inside the degenerate leaf tip. Keep the sharp
+ # silhouette and all exact vertices, but share a continuous bending normal.
+ var near_t:=clampf(t,.003,.997)
+ var a:=_sheet_offset(axis,wing,length,width,lift,bowl,curl,teeth,near_t-.001,f)
+ var b:=_sheet_offset(axis,wing,length,width,lift,bowl,curl,teeth,near_t+.001,f)
+ var u:=_sheet_offset(axis,wing,length,width,lift,bowl,curl,teeth,near_t,clampf(f-.002,-1.,1.))
+ var v:=_sheet_offset(axis,wing,length,width,lift,bowl,curl,teeth,near_t,clampf(f+.002,-1.,1.))
+ return (v-u).cross(b-a).normalized()
+
 static func _sheet(c,origin:Vector3,axis:Vector3,length:float,width:float,lift:float,bowl:float,curl:float,teeth:int,detailed:bool,label:String,color:Color) -> void:
  # A leaf wide near its base can cradle a cabbage heart or read as a serrated
  # strawberry leaflet. Running UV.u across it gives the shader a real midrib.
@@ -70,9 +88,11 @@ static func _sheet(c,origin:Vector3,axis:Vector3,length:float,width:float,lift:f
  var wing:=axis.cross(Vector3.UP).normalized()
  var segments:=8 if detailed else 4
  var columns:=4 if detailed else 2
+ var rounded:=label.begins_with("MAT_Cabbage_") or label.begins_with("MAT_Produce_cabbage_")
  for row in segments:
   for col in columns:
    var vertices:Array[Vector3]=[];var uv:Array[Vector2]=[]
+   var normals:Array[Vector3]=[]
    for step:Vector2i in [Vector2i(row,col),Vector2i(row+1,col),Vector2i(row+1,col+1),Vector2i(row,col+1)]:
     var t:=step.x/float(segments)
     var f:=step.y/float(columns)*2.-1.
@@ -83,8 +103,19 @@ static func _sheet(c,origin:Vector3,axis:Vector3,length:float,width:float,lift:f
     var ripple:=curve*pow(absf(f),1.6)*(width*.27 + .012*sin(t*PI*5.))
     vertices.append(origin+radial+wing*(width*f*curve*edge)+Vector3.UP*(sag+ripple))
     uv.append(Vector2((f+1.)*.5,t))
+    if rounded:normals.append(_sheet_normal(axis,wing,length,width,lift,bowl,curl,teeth,t,f))
    for order:Array in [[0,1,2],[0,2,3],[2,1,0],[3,2,0]]:
-    _triangle(st,vertices,uv,order)
+    if not rounded:
+     _triangle(st,vertices,uv,order)
+     continue
+    var face:Vector3=(vertices[order[2]]-vertices[order[0]]).cross(vertices[order[1]]-vertices[order[0]])
+    if face.length_squared()<1e-15:continue
+    face=face.normalized()
+    for i:int in order:
+     var n:=normals[i]
+     if n.is_zero_approx():n=face
+     elif n.dot(face)<0.:n=-n
+     st.set_normal(n);st.set_uv(uv[i]);st.add_vertex(vertices[i])
  c.add(st.commit(),Transform3D.IDENTITY,label,color)
 
 static func _round(c,point:Callable,sides:int,bands:int,label:String,color:Color) -> void:

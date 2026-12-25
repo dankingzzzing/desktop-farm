@@ -5,6 +5,7 @@ const Yard=preload("res://scripts/farm_yard.gd")
 const Land=preload("res://scripts/compact_land.gd")
 const PavingShader=preload("res://shaders/yard_paving.gdshader")
 const RoadbedShader=preload("res://shaders/j13_roadbed.gdshader")
+const RoadbedCoreShader=preload("res://shaders/j14_roadbed_core.gdshader")
 const PavingArt=preload("res://scripts/yard_paving_art.gd")
 const H:=Yard.TILE*.5
 const CORNERS:=[Vector2(-H,-H),Vector2(H,-H),Vector2(-H,H),Vector2(H,H)]
@@ -68,7 +69,7 @@ func _template(kind: String,pattern: int) -> ArrayMesh:
   var material:=ShaderMaterial.new()
   material.shader=PavingShader
   material.set_shader_parameter("tile_size",Yard.TILE)
-  material.set_shader_parameter("paving_kind",1 if kind=="timber" else 0)
+  material.set_shader_parameter("paving_kind",1 if kind=="timber" else (2 if kind=="bluestone" else (3 if kind in ["stone","cobble"] else 0)))
   if kind in ["stone","bluestone","cobble"]:_tool.index()
   _tool.set_material(material)
   _meshes[key]=_tool.commit()
@@ -162,8 +163,12 @@ static func _bed_tone(tiles:Dictionary,at:Vector2i,offset:Vector2)->Color:
 func _bed_patch(world:Node3D,layer_tiles:Dictionary,tiles:Dictionary)->ArrayMesh:
  var edges:Dictionary={}
  for at:Vector2i in tiles:edges[at]=_bed_segments(tiles,at)
- var tool:=SurfaceTool.new()
- tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+ var solid:=SurfaceTool.new()
+ var feather:=SurfaceTool.new()
+ solid.begin(Mesh.PRIMITIVE_TRIANGLES)
+ feather.begin(Mesh.PRIMITIVE_TRIANGLES)
+ var solid_count:=0
+ var feather_count:=0
  # Two close samples at each edge create a shallow bevel, not a wall.
  var stops:=[-H,-H+SHOULDER,-H*.36,0.,H*.36,H-SHOULDER,H]
  for at:Vector2i in layer_tiles:
@@ -194,13 +199,27 @@ func _bed_patch(world:Node3D,layer_tiles:Dictionary,tiles:Dictionary)->ArrayMesh
     var i:=z*n+x
     for ix in [[i,i+1,i+n+1],[i,i+n+1,i+n]]:
      var normal:=(points[ix[2]]-points[ix[0]]).cross(points[ix[1]]-points[ix[0]]).normalized()
-     tool.set_normal(normal)
+     # Classify the same triangles, without modifying triangulation or shared
+     # positions. Purely opaque interiors now use normal depth, not blending.
+     var opaque:bool=colors[ix[0]].a>=.99999 and colors[ix[1]].a>=.99999 and colors[ix[2]].a>=.99999
+     var dest:SurfaceTool=solid if opaque else feather
+     if opaque:solid_count+=1
+     else:feather_count+=1
+     dest.set_normal(normal)
      for j:int in ix:
-      tool.set_color(colors[j]);tool.add_vertex(points[j])
- var material:=ShaderMaterial.new()
- material.shader=RoadbedShader
- tool.set_material(material)
- return tool.commit()
+      dest.set_color(colors[j]);dest.add_vertex(points[j])
+ var mesh:=ArrayMesh.new()
+ if solid_count>0:
+  var core_material:=ShaderMaterial.new()
+  core_material.shader=RoadbedCoreShader
+  solid.set_material(core_material)
+  solid.commit(mesh)
+ if feather_count>0:
+  var edge_material:=ShaderMaterial.new()
+  edge_material.shader=RoadbedShader
+  feather.set_material(edge_material)
+  feather.commit(mesh)
+ return mesh
 
 static func _junction(tiles:Dictionary,at:Vector2i)->bool:
  # Only elbows / branch joints of narrow routes. Don't tile a broad plaza

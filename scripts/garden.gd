@@ -338,6 +338,23 @@ func _update_soil(index:int,open:bool,crop:String,wetness:float) -> void:
   _moisture_values[index]=moist
   soil.set_shader_parameter("moisture",moist)
 
+func _soil_contacts(index:int,crop:String,growth:float,poses:Array[Transform3D])->void:
+ # Real plant anchors in the local soil frame. Small root pockets are only
+ # a tint on the existing mesh, never extra hitboxes, terrain or hydration.
+ var material:=soil_materials[index]
+ var count:=poses.size() if not crop.is_empty() and poses.size()<=9 else 0
+ material.set_shader_parameter("root_contact_count",count)
+ if count==0:return
+ var samples:=PackedVector4Array()
+ var centre:=Layout.plot_center(index)
+ var ri:=lerpf(.060,.124,clampf(growth,0.,1.))
+ if crop in ["milk_tea_tree","bread_tree"]:ri=lerpf(.065,.167,clampf(growth,0.,1.))
+ for pose in poses:
+  var uv:Vector2=(Vector2(pose.origin.x,pose.origin.z)-centre).rotated(Layout.plot_yaw(index))/Layout.plot_scale(index)
+  samples.append(Vector4(uv.x,uv.y,ri,0.))
+ while samples.size()<9:samples.append(Vector4.ZERO)
+ material.set_shader_parameter("root_contacts",samples)
+
 func refresh() -> void:
  _refresh_fields()
  for i in mini(beds.size(),Farm.plots.size()):
@@ -346,6 +363,7 @@ func refresh() -> void:
   beds[i].visible=open
   if not open:
    _drip_roots.erase(i)
+   soil_materials[i].set_shader_parameter("root_contact_count",0)
    if _soil_beds[i].visible:_update_soil(i,false,"",0.)
    continue
   var p: Dictionary = Farm.plots[i];var crop: String = p["crop"]
@@ -370,8 +388,10 @@ func refresh() -> void:
   for c in beds[i].get_children():beds[i].remove_child(c);c.queue_free()
   var centre := Layout.plot_center(i)
   _drip_roots.erase(i)
+  if crop.is_empty():_soil_contacts(i,"",growth,[])
   if crop!="":
    var poses:=_planting(i,crop,growth,_growing_form)
+   _soil_contacts(i,crop,growth,poses)
    var closest:=INF
    for pt in poses:
     var pos:=Vector2(pt.origin.x,pt.origin.z)

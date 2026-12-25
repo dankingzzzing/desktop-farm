@@ -82,34 +82,121 @@ func _mount(parent: Node3D,label: String) -> MeshInstance3D:
  _tool.begin(Mesh.PRIMITIVE_TRIANGLES)
  return mesh
 
+# Both leaflets grow from the same socket, but curl and roll in different
+# directions. The folded midrib is part of the volume, not a line texture.
+func _leaf_v(side:float,t:float,a:float)->Vector3:
+ var broad:=pow(maxf(.0005,sin(PI*t)),.76)*(.82+.27*t)
+ var span:=.152 if side<0. else .205
+ var rise:=.086 if side<0. else .130
+ var center:=Vector3(side*(.009+span*t),.023+rise*t+.033*sin(PI*t)-.015*t*t*t,side*.021*sin(t*1.7))
+ var roll:=lerpf(.91,.49,t)+(side*.19)
+ var crosswise:=Vector3(0,sin(roll),cos(roll))
+ var upward:=Vector3(0,cos(roll),-sin(roll))
+ var across:=sin(a)
+ var width:float=(.050 if side<0. else .056)*broad
+ var height:=.013*broad*cos(a)-.010*broad*across*across
+ return center+crosswise*(width*across)+upward*height
+
 func crown(head: Node3D) -> void:
- # Two folded leaves with different reaches. Their stems meet below the coat.
  var origin:=Vector3(-.036,.158,-.016)
- _egg(origin+Vector3(0,.016,0),Vector3(.034,.074,.035),CLOTH)
- for side in [-1.,1.]:
-  var d:=float(side)
-  var leaf:=SphereMesh.new()
-  leaf.radius=.5;leaf.height=1.;leaf.radial_segments=18;leaf.rings=11
-  var a:=leaf.surface_get_arrays(0)
-  var pts: PackedVector3Array=a[Mesh.ARRAY_VERTEX]
-  var length:=.145 if d<0. else .199
-  var end_height:=.075 if d<0. else .121
-  var turn:=Basis(Vector3.RIGHT,.16)*Basis(Vector3.UP,d*.28)
-  for i in pts.size():
-   var p:=pts[i]
-   var t:=p.x*d+.5
-   var y:=.035+end_height*t+.034*sin(PI*t)-.062*absf(p.z)+p.y*.056
-   pts[i]=origin+turn*Vector3(d*length*t,y,p.z*(.115+.037*t))
-  var tri: PackedInt32Array=a[Mesh.ARRAY_INDEX]
-  var st:=SurfaceTool.new()
-  st.begin(Mesh.PRIMITIVE_TRIANGLES)
-  for i in tri:st.add_vertex(pts[i])
-  st.generate_normals()
-  st.index()
-  _append(st.commit(),Color("479665") if d<0. else Color("73ad52"))
+ _egg(origin+Vector3(0,.016,0),Vector3(.035,.073,.035),Color("699153"))
+ const LONG:=17
+ const AROUND:=16
+ for side:float in [-1.,1.]:
+  var leafcolor:=Color("478658") if side<0. else Color("78a65c")
+  var edge:=Color("87b36b") if side<0. else Color("a5c372")
+  for k in LONG:
+   for j in AROUND:
+    # Reverse the winding across the two mirrored leaf axes.
+    var order:=[0,1,2,0,2,3] if side<0. else [0,2,1,0,3,2]
+    for c:int in order:
+     var t:float=(k+int(c==2 or c==3))/float(LONG)
+     var a:float=TAU*(j+int(c==1 or c==2))/float(AROUND)
+     var p:=_leaf_v(side,t,a)
+     var dt:=_leaf_v(side,minf(1.,t+.002),a)-_leaf_v(side,maxf(0.,t-.002),a)
+     var da:=_leaf_v(side,t,a+.002)-_leaf_v(side,t,a-.002)
+     var normal:=dt.cross(da).normalized()*-side
+     var rib:=pow(absf(cos(a)),12.)*sin(PI*t)
+     _tool.set_normal(normal);_tool.set_color(leafcolor.lerp(edge,.18*t+.63*rib));_tool.add_vertex(origin+p)
  _mount(head,"TwinSprout")
 
+func brow(anchor:Node3D,side:float)->void:
+ # Warm, short strokes belong to the shell rather than to the moving leaves.
+ var base:=Color("956c42")
+ const COUNT:=10
+ for i in COUNT:
+  for j in 8:
+   for c:int in [0,2,1,0,3,2]:
+    var t:float=(i+int(c==2 or c==3))/float(COUNT)
+    var a:=TAU*(j+int(c==1 or c==2))/8.
+    var radius:=.001+.0042*sin(t*PI)
+    var tangent:=Vector3(1.,.25*cos(t*PI)*PI-side*.12,0.).normalized()
+    var normal:=tangent.cross(Vector3.UP).normalized().rotated(tangent,a)
+    var p:=Vector3((t-.5)*.050,.0048*sin(t*PI)-side*(t-.5)*.006,.002)
+    _tool.set_color(base);_tool.set_normal(normal);_tool.add_vertex(p+normal*radius)
+ _mount(anchor,"LinenBrow")
+
+# A shaped waist apron shares the satchel draw call. Its contoured top
+# disappears under the sling and the raised seed pocket sits on fabric,
+# never painted onto the yellow coat or the player's face.
+func _cloth_point(angle:float,y:float,lift:float)->Vector3:
+ var r:=_radius(y)+Vector2.ONE*lift
+ return Vector3(sin(angle)*r.x,y,cos(angle)*r.y)
+
+func _apron_vertex(angle:float,y:float,lift:float,tint:Color)->void:
+ var p:=_cloth_point(angle,y,lift)
+ var u:=_cloth_point(angle+.002,y,lift)-p
+ var v:=_cloth_point(angle,y+.001,lift)-p
+ _tool.set_normal(u.cross(v).normalized());_tool.set_color(tint);_tool.add_vertex(p)
+
+func _work_apron()->void:
+ const RIBS:=30
+ const ROWS:=[0.,.08,.30,.62,.93,1.]
+ var canvas:=Color("70907d");var bound:=Color("526f61")
+ for rib in RIBS:
+  for row in ROWS.size()-1:
+   for c in [0,2,1,0,3,2]:
+    var u:float=(rib+int(c==2 or c==3))/float(RIBS)
+    var v:float=ROWS[row+int(c==1 or c==2)]
+    var angle:=lerpf(-1.57,1.42,u)
+    var top:=.422+.105*sin(angle)
+    var side_rise:=pow(absf(u*2.-1.),3.0)
+    var hem:=.252+.076*side_rise+.010*sin(angle*2.4+.3)
+    var h:=lerpf(top,hem,v)
+    var lift:=.008+.012*v+.004*v*cos(angle*7.1+.4)
+    # The rolled lower binding subtly ruffles outward; no hovering outline.
+    if row==ROWS.size()-2:lift+=.002
+    var tint:=bound if row==ROWS.size()-2 or rib in [0,RIBS-1] else canvas
+    _apron_vertex(angle,h,lift,tint)
+ # A small lopsided seed pocket, with its lips and lower corners fitted to
+ # the pear; the gold top stitch remains visible at playing distance.
+ for u_step in 10:
+  for row in 4:
+   for c in [0,2,1,0,3,2]:
+    var u:float=(u_step+int(c==2 or c==3))*.1
+    var v:float=[0.,.13,.43,.83,1.][row+int(c==1 or c==2)]
+    var a:=lerpf(-.65,-.09,u)+.035*v*(1.-2.*u)
+    var top:=.376+.014*(u-.5)
+    var bottom:=.297+.021*pow(absf(u*2.-1.),2.)
+    var tint:=Color("ddbc79") if row==0 else Color("587a69")
+    var relief:=.026+.011*sin(u*PI)*(1.-v*.52)
+    _apron_vertex(a,lerpf(top,bottom,v),relief,tint)
+
+# Seed-shaped, raised embroidery follows the same drape. Low tessellation
+# and a single material keep it inexpensive and readable from playing range.
+func _seed_stitch(a0:float,y0:float,a1:float,y1:float,half_angle:float,tint:Color)->void:
+ for i in 8:
+  for c in [0,1,2,0,2,3]:
+   var t:float=(i+int(c==1 or c==2))/8.
+   var w:=.003+half_angle*sin(t*PI)
+   var sign_x:=1. if c in [2,3] else -1.
+   _apron_vertex(lerpf(a0,a1,t)+sign_x*w,lerpf(y0,y1,t),.031,tint)
+
 func satchel(trunk: Node3D) -> void:
+ _work_apron()
+ _seed_stitch(.47,.340,.41,.391,.016,Color("c7b88a"))
+ _seed_stitch(.438,.361,.568,.383,.036,Color("b9bb85"))
+ _seed_stitch(.423,.373,.326,.398,.033,Color("e2c98f"))
  # A contoured sling continues around the back under the flap.
  const SECTIONS:=48
  const STRIP:=[-.027,-.019,.019,.027]

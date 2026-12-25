@@ -58,12 +58,25 @@ var oar_grips: Array[Marker3D]=[]
 var rod_aim:=Vector3.ZERO
 var rod_load:=0.
 var eyes: Array[MeshInstance3D]=[]
+var _brows:Array[Node3D]=[]
+var _pupils:Array[Node3D]=[]
+var _glints:Array[Node3D]=[]
+var _sleeve_rigs:Array[Skeleton3D]=[]
+var _leaf_velocity:=Vector3.ZERO
+var _look_time:=0.
+var gaze:=Vector2.ZERO
 var mouth: Node3D
 var effort_mouth: MeshInstance3D
 var blink_clock:=0.
 var gestures:=preload("res://scripts/field_gestures.gd").new()
 var _swim_clock:=0.
 var _swim_effort:=0.
+
+# Boat/fishing cameras own separate, elongated render proxies. The sleeve
+# material and profile still come from this avatar's tailoring.
+func make_water_sleeve(index:int)->MeshInstance3D:
+ var source:=_sleeve_rigs[index].get_node("TailoredWorkSleeve") as MeshInstance3D
+ return preload("res://scripts/field_sprout_sleeve.gd").water_copy(source)
 
 func set_walk_camera(camera: Camera3D) -> void:
  gestures.set_camera(camera,hands)
@@ -86,8 +99,8 @@ func build() -> void:
  var wardrobe:=Wardrobe.new()
  var milk:=_mat("edb749")
  var light:=_mat("f8e5a9")
- var cheek:=_mat("ee8060")
- var iris:=_mat("46573d")
+ var cheek:=_mat("ee9479")
+ var iris:=_mat("6b5948")
  var coffee:=_mat("543338")
  var eye:=_mat("322428")
  var glint:=_mat("fff7da")
@@ -107,8 +120,13 @@ func build() -> void:
   blink.transform=Wardrobe.face(x,.658)
   var eye_disc:=_ball(blink,Vector3.ZERO,Vector3(.081,.083,.038),iris)
   eyes.append(eye_disc)
-  _ball(eye_disc,Vector3(-x*.35,.048,.155),Vector3(.85,.86,.83),eye)
-  _ball(eye_disc,Vector3(-.112,.211,.524),Vector3(.242,.232,.173),glint)
+  _pupils.append(_ball(eye_disc,Vector3(-x*.35,.048,.155),Vector3(.85,.86,.83),eye))
+  _glints.append(_ball(eye_disc,Vector3(-.112,.211,.524),Vector3(.242,.232,.173),glint))
+  var brow_anchor:=_pivot(trunk,Vector3.ZERO)
+  brow_anchor.transform=Wardrobe.face(x*1.02,.715)
+  var brow:=_pivot(brow_anchor,Vector3.ZERO)
+  wardrobe.brow(brow,signf(x))
+  _brows.append(brow)
   var blush:=_pivot(trunk,Vector3.ZERO)
   blush.transform=Wardrobe.face(x*1.47,.588)
   _ball(blush,Vector3.ZERO,Vector3(.088,.042,.018),cheek)
@@ -122,10 +140,8 @@ func build() -> void:
  for index in 2:
   var side:=float(index*2-1)
   var arm:=_pivot(trunk,Vector3(side*.267,.479,.005))
-  # Bow the visible sleeves around the belly without moving the IK grips.
-  _ball(arm,Vector3(side*.053,-.084,.003),Vector3(.139,.213,.137),milk).rotation.z=side*.28
   var elbow:=_pivot(arm,Vector3.DOWN*.172)
-  _ball(elbow,Vector3(side*.043,-.068,0),Vector3(.125,.215,.125),milk).rotation.z=-side*.33
+  _sleeve_rigs.append(preload("res://scripts/field_sprout_sleeve.gd").mount(arm,side))
   var hand:=_pivot(elbow,Vector3.DOWN*.166)
   wardrobe.mitten(hand,side)
   arms.append(arm);elbows.append(elbow);hands.append(hand)
@@ -485,7 +501,16 @@ func animate(delta: float,motion: Vector3,carrying: bool,gesture: String,action:
  skeleton.set_bone_global_pose(0,trunk.transform)
  # Only the paired leaves inherit this secondary motion; the face stays on the coat.
  var leaf_idle:=sin(breath)*.064*(1.-weight) if gesture=="" else 0.
- head.rotation=Vector3(-lean*.42+.18*harvest+.035*landing,-rolling*.045+turn_bank*.29,-trunk.rotation.z*.60+leaf_idle)
+ # Soft stems follow *after* the body changes direction. Analytic damped
+ # response stays bounded on slow frames and never moves the planted feet.
+ var crown_goal:=Vector3(-lean*.45+.27*harvest+.060*landing,-rolling*.075+turn_bank*.36,-trunk.rotation.z*.72+leaf_idle)
+ var spring_dt:=clampf(delta,0.,.15)
+ var difference:=head.rotation-crown_goal
+ var w:=12.5
+ var c:=_leaf_velocity+w*difference
+ var damp:=exp(-w*spring_dt)
+ head.rotation=crown_goal+(difference+c*spring_dt)*damp
+ _leaf_velocity=(_leaf_velocity-c*(w*spring_dt))*damp
  for index in 2:
   var side: float=[-1.,1.][index]
   var hip: Vector3=trunk.transform*Vector3(side*.115,HIP_HEIGHT,0.)
@@ -497,6 +522,14 @@ func animate(delta: float,motion: Vector3,carrying: bool,gesture: String,action:
   var drive:=swing*side
   arms[index].rotation=Vector3(drive*lerpf(.51,.74,gait),0,side*(spread+.19*landing))
   elbows[index].rotation=Vector3(-.23-maxf(0.,-drive)*.33-.18*gait,0.,0.)
+  if gesture=="" and not carrying and not knife_drawn and gestures.kind.is_empty():
+   # A resting hand naturally sits near the satchel. The asymmetry releases
+   # into running instead of disturbing rowing or authored two-hand grips.
+   var rest:float=1.-weight
+   var quieter:float=.5+.5*sin(breath+(.24 if index==0 else -.19))
+   arms[index].rotation.x-=(.102 if index==0 else .032)*rest
+   elbows[index].rotation.x-=((.19 if index==0 else .055)+.047*quieter)*rest
+   hands[index].rotation.z=side*(.087+.024*quieter)*rest
   if swimming:
    var stroke:=sin(_swim_clock+PI*index)
    arms[index].rotation=Vector3(-.94-.46*stroke*_swim_effort,0.,side*(.37+.24*cos(_swim_clock+PI*index)*_swim_effort))
@@ -556,10 +589,28 @@ func animate(delta: float,motion: Vector3,carrying: bool,gesture: String,action:
    var brace_point:=rod_grip.global_position
    var retrieve_point:=reel_knob.global_position if rod_reel.visible else rod.to_global(rod_grip.position+Vector3(0.,0.,-.116*_support_slide))
    _grip(0,brace_point.lerp(retrieve_point,smoothstep(0.,1.,_reel_grip_mix)))
- blink_clock=fposmod(blink_clock+delta,4.1)
- var blinking:=smoothstep(.07,.11,absf(blink_clock-3.67))
+ # Follow the final elbow/grip pose, not an earlier transient animation pose.
+ for i in _sleeve_rigs.size():
+  _sleeve_rigs[i].set_bone_pose_rotation(1,elbows[i].quaternion)
+  var length_ratio:=clampf(hands[i].position.length()/.166,.82,1.7)
+  _sleeve_rigs[i].set_bone_pose_scale(1,Vector3(1.,length_ratio,1.))
+ # Gaze anticipates a turn and lowers toward the crop/work. During quiet
+ # moments one brief glance breaks the doll-like forward stare.
+ _look_time=fposmod(_look_time+delta,9.6)
+ var glance:=smoothstep(1.8,1.99,_look_time)*(1.-smoothstep(2.55,2.84,_look_time))
+ var down:=maxf(harvest,pose if gesture=="work" else 0.)
+ var focus:=Vector2(clampf(turn_bank*.16+glance*.087*(1.-weight)+pull.x*.05,-.15,.15),-.12*down-.032*effort)
+ gaze=gaze.lerp(focus,1.-exp(-delta*15.))
+ blink_clock=fposmod(blink_clock+delta,7.9)
  for i in eyes.size():
+  var t:=blink_clock+(0.009 if i==1 else 0.)
+  var blinking:=minf(smoothstep(.014,.095,absf(t-2.91)),smoothstep(.016,.105,absf(t-7.28)))
   eyes[i].scale.y=.083*maxf(.13,minf(blinking,1.-effort*.66))
+  _pupils[i].position.x=.0385*(1.-2.*i)+gaze.x;_pupils[i].position.y=.048+gaze.y
+  _glints[i].position.x=-.112+gaze.x*.77;_glints[i].position.y=.211+gaze.y*.67
+  var side:float=i*2.-1.
+  _brows[i].rotation.z=side*(.035+.16*effort+.12*down)-gaze.x*.58
+  _brows[i].position.y=.0035*glance*(1. if i==0 else .33)-.0025*down
  mouth.visible=effort<.38 and gesture!="fish_bite"
  effort_mouth.visible=not mouth.visible
  effort_mouth.scale.y=.043+effort*.019

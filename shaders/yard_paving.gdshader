@@ -38,6 +38,10 @@ void fragment(){
   tone*=.90+fibres*.16;
  }else{
   tone*=.91+.09*grain(world*5.)+.05*hash2(floor(world*127.));
+  if(paving_kind==2){
+   // Restrained, irregular bands follow each physical slate course.
+   tone*=.98+.05*(grain(wood_uv*vec2(7.,38.)+mottling*.18)-.5);
+  }
  }
  ALBEDO=COLOR.rgb*tone;
  // Only a saturated, irregular depression holds a film. Timber darkens but
@@ -46,7 +50,21 @@ void fragment(){
  float basin=grain(world*.88)*.64+grain(world*2.62)*.36;
  float pool=smoothstep(.76-wet*.27,.81-wet*.27,basin)*smoothstep(.34,.91,wet);
  pool*=paving_kind==1?.15:1.;
- ALBEDO*=1.-wet*(paving_kind==1?.23:.13)-pool*.10;
- ROUGHNESS=mix(.91,.64-.43*pool,wet);
- SPECULAR=mix(.04,.30+pool*.26,wet);
+ if(paving_kind==2){
+  // Slate under rain retains readable color and broad soft highlights, not
+  // a mirrored strip or an artificial glow. Geometry stays fully opaque.
+  ALBEDO*=1.-wet*.075-pool*.04;
+  ROUGHNESS=mix(.88,.67-.16*pool,wet);
+  SPECULAR=mix(.055,.24+.11*pool,wet);
+ }else if(paving_kind==3){
+  // Worn flagstones and round river stones retain a damp satin glint rather
+  // than small mirror-white sparkles on the crown at night.
+  ALBEDO*=1.-wet*.10-pool*.065;
+  ROUGHNESS=mix(.91,.64-.18*pool,wet);
+  SPECULAR=mix(.04,.23+.12*pool,wet);
+ }else{
+  ALBEDO*=1.-wet*(paving_kind==1?.23:.13)-pool*.10;
+  ROUGHNESS=mix(.91,.64-.43*pool,wet);
+  SPECULAR=mix(.04,.30+pool*.26,wet);
+ }
 }

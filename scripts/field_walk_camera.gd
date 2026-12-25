@@ -186,9 +186,9 @@ func _dress_plot()->bool:
  if shown.get("kind")!="plot":return false
  var item:Dictionary=target.find()
  if not target.same(shown,item) or not Farm.compost.can_dress_plot(int(item.id)):return false
- if Farm.fertilize_plot(int(item.id)):
+ if field.with_hand_work("fertilize",int(item.id),Farm.fertilize_plot.bind(int(item.id))):
   field._play("work")
-  field.avatar.farm_gesture("gather",item.point)
+  field.avatar.farm_gesture("compost",game.world.plot_position(int(item.id)))
   field._update_prompt()
  return true
 

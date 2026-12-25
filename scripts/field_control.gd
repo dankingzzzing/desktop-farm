@@ -48,6 +48,8 @@ var arcs: Array[Dictionary]=[]
 var gesture: String=""
 var action_left:=0.
 var hand_water_plot:=-1
+var _hand_work_plot:=-1
+var _hand_work_kind:=""
 var last_action: String=""
 var _turn_view: Dictionary={}
 var prompt: PanelContainer
@@ -696,9 +698,9 @@ func interact(pet_only: bool=false) -> void:
     avatar.farm_gesture("gate",item.point)
   "pet":_pet_actor(game.residents.get_node_or_null("Animal_%d"%item.id))
   "care":
-   if Farm.remove_plot_hazard(item.id,item.hazard,item.slot):
+   if with_hand_work(str(item.hazard),int(item.id),Farm.remove_plot_hazard.bind(item.id,item.hazard,item.slot)):
     _play("work")
-    avatar.farm_gesture("gather",item.point)
+    avatar.farm_gesture(str(item.hazard),item.point)
   "irrigation_valve":
    if game.toggle_field_irrigation(item.id):_play("work")
   "field_sign":game.hud.field_ui.open_fields(item["id"])
@@ -886,6 +888,32 @@ func click(screen: Vector2,alternate: bool=false,inspect: bool=false) -> void:
    return
  game._pick_observation(screen)
 
+# Narrow, synchronous presentation scope. Automation may change another bed or
+# run while the player simply looks at it; neither receives a held-tool effect.
+func hand_shows(effect:String,index:int)->bool:
+ return _hand_work_plot==index and _hand_work_kind==effect
+
+func with_hand_work(effect:String,index:int,operation:Callable)->bool:
+ var previous_plot:=_hand_work_plot
+ var previous_kind:=_hand_work_kind
+ _hand_work_plot=index if first_person.active else -1
+ _hand_work_kind=effect
+ var accepted:bool=operation.call()
+ _hand_work_plot=previous_plot
+ _hand_work_kind=previous_kind
+ return accepted
+
+# The native harvest receipt, not the provisional plot or animation clock, is
+# the authority on product, revealed mutation and size.
+func hand_harvest_receipt(item:Dictionary)->void:
+ if hand_shows("pluck",int(item.id)):
+  avatar.gestures.confirm_harvest(str(item.product),str(item.get("variant","plain")),bool(item.get("giant",false)))
+
+func _harvest_contact(index:int)->void:
+ if first_person.active and avatar.gestures.kind=="harvest":
+  with_hand_work("pluck",index,Farm.tend_plot.bind(index,"harvest"))
+ else:Farm.tend_plot(index,"harvest")
+
 func tend(index: int,action: String) -> bool:
  if index<0 or index>=Farm.plots.size() or not can_reach(world.plot_position(index),REACH+.24) or Farm.paused or _pending.is_valid():return false
  if not Farm.construction.plot_open(index):
@@ -902,17 +930,25 @@ func tend(index: int,action: String) -> bool:
  if action=="harvest":
   if plot["crop"]=="" or float(plot["progress"])<1.:return false
   _face(world.plot_position(index))
-  if not _queue_gather("harvest",func():Farm.tend_plot(index,"harvest")):return false
+  if not _queue_gather("harvest",_harvest_contact.bind(index)):return false
   avatar.farm_gesture("harvest",world.plot_position(index))
   return true
- # farm_action is synchronous. Only replace the generic rain for this hand pour.
+ # farm_action is synchronous. Reserve only this bed's visual effect; other views
+ # and automation keep the original rain. plant_plot may also inspect a growing bed.
+ var seeds_before:int=Farm.seeds
+ var sowing_here:bool=action=="seed" and first_person.active and str(plot.crop).is_empty()
  hand_water_plot=index if action=="water" else -1
- var ok: bool=Farm.plant_plot(index) if action=="seed" else Farm.tend_plot(index,action)
+ var ok:bool
+ if sowing_here:ok=with_hand_work("seed",index,Farm.plant_plot.bind(index))
+ else:ok=Farm.plant_plot(index) if action=="seed" else Farm.tend_plot(index,action)
  hand_water_plot=-1
+ if action=="seed" and first_person.active and (not sowing_here or Farm.seeds>=seeds_before):return ok
  if ok:
   _face(world.plot_position(index))
   _play("work")
   avatar.farm_gesture(action if action in ["water","seed"] else "gather",world.plot_position(index))
+  if action=="seed" and first_person.active:
+   avatar.gestures.seed_colour(Color.from_string(str(Farm.CROP_DATA.get(str(plot.crop),{}).get("color","b77743")),Color("b77743")))
  return ok
 
 func _far() -> void:

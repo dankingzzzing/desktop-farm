@@ -83,21 +83,28 @@ func _reserve_edging(c: Craft,p:Vector3,side:float,level:int)->void:
   c.box(p+Vector3(x,.059,z+side*.041),Vector3(.045,.068,.012),"Strap",BRASS)
 
 func _quality(c:Craft,p:Vector3,side:float)->void:
- # A small grading rest with shallow inset tray and two fitted terracotta
- # sample cups. The quiet horizontal silhouette reads as careful cultivation.
- var q:=p+Vector3(-.53,.0,side*.716)
- for x in [-.20,.20]:
-  c.box(q+Vector3(x,.078,0),Vector3(.048,.136,.086),"QualityFeet",WOOD)
- c.box(q+Vector3(0,.149,0),Vector3(.48,.032,.19),"Tray",GREEN)
- for x in [-.226,.226]:
-  c.box(q+Vector3(x,.178,0),Vector3(.022,.026,.19),"TrayLip",SAND)
- for s in [-1.,1.]:
-  c.box(q+Vector3(0,.177,s*.086),Vector3(.432,.028,.020),"TrayLip",SAND)
- for x in [-.125,.08]:
-  var a:=q+Vector3(x,.168,0.)
-  c.rod(a,a+Vector3.UP*.055,.033,"SampleCup",Color("a87959"),.048,8)
-  c.rod(a+Vector3.UP*.055,a+Vector3.UP*.063,.048,"CeramicLip",LINEN,.045,8)
-  c.rod(a+Vector3.UP*.063,a+Vector3.UP*.068,.032,"EarthSample",Color("694d38"),.034,8)
+ # A slender wooden grading rack on the *outer* shoulder, beyond the
+ # mature crop canopy. Keep its horizontal scale, three distinct samples
+ # and quiet craft finish without filling the crop's growing space.
+ var q:=p+Vector3(-.31,.0,side*.884)
+ for x in [-.30,.30]:
+  c.box(q+Vector3(x,.064,0),Vector3(.063,.122,.024),"QualityFeet",WOOD)
+  c.box(q+Vector3(x,.062,side*.009),Vector3(.069,.072,.008),"FootStrap",BRASS)
+ c.box(q+Vector3(0,.164,0),Vector3(.69,.108,.016),"SampleBack",GREEN)
+ for y in [.109,.220]:
+  c.box(q+Vector3(0,y,0),Vector3(.72,.015,.021),"SampleCap",SAND)
+ for x in [-.343,.343]:
+  c.box(q+Vector3(x,.164,0),Vector3(.025,.100,.020),"SampleFrame",WOOD)
+ # Three glazed ceramic sample tiles seat in the vertical board. Their
+ # preview faces remain on the shoulder rather than among leaves and fruit.
+ var glazes:=[Color("ae7155"),Color("d2a260"),Color("78938a")]
+ var soils:=[Color("875d3a"),Color("6b4932"),Color("9c7555")]
+ for i in 3:
+  var a:=q+Vector3((i-1)*.21,.163,-side*.008)
+  var inward:=Vector3.BACK*-side
+  c.rod(a,a+inward*.0045,.041,"CeramicLip",LINEN,.040,10)
+  c.rod(a+inward*.0045,a+inward*.0065,.035,"SampleGlaze%d"%i,glazes[i],.034,10)
+  c.rod(a+inward*.0065,a+inward*.0080,.025,"EarthSample%d"%i,soils[i],.024,10)
 
 func _breeding(c:Craft,p:Vector3,side:float)->void:
  # A compact lapped timber support, unlike the grading rest it is an upright

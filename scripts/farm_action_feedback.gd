@@ -85,14 +85,15 @@ func action(kind:String,index:int) -> void:
 func harvest(item:Dictionary) -> void:
  if item.get("source","")=="plot" and _pending_plucks.erase(item.id):
   launch("pluck",item.id,item.product)
+  game.field_control.hand_harvest_receipt(item)
 
 func launch(kind: String,index: int,crop_key:String="") -> void:
  if index<0 or index>=Farm.plots.size():return
  launched[kind]=int(launched.get(kind,0))+1
  var centre: Vector3=game.world.plot_position(index)+Vector3(0,.12,0)
  if kind=="pluck":
-  _pluck(index,centre,crop_key)
- elif kind!="water" or game.field_control.hand_water_plot!=index:
+  if not game.field_control.hand_shows(kind,index):_pluck(index,centre,crop_key)
+ elif (kind!="water" or game.field_control.hand_water_plot!=index) and not game.field_control.hand_shows(kind,index):
   var count =18 if kind=="water" else 10
   var material =StandardMaterial3D.new();material.albedo_color=Color("c7a365") if kind=="seed" else Color("8ac8d1") if kind=="water" else Color("88a95d");material.roughness=.8
   for i in count:
