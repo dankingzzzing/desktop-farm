@@ -13,6 +13,10 @@ const HARVEST_STEP := .58
 const RETURN_TIME := .66
 const MAX_TARGETS := 8
 const MAX_REACH := 11.0
+# Legacy cart is rendered at .62 scale and can spray the far end of the
+# widened J17 parcel: 13 local metres = 8.06 world metres at normal scale.
+# The harvester retains its previous bound and aisle behavior.
+const WATER_MAX_REACH := 13.0
 const WATER_DROPS := 16
 const WATER_THREADS := 6
 const CHAFF_BITS := 7
@@ -330,9 +334,10 @@ func _sync_standby_latch() -> void:
 ## coordinates; a repeated visual call is safe and cannot touch farm state.
 func play(targets: Array[Vector3], aisle_z: float = INF) -> void:
 	stop()
+	var reach:=WATER_MAX_REACH if _kind=="irrigation" else MAX_REACH
 	for p:Vector3 in targets:
 		if _targets.size()>=MAX_TARGETS:break
-		if not p.is_finite() or p.length_squared()>MAX_REACH*MAX_REACH:continue
+		if not p.is_finite() or p.length_squared()>reach*reach:continue
 		var duplicate:=false
 		for previous:Vector3 in _targets:
 			if previous.distance_squared_to(p)<.0001:

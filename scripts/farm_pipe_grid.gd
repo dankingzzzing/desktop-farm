@@ -38,12 +38,15 @@ static func _xz(section:int,c:Vector2i) -> Vector2:
 		4:z=z1+PAD_OFFSET
 	return Vector2(x,z)
 
-# Hardware outside the fence keeps a clear gate-to-gate pedestrian lane. The
-# source cell, grid, nozzle positions and save identity are not relocated.
+# The source cell retains its identity and canonical world transform. The
+# pump occupies the unused north end of the second picking gap rather than
+# either central circulation corridor. Its discharge returns underground.
 static func pump_position(section:int)->Vector2:
-	var source:=_xz(section,SOURCE)
-	var rect:Rect2=Layout.FARM_RECT if section<2 else Layout.FIELD_SECTIONS[section].rect
-	return Vector2(source.x+.36,rect.position.y+.38 if section%2==0 else rect.end.y-.38)
+	var first:=section*Layout.PLOTS_PER_FIELD
+	var corner:=Layout.plot_center(first)
+	var far:=Layout.plot_center(first+2)
+	var rect:=Layout.field_rect(section)
+	return Vector2(far.x-1.86,maxf(corner.y-.91,rect.position.y+.40))
 
 static func _shift(world:Node3D,section:int) -> Vector3:
 	return world.buildings.displacement(Layout.field_building(section))
@@ -225,6 +228,8 @@ func set_preview(world:Node3D,section:int,cells:Array,valid:bool=true,tool:Strin
 			_denied_profile(verts,p)
 		elif tool=="nozzle":
 			_head_profile(verts,p)
+		elif tool=="branch":
+			_branch_profile(verts,p)
 		elif tool=="remove":
 			_removal_profile(verts,p)
 		else:
@@ -262,6 +267,14 @@ static func _head_profile(verts:PackedVector3Array,p:Vector3)->void:
 		var b:=Vector2.from_angle(TAU*(i+1)/6.)*.098
 		verts.append_array(PackedVector3Array([head,head+Vector3(a.x,0,a.y),head+Vector3(b.x,0,b.y)]))
 	_stroke(verts,head+Vector3.RIGHT*.059,head+Vector3.RIGHT*.223,.042)
+
+static func _branch_profile(verts:PackedVector3Array,p:Vector3)->void:
+	# Four clear port marks around a square valve body, distinct from an
+	# empty circular coupling or the raised outlet head.
+	_rim(verts,p,.125,.022,4,PI*.25)
+	for i in 4:
+		var dir:=Vector2.from_angle(PI*i*.5)
+		_stroke(verts,p+Vector3(dir.x,0.,dir.y)*.105,p+Vector3(dir.x,0.,dir.y)*.190,.029)
 
 static func _removal_profile(verts:PackedVector3Array,p:Vector3)->void:
 	for x:float in [-1.,1.]:

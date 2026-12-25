@@ -1,5 +1,5 @@
 extends RefCounted
-## Historic epoch 0 / 15 to compact epoch 16 compatibility gate. No scene nodes, saves, property edits or refunds.
+## Validate historical epochs 0,15,16 before restoring J17. No mutation, save, deletion or refund.
 ## Conservative by design: legacy pasture moves/rotations cannot be preserved
 ## while retaining the new entrances and fixed kitchen/forge. Stop instead.
 const Layout=preload("res://scripts/ranch_layout.gd")
@@ -19,18 +19,31 @@ static func number(v:Variant)->bool:
 static func centered(p:Vector2,half:Vector2)->Rect2:
  return Rect2(p-half,half*2.)
 
-# The original farm's footprint, fixed shed, construction sign and both
-# sluices. Other legacy building moves are deliberately not admitted.
-static func farm_parts()->Array[Rect2]:
- return [Layout.FARM_RECT,centered(Vector2(8.29,-1.85),Vector2(.24,.24)),
-  centered(Vector2(15.62,-4.15),Vector2(.54,.56)),
-  centered(Vector2(15.88,-1.23),Vector2(.27,.26)),
-  centered(Vector2(15.88,4.04),Vector2(.27,.26))]
+# The source file's plot IDs and per-section valve grids remain in place.
+# Its one surveyed home-field shift anchors the square's four default
+# extensions as well. A nonzero customised extension/rotation is never guessed.
+const FIELD_OWNERS:=["farm","field_extension","field_breeding","field_dew","field_sun"]
 
-static func farm_support()->Rect2:
- var area:=Layout.FARM_RECT
- for part:Rect2 in farm_parts():area=area.merge(part)
+static func parts_for(id:String)->Array[Rect2]:
+ if id=="farm":
+  return [Layout.FARM_RECT,centered(Layout.FARM_WORK_SIGN,Vector2(.24,.24)),
+   centered(Layout.FARM_STORAGE_TANK,Vector2(.54,.56)),centered(Vector2(11.05,-4.12),Vector2(.42,.28)),
+   centered(Layout.FARM_SLUICE_NORTH,Vector2(.27,.26)),centered(Layout.FARM_SLUICE_SOUTH,Vector2(.27,.26))]
+ for section in range(2,Layout.FIELD_SECTIONS.size()):
+  var info:Dictionary=Layout.FIELD_SECTIONS[section]
+  if info.gate==id:return [Rect2(info.rect).grow_individual(.48,.08,.08,.08),centered(info.fixture,Vector2(.24,.24))]
+ return []
+
+static func field_support(id:String)->Rect2:
+ var parts:=parts_for(id)
+ if parts.is_empty():return Rect2()
+ var area:=parts[0]
+ for part:Rect2 in parts:area=area.merge(part)
  return area
+
+# Kept for callers that inspect just the home parcel.
+static func farm_parts()->Array[Rect2]:return parts_for("farm")
+static func farm_support()->Rect2:return field_support("farm")
 
 # Deliberately over-bound new structure, equipment, attached wings, paths and
 # door aprons. Optional living court and pickup canopy already independently
@@ -41,15 +54,15 @@ static func protected_parcels()->Dictionary:
   var data:Dictionary=Layout.zone_data(id)
   result[id]=Rect2(data.rect).grow(1.65)
  result["forge_and_gallery"]=Layout.FORGE_FLOOR_BOUNDS.merge(Layout.FORGE_GALLERY_BOUNDS).merge(centered(Layout.FORGE_APRON_CENTER,Layout.FORGE_APRON_HALF)).grow(1.25)
- # Master kitchen: main 5x3.6m deck, facade, roof eaves, north ramp,
- # southern glazed prep wing, serving desk and separate construction board.
- result["kitchen"]=Rect2(1.10,-5.95,6.10,6.03)
+ # South-facing kitchen, north prep wing, serving desk and board.
+ result["kitchen"]=Rect2(1.04,-5.32,6.20,5.40)
  result["duck_house_and_ramp"]=Layout.duck_rect(Rect2(-2.02,-.40,4.04,Layout.DUCK_HOME.ramp_end+.6))
  result["duck_feed"]=centered(Layout.ZONES.pond.feed,Vector2(.62,.62))
  result["compost"]=centered(Layout.COMPOST,Vector2(.86,.86))
  result["egg_cabinet"]=centered(Layout.EGG_CABINET,Vector2(.60,.57))
  result["feed_counter"]=centered(Layout.FEED_COUNTER,Vector2(.86,.75))
- result["pickup_bay"]=centered(Layout.PICKUP,Layout.PICKUP_HALF+Vector2(.25,.25))
+ result["pickup_bay"]=Rect2(3.15,10.03,3.45,4.64).grow(.06)
+ result["dispatch_pallet"]=Rect2(2.11,11.80,.78,.70)
  result["new_street_lamp"]=centered(Vector2(6.25,7.85),Vector2(.28,.28))
  result["mailbox"]=Rect2(.43,-7.79,.86,.86)
  return result
@@ -87,10 +100,8 @@ static func inspect(progress:Variant)->Dictionary:
  if not number(version) or float(version)!=floorf(float(version)) or float(version)<0:return _reject("旧档布局版号无效。")
  if int(version)>VERSION:return _reject("存档布局版本比本程序更新。")
  if int(version)==VERSION:return {"ok":true,"legacy":false,"needs_ground":false}
- # Epoch 15 had different pen/transport origins; nonzero pen offsets must
- # never be applied to the new origins. The unchanged farm is the only
- # explicitly surveyed movable legacy site supported in both epochs.
- if int(version) not in [0,15]:return _reject("无法识别的历史场景布局版本；原档和备份保留。")
+ # Only layouts with known authoring and stable identities can migrate.
+ if int(version) not in [0,15,16]:return _reject("无法识别的历史场景布局版本；原档和备份保留。")
  var raw:Variant=progress.get(SAVE_KEY,{})
  var rotations:Variant=progress.get(TURN_KEY,{})
  if not raw is Dictionary or not rotations is Dictionary:return _reject("旧档包含无法安全辨识的手动布局。")
@@ -116,16 +127,15 @@ static func inspect(progress:Variant)->Dictionary:
    return _reject("旧档有尚未支持的自定义建筑「%s」；原档保留，请在原版本调整后再升级。"%str(id))
   farm_shift=Vector2(delta.x,delta.z)
  var parcels:=protected_parcels()
- # Also check the whole actual unchanged crop site, its tank/plan sign/sluices
- # under any admitted offset against all new fixed envelopes.
- if farm_shift!=Vector2.ZERO:
-  for part:Rect2 in farm_parts():
-   var r:=Rect2(part.position+farm_shift,part.size).grow(.11)
-   var clash:=_conflict(r,parcels)
-   if not clash.is_empty():return _reject("自移菜园与新场景「%s」重叠。"%clash)
-   for section in range(Layout.field_for_plot(Layout.STARTING_PLOTS),Layout.FIELD_SECTIONS.size()):
-    if r.intersects(Rect2(Layout.FIELD_SECTIONS[section].rect).grow_individual(.48,.08,.08,.08)):
-     return _reject("自移菜园及附属设施占到了扩展田。")
+ var field_offsets:Dictionary={}
+ var occupied_fields:Array[Rect2]=[]
+ for id:String in FIELD_OWNERS:
+  field_offsets[id]=farm_shift
+  for part:Rect2 in parts_for(id):
+   var r:=Rect2(part.position+farm_shift,part.size)
+   occupied_fields.append(r)
+   var clash:=_conflict(r.grow(.11),parcels)
+   if not clash.is_empty():return _reject("田区与新场景「%s」重叠；原档保留。"%clash)
  var yard:Variant=progress.get("yard",{})
  if not yard is Dictionary:return _reject("旧档铺路数据无法识别。")
  var roads:Variant=yard.get("roads",[])
@@ -145,9 +155,8 @@ static func inspect(progress:Variant)->Dictionary:
   var r:=centered(Yard.center(cell),Vector2.ONE*Yard.TILE*.5)
   var clash:=_conflict(r,parcels)
   if not clash.is_empty():return _reject("已铺道路与新场景「%s」重叠；未删除路块。"%clash)
-  if farm_shift!=Vector2.ZERO:
-   for part:Rect2 in farm_parts():
-    if r.intersects(Rect2(part.position+farm_shift,part.size)):return _reject("已铺道路与自移菜园范围重叠。")
+  for field:Rect2 in occupied_fields:
+   if r.intersects(field):return _reject("已铺道路与新版田块或水利设备重叠；未删除路块。")
  var decor:Variant=progress.get("decor",[])
  if not decor is Array:return _reject("旧档装饰列表无法识别。")
  if decor.size()>Yard.MAX_DECOR:return _reject("旧档装饰超过安全容量，未截断。")
@@ -172,12 +181,11 @@ static func inspect(progress:Variant)->Dictionary:
   var radius:float=Journey.DECOR[key].get("radius",.4)
   var actual:=centered(Vector2(row.x,row.z),Vector2.ONE*radius)
   var routes:Array=Layout.road_sections()
-  routes.append_array(Roads.field_sections({"farm":farm_shift},[0,1,2,3,4,5]))
+  routes.append_array(Roads.field_sections(field_offsets,[0,1,2,3,4,5]))
   for route in routes:
    var line:Array=route[0];var expanded:=actual.grow(float(route[1])*.5+Roads.EDGE_BUFFER)
    for i in line.size()-1:
     if Roads._segment_rect(line[i],line[i+1],expanded):return _reject("玩家装饰阻断新公共道路；原装饰保留。")
-  if farm_shift!=Vector2.ZERO:
-   for part:Rect2 in farm_parts():
-    if r.intersects(Rect2(part.position+farm_shift,part.size)):return _reject("不能安全区分自移菜园的附属装饰与独立装饰。")
+  for field:Rect2 in occupied_fields:
+   if actual.intersects(field):return _reject("玩家装饰与方形田区重叠；请先在原版本移动装饰，原档保留。")
  return {"ok":true,"legacy":true,"source_version":int(version),"needs_ground":farm_shift!=Vector2.ZERO,"farm_shift":farm_shift,"offsets":offsets}

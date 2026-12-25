@@ -51,9 +51,11 @@ func apply(world: Node3D,parent: Node3D,id: String,finish: Dictionary) -> void:
    _pergola(fancy)
    _mount(anchor,world)
    if fancy:
-    for p in [Vector2(9.,-3.29),Vector2(9.,7.36),Vector2(15.51,7.36),Vector2(15.51,-3.29)]:
+    var r:=Layout.FARM_RECT
+    for p:Vector2 in [r.position,Vector2(r.position.x,r.end.y),r.end,Vector2(r.end.x,r.position.y)]:
      var post:=_anchor(world,parent,p)
-     _beacon(1.25)
+     post.position.y+=Layout.FARM_FENCE_HEIGHT
+     _beacon(.67)
      _mount(post,world)
   "kitchen","warehouse":
    var kitchen:=id=="kitchen"

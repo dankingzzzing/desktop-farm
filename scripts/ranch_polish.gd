@@ -5,6 +5,7 @@ const Land=preload("res://scripts/compact_land.gd")
 const Stream=preload("res://scripts/valley_stream.gd")
 const Wilds=preload("res://scripts/wilds_terrain.gd")
 const Pavers=preload("res://scripts/ranch_courtyard_pavers.gd")
+const Roads=preload("res://scripts/road_clearance.gd")
 var world: Node3D
 var counts: Dictionary={}
 var background_props: Array[Node3D]=[]
@@ -74,10 +75,18 @@ func _pens() -> void:
  _furniture("farm_tools",Vector2(-10.25,-4.3)+Layout.site_shift("sheep"),.65,-.4,Vector2(.25,.18))
 
 func _field_corner() -> void:
- _furniture("farm_scarecrow",Vector2(15.76,6.67),.85,-.3,Vector2(.4,.25))
- _furniture("ranch_barrel",Vector2(9.12,6.95),.61,0,Vector2(.19,.19))
- _furniture("farm_tools",Vector2(9.64,7.08),.72,-.6,Vector2(.23,.17))
- # Leave crop rows open; tools and the scarecrow already identify the garden.
+ # The old barrel and tools stood on the new crop crowns and picking lanes.
+ # The six real reservoirs and eastern tool shelter serve those purposes now.
+ # Retain one characterful scarecrow outside the north fence, on soil rather
+ # than a road; it follows the owning home parcel during a legal F9 move.
+ var at:=Vector2(11.05,-4.12)
+ var half:=Vector2(.42,.28)
+ var node:=_place("farm_scarecrow",at,.85,-.3)
+ if is_instance_valid(node):
+  world.buildings.track("farm",node)
+  var rect:=Rect2(at-half,half*2.)
+  world.dressing_clearance.append(rect)
+  world.homestead.clearance_owner[rect]="farm"
 
 func _forest_layers() -> void:
  # A spreading old oak above the brook, then two fir peaks either side of
@@ -150,7 +159,9 @@ func _stream() -> void:
 func _boundary() -> void:
  # Low rocky banks and shrub groups conceal the cut without extending the land.
  var outline: Array=Land.data()["outline"]
- for anchor in [Vector2(-9.9,12.6),Vector2(-4.7,12.3),Vector2(5.9,11.1),Vector2(13.9,9.2),Vector2(17.6,-9.5)]:
+ # Old east/southeast shoreline anchors are now the working field and
+ # logistics access. Do not generate detached rock piles on that retired rim.
+ for anchor in [Vector2(-9.9,12.6),Vector2(-4.7,12.3),Vector2(17.6,-9.5)]:
   var nearest:=Vector2.ZERO;var distance:=INF
   for raw in outline:
    var p:=Vector2(raw[0],raw[1]);var d:=p.distance_squared_to(anchor)
@@ -158,19 +169,20 @@ func _boundary() -> void:
   var inward:=Vector2(-nearest.x,-4-nearest.y).normalized();var along:=Vector2(inward.y,-inward.x)
   for j in 4:
    var p: Vector2=nearest+inward*_rng.randf_range(.28,.60)+along*((j-1.5)*.40+_rng.randf_range(-.15,.15))
-   if not Land.contains(p):continue
+   if not Land.contains(p) or Roads.all_edge(p)<.52:continue
    var rock:=_place("rock_%d"%(j%3),p,_rng.randf_range(.32,.85),_rng.randf()*TAU,.62)
    if rock:rock.position.y-=.12
   var q:=nearest+inward*.85
-  _place("bush",q,_rng.randf_range(.40,.65),_rng.randf()*TAU)
-  _place("woodland_flowers",q+inward*.20,.65,_rng.randf()*TAU)
+  if Roads.all_edge(q)>.45:
+   _place("bush",q,_rng.randf_range(.40,.65),_rng.randf()*TAU)
+   _place("woodland_flowers",q+inward*.20,.65,_rng.randf()*TAU)
 
 func _local_ground_details() -> void:
  # A few clusters at bases and fence feet, not an even decorative scatter.
- for centre in [Vector2(5.46,-11.1),Vector2(6.1,-10.6),Vector2(-7.0,-8.7),Vector2(-9.9,-4.85),Vector2(-8.85,9.5),Vector2(7.65,7.6),Vector2(7.45,-4.9),Vector2(16.7,3.5),Vector2(16.8,-2.0)]:
+ for centre in [Vector2(5.46,-11.1),Vector2(6.1,-10.6),Vector2(-7.0,-8.7),Vector2(-9.9,-4.85),Vector2(-8.85,9.5),Vector2(7.65,7.6),Vector2(7.45,-4.9)]:
   for j in 3:
    var p: Vector2=centre+Vector2.from_angle(j*2.399)*_rng.randf_range(.15,.40)
-   if not Land.contains(p):continue
+   if not Land.contains(p) or Roads.all_edge(p)<.20:continue
    _place("leaf_litter",p,_rng.randf_range(.7,1.5),_rng.randf()*TAU)
    if j==0:_place("woodland_flowers",p,.6,_rng.randf()*TAU)
    elif j==1:_place("woodland_fern",p,.6,_rng.randf()*TAU)

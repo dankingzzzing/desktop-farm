@@ -1,16 +1,12 @@
 extends Node3D
 ## Freight court with one source for visual footprint, physical pavement and navigation.
 const Layout:=preload("res://scripts/ranch_layout.gd")
-const LEFT:=18.0
-const RIGHT:=23.8
-const Z:=22.9+Layout.FREIGHT_SHIFT.y
-const RADIUS:=3.3
-const HALF:=2.1
+const HALF:=Layout.PICKUP_TRAVEL_WIDTH*.5
 const LIFT:=.045
-const STEP:=.5
-const BOUNDS:=Rect2(Vector2(5.5,11.5)+Layout.FREIGHT_SHIFT,Vector2(28.,19.))
-const LINKS:=[Vector3(7.573,27.856+Layout.FREIGHT_SHIFT.y,1.5),Vector3(9.8,28.4+Layout.FREIGHT_SHIFT.y,1.5),Vector3(12.,28.3+Layout.FREIGHT_SHIFT.y,1.5),Vector3(15.3,26.7+Layout.FREIGHT_SHIFT.y,1.5),Vector3(18.,26.2+Layout.FREIGHT_SHIFT.y,1.5)]
-# The two obsolete east-pasture spurs are retired; keep the real pickup loop.
+const STEP:=.25
+# Sized for the single loading strip, not the retired oval.
+const BOUNDS:=Rect2(3.,9.,6.5,13.75)
+static var _lane:Array[Vector2]=[]
 const Yard=preload("res://scripts/farm_yard.gd")
 var installed:=false
 var withheld:=""
@@ -23,30 +19,21 @@ var vertices:=PackedVector3Array()
 var indices:=PackedInt32Array()
 var ids:Dictionary={}
 var world:Node3D
-static func line_distance(p:Vector2,line:Array)->float:
- var nearest:=INF
- for i in line.size()-1:
-  var A:Vector3=line[i];var B:Vector3=line[i+1]
-  var a:=Vector2(A.x,A.y);var d:=Vector2(B.x-A.x,B.y-A.y)
-  nearest=minf(nearest,p.distance_to(a+d*clampf((p-a).dot(d)/d.length_squared(),0.,1.))-A.z)
- return nearest
+# One open route, shared by actual vehicle trajectory, ground, grass and placement.
+static func lane_points()->Array[Vector2]:
+ if _lane.is_empty():_lane=Layout.pickup_lane()
+ return _lane
+
 static func edge(p:Vector2)->float:
  if not BOUNDS.has_point(p):return INF
- var ring:=absf(p.distance_to(Vector2(clampf(p.x,LEFT,RIGHT),Z))-RADIUS)-HALF
- return minf(ring,line_distance(p,LINKS))
-static func loop_points(n:=16)->Array[Vector2]:
- var route:Array[Vector2]=[Vector2(LEFT,Z-RADIUS),Vector2(RIGHT,Z-RADIUS)]
- for i in range(1,n+1):
-  var a:float=-PI*.5+PI*i/n;route.append(Vector2(RIGHT+RADIUS*cos(a),Z+RADIUS*sin(a)))
- route.append(Vector2(LEFT,Z+RADIUS))
- for i in range(1,n+1):
-  var a:float=PI*.5+PI*i/n;route.append(Vector2(LEFT+RADIUS*cos(a),Z+RADIUS*sin(a)))
- return route
-# Shared travel reservations consume the same authored curve and width.
+ var line:=lane_points()
+ var nearest:=INF
+ for i in line.size()-1:
+  nearest=minf(nearest,p.distance_to(Geometry2D.get_closest_point_to_segment(p,line[i],line[i+1]))-HALF)
+ return nearest
+
 static func route_sections()->Array:
- var links:Array[Vector2]=[]
- for point:Vector3 in LINKS:links.append(Vector2(point.x,point.y))
- return [[loop_points(24),HALF*2.],[links,LINKS[0].z*2.]]
+ return [[lane_points(),HALF*2.]]
 
 func _property_conflict()->String:
  var farm:Node=world.get_node("/root/Farm")
@@ -84,6 +71,10 @@ func _clip(a:Vector2,b:Vector2,c:Vector2,da:float,db:float,dc:float)->void:
    indices.append_array(PackedInt32Array([i,j,n]))
 func build(w:Node3D)->void:
  world=w;name="SouthernServiceRoads"
+ # The orchard now belongs to the home garden, not to the former track.
+ # Its lifetime and seating must not depend on a loading-lane veto or F8.
+ orchard=preload("res://scripts/j9_orchard_court.gd").new()
+ world.add_child(orchard);orchard.build(world)
  withheld=_property_conflict()
  if not withheld.is_empty():return
  var nx:=roundi(BOUNDS.size.x/STEP);var nz:=roundi(BOUNDS.size.y/STEP)
@@ -119,9 +110,8 @@ func build(w:Node3D)->void:
  _bind_meadow()
  installed=true;ids.clear()
  yard=preload("res://scripts/freight_rain_garden.gd").new();add_child(yard);yard.build(world)
- orchard=preload("res://scripts/j9_orchard_court.gd").new();add_child(orchard);orchard.build(world)
 func _bind_meadow()->void:
- var width:=168;var height:=114
+ var width:=104;var height:=220
  var data:=PackedByteArray();data.resize(width*height)
  for iy in height:
   for ix in width:
@@ -130,7 +120,6 @@ func _bind_meadow()->void:
  var mask:=ImageTexture.create_from_image(Image.create_from_data(width,height,false,Image.FORMAT_L8,data))
  for mat:ShaderMaterial in [world.ground_material,world.grass_material,world.forest_grass_material]:
   if mat:
-   mat.set_shader_parameter("service_loop_axis",Vector4(LEFT,RIGHT,Z,RADIUS))
    mat.set_shader_parameter("service_road_field",mask)
    mat.set_shader_parameter("service_road_bounds",Vector4(BOUNDS.position.x,BOUNDS.position.y,BOUNDS.size.x,BOUNDS.size.y))
 

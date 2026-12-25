@@ -5,6 +5,7 @@ const Grid := preload("res://scripts/farm_pipe_grid.gd")
 const Graph := preload("res://scripts/farm_pipe_network.gd")
 const Toolbar := preload("res://scripts/farm_pipe_toolbar.gd")
 const RouteArt := preload("res://scripts/farm_pipe_route_preview.gd")
+const Service := preload("res://scripts/field_service_route.gd")
 const NONE := Vector2i(-1,-1)
 const ACTIONS := ["pipe","nozzle","remove","branch"]
 
@@ -46,6 +47,7 @@ func setup(host:Node3D) -> void:
  toolbar.close_requested.connect(close)
  toolbar.valve_requested.connect(_toggle_valve)
  toolbar.supply_requested.connect(_supply_action)
+ toolbar.survey_toggled.connect(_survey_toggle)
  _overlay.hide()
  get_viewport().size_changed.connect(_frame)
  Farm.changed.connect(_refresh_if_active)
@@ -90,6 +92,7 @@ func open(field:int) -> bool:
  route_art=RouteArt.new()
  add_child(route_art)
  buried_art=preload("res://scripts/field_buried_survey.gd").new();add_child(buried_art)
+ toolbar.set_survey_visible(true)
  coverage_marks=MeshInstance3D.new()
  coverage_marks.name="PipeCoverageMarks"
  coverage_marks.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -106,6 +109,7 @@ func open(field:int) -> bool:
  _overlay.show()
  _frame()
  _refresh()
+ _frame.call_deferred()
  return true
 
 func close() -> void:
@@ -134,13 +138,19 @@ func _frame() -> void:
  if not active or not is_instance_valid(camera):return
  var viewport_size:=get_viewport().get_visible_rect().size
  if viewport_size.x<1 or viewport_size.y<1:return
+ toolbar.fit_to_window()
  var first:=Grid.point(game.world,section,Vector2i.ZERO)
  var last:=Grid.point(game.world,section,Graph.GRID-Vector2i.ONE)
- var center:=(first+last)*.5
- var span:Vector3=(first-last).abs()
+ # Frame the external pump, valve and grid together; never recenter on
+ # purchase. Both bounds move with actual F9 field displacement.
+ var station:Vector3=Service.describe(game.world,section).seat
+ var low:=first.min(last).min(station+Vector3(-.08,0,-.47))
+ var high:=first.max(last).max(station+Vector3(.72,.4,.46))
+ var center:=(low+high)*.5
+ var span:Vector3=(high-low).abs()
  # Give the map its own region to the right of the tool shelf. Keep all
  # legal cells visible at 16:9, a short wide window and the minimum window.
- var shelf_width:=clampf(toolbar.get_global_rect().end.x+22.,0.,viewport_size.x*.48)
+ var shelf_width:=clampf(toolbar.canvas_bounds().end.x+22.*toolbar.scale.x,0.,viewport_size.x*.48)
  var usable_width:=maxf(1.,viewport_size.x-shelf_width)
  camera.size=maxf(4.0,maxf(span.z*1.18+1.45,(span.x*1.15+1.5)*viewport_size.y/usable_width))
  center.x-=shelf_width*.5*camera.size/viewport_size.y
@@ -148,6 +158,7 @@ func _frame() -> void:
 
 func set_tool(kind:String) -> void:
  if not active or kind not in ACTIONS:return
+ if kind=="branch" and Farm.irrigation_network_state(section).get("supply",{}).is_empty():return
  action=kind
  _notice=""
  _refresh()
@@ -176,8 +187,15 @@ func apply_cell(at:Vector2i) -> bool:
  _refresh()
  return true
 
+func _survey_toggle(show_line:bool)->void:
+ if is_instance_valid(buried_art):buried_art.set_enabled(show_line)
+
 func _supply_action(kind:String)->void:
  if not active:return
+ if kind=="install" and not Farm.irrigation_network_state(section).get("active",false):
+  _notice="先铺第一段管道，再安装泵站。"
+  _refresh()
+  return
  if kind=="branch":
   set_tool("branch")
   return
@@ -271,7 +289,7 @@ func _paint_coverage(d:Dictionary) -> void:
  coverage_marks.show()
 
 func _over_toolbar(pos:Vector2) -> bool:
- return toolbar.is_visible_in_tree() and toolbar.get_global_rect().has_point(pos)
+ return toolbar.is_visible_in_tree() and toolbar.canvas_bounds().has_point(pos)
 
 func handle_input(event:InputEvent) -> bool:
  if not active:return false
@@ -304,6 +322,7 @@ func handle_input(event:InputEvent) -> bool:
     KEY_1:set_tool("pipe")
     KEY_2:set_tool("nozzle")
     KEY_3:set_tool("remove")
+    KEY_4:set_tool("branch")
     KEY_ENTER,KEY_KP_ENTER,KEY_SPACE:apply_cell(cell)
     KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN:
      get_viewport().gui_release_focus()

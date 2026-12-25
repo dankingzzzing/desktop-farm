@@ -65,17 +65,20 @@ func run()->void:
  check(signal_count==4,"one notification per real change")
  actor.configure(Rules.PAINTS["sage"],0,0,2)
  check(signal_count==5 and actor.parking_wheel_rects().size()==4,"return to cached pickup still refreshes its guides")
- check(Layout.PICKUP.is_equal_approx(Vector2(10.08,13.58)) and is_equal_approx(Service.Z,14.9),"real northward relocation")
- check(is_equal_approx(Service.HALF*2.,4.20) and is_equal_approx(Service.RADIUS,3.30),"unchanged freight dimensions")
+ check(Layout.PICKUP.is_equal_approx(Vector2(5.25,12.35)) and Layout.PICKUP_EXIT_MOUTH.is_equal_approx(Vector2(7.10,18.70)),"actual compact westward bay and short exit")
+ check(is_equal_approx(Service.HALF*2.,3.20),"real road width remains suitable for maximum upgraded truck")
  var rows:=Service.route_sections()
- check(rows.size()==2 and is_equal_approx(rows[0][1],4.20) and rows[0][0][0].is_equal_approx(rows[0][0][-1]),"shared route contract closed loop")
+ check(rows.size()==1 and is_equal_approx(rows[0][1],3.20) and not rows[0][0][0].is_equal_approx(rows[0][0][-1]),"one open route, no race loop")
+ for former:Vector2 in [Vector2(18.,11.6),Vector2(27.1,14.9),Vector2(21.,18.2)]:
+  check(Service.edge(former)>0.5,"old ring centreline is meadow, not service pavement %s"%str(former))
  var poses:=Layout.pickup_route()
  check(poses.size()>=17 and poses[0].is_equal_approx(Layout.PICKUP) and poses[-1].is_equal_approx(Layout.PICKUP_EXIT_MOUTH),"actual pickup route joins parked bay to street")
  var obstacles:Array[Rect2]=[]
  var spec:Dictionary=shelter.get_script_constant_map()
  var half:Vector2=spec["POST_HALF"]
  for foot:Vector2 in spec["POSTS"]:obstacles.append(Rect2(Layout.PICKUP+foot-half,half*2.))
- obstacles.append(Rect2(Layout.PICKUP+Vector2(1.78,-2.15),Vector2(.23,3.01)))
+ var board:Rect2=spec["BOARD_LOCAL"]
+ obstacles.append(Rect2(Layout.PICKUP+board.position,board.size))
  var clear:=true
  for i in 97:
   var pose:=Layout.pickup_pose(i/96.)
@@ -87,6 +90,18 @@ func run()->void:
   for obstacle:Rect2 in obstacles:
    if hull.intersects(obstacle):clear=false
  check(clear,"97 actual path poses clear all support rects at maximum vehicle envelope")
+ var roof:Rect2=spec["ROOF_LOCAL"]
+ check(roof.get_area()<3.83*5.22*.85 and roof.encloses(Rect2(-.884,-1.915,1.768,3.83)),"compact roof area reduced without rescaling truck")
+ actor.configure(Rules.PAINTS["sage"],2,2,3)
+ var max_edge:=-INF
+ for i in 97:
+  var pose:=Layout.pickup_pose(i/96.)
+  for box:AABB in actor.contact.boxes:
+   for x:float in [box.position.x,box.end.x]:
+    for z:float in [box.position.z,box.end.z]:
+     var p1:=Vector2(x,z).rotated(-pose.z)+Vector2(pose.x,pose.y)
+     max_edge=maxf(max_edge,Service.edge(p1))
+ check(max_edge<-.20,"actual maximum truck contact corners remain at least 20cm within paved surface: %f"%max_edge)
  actor.queue_free()
  await process_frame
  print("J15 FREIGHT RESULT ",total-failed,"/",total)

@@ -98,8 +98,8 @@ func run() -> void:
  game.pipe_editor.set_tool("nozzle")
  check(game.pipe_editor.apply_cell(Vector2i(5,0)) and farm.coins==26,"install disconnected nozzle through the real editor")
  coverage=bar.find_child("PipeConnectivity",true,false)
- guide=bar.find_child("PipeEditorHelp",true,false)
- check("接水喷头 0/1" in coverage.text and "断开" in coverage.text and "阀门关" in guide.text and "自动浇水关" in guide.text,"unfed nozzle, closed valve and independent auto switch are not confused")
+ guide=bar.find_child("PipeSupplyConditions",true,false)
+ check("接水喷头 0/1" in coverage.text and "断开" in coverage.text and "总阀关" in guide.text and "自动浇水关" in guide.text,"unfed nozzle, closed valve and independent auto switch are not confused")
  game.pipe_editor.set_tool("pipe")
  for cell:Vector2i in [Vector2i(5,2),Vector2i(6,1),Vector2i(6,0)]:
   check(game.pipe_editor.apply_cell(cell),"connect network piece "+str(cell))

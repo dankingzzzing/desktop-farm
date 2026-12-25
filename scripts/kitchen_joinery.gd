@@ -40,7 +40,7 @@ func _box(x: float,y: float,z: float,width: float,height: float,depth: float,tin
 
 func _disc(x: float,y: float,z: float,r: float,h: float,tint: Color,top: float=-1.) -> void:
  var p:=Vector3(x,y,z)
- craft.rod(p,p+Vector3.UP*h,r,tint.to_html(),tint,top,12)
+ _rod(p,p+Vector3.UP*h,r,tint.to_html(),tint,top,12)
 
 func _plate(x: float,y: float,z: float,r: float) -> void:
  _disc(x,y,z,r*.66,.035,PORCELAIN,r)
@@ -59,10 +59,10 @@ func _trestles() -> void:
   _box(x,.91,-.588,.12,.18,.864,HONEY)
  for z in [-.91,-.22]:_box(0,.92,z,2.94,.16,.113,OAK)
  for x in [-1.396,-.41,.56,1.396]:
-  craft.rod(Vector3(x,.916,-.184),Vector3(x,.916,-.143),.024,"Pegs",BRASS)
+  _rod(Vector3(x,.916,-.184),Vector3(x,.916,-.143),.024,"Pegs",BRASS)
  for i in 3:_box(.49,.309,-.825+i*.228,1.95,.064,.21,HONEY)
  for dir in [-1.,1.]:
-  craft.rod(Vector3(-.90-.45*dir,.19,-.267),Vector3(-.90+.45*dir,.86,-.267),.046,"Brace",HONEY)
+  _rod(Vector3(-.90-.45*dir,.19,-.267),Vector3(-.90+.45*dir,.86,-.267),.046,"Brace",HONEY)
  for i in 3:_plate(.027,.341+.059*i,-.454,.236)
  for i in 2:_jar(.84+.289*i,.341,-.407,.31-.07*i,[JADE,PORCELAIN][i])
  _box(.47,1.653,-.951,1.85,.081,.30,HONEY)
@@ -74,13 +74,13 @@ func _hanging_tools(x: float,y: float,count: int) -> void:
  for i in count:
   var p:=Vector3(x+i*.286,y,-.856)
   var tip:=p-Vector3.UP*.273
-  craft.rod(p,tip,.014,"Handles",OAK)
+  _rod(p,tip,.014,"Handles",OAK)
   if i%2==0:
-   craft.rod(tip-Vector3.BACK*.014,tip+Vector3.BACK*.018,.039,"Ladles",IRON,.056,10)
+   _rod(tip-Vector3.BACK*.014,tip+Vector3.BACK*.018,.039,"Ladles",IRON,.056,10)
   else:
    for k in 3:
     var tine:=tip+Vector3((k-1)*.026,0,0)
-    craft.rod(tine,tine-Vector3.UP*.083,.007,"Forks",IRON)
+    _rod(tine,tine-Vector3.UP*.083,.007,"Forks",IRON)
    _box(tip.x,tip.y,tip.z,.068,.019,.015,IRON)
 
 func _hearth() -> void:
@@ -103,8 +103,8 @@ func _hearth() -> void:
  for side in [-1.,1.]:_box(-.925+side*.355,.38,-.46,.141,.194,.656,Color("c9754c"))
  for i in 3:
   var p:=Vector3(-1.09+.158*i,.364,-.683)
-  craft.rod(p,p+Vector3(.008,.011*i,.435),.078,"Logs",OAK,.072,9)
-  craft.rod(p+Vector3(.008,.011*i,.435),p+Vector3(.008,.011*i,.442),.058,"Cuts",HONEY,.062,9)
+  _rod(p,p+Vector3(.008,.011*i,.435),.078,"Logs",OAK,.072,9)
+  _rod(p+Vector3(.008,.011*i,.435),p+Vector3(.008,.011*i,.442),.058,"Cuts",HONEY,.062,9)
  _box(.58,.565,-.976,1.83,.87,.127,OAK)
  for x in [-.296,.505,1.433]:_box(x,.562,-.553,.081,.882,.803,OAK)
  for y in [.225,.564,.959]:_box(.102,y,-.541,.771,.07,.816,HONEY)
@@ -138,7 +138,7 @@ func _banquet() -> void:
   _box(-.934,y+.062,-.084,.62,.037,.045,BRASS)
   for sign_x in [-1.,1.]:
    var pivot:=Vector3(-.934+sign_x*.392,y+.058,-.109)
-   craft.rod(pivot,pivot+Vector3.BACK*.043,.032,"Rivets",BRASS,.023,8)
+   _rod(pivot,pivot+Vector3.BACK*.043,.032,"Rivets",BRASS,.023,8)
  _box(.566,.608,-.987,1.853,.763,.097,Color("547e70"))
  for i in 3:
   var x:=.546+(i-1)*.604
@@ -201,3 +201,16 @@ func _wing_cupboards(tier:int)->void:
    _jar(x+.15,edge+.052,-.72,.19,JADE)
    if tier>=3:
     for i in 2:_plate(x,1.558+.047*i,-.99,.14)
+
+## Straight cookware cylinders have no axial curvature. Keep the same radial
+## silhouette, endpoints, cap normals and color; avoid unused longitudinal rings.
+func _rod(a:Vector3,b:Vector3,r:float,label:String,tint:Color,top:float=-1.,detail:int=8)->void:
+ var d:=b-a
+ if d.length()<.0001:return
+ var m:=CylinderMesh.new()
+ m.bottom_radius=r
+ m.top_radius=r if top<0. else top
+ m.height=d.length()
+ m.radial_segments=detail
+ m.rings=0
+ craft.add(m,Transform3D(Basis(Quaternion(Vector3.UP,d.normalized())),(a+b)*.5),label,tint)

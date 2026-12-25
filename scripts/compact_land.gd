@@ -1,9 +1,10 @@
 extends RefCounted
 
 const Layout=preload("res://scripts/ranch_layout.gd")
-const FIELD_COLUMNS:=56
+const FIELD_STEP:=.32
 static var _source: Dictionary={}
 static var _outline:=PackedVector2Array()
+static var _field_cache:Dictionary={}
 const EARTH_DEPTH:=.86
 
 static func data() -> Dictionary:
@@ -16,37 +17,70 @@ static func contains(p: Vector2) -> bool:
  data()
  return Layout.FIELD_LAND.has_point(p) or Geometry2D.is_point_in_polygon(p,_outline)
 
-static func _field_edge_point(point: Array) -> bool:
- return is_equal_approx(float(point[0]),Layout.FIELD_LAND.position.x) and float(point[1])>=Layout.FIELD_LAND.position.y-.00001 and float(point[1])<=Layout.FIELD_LAND.end.y+.00001
+static func _grid(vertices:Array,triangles:Array,rows:Array)->void:
+ # Both extensions share exact seam samples, including the irregular old
+ # southern shoreline and every vertex of the original eastern edge.
+ var base:=vertices.size()
+ var columns:int=rows[0].size()
+ for row:Array in rows:vertices.append_array(row)
+ for z in rows.size()-1:
+  for x in columns-1:
+   var a:=base+z*columns+x
+   var b:=a+1
+   var c:=a+columns
+   triangles.append([a,b,c]);triangles.append([b,c+1,c])
 
 static func _field_extension(outline: Array) -> Dictionary:
- # Match every vertex on the eastern seam of the desktop island.
- var rows: Array[float]=[]
- var border: Array=[]
+ if not _field_cache.is_empty():return _field_cache
+ # The old island has a curved southern edge and an exactly vertical east
+ # edge. Extend both: enlarging the old rectangle alone leaves the third
+ # field row floating outside the desktop island. No old terrain vertices
+ # are removed, moved, or changed into a giant triangle.
  var land:=Layout.FIELD_LAND
- for point in outline:
-  if not _field_edge_point(point):
-   border.append(point)
-   continue
-  var z:=float(point[1])
-  rows.append(z)
-  if is_equal_approx(z,land.end.y):
-   for column in FIELD_COLUMNS+1:border.append([lerpf(land.position.x,land.end.x,float(column)/FIELD_COLUMNS),z])
-  elif is_equal_approx(z,land.position.y):
-   for column in range(FIELD_COLUMNS,-1,-1):border.append([lerpf(land.position.x,land.end.x,float(column)/FIELD_COLUMNS),z])
-  else:border.append([land.end.x,z])
- rows.sort()
- var vertices: Array=[]
- var triangles: Array=[]
- for z in rows:
-  for column in FIELD_COLUMNS+1:vertices.append([lerpf(land.position.x,land.end.x,float(column)/FIELD_COLUMNS),z])
- for row in rows.size()-1:
-  for column in FIELD_COLUMNS:
-   var a:=row*(FIELD_COLUMNS+1)+column
-   var b:=a+1
-   var c:=a+FIELD_COLUMNS+1
-   triangles.append([a,b,c]);triangles.append([b,c+1,c])
- return {"outline":border,"vertices":vertices,"triangles":triangles}
+ var first:=-1
+ var corner:=-1
+ var last:=-1
+ for i in outline.size():
+  var p:Array=outline[i]
+  if is_equal_approx(float(p[0]),land.position.x) and float(p[1])>0.:first=i
+  if is_equal_approx(float(p[0]),16.5) and corner<0 and float(p[1])>9.:corner=i
+  if is_equal_approx(float(p[0]),16.5) and is_equal_approx(float(p[1]),land.position.y):last=i
+ assert(first>=0 and corner>first and last>corner)
+ var shore:=outline.slice(first,corner+1)
+ var south_rows:Array=[]
+ var south_steps:=ceili((land.end.y-float(shore[0][1]))/FIELD_STEP)
+ for i in south_steps+1:
+  var row:Array=[]
+  var t:=float(i)/south_steps
+  for point:Array in shore:
+   row.append([float(point[0]),lerpf(float(point[1]),land.end.y,t)])
+  south_rows.append(row)
+ # The east grid begins on the original seam and its continuation across
+ # the new south grid. This is watertight at the L-shaped inner join.
+ var east_z:Array[float]=[]
+ for i in range(last,corner-1,-1):east_z.append(float(outline[i][1]))
+ for i in range(1,south_rows.size()):east_z.append(float(south_rows[i][-1][1]))
+ var east_rows:Array=[]
+ var east_steps:=ceili((land.end.x-16.5)/FIELD_STEP)
+ for z:float in east_z:
+  var row:Array=[]
+  for i in east_steps+1:row.append([lerpf(16.5,land.end.x,float(i)/east_steps),z])
+  east_rows.append(row)
+ var vertices:Array=[]
+ var triangles:Array=[]
+ _grid(vertices,triangles,south_rows)
+ _grid(vertices,triangles,east_rows)
+ # Replace only the connected original outline arc. All north/west edge
+ # vertices stay in their original order, including the north-bank seam.
+ var border:=outline.slice(0,first)
+ for i in range(south_rows.size()-1):border.append(south_rows[i][0])
+ border.append_array(south_rows[-1])
+ border.append_array(east_rows[-1].slice(1))
+ for i in range(east_rows.size()-2,-1,-1):border.append(east_rows[i][-1])
+ for i in range(east_steps-1,-1,-1):border.append(east_rows[0][i])
+ border.append_array(outline.slice(last+1))
+ _field_cache={"outline":border,"vertices":vertices,"triangles":triangles}
+ return _field_cache
 
 # The woodland hides in desktop mode, but the north rabbit gate remains playable.
 # Extrude its terrain, not the movable pen. Use the original seam, in outline

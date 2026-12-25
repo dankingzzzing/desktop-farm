@@ -1,14 +1,16 @@
 extends Node3D
-## A single repair canopy for the actual freight bay. The western edge is
-## open toward the public street, so no second row of posts blocks that lane.
+## A compact two-post repair canopy for the single freight actor. The east
+## side stays completely open toward the shared field promenade.
 ## No replica vehicle or new economy action: the existing parked pickup is
 ## the live garage interaction, and the bay empties on its real delivery.
 const Layout:=preload("res://scripts/ranch_layout.gd")
 const RoadClearance:=preload("res://scripts/road_clearance.gd")
 const Craft:=preload("res://scripts/mesh_craft.gd")
-const ROOF_LOCAL:=Rect2(-1.62,-2.56,3.83,5.22)
+const ROOF_LOCAL:=Rect2(-2.10,-2.32,3.45,4.64)
 const POST_HALF:=Vector2(.14,.14)
-const POSTS:=[Vector2(1.93,-2.15),Vector2(1.93,.86)]
+const BOARD_SHIFT_Z:=.92 # park-side posts clear the widened garden-to-field walk
+const POSTS:=[Vector2(-1.95,-1.92+BOARD_SHIFT_Z),Vector2(-1.95,.90+BOARD_SHIFT_Z)]
+const BOARD_LOCAL:=Rect2(-2.09,-1.92+BOARD_SHIFT_Z,.23,2.82)
 const EAVE_CLEARANCE:=2.55
 const OAK:=Color("8d694b")
 const DARK:=Color("624933")
@@ -37,88 +39,82 @@ func build(world:Node3D)->void:
  if not withheld.is_empty():return
  position=world.ground_position(Layout.PICKUP)
  var c:=Craft.new()
- # Verify roof height against the actual parked terrain, then adjust the
- # feet of the two posts independently; support never floats on a hill.
+ # Adapt the footings individually to surveyed ground. The roof remains
+ # above the highest actual truck plus clearance in every selected tier.
  var grade:=position.y
  for i in 5:
   for j in 5:
    var point:=roof.position+roof.size*Vector2(i,j)/4.
-   grade=maxf(grade,world.height_at(point.x,point.y))
+   grade=maxf(grade,world.walk_height_at(point.x,point.y))
  var roof_y:=EAVE_CLEARANCE+grade-position.y
+ const WEST:=-2.10
+ const EAST:=1.35
+ var span:=EAST-WEST
+ var rise:=-.30
+ var axis:=Vector3(span,rise,0).normalized()
+ var base:=Basis(axis,Vector3.BACK.cross(axis),Vector3.BACK)
  for p:Vector2 in POSTS:
   var world_p:=Layout.PICKUP+p
   var y:float=world.height_at(world_p.x,world_p.y)-position.y
   c.box(Vector3(p.x,y+.075,p.y),Vector3(.27,.15,.27),"StonePlinth",STONE)
-  c.box(Vector3(p.x,(roof_y+.37+y+.13)*.5,p.y),Vector3(.174,roof_y+.37-y-.13,.174),"ChestnutPost",OAK)
-  c.box(Vector3(p.x,roof_y+.21,p.y),Vector3(.20,.16,.26),"IronHead",STEEL)
-  c.rod(Vector3(p.x,roof_y-.02,p.y),Vector3(.96,roof_y+.23,p.y),.071,"ShortKnee",DARK,.067,8)
-  c.rod(Vector3(p.x,roof_y+.31,p.y),Vector3(-1.47,roof_y+.035,p.y),.084,"Cantilever",DARK,.072,8)
-  if p.y<0.:
-   # Lower eave gutter routes to the sheltered rear support, never a pipe
-   # standing in the street or across the moving wheels.
-   var down:=Vector3(p.x+.062,roof_y-.07,p.y)
-   c.rod(down,Vector3(down.x,y+.11,down.z),.035,"CopperDownpipe",Color("aa805a"),.035,10)
-   c.rod(Vector3(down.x,y+.115,down.z),Vector3(down.x+.06,y+.115,down.z),.037,"CopperSpout",Color("aa805a"),.037,10)
-   for h:float in [.45,1.34,2.20]:
-    c.rod(Vector3(down.x,h+y,down.z),Vector3(down.x+.057,h+y,down.z),.043,"PipeCollar",STEEL,.043,8)
- # Low, sloping timber canopy with regularly spaced standing seams. The
- # underside sits above the tallest (2.02m) existing vehicle.
- const WEST:=-1.62
- const EAST:=2.21
- var run:=Vector3(EAST-WEST,.37,0)
- var axis:=run.normalized()
- var base:=Basis(axis,Vector3.BACK.cross(axis),Vector3.BACK)
- for i in 13:
-  var z:=ROOF_LOCAL.position.y+(i+.5)*ROOF_LOCAL.size.y/13.
-  var top:=Vector3((WEST+EAST)*.5,roof_y+.235,z)
+  c.box(Vector3(p.x,(roof_y+.33+y+.13)*.5,p.y),Vector3(.174,roof_y+.33-y-.13,.174),"ChestnutPost",OAK)
+  c.box(Vector3(p.x,roof_y+.27,p.y),Vector3(.24,.16,.26),"IronHead",STEEL)
+  c.rod(Vector3(p.x,roof_y-.42,p.y),Vector3(-.93,roof_y+.17,p.y),.071,"ShortKnee",DARK,.067,8)
+  c.rod(Vector3(p.x,roof_y+.29,p.y),Vector3(1.18,roof_y+.04,p.y),.091,"Cantilever",DARK,.076,8)
+ # A timber canopy with teal standing seams and a visible oak soffit.
+ # Compact building, unchanged real vehicle scale.
+ var run:=Vector3(span,rise,0)
+ for i in 12:
+  var z:=ROOF_LOCAL.position.y+(i+.5)*ROOF_LOCAL.size.y/12.
+  var top:=Vector3((WEST+EAST)*.5,roof_y+.24,z)
   var panel:=BoxMesh.new()
-  panel.size=Vector3(run.length(),.067,ROOF_LOCAL.size.y/13.-.003)
-  c.add(panel,Transform3D(base,top),"CanopyTile%d"%(i%3),ROOF.lightened(.03*float(i%3)))
-  if i<12:
-   var z_edge:=z+ROOF_LOCAL.size.y/26.
-   c.rod(Vector3(WEST,roof_y+.09,z_edge),Vector3(EAST,roof_y+.46,z_edge),.018,"StandingSeams",STEEL,.018,6)
- # Timber soffit gives the canopy thickness from first-person eye height.
- # It stays tucked above the existing high fixed lintels.
- for i in 14:
-  var x:float=lerpf(WEST,EAST,(i+.5)/14.)
-  var top:=Vector3(x,roof_y+.235+(x-(WEST+EAST)*.5)*.37/(EAST-WEST)-.084,.05)
+  panel.size=Vector3(run.length(),.067,ROOF_LOCAL.size.y/12.-.003)
+  c.add(panel,Transform3D(base,top),"CanopyTile%d"%(i%3),ROOF.lightened(.025*float(i%3)))
+  if i<11:
+   var z_edge:=z+ROOF_LOCAL.size.y/24.
+   c.rod(Vector3(WEST,roof_y+.415,z_edge),Vector3(EAST,roof_y+.115,z_edge),.018,"StandingSeams",STEEL,.018,6)
+ for i in 12:
+  var x:float=lerpf(WEST,EAST,(i+.5)/12.)
+  var top:=Vector3(x,roof_y+.24+(x-(WEST+EAST)*.5)*rise/span-.084,0.)
   var board:=BoxMesh.new()
-  board.size=Vector3(run.length()/14.-.004,.038,ROOF_LOCAL.size.y-.14)
-  c.add(board,Transform3D(base,top),"SoffitBoard%d"%(i%3),OAK.lightened(.04*float(i%3)))
+  board.size=Vector3(run.length()/12.-.004,.038,ROOF_LOCAL.size.y-.14)
+  c.add(board,Transform3D(base,top),"SoffitBoard%d"%(i%3),OAK.lightened(.034*float(i%3)))
  for z:float in [ROOF_LOCAL.position.y-.022,ROOF_LOCAL.end.y+.022]:
   var fascia:=BoxMesh.new();fascia.size=Vector3(run.length()+.045,.16,.066)
   c.add(fascia,Transform3D(base,Vector3((WEST+EAST)*.5,roof_y+.19,z)),"TimberEndFascia",DARK)
- # The gutter slopes toward the back with an overhead return to the post.
- # No ground rails or extra props occupy the open vehicle approach.
- var gutter:=Color("a9835f")
- c.rod(Vector3(WEST-.042,roof_y+.019,ROOF_LOCAL.end.y),Vector3(WEST-.042,roof_y-.014,ROOF_LOCAL.position.y),.045,"LowEaveGutter",gutter,.045,10)
- c.rod(Vector3(WEST-.042,roof_y-.014,ROOF_LOCAL.position.y),Vector3(1.992,roof_y-.064,ROOF_LOCAL.position.y),.036,"RearGutterReturn",gutter,.036,10)
- c.rod(Vector3(1.992,roof_y-.064,ROOF_LOCAL.position.y),Vector3(1.992,roof_y-.07,POSTS[0].y),.035,"RearGutterReturn",gutter,.035,10)
  for x:float in [WEST,EAST]:
-  var h:=roof_y+.235+(x-(WEST+EAST)*.5)*.37/(EAST-WEST)
-  c.box(Vector3(x,h-.018,.05),Vector3(.082,.092,ROOF_LOCAL.size.y+.05),"EaveBoard",DARK)
- for x:float in [-1.50,1.93]:
-  var h:=roof_y+.15+(x-(WEST+EAST)*.5)*.37/(EAST-WEST)
-  c.box(Vector3(x,h,.05),Vector3(.092,.11,5.05),"RoofCarrier",OAK)
- # A tool board remains high on the east cantilever rather than on the
- # carriageway. The fixtures are ornamental; the vehicle is the garage UI.
- for y:float in [1.03,1.54]:c.box(Vector3(1.93,y,-.645),Vector3(.087,.081,3.01),"ToolBoardRail",DARK)
- c.box(Vector3(1.93,1.28,-.72),Vector3(.077,.60,1.40),"ToolBoard",OAK)
- for z:float in [-1.40,-.04]:
-  c.box(Vector3(1.884,1.28,z),Vector3(.028,.62,.054),"ToolFrame",DARK)
+  var h:=roof_y+.24+(x-(WEST+EAST)*.5)*rise/span
+  c.box(Vector3(x,h-.018,0.),Vector3(.082,.092,ROOF_LOCAL.size.y+.05),"EaveBoard",DARK)
+ for x:float in [-1.95,1.23]:
+  var h:=roof_y+.15+(x-(WEST+EAST)*.5)*rise/span
+  c.box(Vector3(x,h,0.),Vector3(.092,.11,4.44),"RoofCarrier",OAK)
+ # East gutter falls into a high return along the back eave; the only
+ # downpipe is tight against the west post, away from feet and wheels.
+ var gutter:=Color("a9835f")
+ var down:=Vector3(POSTS[0].x-.06,roof_y-.04,POSTS[0].y)
+ var point:=Layout.PICKUP+Vector2(down.x,down.z)
+ var bottom:float=world.height_at(point.x,point.y)-position.y+.11
+ c.rod(Vector3(EAST+.028,roof_y+.04,ROOF_LOCAL.end.y),Vector3(EAST+.028,roof_y+.01,ROOF_LOCAL.position.y),.043,"LowEaveGutter",gutter,.043,10)
+ c.rod(Vector3(EAST+.028,roof_y+.01,ROOF_LOCAL.position.y),Vector3(down.x,roof_y-.025,ROOF_LOCAL.position.y),.034,"RearGutterReturn",gutter,.034,10)
+ c.rod(Vector3(down.x,roof_y-.025,ROOF_LOCAL.position.y),down,.034,"RearGutterReturn",gutter,.034,10)
+ c.rod(down,Vector3(down.x,bottom,down.z),.034,"CopperDownpipe",gutter,.034,10)
+ c.rod(Vector3(down.x,bottom,down.z),Vector3(down.x-.055,bottom,down.z),.036,"CopperSpout",gutter,.036,10)
+ for h:float in [.45,1.34,2.20]:
+  c.rod(Vector3(down.x,h+bottom,down.z),Vector3(down.x+.04,h+bottom,down.z),.043,"PipeCollar",STEEL,.043,8)
+ # Toolboard on the wall side of the canopy, never an extra vehicle.
+ for y:float in [1.03,1.54]:c.box(Vector3(-1.95,y,-.51+BOARD_SHIFT_Z),Vector3(.087,.081,2.82),"ToolBoardRail",DARK)
+ c.box(Vector3(-1.95,1.28,-.60+BOARD_SHIFT_Z),Vector3(.077,.60,1.36),"ToolBoard",OAK)
+ for z:float in [-1.26,.06]:
+  c.box(Vector3(-1.90,1.28,z+BOARD_SHIFT_Z),Vector3(.028,.62,.054),"ToolFrame",DARK)
  for y:float in [.995,1.565]:
-  c.box(Vector3(1.884,y,-.72),Vector3(.028,.054,1.44),"ToolFrame",DARK)
- for i in 7:
-  c.rod(Vector3(1.884,1.42,-1.32+i*.20),Vector3(1.857,1.42,-1.32+i*.20),.017,"ToolHook",Color("b39158"),.014,6)
+  c.box(Vector3(-1.90,y,-.60+BOARD_SHIFT_Z),Vector3(.028,.054,1.40),"ToolFrame",DARK)
+ for i in 6:
+  c.rod(Vector3(-1.90,1.42,-1.18+i*.21+BOARD_SHIFT_Z),Vector3(-1.873,1.42,-1.18+i*.21+BOARD_SHIFT_Z),.017,"ToolHook",Color("b39158"),.014,6)
  for i in 4:
-  var z:float=-1.2+i*.30
-  c.rod(Vector3(1.87,1.49,z),Vector3(1.87,1.15,z),.022,"ToolHandle",DARK,.018,8)
-  c.box(Vector3(1.84,1.19,z),Vector3(.046,.12,.098),"ToolHead",STEEL)
- # Tool board itself sits between the posts, on the east side. Include its
- # actual thin footprint in the walking and placement contract.
- rects.append(Rect2(Layout.PICKUP+Vector2(1.78,-2.15),Vector2(.23,3.01)))
- # It must pass the same swept-vehicle and property checks, not hide a new
- # obstacle behind the pretty silhouette.
+  var z:float=-1.10+i*.29+BOARD_SHIFT_Z
+  c.rod(Vector3(-1.89,1.49,z),Vector3(-1.89,1.15,z),.022,"ToolHandle",DARK,.018,8)
+  c.box(Vector3(-1.87,1.19,z),Vector3(.046,.12,.098),"ToolHead",STEEL)
+ rects.append(Rect2(Layout.PICKUP+BOARD_LOCAL.position,BOARD_LOCAL.size))
  withheld=_blocked(world,roof,rects)
  if not withheld.is_empty():return
  _post_rects=rects
@@ -162,7 +158,7 @@ func _stripe(st:SurfaceTool,rect:Rect2)->void:
  var vertices:=PackedVector3Array()
  for point:Vector2 in points:
   var at:=Layout.PICKUP+point.rotated(-Layout.PICKUP_YAW)
-  var grounded:Vector3=_land.ground_position(at)+Vector3.UP*.017
+  var grounded:Vector3=_land.walk_position(at)+Vector3.UP*.012
   vertices.append(to_local(grounded))
  for i in [0,2,1,0,3,2]:st.add_vertex(vertices[i])
 

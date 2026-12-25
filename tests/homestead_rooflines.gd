@@ -5,7 +5,7 @@ const SITES := ["house","warehouse","kitchen"]
 const ROOFS := ["QWorkshopBuiltRoof","SortingSkylights","CopperBakehouse"]
 const DETAILS := ["HoneyGlass","LoadingTackle","DryingBundles"]
 const ANNEX := ["WorkshopAnnex","SortingAnnex","KitchenPrepWing"]
-const EXTENTS := [Vector2(1.22,1.94),Vector2(1.55,2.08),Vector2(2.39,1.08)]
+const EXTENTS := [Vector2(1.22,1.94),Vector2(1.55,2.08),Vector2(2.39,.90)]
 
 var farm: Node
 var game: Node3D
@@ -112,7 +112,7 @@ func move(i: int) -> void:
  check(layout.commit(id,Vector2.ZERO,game).has("shift") and model.find_child(ROOFS[i],true,false).global_position.is_equal_approx(before),"return to authored location")
 
 func compare(i: int,tier: int) -> void:
- var target: Vector2=[Layout.HOUSE+Vector2(0,.6),Layout.WAREHOUSE+Vector2(.42,2.13),game.world.kitchen.POSITION-Vector2(0,.38)][i]
+ var target: Vector2=[Layout.HOUSE+Vector2(0,.6),Layout.WAREHOUSE+Vector2(.42,2.13),game.world.kitchen.world_point(Vector2(0.,.38))][i]
  game.hud.root.hide()
  game._camera_target=game.world.ground_position(target)+Vector3.UP*[2.71,1.42,1.29][i]
  game._camera_pitch=[34.,33.,31.][i]
@@ -138,11 +138,11 @@ func eye_height(images: bool) -> void:
  key(KEY_C)
  if not check(player.first_person.active,"C enters first person"):return
  for i in 3:
-  var p: Vector2=[Vector2(2.75,-3.35),Vector2(11.75,-3.21),Vector2(7.93,-6.12)][i]
+  var p: Vector2=[Vector2(2.75,-3.35),Vector2(11.75,-3.21),game.world.kitchen.world_point(Vector2(0.,3.20))][i]
   player.position=Vector3(p.x,player.floor_height(p),p.y)
   player.velocity=Vector2.ZERO
   player.avatar.reset_feet()
-  game._camera_yaw=[0.,-7.,12.][i]
+  game._camera_yaw=[0.,-7.,rad_to_deg(game.world.kitchen.YAW)][i]
   player.first_person.pitch=[-20.,-17.,-19.][i]
   game._update_camera()
   check(camera.global_position.distance_to(player.position+Vector3.UP*player.first_person.EYE_HEIGHT)<.001 and camera.fov==player.first_person.FOV,"eye-level view: "+SITES[i])

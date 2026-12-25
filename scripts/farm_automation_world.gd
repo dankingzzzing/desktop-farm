@@ -74,28 +74,31 @@ func _refresh_standby() -> void:
   if is_instance_valid(actor):
    _show_standby(key,actor,_farm_paused or _save_blocked or _farm.automation.manual_hold(key.x))
 
-# East fence-side aprons: outside the crop crowns and gate lanes. North
-# expansion bays use their southern row to give the old reservoir room.
+# Small parking berths are part of the same field geometry as the soil.
+# Water fixtures remain at the far end of the manifold; harvest and care
+# use opposite unused ends of the two picking gaps, not the main walk.
 static func berth(section:int,kind:String) -> Vector2:
  if section<0 or section>=Layout.FIELD_SECTIONS.size() or kind not in KINDS:return Vector2.INF
- var far_a:=Layout.plot_center(section*Layout.PLOTS_PER_FIELD+2)
- var far_b:=Layout.plot_center(section*Layout.PLOTS_PER_FIELD+5)
- # The original home field has a raised water race on its east edge. Use
- # the outer headland; keep the walking gate and player-laid pipes clear.
- if kind=="care":
-  var rect:Rect2=Layout.FARM_RECT if section<2 else Layout.FIELD_SECTIONS[section].rect
-  var middle:=Layout.plot_center(section*Layout.PLOTS_PER_FIELD+1)
-  var rack_x:=middle.x if section<2 else middle.x-1.20
-  var rack_z:=rect.position.y+.240 if section%2==0 else rect.end.y-.250
-  return Vector2(rack_x,rack_z)
- var z:float
- if section==0:
-  z=far_a.y-.04 if kind=="water" else (far_a.y+.68 if kind=="harvest" else far_b.y+.32)
- elif section>=2 and section%2==0:
-  z=far_b.y-.39 if kind=="water" else (far_b.y+.35 if kind=="harvest" else far_a.y+.15)
- else:
-  z=far_a.y-.52 if kind=="water" else (far_a.y+.22 if kind=="harvest" else far_b.y-.43)
- return Vector2(far_a.x+1.16,z)
+ var first:=section*Layout.PLOTS_PER_FIELD
+ var a:=Layout.plot_center(first)
+ var middle:=Layout.plot_center(first+1)
+ var far_a:=Layout.plot_center(first+2)
+ var far_b:=Layout.plot_center(first+5)
+ var rect:=Layout.field_rect(section)
+ match kind:
+  "water":
+   return Vector2(far_a.x+1.06,a.y+.20)
+  "care":
+   # The actual stand is asymmetric in local X (the rake/handle overhang).
+   # Measure from the selected 90-degree orientation, not its centre: keep
+   # both the outer drip pipeline and the fence clear at full asset scale.
+   return Vector2(middle.x+1.43,far_b.y+(.88 if section%2==0 else .94))
+  "harvest":
+   var south:=section==1
+   return Vector2(middle.x-1.50,minf(far_b.y+.77,rect.end.y-.25) if south else maxf(a.y-.69,rect.position.y+.43))
+  _:
+   # Airborne planter docks near, but not on, the fixed manifold or crops.
+   return Vector2(far_b.x+1.06,far_b.y+.20)
 
 static func service_lane_z(section:int) -> float:
  return FieldRoutes.lane_z(Layout,section)

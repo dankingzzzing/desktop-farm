@@ -20,7 +20,6 @@ uniform float reclaimed_path_half;
 uniform vec4 pickup_bay;
 uniform sampler2D service_road_field : hint_default_white,filter_linear,repeat_disable;
 uniform vec4 service_road_bounds;
-uniform vec4 service_loop_axis;
 uniform vec4 pickup_drive;
 uniform float pickup_drive_half;
 
@@ -380,12 +379,10 @@ vec3 meadow_color(vec3 p){
 #endif
   soil*=mix(1.,.68,wetness*(.68+.32*crumbs));
   // The pickup court is packed gravel, not a second copy of the field loam.
-  // The actual signed road field owns all 4.2m of the freight surface;
+  // The actual signed road field is the same short, 3.2m-wide dispatch lane;
   // wheel marks are tonal detail, not the surface itself.
   if(service_road_bounds.z>0. && all(greaterThanEqual(p.xz,service_road_bounds.xy)) && all(lessThan(p.xz,service_road_bounds.xy+service_road_bounds.zw))){
    float sd=texture(service_road_field,(p.xz-service_road_bounds.xy)/service_road_bounds.zw).r-.5;
-   float centre=abs(length(p.xz-vec2(clamp(p.x,service_loop_axis.x,service_loop_axis.y),service_loop_axis.z))-service_loop_axis.w);
-   float wheel=(1.-smoothstep(.055,.19,abs(centre-.77)))*(.32+.68*smoothstep(.15,.78,wash));
    float grains=smoothstep(.60,.74,meadow_noise(p.xz*23.0));
 #ifdef MEADOW_INK
    grains*=1.-smoothstep(.03,.105,px);
@@ -395,16 +392,15 @@ vec3 meadow_color(vec3 p){
    // dispatch pallet. These are ground materials, not road lines or obstacles.
    float fieldgrain=meadow_noise(p.xz*vec2(.44,.31)+vec2(31.6,9.8));
    float braid=smoothstep(.12,.75,fieldgrain*.65+wash*.26+crumbs*.09);
-   float shoulderwear=smoothstep(1.03,1.95,centre+(fieldgrain-.50)*.79);
+   float shoulderwear=smoothstep(-.45,-.07,sd+(fieldgrain-.50)*.075);
    float settle=smoothstep(.31,.82,fieldgrain)*shoulderwear;
-   float loading=1.-smoothstep(.28,1.28,length((p.xz-vec2(13.10,service_loop_axis.z+.45))/vec2(3.40,1.42))+.20*(wash-.5));
-   float exitsoil=1.-smoothstep(12.2,18.5,p.x+(fieldgrain-.5)*1.8);
+   float loading=1.-smoothstep(.28,1.28,length((p.xz-vec2(5.25,12.35))/vec2(1.55,2.10))+.20*(wash-.5));
+   float exitsoil=smoothstep(16.5,20.5,p.z+(fieldgrain-.5)*.8);
    vec3 gravel=mix(vec3(.226,.174,.109),vec3(.388,.313,.203),braid);
    gravel=mix(gravel,vec3(.275,.229,.159)*(.94+.12*wash),settle*.36);
    gravel=mix(gravel,mix(vec3(.268,.174,.098),vec3(.335,.243,.146),wash),.54*exitsoil);
    gravel=mix(gravel,vec3(.191,.150,.108)*(.82+.40*wash),loading*.81);
    gravel+=grains*vec3(.055,.049,.033);
-   gravel*=1.-(.15+.06*wetness)*wheel;
    gravel*=1.-wetness*(.19+.11*fieldgrain);
    // Keep the centre and shoulders legible across the entire real turning
    // envelope. Regrowth is confined to the final narrow, frayed edge of the
@@ -431,8 +427,12 @@ vec3 meadow_color(vec3 p){
   }
   // Raised bed margin: mossy shoulders blend back into the living field.
   // This shading follows the actual repositionable plot; no extra path is authored.
-  vec2 local_plot=p.xz-garden_shift;
-  if(local_plot.x>8.45&&local_plot.x<16.43&&local_plot.y>-3.70&&local_plot.y<7.82){
+  bool by_bed=false;
+  for(int parcel=0;parcel<5;parcel++){
+   vec4 bounds=field_envelopes[parcel];
+   if(bounds.z>0.0 && all(lessThan(abs(p.xz-bounds.xy),bounds.zw+vec2(.20)))){by_bed=true;}
+  }
+  if(by_bed){
    float fringe=smoothstep(-.32,-.018,edge+(daub-.5)*.13);
    soil=mix(soil,mix(ground,vec3(.296,.276,.153),.19),fringe*.47);
   }

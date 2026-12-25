@@ -66,8 +66,8 @@ func run()->void:
 func walk_take(road:bool)->void:
  var b:Node3D=game.world.creek_crossing;var g:Node3D=game.world.service_roads.orchard
  var label:="road" if road else "creek"
- var heading:=Vector2(0.,-1.) if road else Vector2(b.axis)
- var start:Vector2=Vector2(7.55,26.30) if road else Vector2(b.centre)-heading*(b.REACH+.28)
+ var heading:=Vector2(-.21,-.98).normalized() if road else Vector2(b.axis)
+ var start:Vector2=Vector2(7.10,20.07) if road else Vector2(b.centre)-heading*(b.REACH+.28)
  var target:Vector2=start+heading*(5.85 if road else 5.08)
  var wallet:int=farm.coins
  check(b.owner_clear and g.open,"public landscape available without changing player layout")

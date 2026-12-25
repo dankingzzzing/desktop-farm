@@ -92,6 +92,24 @@ func run()->void:
  deny_all(farm,prior,"epoch15 canceled")
  check(same(main,backup,a,b),"epoch15 canceled primary and backup byte-identical")
 
+ # Current production epoch before J17: unsafe field placement must protect
+ # the full on-disk primary/backup byte sequences, as well as all save paths.
+ var old16:Dictionary=legacy.duplicate(true)
+ old16.progress_data["pasture_layout_version"]=16
+ old16.progress_data["building_offsets"]={"field_sun":[.25,.031,0.]}
+ if not fixture(main,backup,old16):push_error("cannot create isolated epoch16 fixture");quit(97);return
+ a=FileAccess.get_file_as_bytes(main);b=FileAccess.get_file_as_bytes(backup)
+ check(farm.load_game(false,false) and farm.save_blocked() and not farm.layout_migration_error.is_empty(),"epoch16 custom field refuses lossy migration with visible cause")
+ deny_all(farm,old16,"epoch16 conflicting custom field")
+ check(same(main,backup,a,b),"both epoch16 files unchanged on rejected upgrade")
+ old16.progress_data["building_offsets"]={"farm":[.5,.020153496,0.]}
+ if not fixture(main,backup,old16):push_error("cannot create isolated supported epoch16 fixture");quit(98);return
+ a=FileAccess.get_file_as_bytes(main);b=FileAccess.get_file_as_bytes(backup)
+ check(farm.load_game(false,false) and farm.layout_migration_pending and farm.save_blocked(),"epoch16 supported property waits for fully assembled scene")
+ farm.cancel_layout_migration()
+ deny_all(farm,old16,"epoch16 canceled before scene")
+ check(same(main,backup,a,b),"both epoch16 files unchanged on interruption")
+
  # Already-current files are not affected by a previous canceled attempt.
  if not fixture(main,backup,current):push_error("cannot write isolated current fixture");quit(94);return
  check(farm.load_game(false,false) and not farm.save_blocked() and not farm.layout_migration_pending,"already current valid save reads normally")

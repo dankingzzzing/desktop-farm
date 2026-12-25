@@ -27,6 +27,18 @@ func fit(tier:int) -> void:
 		if (b-a).cross(c-a).length_squared()<1e-16:bad+=1
 		if AABB(a,Vector3.ZERO).expand(b).expand(c).intersects(chimney):cover+=1
 	check(bad==0 and cover==0 and indices.size()<18000,"valid geometry leaves flue aperture open: "+str([bad,cover,indices.size()]))
+	var facade:=shell.get_node_or_null("GardenFrontage") as MeshInstance3D
+	if check(is_instance_valid(facade),"garden-facing structural frontage"):
+		var face:=facade.get_aabb()
+		check(face.size.x>4.8 and face.end.z>1. and face.size.y>1.5,"full eave, braces, gutter and raised kettle badge")
+		var dat:=facade.mesh.surface_get_arrays(0)
+		var pts:PackedVector3Array=dat[Mesh.ARRAY_VERTEX]
+		var ids:PackedInt32Array=dat[Mesh.ARRAY_INDEX]
+		var intrusions:=0
+		var clear_box:=AABB(Vector3(-1.35,.12,.20),Vector3(2.70,1.35,2.36))
+		for j in range(0,ids.size(),3):
+			if AABB(pts[ids[j]],Vector3.ZERO).expand(pts[ids[j+1]]).expand(pts[ids[j+2]]).intersects(clear_box):intrusions+=1
+		check(intrusions==0,"no new frontage triangle obstructs the central working aisle")
 	var pane:=shell.get_node_or_null("LanternGlazing") as MeshInstance3D
 	check(is_instance_valid(pane)==(tier==3),"real glazed roof lantern only on third level")
 	sites.refresh()
@@ -90,6 +102,10 @@ func run() -> void:
 	check(not kitchen.visible and kitchen._shell==null and kitchen._interior==null,"unbuilt kitchen has no finished shell")
 	var origin:Vector3=kitchen.position
 	var footprint:Rect2=kitchen.worktop_footprint()
+	check(kitchen.POSITION.is_equal_approx(Vector2(4.35,-2.60)) and is_zero_approx(kitchen.YAW),"actual south-facing kitchen center")
+	check(kitchen.world_point(Vector2(0,kitchen.RAMP_END)).is_equal_approx(Vector2(4.35,-.04)),"open ramp lands on garden street")
+	check(kitchen.world_point(Vector2(-1.94,1.36)).is_equal_approx(Vector2(2.41,-1.24)) and sites.workstations.models.serving.position.is_equal_approx(kitchen.to_global(Vector3(-1.94,kitchen.DECK_TOP,1.36))),"real serving counter follows the transformed deck")
+	check(kitchen.local_point(kitchen.world_point(Vector2(.4,-1.3))).is_equal_approx(Vector2(.4,-1.3)) and footprint.position.is_equal_approx(Vector2(1.85,-4.40)),"inverse, deck and collision use same space")
 	var pot:Node3D=kitchen.lid
 	if not build("house",1):quit(1);return
 	for tier:int in range(1,4):

@@ -24,21 +24,21 @@ const STONE := Color("afa58b")
 const SAGE := Color("6f9281")
 const CLAY := Color("b56d54")
 const BLUE := Color("475f69")
-const FIELD_TANK := Vector2(15.62,-4.15)
+const FIELD_TANK := Layout.FARM_STORAGE_TANK
 const MILL_SILO := Layout.MILL+Vector2(-2.03,-.31)
 const HOUSE_WING := Layout.HOUSE+Vector2(-1.21,-2.42)
-const KITCHEN_WING := Kitchen.POSITION+Vector2(-.42,2.32)
+const KITCHEN_WING := Kitchen.POSITION+Vector2(.42,-2.02)
 const WAREHOUSE_WING := Layout.WAREHOUSE+Vector2(2.81,1.56)
 const FUTURE_FOOTPRINTS := [
  Rect2(HOUSE_WING-Vector2(.66,1.06),Vector2(1.32,2.12)),
- Rect2(KITCHEN_WING-Vector2(1.25,.60),Vector2(2.50,1.20)),
+ Rect2(KITCHEN_WING-Vector2(1.25,.45),Vector2(2.50,.90)),
  Rect2(WAREHOUSE_WING-Vector2(.84,1.10),Vector2(1.68,2.20)),
  Rect2(FIELD_TANK-Vector2(.54,.56),Vector2(1.08,1.12)),
  Rect2(MILL_SILO-Vector2(.98,.64),Vector2(1.96,1.28)),
 ]
 const MARKS := {
- "house":Vector2(1.12,-7.04),"fields":Vector2(8.29,-1.85),"coop":Vector2(-28.40,-1.35),
- "warehouse":Vector2(10.04,-5.81),"barns":Vector2(-31.40,-1.00),"kitchen":Vector2(1.35,-4.4),
+ "house":Vector2(1.12,-7.04),"fields":Layout.FARM_WORK_SIGN,"coop":Vector2(-28.40,-1.35),
+ "warehouse":Vector2(10.04,-5.81),"barns":Vector2(-31.40,-1.00),"kitchen":Vector2(1.30,-1.55),
  "mill":Layout.MILL+Vector2(1.55,1.19)
 }
 const SITE_MODELS := {
@@ -297,7 +297,7 @@ func _compose(parent: Node3D,blocks: Array,id: String,tier: int,phase: int) -> v
    size=Vector2(4.42,3.37)
    eave=2.29
   "kitchen":
-   position=Kitchen.POSITION+Vector2(0,.33)
+   position=Kitchen.POSITION+Vector2(0,-.33)
    size=Vector2(4.87,2.4)
    eave=1.92
   "mill":
@@ -753,16 +753,16 @@ func _fields(parent: Node3D,blocks: Array,tier: int,phase: int) -> void:
    if phase<3:_stakes(parent,Layout.plot_center(i),Vector2(1.52,1.59),phase==2)
  var top_stage:=tier>=2 or tier==1 and phase>=3
  var connected:=tier>=3
- var woodwork:=_at(Vector2(15.88,.81),"GardenIrrigation",parent)
+ var woodwork:=_at(Vector2(Layout.FARM_SLUICE_NORTH.x,3.20),"GardenIrrigation",parent)
  var c:=Craft.new()
  # The old elevated, ten-metre open race competed with both crops and pump.
  # Keep both sluice leases; their supply is now a shallow covered field drain.
  if tier>0 or phase>=2:
-  var n:=8 if top_stage else 3
+  var n:=10 if top_stage else 3
   for i in n:
-   var point:=Vector2(15.88,-2.87+i*1.24)
+   var point:=Vector2(Layout.FARM_SLUICE_NORTH.x,-2.85+i*1.24)
    var ground:Vector3=world.ground_position(point)-woodwork.position
-   if i==4:
+   if absf(point.y-Layout.FIELD_LINK_Z)<.66:
     for j in 5:
      var board:=ground+Vector3(0,.024,(j-2)*.24)
      c.box(board,Vector3(.48,.055,.229),"CanalCrossing",PALE)
@@ -778,7 +778,7 @@ func _fields(parent: Node3D,blocks: Array,tier: int,phase: int) -> void:
     var axis:Vector3=prev.direction_to(next)
     var up:=axis.cross(Vector3.RIGHT).normalized()
     var basis:=Basis(Vector3.RIGHT,up,axis)
-    var service:=absf(z+1.04)<.37 or absf(z-4.25)<.37
+    var service:=absf(z-Layout.FARM_SLUICE_NORTH.y)<.37 or absf(z-Layout.FARM_SLUICE_SOUTH.y)<.37
     var half_width:=.154 if top_stage else .132
     var clay:=Color("a28668") if top_stage else Color("80684d")
     c.rod(prev+Vector3.DOWN*.10,next+Vector3.DOWN*.10,.055,"BuriedRace",Color("504e44"),.055,8)
@@ -799,7 +799,7 @@ func _specialize(id: String,parent: Node3D,blocks: Array,phase: int) -> void:
  match id:
   "house":_workshop_annex(parent,blocks,phase)
   "warehouse":_glazed_wing(parent,blocks,id,WAREHOUSE_WING,Vector2(1.55,2.08),2.09,BLUE,phase,"SortingAnnex")
-  "kitchen":_glazed_wing(parent,blocks,id,KITCHEN_WING,Vector2(2.39,1.08),1.99,CLAY,phase,"KitchenPrepWing")
+  "kitchen":_glazed_wing(parent,blocks,id,KITCHEN_WING,Vector2(2.39,.90),1.99,CLAY,phase,"KitchenPrepWing")
   "coop":
    var roof: Node3D=world.shelter_nodes["poultry"]
    var shelter: AABB=world._geometry_bounds(roof)

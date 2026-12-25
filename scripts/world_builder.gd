@@ -121,6 +121,7 @@ var homestead: Node3D
 var pickup_model: Node3D
 var pickup_parking := Vector3.ZERO
 var pickup_uses_street:=true
+var pickup_street_issue:=""
 var _miniature:=false
 var desktop_pasture_ground:MeshInstance3D
 var home_pickup_shelter:Node3D
@@ -208,7 +209,7 @@ func _prepare_facility_pads() -> void:
  _register_ground_pad(Layout.FORGE_GALLERY_BOUNDS.get_center(),Layout.FORGE_GALLERY_BOUNDS.size*.5+Vector2(.08,.08),_unleveled_height(Layout.FORGE_CENTER.x,Layout.FORGE_CENTER.y))
  var homestead_level := _unleveled_height(Layout.HOUSE.x,Layout.HOUSE.y)
  _register_ground_pad(Layout.HOUSE+Vector2(0,.25)*Layout.HOUSE_SCALE,Vector2(2.16,2.30)*Layout.HOUSE_SCALE,homestead_level)
- _register_ground_pad(Vector2(4.35,-3.25),Vector2(2.55,1.95))
+ _register_ground_pad(Vector2(4.35,-2.60),Vector2(2.55,1.95))
  for facility in Layout.facilities():
   if facility["zone"]=="pond":continue
   var p: Vector2 = facility["position"]
@@ -381,17 +382,18 @@ func prepare_layout_preflight()->String:
    return plan.reason
   if plan.get("needs_ground",false):
    var target:Vector2=plan.farm_shift
-   var area:Rect2=migration.farm_support()
-   area.position+=target
-   # Same full attachment envelope and terrain/water checks as the F9 move
-   # system. Old Y is ignored, not added twice.
-   var grounded:Dictionary=buildings._check_ground("farm",area,target,0)
-   if grounded.has("error"):
-    var reason:="旧菜园位移无法在新地形安全落地："+str(grounded.error)
-    Farm.reject_layout_migration(reason)
-    return reason
-   var shift:Vector3=grounded.shift
-   plan.offsets["farm"]=[shift.x,shift.y,shift.z]
+   # Keep the uniform player XZ shift of this surveyed square of beds. Fit
+   # EACH parcel to its actual terrain; never transfer the home's old Y.
+   for id:String in migration.FIELD_OWNERS:
+    var area:Rect2=migration.field_support(id)
+    area.position+=target
+    var grounded:Dictionary=buildings._check_ground(id,area,target,0)
+    if grounded.has("error"):
+     var reason:="旧田区位移无法在新地形安全落地（%s）：%s"%[buildings.sites[id].title,grounded.error]
+     Farm.reject_layout_migration(reason)
+     return reason
+    var shift:Vector3=grounded.shift
+    plan.offsets[id]=[shift.x,shift.y,shift.z]
   Farm.layout_migration_plan=plan
  _layout_preflight_ready=true
  return ""
@@ -435,6 +437,9 @@ func build(paced:bool=false)->void:
  homestead=preload("res://scripts/homestead_sites.gd").new()
  add_child(homestead)
  homestead.reserve(self)
+ var field_landmarks=preload("res://scripts/field_service_landmarks.gd").new()
+ add_child(field_landmarks)
+ field_landmarks.setup(self)
  if profile:print("STARTUP _structures() ",Time.get_ticks_msec()-stamp," ms")
  stamp=Time.get_ticks_msec()
  if paced:await get_tree().process_frame
@@ -512,7 +517,7 @@ func build(paced:bool=false)->void:
  # the write hold can release. Existing current-version property conflicts
  # still preserve their property and remain recoverable through F9.
  if Farm.layout_migration_pending and not creek_crossing.owner_clear:build_completed=false
- if not build_completed:push_error("J16 world assembly or protected bridge incomplete")
+ if not build_completed:push_error("J17 world assembly or protected bridge incomplete")
 
 func material(key: String,color: Color,roughness: float = 0.9) -> StandardMaterial3D:
  if _materials.has(key):return _materials[key]
@@ -915,8 +920,8 @@ const VERGE_POCKETS: Array[Vector3]=[
  Vector3(-.95,1.51,.84),Vector3(-4.68,1.46,.93),
  Vector3(-.13,-5.73,1.11),Vector3(2.36,-7.02,1.23),
  Vector3(4.68,-.51,.90),Vector3(8.43,-1.23,.77),
- Vector3(10.51,.94,.54),Vector3(13.56,4.35,.66),
- Vector3(15.54,2.14,.47),
+ Vector3(9.18,-1.52,.54),Vector3(18.95,10.15,.66),
+ Vector3(20.15,3.35,.47),
  Vector3(-30.73,-1.3,.87),Vector3(-29.15,6.0,.88),Vector3(-30.73,9.6,.87),Vector3(-29.15,13.65,.87),Vector3(-21.25,-4.10,.85)
 ]
 
@@ -1690,6 +1695,7 @@ func _vegetation(rng: RandomNumberGenerator) -> void:
  var species := [0,0,0,2,0,0,2,0,0,1,2,0,0,2,0]
  for i in trees.size():
   var p: Vector2 = trees[i][0]
+  if Layout.FIELD_LAND.grow(.70).has_point(p):continue
   if not preload("res://scripts/compact_land.gd").contains(p):continue
   var tree := model("oak_%d" % species[i],ground_position(p),1.0,rng.randf()*TAU)
   tree.scale = trees[i][1]
@@ -1697,7 +1703,7 @@ func _vegetation(rng: RandomNumberGenerator) -> void:
   if i < 10:
    for j in 2:
     var q := p+Vector2(rng.randf_range(-1.2,1.2),rng.randf_range(-.8,.8))
-    if not preload("res://scripts/compact_land.gd").contains(q):continue
+    if Layout.FIELD_LAND.grow(.70).has_point(q) or not preload("res://scripts/compact_land.gd").contains(q):continue
     model("bush",ground_position(q),rng.randf_range(.55,.85),rng.randf()*TAU)
  for p in [Layout.HOUSE+Vector2(-1.65,2.35)*Layout.HOUSE_SCALE,Layout.HOUSE+Vector2(1.62,2.35)*Layout.HOUSE_SCALE,Vector2(6.8,6.8),Vector2(-8.8,1.2)]:
   model("flowers",ground_position(p),.65,rng.randf()*TAU)
@@ -2081,7 +2087,7 @@ func _decorations() -> void:
  add_child(garden_root)
  for i in 11:
   var p := Vector2(-4.8+i*.9,8.8+sin(i)*.45)
-  if not Rect2(Layout.PICKUP-Vector2(1.5,2.05),Vector2(3.,4.1)).has_point(p) and not _path_mask.has(Vector2i(floori(p.x/.16),floori(p.y/.16))):model("flowers",Vector3(p.x,height_at(p.x,p.y),p.y),1.05,i*.7,garden_root)
+  if RoadContract.all_edge(p)>.35 and not Rect2(Layout.PICKUP-Vector2(1.5,2.05),Vector2(3.,4.1)).has_point(p) and not _path_mask.has(Vector2i(floori(p.x/.16),floori(p.y/.16))):model("flowers",Vector3(p.x,height_at(p.x,p.y),p.y),1.05,i*.7,garden_root)
  decoration_nodes["garden"] = garden_root
 
 func set_wilds_visible(enabled: bool) -> void:
@@ -2096,11 +2102,16 @@ func set_wilds_visible(enabled: bool) -> void:
  if is_instance_valid(creek_crossing):creek_crossing.visible=true
  if homestead:homestead.refresh()
 
+func _pickup_reject(message:String)->bool:
+ pickup_street_issue=message
+ return false
+
 func _pickup_street_safe()->bool:
+ pickup_street_issue=""
  # Inspect the final restored scene. Existing custom roads can remain on the
  # public lane. Never place a parked truck over a user's structure/decor/tile.
  var park:=Rect2(Layout.PICKUP-Layout.PICKUP_HALF,Layout.PICKUP_HALF*2.)
- if Farm.yard.overlaps(park):return false
+ if Farm.yard.overlaps(park):return _pickup_reject("owned paving in garage")
  for i in 97:
   var pos:=pickup_street_pose(i/96.)
   var center:=Vector2(pos.x,pos.y)
@@ -2117,14 +2128,14 @@ func _pickup_street_safe()->bool:
    for point:Vector2 in points:r=r.expand(point)
    for id in buildings.sites:
     for part:Rect2 in buildings.sites[id].parts:
-     if buildings.translated_rect(id,part).intersects(r):return false
+     if buildings.translated_rect(id,part).intersects(r):return _pickup_reject("sample %d site %s %s"%[i,id,buildings.translated_rect(id,part)])
    for decor:Dictionary in Farm.progress_data.get("decor",[]):
     var p:=Vector2(decor.x,decor.z)
     var radius:float=Farm.journey.DECOR.get(decor.get("key",""),{}).get("radius",.4)
-    if r.grow(radius).has_point(p):return false
+    if r.grow(radius).has_point(p):return _pickup_reject("sample %d owned furniture at %s"%[i,p])
    for prop:Rect2 in buildings._obstacles:
-    if prop.has_point(Layout.PICKUP):continue # initially indexed parking reservation
-    if r.intersects(prop):return false
+    if prop.is_equal_approx(park):continue # ONLY the actual authored vehicle reservation
+    if r.intersects(prop):return _pickup_reject("sample %d fixed %s vehicle %s"%[i,prop,r])
  return true
 
 func _resolve_pickup_site()->void:
@@ -2174,6 +2185,7 @@ func _drive_pickup(delta: float=0.) -> void:
  if not pickup_model:return
  var street:=pickup_uses_street and not _miniature
  var base:=ground_position(Layout.LEGACY_PICKUP)-Vector3.UP*.075 if _miniature else pickup_parking
+ if street:base=walk_position(Layout.PICKUP)-Vector3.UP*.075
  if _miniature and not _mini_bay_free:
   pickup_model.hide();return
  if Farm.delivery.is_empty():
@@ -2207,7 +2219,7 @@ func _drive_pickup(delta: float=0.) -> void:
  if not street:pickup_model.rotation.y=-.12
  if _miniature and not _compact_vehicle_grounded(destination):
   pickup_model.hide();return
- pickup_model.position=ground_position(destination)-Vector3.UP*.075
+ pickup_model.position=(walk_position(destination) if street else ground_position(destination))-Vector3.UP*.075
 
 func update_state() -> void:
  if homestead:homestead.refresh()

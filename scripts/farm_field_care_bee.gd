@@ -2,7 +2,7 @@ extends Node3D
 ## A physical replay of one committed care order; no game or save dependencies.
 const Craft := preload("res://scripts/mesh_craft.gd")
 const Bee := preload("res://assets/farm_worker/sowing_bee.glb")
-const MAX_REACH := 6.0 # actual farthest bed from any rack is about 5 m
+const MAX_REACH := 7.15 # One wider 3x2 parcel; still bounded to its own six crop IDs.
 const PARK_YAW := PI * .5
 const PARK := Vector3(.38,.67,0.)
 const FERN := Color("537e6c")

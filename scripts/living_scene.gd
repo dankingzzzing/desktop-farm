@@ -9,7 +9,7 @@ func setup(land: Node3D,paced: bool=false) -> void:
   _bedding(zone)
   if paced:await world.get_tree().process_frame
  if paced:await world.get_tree().process_frame
- world.dressing_clearance.append(Rect2(Layout.PICKUP-Vector2(1.25,2.03),Vector2(2.5,4.06)))
+ # The real parked vehicle is already reserved by world_builder with Layout.PICKUP_HALF.
  if paced:await world.get_tree().process_frame
  _flowers()
 func _bedding(zone: String) -> void:

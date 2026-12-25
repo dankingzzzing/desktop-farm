@@ -158,7 +158,7 @@ func _clear_forge(blockers:Array[Vector3])->void:
 func _clear_kitchen(blockers: Array[Vector3]):
  # The user's requested gap is a working kitchen, not another prop display.
  # Keep the two buildings; remove the old rock, tree, barrel, tools and paving.
- var area=Rect2(1.65,-5.23,5.40,5.04)
+ var area=Rect2(1.65,-5.25,5.40,5.25)
  for prop in world.get_children():
   if not prop is Node3D:continue
   var asset: String=prop.get_meta("source_asset","")

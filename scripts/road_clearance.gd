@@ -13,54 +13,73 @@ static var _configured:=false
 static func _shift(id:String,offsets:Dictionary)->Vector2:
  return offsets.get(id,Vector2.ZERO)
 
+# External access is derived from actual translated parcels. A moved field
+# retains local working lanes but must not create a new invisible highway
+# through another owner's enclosure.
+static func _connect(routes:Array,points:Array,width:float,rects:Dictionary,doors:Array=[])->void:
+ for id:String in rects:
+  if id in doors:continue
+  var area:Rect2=rects[id].grow(width*.5+.05)
+  for i in points.size()-1:
+   if _segment_rect(points[i],points[i+1],area):return
+ routes.append([points,width])
+
 static func field_sections(offsets:Dictionary={},built_sections:Array=[0,1])->Array:
  var routes:Array=FieldRoutes.sections(Layout,offsets,built_sections)
  var d:=_shift("farm",offsets)
  var home:=Rect2(Layout.FARM_RECT.position+d,Layout.FARM_RECT.size)
+ var rects:Dictionary={"farm":home}
+ for section in range(2,Layout.FIELD_SECTIONS.size()):
+  var spec:Dictionary=Layout.FIELD_SECTIONS[section]
+  rects[spec.gate]=Rect2(spec.rect.position+_shift(spec.gate,offsets),spec.rect.size)
  var west:=Vector2(home.position.x,Layout.FARM_GATE_Z+d.y)
  var east:=Vector2(home.end.x,Layout.FIELD_LINK_Z+d.y)
- # Do not author a new highway across another owned parcel when a user moves
- # a field far away: keep its local lane and let the player pave the approach.
  var garden:=Vector2(Layout.GARDEN_ROAD[0].x,west.y)
- if absf(garden.x-west.x)<2.35 and west.y>=Layout.GARDEN_ROAD[1].y and west.y<=Layout.GARDEN_ROAD[0].y:
-  routes.append([[garden,west],1.10])
- var pair_centres:Array[Vector2]=[]
- var previous:=home
- for pair in 2:
-  var north:int=2+pair*2
-  var south:int=north+1
-  var a:Dictionary=Layout.FIELD_SECTIONS[north];var b:Dictionary=Layout.FIELD_SECTIONS[south]
-  var da:=_shift(a.gate,offsets);var db:=_shift(b.gate,offsets)
-  var n:=Rect2(a.rect.position+da,a.rect.size);var s:=Rect2(b.rect.position+db,b.rect.size)
-  var gn:=Vector2(n.position.x,float(a.gate_z)+da.y)
-  var gs:=Vector2(s.position.x,float(b.gate_z)+db.y)
-  # Entrance corridors may join only aligned, adjacent parcels. Internal
-  # routes always survive independently when one of these has been moved.
-  var gap:=n.position.x-previous.end.x
-  if absf(da.x-db.x)<.05 and absf(da.y-db.y)<.05 and gap>=.72 and gap<=2.2 and n.position.y<previous.end.y and s.end.y>previous.position.y:
-   var mid:float=(n.position.x+previous.end.x)*.5
-   var width:=minf(1.05,maxf(.60,gap-.24))
-   var middle:=Vector2(mid,(n.end.y+s.position.y)*.5)
-   routes.append([[Vector2(mid,gn.y),Vector2(mid,gs.y)],width])
-   routes.append([[Vector2(mid,gn.y),gn],Layout.FIELD_LANE_WIDTH])
-   routes.append([[Vector2(mid,gs.y),gs],Layout.FIELD_LANE_WIDTH])
-   if pair==0 and absf(east.y-middle.y)<1.0:routes.append([[east,Vector2(mid,east.y),middle],Layout.FIELD_LANE_WIDTH])
-   elif pair==1 and not pair_centres.is_empty():
-    var from:Vector2=pair_centres[-1]
-    # Full-width cross aisle lies in the clear band between the previous
-    # pair's north and south fences, never through their crop beds.
-    if absf(from.y-middle.y)<.18:
-     routes.append([[from,middle],.90])
-   pair_centres.append(middle)
-  previous=n.merge(s)
+ if absf(garden.x-west.x)<3.10 and west.x>garden.x and west.y>=Layout.GARDEN_ROAD[1].y and west.y<=Layout.GARDEN_ROAD[0].y:
+  _connect(routes,[garden,west],1.55,rects,["farm"])
+ # The south-west enclosure uses the existing public footroad, not a second
+ # narrow track alongside the new pickup lane.
+ var bottom:Rect2=rects["field_dew"]
+ var south_gate_z:float=Layout.FIELD_SECTIONS[4].gate_z+_shift("field_dew",offsets).y
+ var bottom_gate:=Vector2(bottom.position.x,south_gate_z)
+ var street:=Vector2(Layout.PUBLIC_STREET_START.x,south_gate_z)
+ if bottom_gate.x>street.x and bottom_gate.x-street.x<3.35 and south_gate_z>=Layout.PUBLIC_STREET_START.y and south_gate_z<=Layout.PUBLIC_STREET_END.y:
+  _connect(routes,[street,bottom_gate],1.55,rects,["field_dew"])
+ # All east-facing home connections enter the same clear 2.4m north/south
+ # spine. Locked fields still have an approach to their real purchase gate.
+ # If a player relocates a parcel, keep only safe aligned connections.
+ var centre:=east.x+1.20
+ var mid:=Vector2(centre,east.y)
+ var linked:=false
+ for section in [2,3,5]:
+  var spec:Dictionary=Layout.FIELD_SECTIONS[section]
+  var id:String=spec.gate
+  var r:Rect2=rects[id]
+  var offset:=_shift(id,offsets)
+  if absf(offset.x-d.x)>.08 or absf(offset.y-d.y)>.08:continue
+  if section==5 and not _shift("field_dew",offsets).is_equal_approx(d):continue
+  var gate:=Vector2(r.position.x,float(spec.gate_z)+offset.y)
+  if absf((gate.x-centre)-1.20)>.10:continue
+  var join:=Vector2(centre,gate.y)
+  _connect(routes,[mid,join],1.75,rects)
+  _connect(routes,[join,gate],1.40,rects,[id])
+  linked=true
+ if linked:
+  _connect(routes,[east,mid],1.55,rects,["farm"])
+ # The bottom cross aisle links the public path, both fenced blocks and the
+ # real nursery service edge. Never drag the fixed utility trail after F9.
+ if 4 in built_sections and 5 in built_sections and absf(d.x)<=.55 and absf(d.y)<=.08 and _shift("field_dew",offsets).is_equal_approx(d) and _shift("field_sun",offsets).is_equal_approx(d):
+  var south:=Vector2(centre,bottom.end.y+.92)
+  var corner:=Vector2(30.62,south.y)
+  _connect(routes,[Vector2(centre,13.50+d.y),south,corner,Vector2(corner.x,-1.40)],1.15,rects)
  return routes
 
-static func configure(offsets:Dictionary={},built_sections:Array=[0,1],pickup:bool=true,freight:bool=true)->void:
+static func configure(offsets:Dictionary={},built_sections:Array=[0,1],pickup:bool=true,_freight:bool=true)->void:
+ # J17 has one canonical pickup path. The physical pavement may be withheld
+ # for player paving, but the chosen actual truck trajectory still merits
+ # placement clearance. A legacy pickup site never gains a phantom lane.
  _public=Layout.road_sections(true,pickup)
  _rectangles=Layout.road_rectangles(pickup)
- if freight:
-  var service=load("res://scripts/farm_service_roads.gd")
-  _public.append_array(service.route_sections())
  _field=field_sections(offsets,built_sections)
  _configured=true
 

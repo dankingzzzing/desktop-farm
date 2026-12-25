@@ -99,10 +99,10 @@ func walk_in(tier: int) -> void:
  key(KEY_F7)
  var player: Node3D=game.field_control
  player.refresh_homestead_bounds()
- var p: Vector2=kitchen.world_point(Vector2(0,2.40))
+ var p: Vector2=kitchen.world_point(Vector2(0,kitchen.RAMP_END+.08))
  var clear:=true
- for i in 17:
-  var target:=p+Vector2(0,.10)
+ for i in 20:
+  var target:Vector2=kitchen.world_point(Vector2(0,kitchen.RAMP_END+.08-.10*(i+1)))
   if not player._clear(target,p,player.floor_height(p)):
    clear=false
    print("KITCHEN blocked ",target)

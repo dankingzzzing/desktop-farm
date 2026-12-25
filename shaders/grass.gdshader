@@ -21,6 +21,18 @@ float living_court_coverage(vec2 p){
  return result;
 }
 
+uniform vec4 center_garden_grass_rects[6];
+uniform int center_garden_grass_count=0;
+float center_garden_coverage(vec2 p){
+ float result=1.0;
+ for(int i=0;i<center_garden_grass_count && i<6;i++){
+  vec4 rect=center_garden_grass_rects[i];
+  vec2 edge=abs(p-rect.xy)-rect.zw;
+  result*=smoothstep(.02,.12,max(edge.x,edge.y));
+ }
+ return result;
+}
+
 varying vec3 world;
 varying float tip;
 varying float wind_light;
@@ -38,7 +50,7 @@ void vertex(){
  float seam_weight=woodland_sward?1.0-core_fade:core_fade;
  float clump_choice=meadow_hash(origin*vec2(37.1,43.7));
  if(clump_choice>seam_weight)edge_fade=0.0;
- cover=vegetation_amount(origin)*edge_fade*living_court_coverage(origin);
+ cover=vegetation_amount(origin)*edge_fade*living_court_coverage(origin)*center_garden_coverage(origin);
  cover*=1.0-textureLod(yard_mask,origin/128.0+vec2(.5),0.0).r;
  float growth=.48+(textureLod(painter_field,world.xz*.043+vec2(.17,.29),2.0).a-.5)*.16;
  growth+=(fract(sin(dot(origin,vec2(12.9898,78.233)))*43758.5453)-.5)*.14;
@@ -66,7 +78,7 @@ void vertex(){
 void fragment(){
  if(texture(landscape_edge,(world.xz-vec2(-27.,-29.))/vec2(47.,44.)).r<.505)discard;
  if(road_edge(world.xz)<-.018)discard;
- if(cover<.015 || vegetation_amount(world.xz)<.04 || living_court_coverage(world.xz)<.015)discard;
+ if(cover<.015 || vegetation_amount(world.xz)<.04 || living_court_coverage(world.xz)<.015 || center_garden_coverage(world.xz)<.015)discard;
  vec4 habitat=habitat_at(world.xz);
  if(habitat.r>.40+meadow_hash(floor(world.xz*11.0))*.30)discard;
  // Keep back faces lit like the meadow; automatic back-face normals made dark needles.

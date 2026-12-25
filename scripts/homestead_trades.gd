@@ -46,7 +46,7 @@ func fit(world: Node3D,parent: Node3D,id: String,grade: int) -> void:
  match id:
   "fields":
    for side in ["north","south"]:
-    var point:=Vector2(15.88,-2.26 if side=="north" else 5.85)
+    var point:=Vector2(Layout.FARM_SLUICE_NORTH.x,-2.26 if side=="north" else 7.37)
     var anchor: Vector3=world.ground_position(point)
     _sluice(parent,anchor,side,full)
    if full:_header(parent.get_node("CanalWaterTower"))

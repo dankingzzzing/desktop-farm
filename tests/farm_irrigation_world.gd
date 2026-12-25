@@ -111,17 +111,27 @@ func _run() -> void:
  check(helpers.irrigation_valve_hit(toward,toward.direction_to(handle),toward+Vector3.BACK*4)==-1 and helpers.irrigation_valve_hit(toward,toward.direction_to(handle),Vector3.INF)==0,"first-person interaction has range; orbit can aim at the geometry")
  check(helpers.irrigation_valve_hit(toward,handle.direction_to(toward),toward)==-1 and helpers.irrigation_valve_hit(toward,Vector3.ZERO,toward)==-1,"valid direction required; no hit behind the player")
  check(helpers.irrigation_valve_position(1)==Vector3.INF,"uninstalled plot has no valve hit target")
- var below_horizontal:=false
+ var below_horizontal:=true
+ var seen_horizontal:=false
  var below_vertical:Dictionary={}
  var road_z:float=helpers.service_lane_z(0)
+ var routes:=preload("res://scripts/farm_field_routes.gd")
+ var crosses:=routes.column_crossings(Layout,0)
+ # Survey the complete authored road width, not old world-x literals from
+ # the rectangular plot (11.2/13.6). Every sample must retain the old depth.
+ var half:float=routes.WIDTH*.5
  for local:Vector3 in pipe.flow_path(1,2):
   var point:Vector3=land.to_local(pipe.to_global(local))-land.buildings.displacement(Layout.field_building(0))
   var roof:float=land.height_at(point.x,point.z)
-  if absf(point.z-road_z)<.23:below_horizontal=point.y<roof-.09
-  for x:float in [11.2,13.6]:
-   if absf(point.x-x)<.23:
+  if absf(point.z-road_z)<half:
+   seen_horizontal=true
+   below_horizontal=below_horizontal and point.y<roof-.09
+  for x:float in crosses:
+   if absf(point.x-x)<half:
     below_vertical[x]=bool(below_vertical.get(x,true)) and point.y<roof-.09
- check(below_horizontal and below_vertical.get(11.2,false) and below_vertical.get(13.6,false),"continuous pipes bury each physical walking-lane crossing")
+ var buried:=seen_horizontal and below_horizontal
+ for x:float in crosses:buried=buried and bool(below_vertical.get(x,false))
+ check(buried,"continuous pipes bury each physical walking-lane crossing over its full current width")
  check(not bool(pipe.get_meta("valve_open",true)) and not north.is_playing() and not second.is_playing(),"installed closed valve is silent and inert")
  farm.automation.tick(INTERVAL)
  await frames()

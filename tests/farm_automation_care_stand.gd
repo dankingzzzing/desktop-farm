@@ -61,14 +61,14 @@ func _run()->void:
 			check(at.distance_to(w.berth(s,other))>.64,"clear "+other+" berth "+str(s))
 	for s in Layout.FIELD_SECTIONS.size():
 		var p:Vector2=w.berth(s,"care")
-		var rect:Rect2=Layout.FARM_RECT if s<2 else Layout.FIELD_SECTIONS[s].rect
+		var rect:=Layout.field_rect(s)
 		var angle:=PI*.5 if s%2==0 else -PI*.5
 		var footprint:=Transform3D(Basis(Vector3.UP,angle),Vector3(p.x,0,p.y))*aabb
 		check(rect.grow(-.026).encloses(Rect2(Vector2(footprint.position.x,footprint.position.z),Vector2(footprint.size.x,footprint.size.z))),"clear fence actual equipment extent "+str(s))
 		if s<2:
-			check(footprint.end.x+.10<15.88-.25,"clear home water race at largest upgrade "+str(s))
-		var pipe_edge:=Layout.plot_center(s*6).y-.64 if s%2==0 else Layout.plot_center(s*6+3).y+.64
-		check(footprint.end.z+.044<pipe_edge if s%2==0 else footprint.position.z-.044>pipe_edge,"clear outer laid pipe at full width "+str(s))
+			check(footprint.end.x+.10<Layout.FARM_SLUICE_NORTH.x-.25,"clear home water race at largest upgrade "+str(s))
+		var pipe_edge:=Layout.plot_center(s*6+3).y+preload("res://scripts/farm_pipe_grid.gd").PAD_OFFSET
+		check(footprint.position.z-.044>pipe_edge,"clear actual southern outer laid pipe at full width "+str(s))
 	var water_kit:=game.world.find_child("GardenIrrigation",true,false) as Node3D
 	check(is_instance_valid(water_kit),"tier III test actually rendered the watercourse")
 	if water_kit!=null:

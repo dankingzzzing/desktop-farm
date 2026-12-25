@@ -97,6 +97,9 @@ func refresh_solids() -> void:
  if Farm.construction.built("kitchen"):_add_solid(world.kitchen.worktop_footprint())
  if is_instance_valid(world.home_pickup_shelter):
   for rect in world.home_pickup_shelter.solid_rects():_add_solid(rect)
+ var landmark=world.get_node_or_null("FieldServiceLandmarks")
+ if is_instance_valid(landmark):
+  for rect:Rect2 in landmark.solid_rects():_add_solid(rect)
  for rect in world.forge_workshop.solid_rects(0.):
   _add_solid(rect)
  for zone in Layout.SHELTERS:

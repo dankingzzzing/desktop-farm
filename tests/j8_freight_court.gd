@@ -1,5 +1,5 @@
 extends "res://tests/farm_native_route.gd"
-const P:=Vector2(12.,23.55)
+const P:=Vector2(2.50,12.15)
 func _initialize()->void:
  print("J88_COURT_PID ",OS.get_process_id())
  create_timer(165.).timeout.connect(func():quit(90))
@@ -21,28 +21,28 @@ func run()->void:
  game.set_process(false);field=game.field_control;hud=game.hud
  var net:Node3D=game.world.service_roads;var court:Node3D=net.yard
  if not checked(is_instance_valid(court) and court.garden.is_visible_in_tree() and court.desk.is_visible_in_tree(),"real court built on unoccupied meadow"):await finish();return
- check(court.garden.find_children("*","MultiMeshInstance3D",true,false).size()>=3,"low meadow growth uses actual instanced farm models")
+ check(court.garden.find_children("*","MeshInstance3D",true,false).size()>=7,"one real planted trough by the dispatch stand, no oval island")
  for r:Rect2 in [court.FURNITURE,court.BED]:
   for corner:Vector2 in [r.position,r.end,Vector2(r.position.x,r.end.y),Vector2(r.end.x,r.position.y),r.get_center()]:
    check(net.edge(corner)>.05,"desk/garden boundary keeps road unobstructed: "+str(corner))
  var closest:=999.;var highest:=0.;var measured:=0
- for cluster:MultiMeshInstance3D in court.garden.find_children("*","MultiMeshInstance3D",true,false):
-  var batch:MultiMesh=cluster.multimesh
-  for surface_id in batch.mesh.get_surface_count():
-   var v:PackedVector3Array=batch.mesh.surface_get_arrays(surface_id)[Mesh.ARRAY_VERTEX]
-   for instance_id in batch.instance_count:
-    var tr:=cluster.global_transform*batch.get_instance_transform(instance_id)
-    for local:Vector3 in v:
-     var p1:=tr*local;closest=minf(closest,net.edge(Vector2(p1.x,p1.z)))
-     highest=maxf(highest,p1.y-game.world.height_at(p1.x,p1.z));measured+=1
+ for cluster:MeshInstance3D in court.garden.find_children("*","MeshInstance3D",true,false):
+  for surface_id in cluster.mesh.get_surface_count():
+   var v:PackedVector3Array=cluster.mesh.surface_get_arrays(surface_id)[Mesh.ARRAY_VERTEX]
+   for local:Vector3 in v:
+    var p1:=cluster.global_transform*local;closest=minf(closest,net.edge(Vector2(p1.x,p1.z)))
+    highest=maxf(highest,p1.y-game.world.height_at(p1.x,p1.z));measured+=1
  print("J88_GARDEN_GEO vertices=",measured," closest_to_pavement_m=",closest," tallest_m=",highest)
- check(measured>10000 and closest>.05 and highest<1.30,"all actual planted/stone mesh vertices clear pavement and preserve views")
+ check(measured>100 and closest>.05 and highest<1.30,"all actual planted/stone mesh vertices clear pavement and preserve views")
  var crop0:int=farm.inventory.get("tomato",0)
  if crop0==0:farm.lots.add("tomato",3,{});farm.changed.emit()
  check(court.packages.visible,"actual shippable stock is on writing pallet")
  if not field.active:key(KEY_F7);await settle(3)
  if not field.first_person.active:key(KEY_C);await settle(3)
- if not await path_walk([Vector2(-.5,10.7),Vector2(-.5,13.7),Vector2(-.5,18.64),Vector2(7.57,18.64),Vector2(7.57,27.85),Vector2(10.,28.25),Vector2(13.35,27.6),Vector2(13.5,25.4),Vector2(13.,23.63)]):await finish();return
+ var initial:=Vector2(1.15,11.0)
+ field.position=Vector3(initial.x,field.floor_height(initial),initial.y);field.velocity=Vector2.ZERO;field.airborne=false
+ field.avatar.reset_feet();field.step(Vector2.ZERO,1./60.);field.first_person.sync_camera()
+ if not await path_walk([Vector2(1.6,11.8)]):await finish();return
  var target:Vector3=court.note.global_position
  await aim_world(target)
  if not checked(field._interactable.get("kind")=="freight_counter" and field.first_person.active,"mouse look actually selects the writing slip from road shoulder"):await finish();return
@@ -62,30 +62,31 @@ func run()->void:
  farm._advance_delivery(float(farm.delivery.duration)+1.);await settle(3)
  check(farm.coins==wallet+int(order.value) and farm.delivery.is_empty(),"return credits exactly the original signed net amount once")
  key(KEY_ESCAPE);await settle(3)
- var fx:Node3D=game.weather_fx;var eye:=Vector3(20.4,2.25,25.7);var look:=Vector3(21.6,.24,22.9)
+ var fx:Node3D=game.weather_fx;var eye:=Vector3(.85,2.4,14.55);var look:=Vector3(2.50,.47,12.64)
  await camera_photo("yard-dry",eye,look,65.)
  farm.paused=false;farm.weather="rain";farm.weather_mode="rain"
  for i in 18:fx.tick(1.)
- check(fx.wetness>.92,"shared farm weather storm actually wets the runlet")
+ check(fx.wetness>.92,"shared farm weather storm actually wets estate")
  await camera_photo("yard-rain",eye,look,65.)
  farm.weather="sun";farm.weather_mode="sun";fx.tick(1.)
  check(fx.wetness>0. and fx.wetness<1.,"stopping rain does not instantly dry garden")
  for i in 65:fx.tick(1.)
  check(fx.wetness<.001,"fully dries from same weather signal")
- await camera_photo("freight-loop",Vector3(29,13.8,36),Vector3(17,.1,20),64.)
+ await camera_photo("freight-overview",Vector3(29,13.8,36),Vector3(17,.1,20),64.)
  var forge:Node3D=game.world.forge_workshop;var spot:Vector3=forge.interaction_point();var approach:Vector3=forge.to_global(Vector3(0,.2,.65))
  var eye0:=spot+Vector3.UP*8.;var ray:=eye0.direction_to(spot)
  check(forge.selection_distance(eye0,ray,99.)<99. and forge.can_use_from(approach),"actual forge selectable in full scene")
  key(KEY_F8);await settle(6)
- check(game.desktop_mode and not forge.is_visible_in_tree() and not court.is_visible_in_tree() and court.offering().is_empty() and court.physics_body.collision_layer==0,"desktop only: no floating forge/plantings/pallet or invisible collider")
- check(forge.selection_distance(eye0,ray,99.)==99. and not forge.can_use_from(approach) and not game.forge_station.enter(true),"no hidden forge ray, proximity or panorama entry")
+ check(game.desktop_mode and forge.is_visible_in_tree() and not court.is_visible_in_tree() and court.offering().is_empty() and court.physics_body.collision_layer==0,"compact home keeps its relocated forge; no floating freight pallet, decoration or invisible collider")
+ check(forge.selection_distance(eye0,ray,99.)<99. and forge.can_use_from(approach) and game.forge_station.enter(true),"visible homestead forge can actually be selected and entered from compact panorama")
+ if game.forge_station.active:game.forge_station.leave();await settle(3)
  await record("compact")
  key(KEY_F8);await settle(6)
  check(not game.desktop_mode and forge.is_visible_in_tree() and court.is_visible_in_tree() and court.physics_body.collision_layer==1 and not court.offering().is_empty(),"full estate restores actual workshop, counter and physics")
  check(forge.can_use_from(approach) and forge.selection_distance(eye0,ray,99.)<99.,"operating and picking restored")
  var prior:Array=farm.progress_data.get("decor",[]).duplicate(true);farm.progress_data.decor=prior.duplicate(true)
- for at:Vector2 in [P,Vector2(22.35,22.90)]:farm.progress_data.decor.append({"id":597+farm.progress_data.decor.size(),"key":"crate","x":at.x,"z":at.y,"yaw":.42})
+ for at:Vector2 in [P,court.BED.get_center()]:farm.progress_data.decor.append({"id":597+farm.progress_data.decor.size(),"key":"crate","x":at.x,"z":at.y,"yaw":.42})
  farm.changed.emit()
- check(not court.desk.visible and not court.garden.visible and court.offering().is_empty() and court.physics_body.collision_layer==0 and net.installed,"furnishings hide only overlapping additions; original ring stays")
+ check(not court.desk.visible and not court.garden.visible and court.offering().is_empty() and court.physics_body.collision_layer==0 and net.installed,"furnishings hide only overlapping additions; actual direct lane stays")
  check(farm.save_game() and farm.load_game(false,false) and farm.progress_data.decor.size()==prior.size()+2 and not court.desk.visible and not court.garden.visible,"protected player pieces persist unchanged after reload")
  await finish()

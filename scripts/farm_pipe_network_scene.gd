@@ -9,6 +9,8 @@ const BEND := .105
 const R := .040
 
 const PumpArt=preload("res://scripts/field_pump_art.gd")
+const ServiceRoute=preload("res://scripts/field_service_route.gd")
+const JunctionCover=preload("res://scripts/field_junction_cover.gd")
 var station:Node3D
 var _drip:Dictionary={}
 var _drip_sites:Dictionary={}
@@ -49,6 +51,7 @@ func assemble(world:Node3D,section:int,state:Dictionary) -> void:
 		if dirs.size()==2 and dirs[0]!=-dirs[1] and key!=source and not _tips.has(key):_bends[key]=true
 	var kit:=Craft.new()
 	var supply:Dictionary=state.get("supply",{})
+	var inspected_junctions:Dictionary={}
 	for key:String in pieces:
 		var at:Vector3=_rails[key]
 		var fed:bool=key==source or key in state.connected
@@ -68,7 +71,8 @@ func assemble(world:Node3D,section:int,state:Dictionary) -> void:
 			var back:=line.duplicate()
 			back.reverse()
 			_edges[other+">"+key]=back
-			_draw_tube(kit,line,mat_id,color)
+			var through:bool=fed and (other==source or other in state.connected)
+			_draw_tube(kit,line,"VerdigrisTube" if through else "DryTube",PIPE if through else DEAD)
 		if supply.get("gates",{}).has(key):
 			var d:Vector3=[Vector3.RIGHT,Vector3.BACK,Vector3.LEFT,Vector3.FORWARD][int(supply.gates[key])]
 			var hub:=Vector3(at.x,maxf(at.y,to_local(Grid.point(world,section,_xy(key))).y)+.083,at.z)
@@ -88,35 +92,32 @@ func assemble(world:Node3D,section:int,state:Dictionary) -> void:
 				# Pumping headworks occupy the exterior north/south headland,
 				# not the newly widened gate-to-gate walking corridor. Keep the
 				# authored source cell and all paid topology exactly where saved.
-				var canonical:=Grid._xz(section,Grid.SOURCE)
-				var shift:=Grid._shift(world,section)
-				var station_xz:=Grid.pump_position(section)
-				var seat:=to_local(Grid._ground(world,station_xz,shift))
-				var gate_center:=seat+PumpArt.OUT+Vector3.FORWARD*.20
-				var entry:=gate_center+Vector3.BACK*.20
-				var exit:=gate_center+Vector3.FORWARD*.20
+				var service:=ServiceRoute.describe(world,section)
+				var seat:=to_local(service.seat)
+				var gate_center:=to_local(service.gate)
+				var entry:=to_local(service.entry)
+				var exit:=to_local(service.exit)
 				_build_gate(gate_center,Vector3.FORWARD)
 				for port:Vector3 in PumpArt.suction():_put(_service_route,seat+port)
 				for port:Vector3 in PumpArt.discharge():_put(_service_route,seat+port)
 				for port:Vector3 in [entry,gate_center,exit]:_put(_service_route,port)
-				var exit_xz:=station_xz+Vector2(PumpArt.OUT.x,PumpArt.OUT.z-.40)
-				var buried:Array[Vector3]=[]
-				var pivots:Array[Vector2]=[exit_xz,Vector2(exit_xz.x,canonical.y),canonical]
-				for i in range(pivots.size()-1):
-					var pieces_count:=maxi(1,ceili(pivots[i].distance_to(pivots[i+1])/.20))
-					for step in pieces_count:
-						var p:=pivots[i].lerp(pivots[i+1],float(step)/pieces_count)
-						_put(buried,to_local(Grid._ground(world,p,shift,-.21)))
-				_put(buried,to_local(Grid._ground(world,canonical,shift,-.21)))
 				var previous:=exit
-				for p:Vector3 in buried:
-					kit.rod(previous,p,.027,"BuriedIntake",DARK,.027,10)
-					_put(_service_route,p)
-					previous=p
-				kit.rod(previous,at,.027,"BuriedIntake",DARK,.027,10)
-				_put(_service_route,at)
+				for p:Vector3 in service.route:
+					var local:=to_local(p)
+					if previous.distance_squared_to(local)>.000001:
+						kit.rod(previous,local,.027,"BuriedIntake",DARK,.027,10)
+					_put(_service_route,local)
+					previous=local
 				if entry.distance_to(seat+PumpArt.OUT)>.001:
 					kit.rod(entry,seat+PumpArt.OUT,.027,"BuriedIntake",DARK,.027,10)
+				# Flush inspection lid marks the actual underground-to-field
+				# riser; it has no collider and won't narrow a pedestrian lane.
+				var cover:=to_local(Grid.point(world,section,Grid.SOURCE))
+				kit.rod(cover-Vector3.UP*.012,cover+Vector3.UP*.005,.104,"ServiceInspectionCover",DARK,.104,12)
+				kit.rod(cover+Vector3.UP*.005,cover+Vector3.UP*.010,.090,"ServiceInspectionCover",PIPE,.090,12)
+				for side:float in [-1.,1.]:
+					kit.box(cover+Vector3(.058*side,.013,0),Vector3(.014,.006,.055),"CoverGrip",BRASS)
+				set_meta("service_route",service.route.duplicate())
 				station=PumpArt.new();station.name="Waterworks";station.position=seat;add_child(station)
 				station.build(int(supply.pump));station.sync(float(supply.tank))
 			continue
@@ -129,10 +130,22 @@ func assemble(world:Node3D,section:int,state:Dictionary) -> void:
 			kit.rod(at,at+axis*.071,R,mat_id,color,R,10)
 			kit.rod(at+axis*.034,at+axis*.077,.053,"ServiceCap",BRASS,.054,8)
 		elif neighbors.size()>=3:
-			kit.egg(at,Vector3(.143,.120,.143),"CastJunctions",DARK,Basis.IDENTITY,10)
+			kit.rounded_box(at,Vector3(.105,.096,.105),.019,"CastJunctions",DARK)
+			# A cast junction follows only the actual installed port axes. No
+			# decorative fourth socket on a T or a phantom branch on an elbow.
+			for other:String in neighbors:
+				var axis:Vector3=(Vector3(_rails[other])-at).normalized()
+				kit.rod(at,at+axis*.094,.050,"CastJunctions",DARK,.050,10)
+				kit.rod(at+axis*.058,at+axis*.086,.053,"JunctionSockets",BRASS,.053,10)
+			# The lid's true rendered ground is independent of the hydraulic
+			# pipe centerline and samples the physical terrain at world X/Z.
+			var ports:Array[Vector2i]=[]
+			for other:String in neighbors:ports.append(_xy(other)-_xy(key))
+			var lid:=JunctionCover.install(kit,self,world,at,Grid.point(world,section,_xy(key)),ports)
+			if not lid.is_empty():inspected_junctions[key]=lid
 		for other:String in neighbors:
 			var dir:Vector3=(Vector3(_rails[other])-at).normalized()
-			kit.rod(at+dir*.050,at+dir*.098,.052,"CompressionRings",BRASS,.052,8)
+			if neighbors.size()<3:kit.rod(at+dir*.050,at+dir*.098,.052,"CompressionRings",BRASS,.052,8)
 	for key:String in _bends:
 		var neighbors:Array=_links[key]
 		var arc:=_corner(key,str(neighbors[0]),str(neighbors[1]))
@@ -148,6 +161,7 @@ func assemble(world:Node3D,section:int,state:Dictionary) -> void:
 	set_meta("authored_cells",pieces.duplicate())
 	set_meta("edge_count",_edges.size()>>1)
 	set_meta("elbow_count",_bends.size())
+	set_meta("buried_junction_covers",inspected_junctions)
 	set_valve_open(bool(state.open))
 
 func _trim(line:PackedVector3Array,amount:float) -> PackedVector3Array:

@@ -2,29 +2,33 @@ extends Node3D
 
 # Native, editable geometry, merged by material after construction. Open front
 # and open working aisle keep the worktop readable from the farm camera.
-const POSITION=Vector2(4.35,-3.25)
-const YAW:=PI
+const POSITION=Vector2(4.35,-2.60)
+const YAW:=0.
 const DECK_TOP:=.1205
 const DECK_HALF_WIDTH:=2.5
 const DECK_REAR:=-1.8
 const DECK_FRONT:=1.8
-const RAMP_END:=2.44
+const RAMP_END:=2.56
 const RAMP_HALF_WIDTH:=1.20
 const DECK:=Rect2(-DECK_HALF_WIDTH,DECK_REAR,2.*DECK_HALF_WIDTH,DECK_FRONT-DECK_REAR)
 const CLEAR_WORKING_AISLE:=Rect2(-1.35,.20,2.70,1.40)
 
-# Half-turn leaves the existing geometry, utensils and local reach unchanged.
+# Local +Z faces the south garden walk. This mapping is shared by the real
+# ramp, collision, serving approach and ground clearance, not just the mesh.
 static func world_point(local_xz:Vector2)->Vector2:
- return POSITION-local_xz
+ return POSITION+local_xz.rotated(-YAW)
 
 static func local_point(point:Vector2)->Vector2:
- return POSITION-point
+ return (point-POSITION).rotated(YAW)
 
 static func world_rect(rect:Rect2)->Rect2:
- return Rect2(world_point(rect.end),rect.size)
+ var area:=Rect2(world_point(rect.position),Vector2.ZERO)
+ for corner in [Vector2(rect.end.x,rect.position.y),rect.end,Vector2(rect.position.x,rect.end.y)]:
+  area=area.expand(world_point(corner))
+ return area
 
 static func prep_wing_center()->Vector2:
- return world_point(Vector2(.42,-2.32))
+ return world_point(Vector2(.42,-2.02))
 
 func interaction_point()->Vector3:
  return to_global(Vector3(0.,1.10,-.03))

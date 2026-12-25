@@ -5,21 +5,18 @@ const HOUSE := Vector2(2.8,-9.70)
 const HOUSE_SCALE := 1.05
 const MILL := Vector2(-25.5,-17.4)
 const WAREHOUSE := Vector2(12.0,-10.25)
-# Two finished street entrances remain aligned across the main road.
-const FREIGHT_SHIFT:=Vector2(0,-8.)
+# The compact garage shares one surfaced lane with the real freight trajectory.
 const PUBLIC_STREET_START:=Vector2(7.57,9.05)
-const PUBLIC_STREET_END:=Vector2(7.57,20.55)
-const PUBLIC_STREET_WIDTH:=2.42
+const PUBLIC_STREET_END:=Vector2(7.57,14.0)
+const PUBLIC_STREET_WIDTH:=1.50
 const LEGACY_PICKUP:=Vector2(2.6,9.90)
-const PICKUP:=Vector2(10.08,13.58)
+const PICKUP:=Vector2(5.25,12.35)
 const PICKUP_YAW:=0.
 const PICKUP_HALF:=Vector2(1.23,2.13)
-const PICKUP_DEPARTURE:=Vector2(10.08,19.58)
-const PICKUP_LINK:=Vector2(PICKUP_DEPARTURE.x,17.29)
-const PICKUP_EXIT_MOUTH:=Vector2(PUBLIC_STREET_START.x,19.95)
-const PICKUP_TRAVEL_WIDTH:=1.98
+const PICKUP_EXIT_MOUTH:=Vector2(7.10,18.70)
+const PICKUP_TRAVEL_WIDTH:=3.20
 const PICKUP_BAY_MARK:=Vector4(PICKUP.x,PICKUP.y,PICKUP_HALF.x,PICKUP_HALF.y)
-const COURTYARD_LAMPS := [Vector2(-1.8,10.8),Vector2(6.11,10.32),Vector2(6.25,7.85),Vector2(1.10,8.13)]
+const COURTYARD_LAMPS := [Vector2(-2.32,10.75),Vector2(6.25,7.85),Vector2(1.10,8.13)]
 const FORGE_CENTER := Vector2(-10.65,-8.30)
 const FORGE_YAW := PI*.5
 const FORGE_DECK := Rect2(-3.30,-1.94,6.60,5.42)
@@ -92,14 +89,17 @@ const COMPOST := Vector2(-32.65,12.50)
 const EGG_CABINET := Vector2(-24.,1.82)
 const FEED_COUNTER := Vector2(-32.13,5.18)
 const WEST_PASTURE_BOUNDS := Rect2(-40.6,-14.2,28.0,32.6)
-const ROAD_WIDTH := 2.10
-const CROSS_ROAD_WIDTH := 1.45
-const REAR_LANE_WIDTH := 1.32
-const GARDEN_ROAD_WIDTH := 1.35
+const ROAD_WIDTH := 2.65
+const CROSS_ROAD_WIDTH := 1.90
+const REAR_LANE_WIDTH := 1.55
+const GARDEN_ROAD_WIDTH := 1.80
 const FIELD_LANE_WIDTH := preload("res://scripts/farm_field_routes.gd").WIDTH
 # A continuous foot connection across the retired building site. The pickup
 # remains on its dedicated street and the former apron becomes walkable meadow.
-const RECLAIMED_PATH_WIDTH:=1.50
+const RECLAIMED_PATH_WIDTH:=1.65
+const COURT_PATH_WIDTH:=1.40
+const COURT_PATH:=[Vector2(-3.20,6.78),Vector2(-2.15,6.95),Vector2(-.50,6.36),Vector2(1.20,5.38),Vector2(7.95,5.38)]
+const COURT_KITCHEN_PATH:=[Vector2(4.35,.90),Vector2(4.12,2.12),Vector2(4.12,5.38)]
 const RECLAIMED_PATH:=[Vector2(-.5,11.60),Vector2(1.20,10.40),Vector2(4.60,9.65),PUBLIC_STREET_START]
 const POND_CENTRE := Vector2(-12.2,4.1)
 const POND_RADII := Vector2(3.25,3.40)
@@ -168,21 +168,25 @@ const HOUSE_APPROACH := [Vector2(-.5,-6.35),Vector2(2.8,-6.35),Vector2(2.8,-7.16
 const REAR_LANE := [Vector2(2.8,-6.35),Vector2(7.95,-6.35)]
 const CROSS_ROAD := [Vector2(-9.3,.9),Vector2(-5.3,.9),Vector2(-.5,.9),Vector2(4.3,.9),Vector2(7.95,.9)]
 const GARDEN_ROAD := [Vector2(7.95,7.9),Vector2(7.95,-6.35)]
-const FARM_RECT := Rect2(8.75,-3.45,7.45,11.0)
-const FARM_GATE_Z := -.70
+const FARM_RECT := Rect2(9.70,-3.30,8.60,12.85)
+const FARM_GATE_Z := -.50
+const FARM_WORK_SIGN := Vector2(9.24,-1.85)
+const FARM_STORAGE_TANK := Vector2(18.05,-4.12)
+const FARM_SLUICE_NORTH := Vector2(18.03,-1.23)
+const FARM_SLUICE_SOUTH := Vector2(18.03,5.77)
 const FARM_FENCE_HEIGHT := .57
 const PLOTS_PER_FIELD := 6
 const STARTING_PLOTS := 12
-const FIELD_GATE_WIDTH := 1.35
-const FIELD_LINK_Z := 1.97
-const FIELD_LAND := Rect2(16.5,-3.610582,17.80,11.233319)
+const FIELD_GATE_WIDTH := 1.80
+const FIELD_LINK_Z := 2.80
+const FIELD_LAND := Rect2(7.637321,-4.980499,26.362679,23.430499)
 const FIELD_SECTIONS := [
  {"name":"菜园北区"},
  {"name":"菜园南区"},
- {"name":"扩建田","gate":"field_extension","rect":Rect2(17.78,-3.36,7.45,4.75),"gate_z":-.94,"fixture":Vector2(17.56,-2.07)},
- {"name":"育种试验田","gate":"field_breeding","rect":Rect2(17.78,2.57,7.45,4.90),"gate_z":4.98,"fixture":Vector2(17.56,6.80)},
- {"name":"露水田","gate":"field_dew","rect":Rect2(26.50,-3.36,7.45,4.75),"gate_z":-.94,"fixture":Vector2(26.28,-2.07),"affinity":"water"},
- {"name":"向阳田","gate":"field_sun","rect":Rect2(26.50,2.57,7.45,4.90),"gate_z":4.98,"fixture":Vector2(26.28,6.80),"affinity":"fire"}
+ {"name":"扩建田","gate":"field_extension","rect":Rect2(20.70,-3.30,8.60,5.45),"gate_z":-.50,"fixture":Vector2(20.48,-1.78)},
+ {"name":"育种试验田","gate":"field_breeding","rect":Rect2(20.70,3.55,8.60,6.00),"gate_z":6.50,"fixture":Vector2(20.48,4.85)},
+ {"name":"露水田","gate":"field_dew","rect":Rect2(9.70,10.95,8.60,5.35),"gate_z":13.50,"fixture":Vector2(9.48,12.20),"affinity":"water"},
+ {"name":"向阳田","gate":"field_sun","rect":Rect2(20.70,10.95,8.60,5.35),"gate_z":13.50,"fixture":Vector2(20.48,12.20),"affinity":"fire"}
 ]
 const MAX_PLOTS := 36
 ## Historical J14 strip authoring. Retained only for old review fixtures;
@@ -207,13 +211,20 @@ const FARM_LANES := [
  [Vector2(13.6,-3.1),Vector2(13.6,7.10)]
 ]
 
+# Six stable production IDs per section. Transposing parcels never remaps crops or graphs.
+const FIELD_COLUMNS:=[0,0,1,1,0,1]
+const FIELD_ROWS:=[0,1,0,1,2,2]
+const ROW_Z:=[-2.0,1.0,4.6,8.4,12.0,15.0]
+
+static func field_rect(section:int)->Rect2:
+ if section==0:return Rect2(9.70,-3.30,8.60,5.45)
+ if section==1:return Rect2(9.70,3.55,8.60,6.00)
+ return FIELD_SECTIONS[section].rect
+
 static func plot_center(index: int) -> Vector2:
- if index>=STARTING_PLOTS:
-  var section:=field_for_plot(index)
-  var rect: Rect2=FIELD_SECTIONS[section].rect
-  var first_row:= -2.15 if section%2==0 else 3.77
-  return Vector2(rect.position.x+1.22+(index%3)*2.4,first_row+floorf((index%PLOTS_PER_FIELD)/3.0)*2.42)
- return Vector2(10.0+(index%3)*2.4,-2.0+floorf(index/3.0)*2.65)
+ var section:=field_for_plot(index)
+ var local_row:=floori(float(posmod(index,PLOTS_PER_FIELD))/3.0)
+ return Vector2(11.+11.*float(FIELD_COLUMNS[section])+3.*float(index%3),float(ROW_Z[int(FIELD_ROWS[section])*2+local_row]))
 
 static func field_for_plot(index: int) -> int:
  return floori(float(index)/PLOTS_PER_FIELD)
@@ -239,7 +250,7 @@ static func plot_offset(index: int,point: Vector2) -> Vector2:
 # One cubic for the actual truck pose, road surface and placement checks.
 static func pickup_pose(travel:float)->Vector3:
  var a:=PICKUP;var d:=PICKUP_EXIT_MOUTH
- var b:=PICKUP+Vector2(0,3.24);var c:=d-Vector2(0,1.60)
+ var b:=PICKUP+Vector2(0,3.20);var c:=d-Vector2(0,1.60)
  var t:=clampf(travel,0.,1.);var u:=1.-t
  var p:=u*u*u*a+3.*u*u*t*b+3.*u*t*t*c+t*t*t*d
  var slope:=u*u*(b-a)+2.*u*t*(c-b)+t*t*(d-c)
@@ -250,6 +261,12 @@ static func pickup_route()->Array[Vector2]:
  for i in 33:
   var p:=pickup_pose(i/32.)
   route.append(Vector2(p.x,p.y))
+ return route
+
+static func pickup_lane()->Array[Vector2]:
+ var route:Array[Vector2]=[PICKUP-Vector2(0,1.20)]
+ route.append_array(pickup_route())
+ route.append(PICKUP_EXIT_MOUTH+Vector2(0,1.95))
  return route
 
 static func road_rectangles(include_pickup:bool=true)->Array[Rect2]:
@@ -266,9 +283,12 @@ static func road_sections(include_forge: bool=true,include_pickup:bool=true) -> 
  sections.append([HOME_PASTURE_LINK,1.20])
  sections.append([PASTURE_SPINE,1.45])
  for walk in PASTURE_WALKS+OUTPOST_PATHS:sections.append([walk,1.10])
- sections.append([[GARDEN_ROAD[0],PUBLIC_STREET_START],1.35])
+ sections.append([COURT_PATH,COURT_PATH_WIDTH])
+ sections.append([COURT_KITCHEN_PATH,1.30])
+ sections.append([[Vector2(4.35,-.04),Vector2(4.35,.9)],1.50])
+ sections.append([[GARDEN_ROAD[0],PUBLIC_STREET_START],1.65])
  sections.append([[PUBLIC_STREET_START,PUBLIC_STREET_END],PUBLIC_STREET_WIDTH])
- if include_pickup:sections.append([pickup_route(),PICKUP_TRAVEL_WIDTH])
+ if include_pickup:sections.append([pickup_lane(),PICKUP_TRAVEL_WIDTH])
  return sections
 const ZONES := {
  "rabbits":{"name":"兔子繁育小院","rect":Rect2(-29.05,11.75,7.,4.6),"fence_height":.53,"gate_width":1.4,"gate_z":14.95,"facility_scale":.42,"feed":Vector2(-28.05,15.75),"water":Vector2(-22.85,15.75),"spawn":[Vector2(-27.05,15.35),Vector2(-24.55,15.25),Vector2(-26.55,14.75),Vector2(-23.85,14.75)]},
@@ -283,7 +303,7 @@ const ZONES := {
 const TYPE_ZONE := {"cow":"cattle","sheep":"sheep","milk_goat":"sheep","alpaca":"meadow","goata":"wildlife","pig":"pigs","chicken":"poultry","chick":"poultry","duck":"pond","rabbit":"rabbits","cat":"companions","dog":"companions"}
 const CLEARANCE := {"cow":1.34,"sheep":.91,"milk_goat":.84,"pig":.86,"alpaca":.90,"goata":.84,"chicken":.45,"chick":.28,"duck":.50,"rabbit":.46,"cat":.52,"dog":.76}
 
-const PASTURE_LAYOUT_VERSION:=16
+const PASTURE_LAYOUT_VERSION:=17
 const SITE_SHIFTS_V15 := {
  "cattle":Vector2(-30.3,-7.3),
  "sheep":Vector2(-30.15,10.2),

@@ -168,9 +168,9 @@ func _puddles() -> void:
 	puddle_material.set_shader_parameter("puddle_noise",ImageTexture.create_from_image(_noise_image))
 	puddle_material.set_shader_parameter("reflection_tex",reflection.viewport.get_texture())
 	puddle_material.set_shader_parameter("ripple_tex",ripple_view.get_texture())
-	patches.assign([Rect2(-1.15,1.6,1.3,2.8),Rect2(-1.18,5.6,1.36,3.5),Rect2(-1.15,-4.9,1.3,3.5),Rect2(-6.6,.42,3.6,.94),Rect2(2.0,.42,3.8,.94),Rect2(7.57,2.2,.76,4.8),Rect2(7.57,-5.3,.76,3.8),Rect2(-6.4,7.7,2.9,1.0),Rect2(1.35,-4.45,2.8,1.45),Rect2(1.55,2.4,2.5,1.45),Rect2(-2.5,-6.65,2.6,1.05)])
+	patches.assign([Rect2(-1.15,1.6,1.3,2.8),Rect2(-1.18,5.6,1.36,3.5),Rect2(-1.15,-4.9,1.3,3.5),Rect2(-6.6,.42,3.6,.94),Rect2(2.0,.42,3.8,.94),Rect2(7.57,2.2,.76,4.8),Rect2(7.57,-5.3,.76,3.8),Rect2(-2.72,6.55,1.30,.41),Rect2(3.75,.38,2.25,.54),Rect2(2.17,5.16,1.45,.44),Rect2(-2.5,-6.65,2.6,1.05)])
 	# Shallow dips beside the two new workshop entries and the freight approach.
-	patches.append_array([Rect2(7.15,13.42,.83,2.16),Rect2(7.21,18.70,.78,2.64),Rect2(7.53,25.1,.91,1.76)])
+	patches.append_array([Rect2(7.20,10.58,.66,1.50),Rect2(5.93,16.75,.65,1.25),Rect2(6.80,18.60,.68,1.34)])
 	for i in patches.size():
 		var r:=patches[i]
 		var st:=SurfaceTool.new();st.begin(Mesh.PRIMITIVE_TRIANGLES)

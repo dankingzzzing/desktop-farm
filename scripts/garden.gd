@@ -72,15 +72,13 @@ func setup(land: Node3D) -> void:
  refresh()
 
 func _build_field_markers() -> void:
- var home_reservoirs:=[Vector2(15.57,-2.68),Vector2(15.57,6.64)]
  for section in Layout.FIELD_SECTIONS.size():
   var spec: Dictionary=Layout.FIELD_SECTIONS[section]
   var group: Node3D=_sections[Layout.field_building(section)]
-  var corner: Vector2
-  if section<home_reservoirs.size():corner=home_reservoirs[section]
-  else:
-   var rect: Rect2=spec.rect
-   corner=Vector2(rect.end.x-.31,rect.position.y+.57 if section%2==0 else rect.end.y-.74)
+  var rect:=Layout.field_rect(section)
+  # Reservoirs sit at the north-west corner. They don't spill onto the
+  # shared drive, row aisle, service valves or custom pump equipment.
+  var corner:=Vector2(rect.position.x+.31,rect.position.y+.37)
   var reservoir: Node3D=world.model("ranch_barrel",world.ground_position(corner),.45,.15,group)
   reservoir.name="FieldReservoir%d"%section
   _reservoirs.append(reservoir)
