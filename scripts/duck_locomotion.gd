@@ -15,7 +15,9 @@ func _ready():
 func _process_modification_with_delta(delta: float):
  if not actor or folded.is_empty():return
  var resting=actor.state in ["sleep","rain_rest"]
- var target=0. if resting else float(actor.world.duck_waterways.swimming(Vector2(actor.position.x,actor.position.z),actor.radius*.7))
+ var farmer:Node3D=actor.world.get_parent().get("field_control")
+ var carried:bool=actor.field_handled and is_instance_valid(farmer) and farmer.held==actor
+ var target=0. if resting or carried else float(actor.world.duck_waterways.swimming(Vector2(actor.position.x,actor.position.z),actor.radius*.7))
  if not Farm.paused:swim_blend=move_toward(swim_blend,target,delta*3.2);phase+=delta*3.4
  var skeleton=get_skeleton();var moving=actor._clip=="Walk" and not resting
  for bone in folded:

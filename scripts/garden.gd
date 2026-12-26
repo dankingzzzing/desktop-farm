@@ -19,8 +19,10 @@ var _soil_beds: Array[Node3D]=[]
 var _drip_roots:Dictionary={} # derived, not serialized; same poses sent to MultiMesh
 var _locked_land: Dictionary={}
 var _reservoirs: Array[Node3D]=[]
+var _field_tier_stations: Array[Node3D]=[]
 var field_trim:=preload("res://scripts/field_trim.gd").new()
 const Props=preload("res://scripts/boundary_work_props.gd")
+const TierLandmark=preload("res://scripts/field_tier_landmark.gd")
 var field_fixtures: Dictionary={}
 var _sections: Dictionary={}
 var automation_world: Node3D
@@ -79,9 +81,12 @@ func _build_field_markers() -> void:
   # Reservoirs sit at the north-west corner. They don't spill onto the
   # shared drive, row aisle, service valves or custom pump equipment.
   var corner:=Vector2(rect.position.x+.31,rect.position.y+.37)
-  var reservoir: Node3D=world.model("ranch_barrel",world.ground_position(corner),.45,.15,group)
-  reservoir.name="FieldReservoir%d"%section
-  _reservoirs.append(reservoir)
+  var reservoir:=TierLandmark.new()
+  reservoir.name="FieldTierStation%d"%section
+  group.add_child(reservoir)
+  reservoir.position=world.ground_position(corner)
+  _field_tier_stations.append(reservoir)
+  _reservoirs.append(reservoir.get_node("ReserveVessel"))
   if section<Farm.fields.EXTENSION:continue
   var point: Vector2=spec.fixture
   var base:=Node3D.new()
@@ -135,14 +140,17 @@ func _refresh_fields() -> void:
    beds[i].visible=i<_shown_plots
  for section in _reservoirs.size():
   var level: int=Farm.fields.level(section)
-  _reservoirs[section].visible=level>=2
+  var tint:=Color("85d1bd")
+  var affinity:String=Farm.fields.affinity(section)
+  if affinity!="":tint=Color(Farm.elements.TYPES[affinity].color)
+  _field_tier_stations[section].sync(level,Farm.fields.specialty(section),int(Farm.fields.status(section).reserve),tint)
   field_trim.refresh(self,section,level,_shown_plots)
  for section in field_fixtures:
   _locked_land[section].visible=not Farm.fields.is_open(section)
 
 func display_reservoir(section:int,own_cistern:bool)->void:
  if section>=0 and section<_reservoirs.size():
-  _reservoirs[section].visible=Farm.fields.level(section)>=2 and not own_cistern
+  _field_tier_stations[section].set_custom_cistern(own_cistern)
 
 func field_fixture_hit(origin: Vector3,direction: Vector3,from: Vector3=Vector3.INF) -> int:
  var chosen:=-1

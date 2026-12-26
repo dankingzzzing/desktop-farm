@@ -35,11 +35,12 @@ func run()->void:
  var field:Node3D=game.field_control
  field.position=shore.stand;field.avatar.reset_feet()
  rod.rng.seed=339113
- rod.start(shore);rod.toggle_view();rod.select_method("float")
+ game.hud.field_toggle.item_selected.emit(game.PlayView.FIRST)
+ rod.start(shore);rod.select_method("float")
  rod.begin_charge();rod.cast_power=rod.target_power();rod.release_cast()
  for i in 132:rod._step_line(1./60.)
  rod.update_framing()
- test(rod.first_person and rod.stage==rod.Stage.WAIT and not rod.ripple.visible,"real quiet first-person waiting camera")
+ test(rod.first_person and rod.stage==rod.Stage.WAIT and not rod.cast_wake.visible and is_zero_approx(rod.cast_wake.surface_radius),"real quiet first-person waiting camera")
  var world:Node3D=game.world
  world._clock=8.2;world.tick(0.)
  var pipe:MeshInstance3D=world.pond_surface

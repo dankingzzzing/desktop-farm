@@ -39,7 +39,9 @@ var decisions: HBoxContainer
 var done_buttons: HBoxContainer
 var tackle: PanelContainer
 var tackle_title: Label
-var view_button: Button
+var lens_status: Label
+var _view_was_disabled:=false
+var _view_tooltip:=""
 var point_buttons: HBoxContainer
 var method_buttons: HBoxContainer
 var method_help: Label
@@ -266,10 +268,10 @@ func _build_tackle() -> void:
  body.add_child(title_row)
  tackle_title=hud.text(title_row,"",26,INK)
  tackle_title.size_flags_horizontal=SIZE_EXPAND_FILL
- view_button=_keyboard_button(title_row,"C · 第一人称",fishing.toggle_view,"",Vector2(110,36))
- view_button.name="AnglerView"
- view_button.add_theme_font_size_override("font_size",16)
- view_button.tooltip_text="切换第一人称与全景 · C"
+ lens_status=hud.text(title_row,"",16,INK.lightened(.19))
+ lens_status.name="AnglerLensStatus"
+ lens_status.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ lens_status.tooltip_text="沿用当前视角 · 收竿后可在农场视角按钮切换"
  var close:=_keyboard_button(title_row,"",func():fishing.stop(),"close",Vector2(36,36))
  close.name="CloseFishingTackle"
  close.accessibility_name="收竿"
@@ -493,7 +495,11 @@ func show_session() -> void:
  hud.root.show()
  if fishing.farmer.prompt:fishing.farmer.prompt.hide()
  goal.hide();banner.hide();result.hide()
- view_button.text="C · 第一人称"
+ lens_status.text="第一人称" if fishing.first_person else "第三人称"
+ _view_was_disabled=hud.field_toggle.disabled
+ _view_tooltip=hud.field_toggle.tooltip_text
+ hud.field_toggle.disabled=true
+ hud.field_toggle.tooltip_text="收竿后可切换视角"
  _field_hud.clear()
  for control in [hud.care_dock,hud.side_tools,hud.control_hint,hud.tutorial,hud.management_toggle,hud.view_toggle,hud.view_strip]:
   _field_hud[control]=control.visible
@@ -501,6 +507,8 @@ func show_session() -> void:
  queue_redraw()
 
 func hide_session() -> void:
+ hud.field_toggle.disabled=_view_was_disabled
+ hud.field_toggle.tooltip_text=_view_tooltip
  _keyboard_charge=KEY_NONE
  banner.hide();result.hide();tackle.hide()
  for control in _field_hud:control.visible=_field_hud[control]
@@ -538,7 +546,7 @@ func update_signal() -> void:
    var note: String="Q 挑动" if rest<=0. else ("%.1f 秒后可按 Q"%(ceilf(rest*10.)*.1))
    _copy(school+"留意拟饵",note+" · 见提竿提示按左键")
   _:
-   var see: String=" · V 还原" if fishing.framing.observing_float else " · V 看漂"
+   var see: String=" · V 还原局部放大" if fishing.framing.observing_float else " · V 看漂（局部放大）"
    var twitch: String="已轻拨" if fishing.bait_nudged else "Q 轻拨"
    _copy(school+"留意浮漂",twitch+(see if fishing.first_person else "")+" · 见提竿提示按左键")
 

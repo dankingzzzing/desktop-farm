@@ -46,7 +46,7 @@ func picture(tag: String) -> void:
  var area:=Rect2(Vector2.ZERO,rod.ui.size)
  if rod.stage==rod.Stage.PREP:
   check(area.encloses(rod.ui.tackle.get_rect()),tag+" tackle fits")
-  check(not rod.ui.view_button.get_global_rect().intersects(rod.ui.tackle_title.get_global_rect()),"view button has its own space")
+  check(not rod.ui.lens_status.get_global_rect().intersects(rod.ui.tackle_title.get_global_rect()),"inherited lens label has its own space")
  if not "--water-stills" in OS.get_cmdline_user_args():return
  await RenderingServer.frame_post_draw
  check(root.get_texture().get_image().save_png(farm.save_dir.path_join(tag+".png"))==OK,"capture "+tag)
@@ -60,17 +60,18 @@ func in_frame(point: Vector3,tag: String) -> void:
  if rod.stage==rod.Stage.FIGHT:check(not rod.ui.fight_bounds().has_point(screen),tag+" clear of tension meter")
 
 func session(tag: String) -> void:
- check(rod.stage==rod.Stage.PREP and rod.first_person and not field.first_person.active,tag+" lens transition")
+ check(rod.stage==rod.Stage.PREP and rod.first_person and field.first_person.active,tag+" inherited eye lens")
  if rod.stage!=rod.Stage.PREP:return
  check(Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED,tag+" pointer for tackle")
  field.step(Vector2.ZERO,.015)
  await picture(tag+"_prep")
  in_frame(rod.aim_ring.global_position,tag+" aim")
  var snapshot: Dictionary=rod.spot.duplicate(true)
+ var lens_pose:=camera.global_transform
+ var lens_fov:=camera.fov
  key(KEY_C)
- check(not rod.first_person and rod.framing._hidden_parts.is_empty(),tag+" switch to wide")
- rod.ui.view_button.pressed.emit()
- check(rod.first_person and rod.spot==snapshot,tag+" switch back, same spot")
+ check(rod.first_person and not rod.framing._hidden_parts.is_empty() and camera.global_transform==lens_pose and camera.fov==lens_fov,tag+" C cannot switch rod lens")
+ check(rod.spot==snapshot and game.hud.field_toggle.disabled and rod.ui.lens_status is Label,tag+" same spot and one disabled dedicated selector")
  if tag=="lake":
   for point in rod.cast_points:
    if point.zone!="shore":continue
@@ -111,7 +112,7 @@ func session(tag: String) -> void:
  in_frame(rod.bobber.global_position,tag+" catch")
  key(KEY_C)
  key(KEY_C)
- check(rod.stage==rod.Stage.FIGHT and rod.first_person and rod.holding,tag+" toggle retains tension input")
+ check(rod.stage==rod.Stage.FIGHT and rod.first_person and rod.holding,tag+" ignored C retains tension input")
  rod.holding=false
  rod.fish_energy=.10
  rod.progress=.9999
@@ -125,7 +126,7 @@ func session(tag: String) -> void:
  rod.recast()
  check(rod.first_person and rod.stage==rod.Stage.PREP,"recast keeps view")
  key(KEY_ESCAPE)
- check(not rod.first_person and rod.framing._hidden_parts.is_empty() and Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED and rod.stage==rod.Stage.IDLE,"Esc returns safely")
+ check(not rod.first_person and field.first_person.active and rod.framing._hidden_parts.is_empty() and rod.stage==rod.Stage.IDLE and not game.hud.field_toggle.disabled,"Esc restores selected first-person lens safely")
 
 func run() -> void:
  farm=root.get_node("Farm")
@@ -155,7 +156,7 @@ func run() -> void:
  var near:=camera.near
  var fov:=camera.fov
  stand(harbor.board_point())
- key(KEY_C)
+ game.hud.field_toggle.item_selected.emit(game.PlayView.FIRST)
  aim(harbor.boat.global_position+Vector3.UP*.23)
  check(field._interactable.get("kind")=="boat","target boat seat from pier")
  key(KEY_E)
@@ -180,20 +181,19 @@ func run() -> void:
  key(KEY_E)
  check(harbor.row_arms.gloves.all(func(g):return not g.visible),"stow hands while fishing")
  await session("lake")
- key(KEY_C)
+ check(harbor.row_arms.gloves.size()==2 and harbor.row_arms.gloves.all(func(g):return g.is_visible_in_tree()),"stowed oar hands return after closing tackle")
  key(KEY_F)
  for i in 800:
   if harbor.field!=field:break
   field.step(Vector2.ZERO,1./60.)
  check(harbor.field==null and field.first_person.active and field.first_person._reticle.visible,"F returns to pier with land lens")
  check("漫步" in game.hud.control_hint.text,"walking hint after landing")
- key(KEY_ESCAPE)
  var shore: Dictionary=rod.spots[0]
  stand(shore.stand)
- key(KEY_C)
  aim(shore.water)
  key(KEY_E)
  await session("creek")
+ game.hud.field_toggle.item_selected.emit(game.PlayView.THIRD)
  check(near==camera.near and fov==camera.fov and field.avatar.visible,"normal camera after fishing")
  key(KEY_TAB)
  check(not game.hud.root.visible,"quiet HUD")

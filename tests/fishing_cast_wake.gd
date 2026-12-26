@@ -38,10 +38,10 @@ func run() -> void:
  var field: Node3D=game.field_control
  field.position=shore.stand
  field.avatar.reset_feet()
+ game.hud.field_toggle.item_selected.emit(game.PlayView.FIRST)
  for method in ["float","bottom","lure"]:
   rod.rng.seed=339113
   rod.start(shore)
-  rod.toggle_view()
   rod.select_method(method)
   check(rod.stage==rod.Stage.PREP and not rod.cast_wake.visible and rod.first_person,"real prep in eye view")
   rod.begin_charge()
@@ -114,6 +114,7 @@ func run() -> void:
  var center: Vector2=rod.Wilds.LAKE_CENTRE
  boat.boat.position.x=center.x;boat.boat.position.z=center.y
  boat.float_during_fishing(.01)
+ field._update_prompt()
  field.interact()
  waterbody_contact("lake")
  boat.disembark(true)
@@ -126,7 +127,6 @@ func run() -> void:
 func waterbody_contact(kind: String) -> void:
  check(rod.stage==rod.Stage.PREP and rod.spot.kind==kind,kind+" opens at its actual fishing spot")
  if rod.stage!=rod.Stage.PREP:return
- rod.toggle_view()
  rod.select_method("float")
  rod.begin_charge();rod.cast_power=rod.target_power();rod.release_cast()
  for frame in 63:rod._step_line(1./60.)
@@ -136,5 +136,13 @@ func waterbody_contact(kind: String) -> void:
  for i in 12:
   var edge: Vector2=Vector2(at.x,at.z)+Vector2.from_angle(TAU*float(i)/12.)*rod.cast_wake.surface_radius
   check(rod._shore(kind,edge)<0.,kind+" does not reach shore")
- rod.toggle_view();check(rod.cast_wake.visible and rod.cast_wake.position==at,kind+" real camera toggle leaves wave fixed")
+ var old_c:=InputEventKey.new();old_c.keycode=KEY_C;old_c.pressed=true
+ var rod_pose:Transform3D=game.world.camera.global_transform
+ var rod_fov:float=game.world.camera.fov
+ game._input(old_c)
+ check(rod.first_person and game.world.camera.global_transform==rod_pose and game.world.camera.fov==rod_fov and rod.cast_wake.visible and rod.cast_wake.position==at,kind+" C leaves lens and physical wave fixed")
+ var see:=InputEventKey.new();see.keycode=KEY_V;see.pressed=true
+ game._input(see)
+ check(rod.framing.observing_float and rod.cast_wake.position==at,kind+" local float tool leaves wave fixed")
+ game._input(see)
  rod.stop();check(not rod.cast_wake.visible,kind+" interrupt during wave hides it")

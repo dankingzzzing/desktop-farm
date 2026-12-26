@@ -55,17 +55,13 @@ func stage_picture(tag:String)->void:
 
 func open_pond(shore:Dictionary,hidden:bool)->bool:
  stand(shore.stand)
- if hidden:
-  if field.first_person.active:tap_key(KEY_C)
- else:
-  if not game.hud.root.visible:tap_key(KEY_TAB)
-  if not field.first_person.active:tap_key(KEY_C)
-  aim(shore.water)
+ if not game.hud.root.visible:tap_key(KEY_TAB)
+ if not field.first_person.active:game.hud.field_toggle.item_selected.emit(game.PlayView.FIRST)
+ aim(shore.water)
  if game.hud.root.visible==hidden:tap_key(KEY_TAB)
  field._update_prompt()
  if not need(game.hud.root.visible!=hidden,"Tab establishes the requested pre-entry HUD"):return false
  tap_key(KEY_E);await frames(3)
- if hidden and rod.stage==rod.Stage.PREP and not rod.first_person:tap_key(KEY_C)
  return need(rod.stage==rod.Stage.PREP and rod.first_person and rod.ui.tackle.is_visible_in_tree(),"real pond and first-person rod from the applicable entry, prior hidden="+str(hidden))
 
 # Side trials exercise real method selectors and preserve actual fish, bait, and clock.

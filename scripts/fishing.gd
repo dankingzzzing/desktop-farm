@@ -253,7 +253,7 @@ func nearby() -> Dictionary:
    selected=entry
  return selected
 
-func start(entry: Dictionary,repeat_cast: bool=false,repeat_view: bool=false) -> void:
+func start(entry: Dictionary,repeat_cast: bool=false) -> void:
  if stage!=Stage.IDLE or entry.is_empty() or Farm.paused:return
  _entry=entry
  casting=false
@@ -264,14 +264,17 @@ func start(entry: Dictionary,repeat_cast: bool=false,repeat_view: bool=false) ->
   return
  # Release free look before drawing the tackle UI. It needs a real pointer;
  # unlike walking, the rod camera never captures the mouse, including recasts.
- var eye_view: bool=farmer.first_person.active or (repeat_cast and repeat_view)
- if farmer.first_person.active:farmer.first_person.leave()
  game.hud.close_modals()
  game.hud.toast.hide()
  farmer.resource_work.cancel()
  farmer.velocity=Vector2.ZERO
  farmer.avatar.reset_feet()
- view={"size":game._camera_size,"pitch":game._camera_pitch,"yaw":game._camera_yaw,"near":game.world.camera.near}
+ view=game.frame_snapshot()
+ # The rod uses the already-selected play view. Neither a recast nor a
+ # work-session key can choose another first/third-person camera.
+ first_person=game.selected_view==game.PlayView.FIRST
+ farmer.avatar.show()
+ framing.set_angler(farmer.avatar,first_person)
  var previous_zone: String=spot.get("zone","open") if repeat_cast else "open"
  if not repeat_cast:bait_choice=Gear.data()["selected"]
  _check_bait()
@@ -287,20 +290,12 @@ func start(entry: Dictionary,repeat_cast: bool=false,repeat_view: bool=false) ->
  spot=initial
  _choose_school()
  _advance(Stage.PREP)
+ # The walking camera remains selected. Stow its boat-only hands explicitly;
+ # restore_frame() reattaches them to the moving oars when tackle closes.
+ if game.world.lake_harbor.field==farmer:game.world.lake_harbor.hide_row_gloves()
+ farmer.first_person.update_pointer()
  ui.show_session()
  select_point(spot)
- if eye_view:toggle_view()
-
-func toggle_view() -> void:
- if stage in [Stage.IDLE,Stage.RESULT]:return
- _clear_mouse_brace()
- first_person=not first_person
- framing.set_angler(farmer.avatar,first_person)
- ui.view_button.text="C · 全景" if first_person else "C · 第一人称"
- if not first_person:
-  game.world.camera.near=view.near
-  game._update_camera()
- update_framing()
 
 func _points(entry: Dictionary) -> Array[Dictionary]:
  var output: Array[Dictionary]=[]
@@ -1022,9 +1017,8 @@ func decide(keep: bool) -> bool:
 
 func recast() -> void:
  if stage!=Stage.RESULT or not catch_data.has("xp"):return
- var eye_view:=first_person
  stop()
- start(_entry,true,eye_view)
+ start(_entry,true)
 
 func stop(message: String="") -> void:
  if stage==Stage.IDLE:return
@@ -1040,9 +1034,7 @@ func stop(message: String="") -> void:
  _hide_tackle()
  farmer.avatar.rod.hide()
  ui.hide_session()
- game._camera_target=farmer.position+Vector3.UP*.52
- game._camera_size=view["size"];game._camera_pitch=view["pitch"];game._camera_yaw=view["yaw"]
- game._update_camera()
+ game.restore_frame(view)
  if message!="":game.hud.show_toast(message)
 
 func _hide_tackle(show_catch: bool=false) -> void:

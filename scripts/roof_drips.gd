@@ -12,6 +12,7 @@ var _carry:=0.0
 var _rate:=0.0
 var _layout_clock:=0.
 var _anchors:Dictionary={}
+var _wing_id:=0
 
 func setup(land: Node3D,splashes: GPUParticles3D) -> void:
  world=land;workshop_runoff.land=world;name="IndividualEaveDrips";_rng.seed=62841
@@ -59,6 +60,22 @@ func _roof(node: Node3D,size: Vector3,centre_z: float,role: String) -> void:
   edges[i].local_a=node.to_local(edges[i].a)
   edges[i].local_b=node.to_local(edges[i].b)
 
+func _sync_wing()->void:
+ if world.homestead==null or not world.homestead.sites.has("house"):return
+ var wing:=world.homestead.sites.house.variants.get_node_or_null("LivingWing") as Node3D
+ var id:=wing.get_instance_id() if is_instance_valid(wing) else 0
+ if _wing_id==id:return
+ _wing_id=id
+ for i in range(edges.size()-1,-1,-1):
+  if edges[i].role=="living_wing":
+   _rate-=float(edges[i].rate);edges.remove_at(i)
+ if id!=0:
+  var a:Vector3=wing.get_meta("drip_a")
+  var b:Vector3=wing.get_meta("drip_b")
+  _edge(wing.to_global(a),wing.to_global(b),"living_wing")
+  edges.back().anchor=wing;edges.back().local_a=a;edges.back().local_b=b
+ get_parent().refresh_collision()
+
 func _edge(a: Vector3,b: Vector3,role: String) -> void:
  var rate:=a.distance_to(b)*1.7
  edges.append({"a":a,"b":b,"rate":rate,"role":role});_rate+=rate
@@ -68,6 +85,7 @@ func tick(delta: float,daylight: float) -> void:
  if Farm.paused:return
  wet_roofs=move_toward(wet_roofs,1.0 if Farm.weather=="rain" else 0.0,delta*(.75 if Farm.weather=="rain" else .22))
  workshop_runoff.sync(self,get_parent().wetness)
+ _sync_wing()
  # Moving or turning a building in F9 must relocate both runoff and shelter,
  # without redrawing the whole heightfield each frame.
  _layout_clock-=delta

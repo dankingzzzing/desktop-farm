@@ -173,9 +173,7 @@ func set_active(enabled: bool) -> void:
   _jump_buffer=0.
   _pending=Callable();action_left=0.
   if prompt:prompt.hide()
-  release(true)
-  for entry in arcs:_finish_arc(entry)
-  arcs.clear()
+  settle_residents()
   velocity=Vector2.ZERO
   hide()
   game._camera_target=_turn_view["target"];game._pan=_turn_view["pan"]
@@ -481,6 +479,10 @@ func _nearest_interaction() -> Dictionary:
   return {"kind":"forge","point":world.forge_workshop.interaction_point(),"label":"使用铸剑工位"}
  var best: Dictionary={}
  var score:=INF
+ if world.service_roads and world.service_roads.orchard and world.service_roads.orchard.flower_court:
+  for item:Dictionary in world.service_roads.orchard.flower_court.offerings():
+   if first_person.target.reachable(item) and _rank(item.point)<score:
+    best=item;score=_rank(item.point)
  var house: Node3D=game.decorating.greenhouse
  if is_instance_valid(house) and can_reach(house.position,2.35):
   score=_rank(house.position)-.28
@@ -667,7 +669,9 @@ func interact(pet_only: bool=false) -> void:
  var item:=_nearest_interaction()
  if item.is_empty() or not item.get("enabled",true):return
  if first_person.active:
-  if not first_person.can_walk() or not prompt.is_visible_in_tree():return
+  if not first_person.can_walk():return
+  var quiet_fishing:bool=not game.hud.root.visible and prompt.visible and item.kind in ["fish","boat_fish"]
+  if not prompt.is_visible_in_tree() and not quiet_fishing:return
   if not first_person.target.same(item,_interactable):return
   if pet_only and item.kind not in ["animal","pet"]:return
   if item.kind=="yard_rest":
@@ -682,7 +686,7 @@ func interact(pet_only: bool=false) -> void:
     _play("work");avatar.farm_gesture("gate",item.point);_update_prompt()
    return
   if pet_only:item.kind="pet"
-  if item.kind not in ["gate","irrigation_valve","plot","animal","pet","nest","care","hive","boat","boat_fish","fish","farmhouse","pen_litter","compost_yard","collection"]:first_person.leave()
+
  _face(item["point"])
  match item["kind"]:
   "pen_litter","compost_yard":
@@ -708,6 +712,7 @@ func interact(pet_only: bool=false) -> void:
     avatar.farm_gesture(str(item.hazard),item.point)
   "irrigation_valve":
    if game.toggle_field_irrigation(item.id):_play("work")
+  "court_flower":world.service_roads.orchard.flower_court.activate(int(item.id),game.hud)
   "field_sign":game.hud.field_ui.open_fields(item["id"])
   "flowers":game.building_editor.open_yard(4)
   "outpost_sign":game.hud.outpost_ui.open(item["id"])
@@ -737,7 +742,7 @@ func interact(pet_only: bool=false) -> void:
    if not spot.is_empty():
     world.lake_harbor.velocity=Vector2.ZERO
     game.fishing.start(spot)
- if first_person.active and not first_person.can_walk():first_person.leave()
+ if first_person.active:first_person.update_pointer()
 
 func collection_open() -> bool:
  return is_instance_valid(collection_ui) and not collection_ui.is_queued_for_deletion()
@@ -762,7 +767,7 @@ func _close_collection() -> void:
  collection_ui=null
  if first_person.active:
   first_person._reticle.show()
-  if game.get_window().has_focus():Input.mouse_mode=restore
+  first_person.update_pointer()
  _update_prompt()
 
 func _pet_actor(actor: Node3D) -> void:
@@ -997,7 +1002,7 @@ func _update_held() -> void:
    release(true)
    return
   var frame:Transform3D=world.camera.global_transform
-  var wiggle:Vector3=first_person.animal_pose.wriggle(held_age)
+  var wiggle:Vector3=first_person.animal_pose.wriggle(held_age,str(held.data.type))
   # Frame the centre of the real upright body, not its feet. A taller or
   # nearer head needs more breathing room below a downward-looking lens.
   var size:float=held.height
@@ -1078,6 +1083,13 @@ func _forced_ground(actor:Node3D)->Vector3:
  var p:Vector2=world.animal_free_point(actor.habitat_key,last,actor.radius)
  return Vector3(p.x,world.animal_floor_height(actor.habitat_key,p.x,p.y,actor.life_scale)+.025,p.y)
 
+# Temporary world lenses can stop field ticks without changing play view.
+# Release only transient resident work; never pay/debit farm transactions again.
+func settle_residents() -> void:
+ if is_instance_valid(held):release(true)
+ for entry in arcs:_finish_arc(entry)
+ arcs.clear()
+
 func release(immediate: bool=false) -> bool:
  if not is_instance_valid(held):clear_carry();return false
  if airborne and not immediate:return false
@@ -1137,8 +1149,9 @@ func _update_arcs(delta: float) -> void:
    continue
   entry["age"]+=delta
   if entry.has("impact"):encounter.animate(entry)
-  var t:=clampf((float(entry.age)-float(entry.get("windup",0.)))/.40,0.,1.)
-  node.position=Vector3(entry["start"]).lerp(entry["end"],smoothstep(0.,1.,t))+Vector3.UP*sin(t*PI)*float(entry["hop"])
+  var t:=clampf((float(entry.age)-float(entry.get("windup",0.)))/float(entry.get("travel",.40)),0.,1.)
+  if entry.has("impact"):encounter.move_reaction(entry,t)
+  else:node.position=Vector3(entry["start"]).lerp(entry["end"],smoothstep(0.,1.,t))+Vector3.UP*sin(t*PI)*float(entry["hop"])
   if t>=1.:
    _finish_arc(entry)
    arcs.remove_at(i)
@@ -1147,4 +1160,4 @@ func _finish_arc(entry: Dictionary) -> void:
  encounter.cleanup(entry)
  var node: Variant=entry["node"]
  if not is_instance_valid(node):return
- node.end_field_action(entry["end"])
+ node.end_field_action(encounter.safe_reaction_end(entry) if entry.has("impact") else entry["end"])

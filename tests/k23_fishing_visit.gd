@@ -200,11 +200,11 @@ func visit(rig:String)->void:
  check(int(rod.Creel.record_for(key_fish).get("count",0))==count_before+1 and rod.catch_data.has("xp"),rig+" catch recorded only after decision")
  choose.pressed.emit();key(KEY_ESCAPE)
  check(rod.stage==rod.Stage.IDLE and safety_snapshot()==paid_once,rig+" duplicate click + Esc cannot settle twice")
- check(is_equal_approx(camera.near,horizon_base) and rod.framing._hidden_parts.is_empty() and not rod.bobber.visible,rig+" camera, avatar layers and tackle restored")
+ check(field.first_person.active and game.selected_view==game.PlayView.FIRST and is_equal_approx(camera.near,horizon_base) and rod.framing._hidden_parts.is_empty() and not rod.bobber.visible,rig+" camera, avatar layers and tackle restored")
 
 func cancel_mid_wait(shore:Dictionary)->void:
  stand(shore.stand)
- if not field.first_person.active:key(KEY_C)
+ if not field.first_person.active:game.hud.field_toggle.item_selected.emit(game.PlayView.FIRST)
  aim(shore.water);key(KEY_E)
  if not need(rod.stage==rod.Stage.PREP and rod.first_person,"re-enter creek by the actual shore prompt"):return
  var before:=safety_snapshot()
@@ -237,9 +237,11 @@ func run()->void:
  game.hud._fit_layout();game.hud._process(7.)
  field=game.field_control;harbor=game.world.lake_harbor;camera=game.world.camera;rod=game.fishing
  rod.rng.seed=43871
- game._update_camera();horizon_base=camera.near
+ game._update_camera()
  var shore:Dictionary=rod.spots[0]
- stand(shore.stand);key(KEY_C);aim(shore.water);key(KEY_E)
+ stand(shore.stand);game.hud.field_toggle.item_selected.emit(game.PlayView.FIRST);aim(shore.water)
+ horizon_base=camera.near # compare with the actual selected entry lens, not the previous third-person view
+ key(KEY_E)
  await visit("creek")
  if rod.stage!=rod.Stage.IDLE:rod.stop()
  # Reuse the first throw on the next visit so both locations keep the same seeded reference fish.
@@ -249,7 +251,7 @@ func run()->void:
  # Staging the hiker on the pier bypasses a long walk; boarding, rowing to
  # fishable water, stopping, and the boat-fishing E interaction are genuine.
  stand(harbor.board_point())
- if not field.first_person.active:key(KEY_C)
+ if not field.first_person.active:game.hud.field_toggle.item_selected.emit(game.PlayView.FIRST)
  aim(harbor.boat.global_position+Vector3.UP*.23)
  key(KEY_E)
  if need(harbor.field==field,"board by looking at the boat"):
@@ -260,7 +262,7 @@ func run()->void:
   if need(field._interactable.get("kind")=="boat_fish","rest at actual lake cast point"):
    key(KEY_E);await visit("lake")
   if rod.stage!=rod.Stage.IDLE:rod.stop()
-  if not field.first_person.active:key(KEY_C)
+  if not field.first_person.active:game.hud.field_toggle.item_selected.emit(game.PlayView.FIRST)
   key(KEY_F)
   for i in 800:
    if harbor.field!=field:break

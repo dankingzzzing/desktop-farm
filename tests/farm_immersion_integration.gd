@@ -70,12 +70,21 @@ func aim(point: Vector3) -> void:
  game._update_camera()
  field._update_prompt()
 
+func select_view(mode:int) -> void:
+ hud.field_toggle.item_selected.emit(mode)
+
+func first_selected() -> bool:
+ return field.first_person.active and game.selected_view==game.PlayView.FIRST
+
+func pointer_free() -> bool:
+ return first_selected() and Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED
+
 func mobile_again() -> bool:
  return not field.first_person.active and Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED and not field.first_person._reticle.visible and field.avatar.visible
 
 func journey() -> void:
  check(field.active and not game.desktop_mode and mobile_again(),"field starts in third person")
- tap(KEY_C)
+ select_view(game.PlayView.FIRST)
  var walk=field.first_person
  var gestures=field.avatar.gestures
  check(not hud.tutorial.is_visible_in_tree(),"running hands not hidden by daily note")
@@ -92,28 +101,28 @@ func journey() -> void:
   if a.y>b.y+3.:rises+=1
   if b.y>a.y+3.:falls+=1
  check(field.position.distance_to(start)>1.8 and rises>1 and falls>1,"both projected hands alternate through the sprint")
- tap(KEY_P)
- check(farm.paused and mobile_again() and not gestures._sleeves.visible,"pause releases mouse and running rig")
- check(hud.tutorial.is_visible_in_tree(),"pause restores daily note")
+ tap(KEY_P);await settle()
+ check(farm.paused and pointer_free() and not walk._reticle.visible,"pause releases mouse, retaining the selected eye")
+ check(not hud.tutorial.is_visible_in_tree(),"pause does not surface unrelated walking controls")
  tap(KEY_C)
- check(not walk.active,"pause blocks recapture")
+ check(pointer_free(),"pause blocks recapture")
  tap(KEY_P)
  tap(KEY_C)
  tap(KEY_TAB)
  tap(KEY_F4)
  await settle()
- check(mobile_again() and hud.field_ui.book_panel.is_visible_in_tree() and not hud.dashboard.is_visible_in_tree(),"F4 after hidden FP restores only guide")
+ check(pointer_free() and hud.field_ui.book_panel.is_visible_in_tree() and not hud.dashboard.is_visible_in_tree(),"F4 after hidden FP restores only guide")
  tap(KEY_C)
  tap(KEY_T)
- check(not walk.active and not hud.actions.dialog.visible,"guide owns keyboard while open")
+ check(pointer_free() and not hud.actions.dialog.visible,"guide owns keyboard while open")
  tap(KEY_ESCAPE)
  await settle()
  check(hud.dashboard.is_visible_in_tree() and not hud.modal_open(),"guide exits cleanly")
  tap(KEY_C)
  game._notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
- check(mobile_again(),"focus loss releases first person")
+ check(pointer_free() and walk.pointer_released,"focus loss releases pointer without exiting first person")
  game._notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
- check(not walk.active,"regaining focus does not recapture")
+ check(pointer_free() and walk.pointer_released,"regaining focus does not recapture");tap(KEY_ESCAPE)
 
 func garage() -> void:
  var truck: Node3D=field.story_pickup
@@ -122,7 +131,7 @@ func garage() -> void:
  await settle()
  var point: Vector3=truck.position
  stand(point+Vector3.LEFT*2.2)
- tap(KEY_C)
+ select_view(game.PlayView.FIRST)
  aim(point+Vector3.UP*.66)
  for i in 72:field.step(Vector2(0.,1.),1./60.,true)
  check(field.position.x<point.x-.4 and field.position.x>point.x-2.1 and not field.avatar.gestures._sleeves.visible,"truck stops the player, not just the camera or animation")
@@ -130,7 +139,7 @@ func garage() -> void:
  check(field._interactable.get("kind")=="garage","collision permits a garage target")
  tap(KEY_E)
  await settle()
- check(hud.garage.panel.is_visible_in_tree() and mobile_again(),"E opens garage and releases camera")
+ check(hud.garage.panel.is_visible_in_tree() and pointer_free(),"E opens garage and releases camera")
  tap(KEY_ESCAPE)
  await settle()
  check(not hud.modal_open() and not game.desktop_mode,"garage closes to farm")
@@ -142,8 +151,8 @@ func row_parts_visible(shown: bool) -> bool:
 func boat() -> void:
  var dock: Vector3=harbor.board_point()
  var forward:=Vector3(harbor.inward.x,0.,harbor.inward.y)
- stand(dock-forward*.74)
- tap(KEY_C)
+ stand(dock)
+ select_view(game.PlayView.FIRST)
  aim(harbor.boat.global_position+Vector3.UP*.23)
  check(field._interactable.get("kind")=="boat","aiming at the visible boat permits boarding")
  tap(KEY_E)
@@ -153,26 +162,25 @@ func boat() -> void:
  check((-camera.global_basis.z).dot(forward)>.8 and is_zero_approx(camera.global_basis.x.y),"stable inward heading")
  check(field.prompt.is_visible_in_tree() and "F" in field.prompt_text.text and not field.prompt_text.text.begins_with("E"),"pier prompt names return without advertising unavailable casting")
  tap(KEY_ESCAPE)
- check(mobile_again() and harbor.field==field and row_parts_visible(false),"Esc releases first person without abandoning the boat")
+ check(pointer_free() and field.first_person.pointer_released and harbor.field==field and row_parts_visible(true),"Esc releases the pointer without swapping the boat lens or limbs")
  tap(KEY_C)
  game._notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
- check(mobile_again() and harbor.field==field and row_parts_visible(false),"focus loss keeps seat and clears the row rig")
+ check(pointer_free() and harbor.field==field and row_parts_visible(true),"focus loss keeps the selected eye, seat and oar hands")
  game._notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
  tap(KEY_C)
+ tap(KEY_P);await settle()
+ check(farm.paused and pointer_free() and harbor.field==field,"pause on a boat keeps the seat")
  tap(KEY_P)
- check(farm.paused and mobile_again() and harbor.field==field,"pause on a boat keeps the seat")
- tap(KEY_P)
- tap(KEY_C)
+ if field.first_person.pointer_released:tap(KEY_ESCAPE)
  for i in 106:field.step(Vector2(0.,1.),1./60.)
  for i in 65:field.step(Vector2.ZERO,1./60.)
  check("E" in field.prompt_text.text and "F" in field.prompt_text.text,"open water shows both fishing and return inputs")
  check(harbor._point().distance_to(harbor.home)>2.1 and field._interactable.get("kind")=="boat_fish","row into open water and coast to rest")
  tap(KEY_E)
- if not check(fish.stage==fish.Stage.PREP and fish.first_person and mobile_again(),"fish in first person with free UI controls"):return
+ if not check(fish.stage==fish.Stage.PREP and fish.first_person and pointer_free(),"fish in first person with free UI controls"):return
  var spot_id: String=fish.spot.id
  tap(KEY_C)
- check(not fish.first_person and fish.stage==fish.Stage.PREP and fish.spot.id==spot_id,"C during prep keeps tackle and target")
- tap(KEY_C)
+ check(fish.first_person and fish.stage==fish.Stage.PREP and fish.spot.id==spot_id,"C during prep keeps inherited lens and target")
  check(not hud.tutorial.visible and not hud.care_dock.visible and fish.ui.tackle.is_visible_in_tree(),"tackle owns the interaction layer")
  key_event(KEY_E,true)
  check(fish.casting,"E starts charging the rod")
@@ -185,8 +193,8 @@ func boat() -> void:
  check(row_parts_visible(false) and fish.framing._arms.gloves.size()==2 and fish.framing._arms.gloves.all(func(g):return g.is_visible_in_tree()),"fishing rig replaces both row sleeves")
  check(fish.stage==fish.Stage.WAIT and fish.bobber.visible and fish.first_person,"cast settles into first-person wait")
  tap(KEY_ESCAPE)
- check(hud.tutorial.visible and hud.care_dock.visible and fish.framing._hidden_parts.is_empty() and fish.framing._arms.gloves.all(func(g):return not g.visible),"all field controls and avatar layers return")
- check(fish.stage==fish.Stage.IDLE and mobile_again() and harbor.field==field and not fish.bobber.visible,"Esc leaves fishing without disembarking")
+ check(not hud.tutorial.visible and not hud.care_dock.visible and fish.framing._hidden_parts.is_empty() and fish.framing._arms.gloves.all(func(g):return not g.visible),"all field controls and avatar layers return")
+ check(fish.stage==fish.Stage.IDLE and first_selected() and harbor.field==field and not fish.bobber.visible,"Esc leaves fishing without disembarking")
  tap(KEY_C)
  tap(KEY_F)
  check(harbor.returning,"F starts assisted return")
@@ -201,6 +209,8 @@ func pond() -> void:
  var spots: Array=fish.spots.filter(func(s):return s.kind=="pond")
  if not check(not spots.is_empty(),"pond bank present"):return
  stand(spots[0].stand)
+ if field.first_person.pointer_released:tap(KEY_ESCAPE)
+ aim(spots[0].water)
  tap(KEY_TAB)
  tap(KEY_E)
  await settle()
@@ -211,17 +221,17 @@ func pond() -> void:
  aim(spots[0].water)
  tap(KEY_E)
  await settle()
- check(fish.stage==fish.Stage.PREP and fish.first_person and fish.ui.view_button.is_visible_in_tree(),"pond fishing honors the walking lens")
- click(fish.ui.view_button)
- check(not fish.first_person and fish.stage==fish.Stage.PREP and mobile_again(),"pointer can reach the tackle view switch")
+ check(fish.stage==fish.Stage.PREP and fish.first_person and fish.ui.lens_status.is_visible_in_tree(),"pond fishing honors the walking lens")
  tap(KEY_C)
+ check(fish.first_person and fish.stage==fish.Stage.PREP and game.hud.field_toggle.disabled,"C cannot change the inherited lens; sole selector disabled until return")
  tap(KEY_F8)
  await settle(16)
- check(game.desktop_mode and not field.active and fish.stage==fish.Stage.IDLE and mobile_again(),"F8 from fishing closes activity and returns to desktop")
+ check(game.desktop_mode and not field.visible and fish.stage==fish.Stage.IDLE and pointer_free(),"F8 from fishing closes activity and returns to desktop")
  check(camera.projection==Camera3D.PROJECTION_ORTHOGONAL and not fish.aim_ring.visible,"no tackle or residual perspective in desktop mode")
- tap(KEY_F7)
- await settle(14)
- check(field.active and not game.desktop_mode and mobile_again() and camera.projection==Camera3D.PROJECTION_PERSPECTIVE,"F7 restores field camera")
+ tap(KEY_F7);await settle(2)
+ check(game.desktop_mode and first_selected(),"F7 cannot change the selected lens from desktop overlay")
+ tap(KEY_F8);await settle(14)
+ check(field.active and not game.desktop_mode and first_selected() and camera.projection==Camera3D.PROJECTION_PERSPECTIVE,"F8 restores field camera")
 
 func encounter() -> void:
  var data: Dictionary=farm.make_animal("cow")
@@ -233,9 +243,11 @@ func encounter() -> void:
  farm.changed.emit()
  var actor: Node3D=game.residents.get_node("Animal_%d"%data.id)
  actor.set_process(false)
- actor.position=game.world.ground_position(Vector2(-5.1,7.2))
+ var pen:Rect2=game.world.animal_bounds(actor.habitat_key,actor.radius)
+ var site:Vector2=pen.get_center()
+ actor.position=Vector3(site.x,game.world.animal_floor_height(actor.habitat_key,site.x,site.y,actor.life_scale)+.025,site.y)
  stand(actor.position+Vector3.BACK*1.24)
- tap(KEY_C)
+ select_view(game.PlayView.FIRST)
  aim(actor.global_position+Vector3.UP*actor.height*.5)
  check("T" in field.prompt_text.text and "右键" in field.prompt_text.text and bounds(hud.root).encloses(bounds(field.prompt)),"ready animal advertises T without losing the pet shortcut")
  tap(KEY_V)
@@ -250,7 +262,7 @@ func encounter() -> void:
  tap(KEY_TAB)
  tap(KEY_T)
  await settle()
- if not check(mobile_again() and hud.actions.encounter.is_visible_in_tree() and actor.field_attending and not hud.dashboard.is_visible_in_tree(),"reticle to isolated encounter panel"):return
+ if not check(pointer_free() and hud.actions.encounter.is_visible_in_tree() and actor.field_attending and not hud.dashboard.is_visible_in_tree(),"reticle to isolated encounter panel"):return
  check(root.gui_get_focus_owner()==hud.actions.encounter.find_child("Pet",true,false),"keyboard defaults to a reversible greeting")
  farm.message.emit("仓库来信 · 这是牧场的一条正在送达的提醒，记得明天去看看小镇的收购价。")
  await settle()
@@ -262,7 +274,7 @@ func encounter() -> void:
  await settle()
  check(not hud.modal_open() and not actor.field_attending and not farm.get_animal(data.id).is_empty() and not farm.inventory.get("beef",0),"Esc declines without altering stock, resident or bindings")
  field._update_prompt()
- check("T" in field.prompt_text.text,"third person preserves the same interaction hint")
+ check("T" in field.prompt_text.text,"returning to first person preserves the same interaction hint")
  tap(KEY_T)
  await settle()
  var feed_before: int=farm.feed
@@ -279,8 +291,9 @@ func encounter() -> void:
  tap(KEY_F8)
  await settle(14)
  check(not actor.field_handled and field.arcs.is_empty() and not game.has_node("TossedProduce"),"F8 clears temporary effects without leaving the resident suspended")
- tap(KEY_F7)
+ tap(KEY_F8)
  await settle(14)
+ select_view(game.PlayView.THIRD)
  check(not hud.actions.dialog.visible and farm.feed==feed_before-1 and farm.inventory.get("tomato",0)==0,"return neither refunds nor debits a second time")
 
 func practice() -> void:
@@ -327,7 +340,11 @@ func practice() -> void:
 
 func saved() -> void:
  var feed: int=farm.feed
- click(hud.side_tools.get_child(5))
+ var settings_button:BaseButton=null
+ for b in hud.side_tools.get_children():
+  if b is BaseButton and b.tooltip_text=="设置":settings_button=b;break
+ if not check(is_instance_valid(settings_button),"named settings action exists"):return
+ click(settings_button)
  await settle(16)
  farm.save_status_changed.connect(func():saves+=1)
  click(hud.settings.find_child("SaveGameNow",true,false))

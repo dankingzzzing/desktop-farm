@@ -92,7 +92,7 @@ var creator_ui: Node
 var view_strip: HBoxContainer
 var view_toggle: Button
 var care_dock: PanelContainer
-var field_toggle: Button
+var field_toggle: OptionButton
 var control_hint: Label
 var field_walk_active := false
 var _walk_controls: Dictionary={}
@@ -498,10 +498,10 @@ func _top() -> void:
  seed_stock.tooltip_text="共用种子库存"
  row.tooltip_text="金币　／　饲料　／　共用种子"
  var tab_size:=Vector2((HUD_WIDTH-HUD_GAP)*.5,42)
- view_toggle=button(dashboard,"视角 · 图鉴",_toggle_views)
+ view_toggle=button(dashboard,"观景构图 · 图鉴",_toggle_views)
  view_toggle.name="ViewMenuToggle"
  _shell_button(view_toggle,tab_size,HUD_PAPER)
- view_toggle.tooltip_text="切换视角或打开图鉴 · F1 至 F6，静赏 · V"
+ view_toggle.tooltip_text="观景模式下选择构图；图鉴 · F4，静赏 · V"
  management_toggle=button(dashboard,"经营手账",func():set_management(not management_scroll.visible))
  management_toggle.name="ManagementToggle"
  _shell_button(management_toggle,tab_size,HUD_PAPER)
@@ -691,9 +691,20 @@ func _toolbar() -> void:
  button(side_tools,"",func():zoom_requested.emit(-2.0),"zoom_in").tooltip_text="放大 · 滚轮向上"
  button(side_tools,"",func():zoom_requested.emit(2.0),"zoom_out").tooltip_text="缩小 · 滚轮向下"
  button(side_tools,"",func():reset_requested.emit(),"reset").tooltip_text="回到牧场全景 · Home"
- field_toggle=button(side_tools,"走",func():get_parent().toggle_field_mode())
+ # Always visible even while mouse-look owns the pointer.
+ field_toggle=OptionButton.new()
  field_toggle.name="FieldModeToggle"
- field_toggle.tooltip_text="实地操作 · F7"
+ dashboard.add_child(field_toggle)
+ for label in ["观景","第三人称","第一人称"]:field_toggle.add_item("视角 · "+label)
+ field_toggle.item_selected.connect(func(index:int):
+  get_parent().choose_play_view(index)
+  update_view_choice())
+ field_toggle.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+ field_toggle.offset_left=-178.;field_toggle.offset_right=-18.
+ field_toggle.offset_top=80.;field_toggle.offset_bottom=122.
+ field_toggle.grow_horizontal=Control.GROW_DIRECTION_BEGIN
+ _shell_button(field_toggle,Vector2(160,42),HUD_LEAF)
+ field_toggle.tooltip_text="唯一视角切换按钮 · 第一人称按 Esc 释放鼠标"
  button(side_tools,"",func():desktop_requested.emit(),"pin").tooltip_text="桌面陪伴模式 · F8"
  button(side_tools,"",toggle_settings,"gear").tooltip_text="设置"
  button(side_tools,"",toggle_help,"help").tooltip_text="怎么玩"
@@ -701,7 +712,7 @@ func _toolbar() -> void:
  pause_button.tooltip_text="暂停牧场 · P"
  for tool in side_tools.get_children():
   _shell_button(tool,Vector2(43,40),HUD_LEAF if tool==field_toggle else Color.TRANSPARENT)
- var hint:=text(dashboard,"F7 实地操作 · 滚轮缩放 · 中键平移 · 右键旋转",15,Color("fffbe8"))
+ var hint:=text(dashboard,"视角按钮切换 · 滚轮缩放 · 中键平移 · 右键旋转",15,Color("fffbe8"))
  control_hint=hint
  hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
  hint.offset_left=-320;hint.offset_right=320
@@ -867,7 +878,7 @@ func _build_help() -> void:
  body.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  body.add_theme_constant_override("separation",10)
  scroll.add_child(body)
- _help_chapter(body,"走一走","WASD 移动 · 空格跳跃 · E 互动\nF7 切换实地与观景；实地按 C 进入芽芽漫步，Esc 返回。\n观景时用滚轮缩放、中键平移、右键旋转。")
+ _help_chapter(body,"走一走","WASD 移动 · 空格跳跃 · E 互动\n右上角视角按钮选择观景、第三人称、第一人称；第一人称 Esc 释放鼠标，点击空白处继续环顾。\n观景时用滚轮缩放、中键平移、右键旋转。")
  _help_chapter(body,"照料农场","点击田畦播种、浇水、收获；杂草与小虫可逐个点击清理。\n实地靠近农场动物按 T 打开互动；第一人称先对准动物。第一人称对准鸡、雏鸡、鸭或兔按 F 抱起，再按 F 或右键轻放；Shift＋左键伸脚让路。\n第三人称 Shift＋左键可请挡路的小动物让开；Ctrl＋左键查看资料。奶牛可挤奶，绵羊可剪毛。")
  _help_chapter(body,"把地方布置成自己的样子","B 开荒手账 · G 庭院工坊 · F9 搬迁建筑\n工地蓝图台旁按 E 打开施工详情；在庭院可铺路、摆设、建花房。\n点击皮卡可选车型，从货仓装车出售。")
  _help_chapter(body,"发现与休息","F1 牧场 · F2 近看 · F3 农田 · F5 林间 · F6 全景。F4 打开图鉴。\n实地近看生灵或风景时按 N 写生；鱼咬钩时左键提竿，按住加力，松开卸力。\nF8 桌面小窗 · F11 全屏 · V 静赏 · Tab 隐藏界面 · P 暂停。")
@@ -1400,6 +1411,12 @@ func toggle_settings() -> void:
   _refresh_settings()
   _refresh_save_status()
 
+func update_view_choice() -> void:
+ if not is_instance_valid(field_toggle):return
+ var mode:int=get_parent().selected_view
+ field_toggle.select(mode)
+ field_toggle.tooltip_text="选择观景、第三人称或第一人称 · 第一人称按 Esc 释放鼠标"
+
 func set_field_mode(active: bool, first_person: bool=false) -> void:
  # The pointer is reserved for looking; stop advertising clickable controls.
  var walk:=active and first_person
@@ -1413,15 +1430,14 @@ func set_field_mode(active: bool, first_person: bool=false) -> void:
   _walk_controls.clear()
  field_walk_active=walk
  _position_toast()
- field_toggle.text="返" if active else "走"
- field_toggle.tooltip_text="返回观景 · F7" if active else "实地操作 · F7"
+ update_view_choice()
  control_hint.add_theme_color_override("font_outline_color",Color("263833ed"))
  control_hint.add_theme_constant_override("outline_size",4 if field_walk_active else 0)
  var player:=get_parent().get("field_control") as Node3D
  if active and player and player.world.lake_harbor.field==player:
-  control_hint.text="WASD 划船 · 鼠标环顾 · C / Esc 返回" if field_walk_active else "WASD 划船 · E 选钓点 · F 回港 · C 船上视角"
+  control_hint.text="WASD 划船 · 鼠标环顾 · Esc 释放鼠标" if field_walk_active else "WASD 划船 · E 选钓点 · F 回港"
  elif active and player and player.shore.wet():
-  control_hint.text="WASD 移动 · 鼠标环顾 · C 切换视角" if field_walk_active else "WASD 移动 · C 切换视角"
+  control_hint.text="WASD 移动 · 鼠标环顾 · Esc 释放鼠标" if field_walk_active else "WASD 移动 · 视角按钮"
  elif field_walk_active and player and player.rest.active():
   control_hint.text="庭院休憩 · 鼠标环顾 · E / 移动起身"
   # The mode-entry shortcut hint is obsolete once seated. Do not discard
@@ -1430,11 +1446,11 @@ func set_field_mode(active: bool, first_person: bool=false) -> void:
    toast_timer=0.
    toast.hide()
  elif field_walk_active:
-  control_hint.text="芽芽漫步 · 鼠标环顾 · E / 左键互动 · C / Esc 返回"
+  control_hint.text="芽芽漫步 · 鼠标环顾 · E / 左键互动 · Esc 释放鼠标"
  elif active:
-  control_hint.text="WASD 移动 · 空格跳跃 · E 互动 · C 芽芽漫步"
+  control_hint.text="WASD 移动 · 空格跳跃 · E 互动 · 视角按钮"
  else:
-  control_hint.text="F7 实地操作 · 滚轮缩放 · 中键平移 · 右键旋转"
+  control_hint.text="视角按钮切换 · 滚轮缩放 · 中键平移 · 右键旋转"
 
 func toggle_help() -> void:
  var show_now := not help_panel.visible
@@ -1444,6 +1460,8 @@ func toggle_help() -> void:
   _modal_backdrop.show()
 
 func close_modals() -> void:
+ var garden:=root.get_node_or_null("CourtyardFlowers") as Control
+ if garden:garden.hide()
  if creator_ui:creator_ui.close()
  dismiss_navigation()
  shop.hide()
@@ -1473,6 +1491,8 @@ func navigation_open() -> bool:
  return view_strip.visible or (management_scroll!=null and management_scroll.visible)
 
 func modal_open() -> bool:
+ var garden:=root.get_node_or_null("CourtyardFlowers") as Control
+ if garden and garden.visible:return true
  var fishing: Node3D=get_parent().fishing
  if (buildings and buildings.panel.visible) or (garage and garage.panel.visible):return true
  if creator_ui and creator_ui.is_open():return true

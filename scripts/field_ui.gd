@@ -1,5 +1,6 @@
 extends Node
 const Layout=preload("res://scripts/ranch_layout.gd")
+const Tiers=preload("res://scripts/field_tier_info.gd")
 var hud: CanvasLayer
 var plot_panel: PanelContainer
 var book_panel: PanelContainer
@@ -405,20 +406,19 @@ func _refresh_field_panel() -> void:
  var unlocked: bool=Farm.fields.is_open(field_index)
  var level: int=Farm.fields.level(field_index)
  var field_name: String=Layout.FIELD_SECTIONS[field_index].name
- field_total.text="已开垦 %d / %d 畦"%[Farm.construction.field_count()+Farm.plots.size()-Layout.STARTING_PLOTS,Layout.MAX_PLOTS]
+ field_total.text="全场可种 %d / %d 畦"%[Tiers.total_beds(Farm),Layout.MAX_PLOTS]
  if planner.page.visible:
   planner.refresh()
   return
  for i in field_tabs.size():
-  var tag:="待解锁"
+  var tag:="未开垦 · +6 畦"
   if Farm.fields.is_open(i):
    var state:=Farm.fields.status(i)
-   tag="Lv.%d"%Farm.fields.level(i)
-   if state.ripe>0:tag+=" · 成熟 %d"%state.ripe
-   elif state.dry>0:tag+=" · 补水 %d"%state.dry
-   elif state.empty>0:tag+=" · 空 %d"%state.empty
+   tag="Lv.%d · %d/6 畦"%[Farm.fields.level(i),Tiers.open_beds(Farm,i)]
+   field_tabs[i].tooltip_text="成熟 %d · 补水 %d · 空闲 %d"%[state.ripe,state.dry,state.empty]
+  else:field_tabs[i].tooltip_text=Farm.fields.unlock_hint(i,true)
   field_tabs[i].text="%s\n%s"%[Layout.FIELD_SECTIONS[i].name,tag]
- field_title.text=field_name+(" · Lv.%d"%level if unlocked else " · 新增 %d 畦"%Layout.PLOTS_PER_FIELD)
+ field_title.text=field_name+(" · Lv.%d %s"%[level,Tiers.title(level,Farm.fields.specialty(field_index))] if unlocked else " · 新增 %d 畦"%Layout.PLOTS_PER_FIELD)
  field_actions["unlock"].get_parent().visible=not unlocked
  field_actions["unlock"].visible=not unlocked
  field_actions["story"].visible=not unlocked and field_index in [Farm.fields.EXTENSION,Farm.fields.DEW]
@@ -437,7 +437,7 @@ func _refresh_field_panel() -> void:
   return
  field_compost.refresh()
  var status: Dictionary=Farm.fields.status(field_index)
- field_detail.text="成熟 %d 畦 · 空闲 %d 畦 · 生长 %d 畦"%[status.ripe,status.empty,status.growing]
+ field_detail.text="本区可种 %d/6 畦 · 成熟 %d · 空闲 %d · 生长 %d"%[Tiers.open_beds(Farm,field_index),status.ripe,status.empty,status.growing]
  if level>=2:field_detail.text+=" · 已蓄水 %d 畦"%status.reserve
  field_detail.text+=affinity
  for index in Layout.field_plots(field_index):
@@ -461,13 +461,8 @@ func _refresh_field_panel() -> void:
  _refresh_upgrades(level)
 
 func _refresh_upgrades(level: int) -> void:
- var installed:=PackedStringArray()
- if level>=2:installed.append("蓄水补浇")
- if level>=3:installed.append(Farm.fields.SPECIALTIES[Farm.fields.specialty(field_index)]+"专精")
- if level>=4:installed.append("生长速度 +20%")
- if level>=5:installed.append("元素收成 +1")
  var options: Array=Farm.fields.available_upgrades(field_index)
- var hint: String="已建 · "+"、".join(installed) if not installed.is_empty() else ""
+ var hint: String="设施 Lv.%d%s · %s\n开垦增加土地；本区升阶改善设施，不增加畦数。"%[level,"（满级）" if options.is_empty() else "",Tiers.effects(level,Farm.fields.specialty(field_index))]
  for choice in _upgrades:
   _upgrades[choice].visible=choice in options
   _upgrades[choice].disabled=not Farm.fields.can_upgrade(field_index,choice)
@@ -476,7 +471,7 @@ func _refresh_upgrades(level: int) -> void:
   var supplies:=PackedStringArray()
   for key in spec.cargo:
    supplies.append("%s %d / %d"%[Farm.PRODUCTS[key].name,mini(Farm.inventory.get(key,0),spec.cargo[key]),spec.cargo[key]])
-  var next: String=spec.effect if level!=2 else "金星牌为精品，果实牌为育种。任选一项，从下一轮播种生效。"
+  var next: String=spec.effect if level!=2 else "精品：湿润且无草无虫更易获得高星；育种：巨果模式概率 +3 个百分点。任选其一，从下一轮播种生效。"
   if not supplies.is_empty():next+="  所需材料 · "+"、".join(supplies)
   hint+="\n"+next if not hint.is_empty() else next
  field_upgrade_hint.text=hint

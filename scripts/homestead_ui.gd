@@ -296,6 +296,11 @@ func refresh() -> void:
  current_benefit.visible=installed>0 and installed<preview_tier
  if current_benefit.visible:current_benefit.text="当前 · "+String(descriptions[installed-1]["perk"])
  benefit.text=("下一级 · " if installed<preview_tier else "当前 · ")+String(descriptions[preview_tier-1]["perk"])
+ if selected=="fields":
+  var tiers=preload("res://scripts/field_tier_info.gd")
+  current_benefit.visible=true
+  current_benefit.text="当前 · "+tiers.opening_caption(installed)
+  benefit.text=("下一级 · "+tiers.opening_change(installed) if installed<preview_tier else "已满级 · "+tiers.opening_caption(installed))+"\n全场 %d/36 畦 · 额外田区可分别开垦，每区 +6 畦。"%tiers.total_beds(Farm)
  for i in phase_nodes.size():
   var label:=phase_nodes[i]
   label.text=("%s\n%s")%["待建" if i==0 else "Lv.%d"%i,rules.stage_name(selected,i)]

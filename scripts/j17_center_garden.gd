@@ -4,14 +4,15 @@ extends Node3D
 ## yields to the owner's own paving, furniture and moved buildings.
 const Stamp=preload("res://scripts/j9_asset_copse.gd")
 const Craft=preload("res://scripts/mesh_craft.gd")
+const CourtArt=preload("res://scripts/j18_courtyard_art.gd")
 const Roads=preload("res://scripts/road_clearance.gd")
 const BEDS: Array[Rect2]=[
  Rect2(1.61,2.38,1.53,1.94),Rect2(5.10,2.38,1.50,1.94),
- Rect2(1.59,6.29,2.15,.90),Rect2(4.51,6.29,2.10,.90),
+ Rect2(1.85,6.48,2.15,.90),Rect2(4.51,6.48,2.10,.90),
  Rect2(-7.85,2.08,3.08,.65),Rect2(-7.80,6.80,1.57,1.21)]
 const TRELLIS_X:=4.12
 const TRELLIS_Z:=3.35
-const POSTS: Array[Vector2]=[Vector2(3.18,2.80),Vector2(5.06,2.80),Vector2(3.18,3.90),Vector2(5.06,3.90)]
+const POSTS: Array[Vector2]=[Vector2(3.03,2.80),Vector2(5.21,2.80),Vector2(3.03,3.90),Vector2(5.21,3.90)]
 const POST_RADIUS:=.13
 var land: Node3D
 var farm: Node
@@ -20,6 +21,8 @@ var trellis: Node3D
 var live_rects: Array[Rect2]=[]
 var open_posts: Array[Vector2]=[]
 var _finger:=""
+var _flower_finger:=""
+var cultivated:Array[Node3D]=[null,null]
 func build(world:Node3D)->void:
  land=world;farm=land.get_node("/root/Farm");name="FlowerCourt"
  for i in BEDS.size():
@@ -52,6 +55,8 @@ func _bed(parent:Node3D,r:Rect2,index:int)->void:
  var soil:=MeshInstance3D.new();soil.name="GroundedGardenSoil";soil.mesh=st.commit()
  var earth:=StandardMaterial3D.new();earth.vertex_color_use_as_albedo=true;earth.vertex_color_is_srgb=true;earth.roughness=.98;earth.cull_mode=BaseMaterial3D.CULL_DISABLED
  soil.material_override=earth;parent.add_child(soil)
+ # East beds provide true player soil, not prefab flowers.
+ if index<2:return
  var c:=Craft.new();var palette:=_stone_palette()
  var q:=r.grow(-.065)
  var rim:=[q.position,Vector2(q.end.x,q.position.y),q.end,Vector2(q.position.x,q.end.y)]
@@ -113,12 +118,12 @@ func _trellis()->void:
     c.rod(next,next+Vector3(.03,-.075,.035),.009,"LivingVine",Color("698151"),.006,5)
     for j in 3:c.egg(next+Vector3(.03*cos(j*TAU/3.),-.085-.028*j,.035+sin(j*TAU/3.)*.028),Vector3(.065,.074,.054),"PinkBuds",Color("d6aab8"),Basis.IDENTITY,8)
  for z:float in [2.8,3.9]:
-  c.box(Vector3(TRELLIS_X,top+.015,z),Vector3(2.18,.13,.145),"PortalBeam",beam)
- for x:float in [3.18,5.06]:
+  c.box(Vector3(TRELLIS_X,top+.015,z),Vector3(2.48,.13,.145),"PortalBeam",beam)
+ for x:float in [3.03,5.21]:
   c.box(Vector3(x,top+.10,TRELLIS_Z),Vector3(.13,.115,1.48),"SideRail",timber)
  for i in 9:
   var z:=2.59+float(i)*.19
-  c.box(Vector3(TRELLIS_X,top+.165,z),Vector3(2.29,.064,.057),"RoofLattice",timber)
+  c.box(Vector3(TRELLIS_X,top+.165,z),Vector3(2.59,.064,.057),"RoofLattice",timber)
  c.mount(trellis)
 
 func _property(area:Rect2)->bool:
@@ -132,6 +137,7 @@ func _property(area:Rect2)->bool:
  return true
 
 func refresh()->void:
+ _sync_cultivation()
  var key:=str([farm.yard.cells.hash(),farm.progress_data.get("decor",[]).hash(),farm.progress_data.get(land.buildings.SAVE_KEY,{}).hash(),farm.progress_data.get(land.buildings.TURN_KEY,{}).hash()])
  if _finger==key:return
  _finger=key;live_rects.clear();open_posts.clear()
@@ -162,3 +168,63 @@ func blocks(p:Vector2,previous:Vector2,r:float)->bool:
  for post:Vector2 in open_posts:
   if post.distance_to(p)<r+POST_RADIUS and post.distance_squared_to(p)<post.distance_squared_to(previous):return true
  return false
+
+
+# Only enabled, visible sockets are real interaction candidates. Never let
+# a scenic bed underneath a private road/piece of furniture be interacted with.
+func available(id:int)->bool:
+ if id<0 or id>9:return false
+ var bed:=id%2
+ if not is_instance_valid(bed_nodes[bed]) or not bed_nodes[bed].is_visible_in_tree():return false
+ return id>=6 or farm.yard.courtyard.unlocked(id)
+
+func offerings()->Array[Dictionary]:
+ var candidates:Array[Dictionary]=[]
+ var book:RefCounted=farm.yard.courtyard
+ for id in 10:
+  if not available(id):continue
+  var p:Vector2
+  var label:String
+  var height:float
+  var half:Vector3
+  if id<6:
+   p=CourtArt.slot_position(id)
+   var phase:int=book.phase(id)
+   label="播种花苗" if phase==0 else ("剪花或欣赏" if phase==3 else "查看花苗")
+   height=.22+.09*int(book.state().level>1)+.08*int(phase>1)
+   half=Vector3(.23,.22+.08*int(phase>1),.22)
+  elif id<8:
+   p=CourtArt.display_position(id-6)
+   height=.54+.095*float(int(book.state().level)-1)
+   label="布置花瓶";half=Vector3(.24,.27,.21)
+  else:
+   p=CourtArt.station_position(id-8)
+   height=.26 if int(book.state().level)==1 else (.39 if int(book.state().level)==2 else .56)
+   label="升级与布置花园";half=Vector3(.18,.17,.16)
+  candidates.append({"kind":"court_flower","id":id,"point":_pt(p,height),"label":label,"reach":1.65,"half":half})
+ return candidates
+
+func activate(id:int,hud:CanvasLayer)->void:
+ if not available(id):return
+ var panel:PanelContainer=hud.root.get_node_or_null("CourtyardFlowers")
+ if not is_instance_valid(panel):
+  panel=preload("res://scripts/j18_courtyard_ui.gd").new()
+  panel.name="CourtyardFlowers"
+  hud.root.add_child(panel)
+ panel.open(self,hud,id)
+
+func _sync_cultivation()->void:
+ var book:RefCounted=farm.yard.courtyard
+ var state:Dictionary=book.state()
+ var visual:Array=[state.level,state.frame,state.displays]
+ for i in 6:visual.append([book.species(i),book.phase(i)])
+ var key:=str(visual)
+ if key==_flower_finger:return
+ _flower_finger=key
+ for i in 2:
+  if is_instance_valid(cultivated[i]):
+   bed_nodes[i].remove_child(cultivated[i])
+   cultivated[i].queue_free()
+  var n:=Node3D.new();n.name="CultivatedFlowerBed"
+  bed_nodes[i].add_child(n);cultivated[i]=n
+  CourtArt.build(self,n,i,BEDS[i],book)

@@ -2,6 +2,8 @@ extends RefCounted
 ## Cottage-local floor shapes double as the movement contract. A higher tier
 ## opens another room, never swaps a recolor texture over the same hallway.
 const Craft=preload("res://scripts/mesh_craft.gd")
+const Wing=preload("res://scripts/farmhouse_wing.gd")
+var expanded:=false
 const MAIN:=Rect2(-1.63,-1.60,3.26,3.24)
 const FOYER:=Rect2(-1.39,1.53,2.78,1.36)
 const STUDIO:=Rect2(-1.87,-3.46,1.55,1.96)
@@ -28,21 +30,24 @@ var lamp: OmniLight3D
 var lamp_globe: MeshInstance3D
 var lamp_enabled:=true
 
-func build(node: Node3D,grade: int) -> void:
- root=node;tier=clampi(grade,1,3)
+func build(node: Node3D,grade: int,allow_wing:bool=false) -> void:
+ root=node;tier=clampi(grade,1,3);expanded=allow_wing and tier>=2
  floors=[MAIN]
  if tier>=2:floors.append(FOYER)
  if tier>=3:floors.append(STUDIO)
+ if expanded:floors.append(Wing.room(tier))
  var base:=Craft.new()
  _floor(base,MAIN,1,0.,"Main")
  _north(base,MAIN,tier>=3)
  _finish_wall(base,MAIN.position.x,MAIN.get_center().y,MAIN.size.y,.14,2.25)
- _finish_wall(base,MAIN.end.x,MAIN.get_center().y,MAIN.size.y,.14,2.25)
+ if expanded:_side_portal(base)
+ else:_finish_wall(base,MAIN.end.x,MAIN.get_center().y,MAIN.size.y,.14,2.25)
  _portal_wall(base,MAIN.end.y,MAIN.position.x,MAIN.end.x,0.,.91)
  _ceiling(base,MAIN,2.32)
  base.mount(root)
  if tier>=2:_foyer()
  if tier>=3:_studio()
+ if expanded:_living()
  _furnish()
  lamp_enabled=true
  set_lamp(true)
@@ -143,6 +148,57 @@ func _studio() -> void:
  var sun:=OmniLight3D.new();sun.name="WorkroomCasementLight";root.add_child(sun)
  sun.position=Vector3(-1.12,1.82,-3.17);sun.light_color=Color("e9f6e0")
  sun.omni_range=2.7;sun.light_energy=.89;sun.shadow_enabled=false
+
+func _side_portal(c:Craft)->void:
+ var a:=Wing.PORTAL_Z-Wing.PORTAL_WIDTH*.5
+ var b:=Wing.PORTAL_Z+Wing.PORTAL_WIDTH*.5
+ _finish_wall(c,MAIN.end.x,(MAIN.position.y+a)*.5,a-MAIN.position.y,.14,2.25)
+ _finish_wall(c,MAIN.end.x,(b+MAIN.end.y)*.5,MAIN.end.y-b,.14,2.25)
+ c.box(Vector3(MAIN.end.x,2.09,Wing.PORTAL_Z),Vector3(.15,.35,Wing.PORTAL_WIDTH),"SideLintel",CREAM)
+ for z in [a,b]:
+  c.box(Vector3(MAIN.end.x,.96,z),Vector3(.19,1.92,.085),"SideJamb",WOOD)
+ c.box(Vector3(MAIN.end.x,1.96,Wing.PORTAL_Z),Vector3(.19,.095,Wing.PORTAL_WIDTH+.10),"SideDoorHead",WOOD)
+ c.box(Vector3(MAIN.end.x,.015,Wing.PORTAL_Z),Vector3(.25,.020,Wing.PORTAL_WIDTH),"OakThreshold",PINE)
+
+func _living()->void:
+ var r:=Wing.room(tier)
+ var c:=Craft.new()
+ _floor(c,r,1,.002,"LivingWing")
+ _ceiling(c,r,2.31)
+ _panel(c,r.get_center().x,r.position.y,r.size.x)
+ _panel(c,r.get_center().x,r.end.y,r.size.x)
+ _finish_wall(c,r.end.x,r.get_center().y,r.size.y,.14,2.28)
+ # East wall window seat, and one larger reading table at LvIII. The clear
+ # lane lies between the jamb and the furniture, measured by furniture AABB.
+ var p:=Vector3(r.end.x-.215,0.,r.position.y+.53)
+ _bench(c,p,.34,.88)
+ furniture.append(Rect2(p.x-.17,p.z-.44,.34,.88))
+ var bounds:=Rect2(r.position.x+.32,r.position.y+.12,.62,.39)
+ c.box(Vector3(bounds.get_center().x,.34,bounds.get_center().y),Vector3(bounds.size.x,.68,bounds.size.y),"BookChest",WOOD)
+ c.box(Vector3(bounds.get_center().x,.70,bounds.get_center().y),Vector3(bounds.size.x+.08,.06,bounds.size.y+.05),"OakChestTop",PINE)
+ furniture.append(bounds)
+ for z in [r.position.y+.065,r.end.y-.065]:
+  _window(c,Vector3(r.get_center().x,1.41,z),r.size.x*.62,.98)
+ var east_glass:=Vector3(r.end.x-.081,1.41,r.get_center().y)
+ c.box(east_glass,Vector3(.043,.98,r.size.y*.62),"LivingEastGlass",Color("aac4c1"))
+ for z in [-r.size.y*.31,0.,r.size.y*.31]:
+  c.box(east_glass+Vector3(-.016,0,z),Vector3(.065,1.08,.060),"LivingEastCasement",WOOD)
+ for y in [-.51,0.,.51]:
+  c.box(east_glass+Vector3(-.026,y,0),Vector3(.080,.051,r.size.y*.62+.09),"LivingEastCasement",PINE)
+ c.box(Vector3(r.get_center().x,.01,r.get_center().y+.22),Vector3(r.size.x*.58,.019,1.03),"LivingMossRunner",MOSS)
+ if tier>=3:
+  var book:=Vector3(r.end.x-.40,.12,r.end.y-.30)
+  c.box(book+Vector3.UP*.31,Vector3(.51,.80,.25),"ReadingCabinet",WOOD)
+  for i in range(5):
+   c.box(book+Vector3(-.20+.092*i,.82,.015),Vector3(.074,.22,.15),"Books",LINEN if i%2 else INDIGO)
+  furniture.append(Rect2(book.x-.28,book.z-.16,.56,.32))
+ c.mount(root)
+ var light:=OmniLight3D.new()
+ root.add_child(light)
+ light.name="LivingWingDaylight"
+ light.position=Vector3(r.get_center().x,1.76,r.end.y-.28)
+ light.light_color=Color("f0f6dc");light.light_energy=.80;light.omni_range=3.3
+ light.shadow_enabled=false
 
 func _window(c:Craft,p:Vector3,w:float,h:float) -> void:
  for side: float in [-1.,1.]:
@@ -263,5 +319,6 @@ func can_stand(p:Vector2) -> bool:
  # Prevent stepping through either of the decorative partitions, which have
  # open centered doorways and floor rectangles overlapping under the sills.
  if tier>=2 and absf(p.y-MAIN.end.y)<RADIUS+.05 and absf(p.x)>.91*.5-RADIUS:return false
- if tier>=3 and absf(p.y-MAIN.position.y)<RADIUS+.05 and absf(p.x+.96)>.99*.5-RADIUS:return false
+ if tier>=3 and absf(p.y-MAIN.position.y)<RADIUS+.05 and p.x<=MAIN.end.x and absf(p.x+.96)>.99*.5-RADIUS:return false
+ if expanded and absf(p.x-MAIN.end.x)<RADIUS+.06 and p.y>=MAIN.position.y and p.y<=MAIN.end.y and absf(p.y-Wing.PORTAL_Z)>Wing.PORTAL_WIDTH*.5-RADIUS-.04:return false
  return true

@@ -195,7 +195,7 @@ vec3 crossroads(vec3 soil,vec2 p,float wash,float crumbs,float sweep,float px){
   soil=mix(soil,soil*vec3(1.17,1.22,1.25),chalk*wheel*.76);
   // Keep the grassy crown cool without making it deeper than the pressed
   // wheel channels. A player reads the two grooves even in monochrome.
-  soil=mix(soil,soil*vec3(.85,1.055,.78),crown*wheel);
+  soil=mix(soil,soil*vec3(.96,.96,.95),crown*wheel*.36);
  }
  if(z>=cross_lane.y || p.x<cross_lane.z || p.x>cross_lane.w)return soil;
  float ends=min(p.x-cross_lane.z,cross_lane.w-p.x);
@@ -345,10 +345,10 @@ vec3 meadow_color(vec3 p){
   // shared distance map still use the exact original alignment.
   float wash=meadow_noise(p.xz*vec2(2.15,1.45)+vec2(24.7,18.4));
   float crumbs=meadow_noise(p.xz*8.9+vec2(7.1,-2.6));
-  float fray=(wash-.5)*.166+(crumbs-.5)*.085;
+  float fray=(wash-.5)*.07+(crumbs-.5)*.035;
   float edge=distance+fray*smoothstep(-.30,-.055,distance);
-  float travelled=1.-smoothstep(-.084,.118,edge);
-  float firm=(1.-smoothstep(-.28,-.047,edge))*(.64+.36*wash);
+  float travelled=1.-smoothstep(-.048,.068,edge);
+  float firm=(1.-smoothstep(-.18,-.028,edge))*(.64+.36*wash);
   // Pale sand and toast-coloured patches like imperfect overprinting.
   float grain=mix(.5,tooth,.68);
   float chips=smoothstep(.67,.74,crumbs*.38+wash*.62);
@@ -420,7 +420,7 @@ vec3 meadow_color(vec3 p){
   // fetch or collider. Keep the working core and vehicle turnaround untouched.
   if(public_street_half>0. && p.z>public_street.y && p.z<public_street.w){
    float verge=linked_road(p.xz,public_street,public_street_half);
-   float seam=smoothstep(-.42,-.09,verge+(wash-.5)*.22)*(1.-smoothstep(.04,.25,verge));
+   float seam=smoothstep(-.20,-.03,verge+(wash-.5)*.07)*(1.-smoothstep(.04,.25,verge));
    float tufts=smoothstep(.28,.72,.64*wash+.36*crumbs);
    soil=mix(soil,mix(ground,soil,.24),seam*(.28+.52*tufts));
    pencil*=1.-.73*seam;
@@ -434,7 +434,7 @@ vec3 meadow_color(vec3 p){
   }
   if(by_bed){
    float fringe=smoothstep(-.32,-.018,edge+(daub-.5)*.13);
-   soil=mix(soil,mix(ground,vec3(.296,.276,.153),.19),fringe*.47);
+   soil=mix(soil,mix(ground,vec3(.296,.276,.153),.19),fringe*.23);
   }
   ground=mix(ground,soil,travelled*.98);
   ground*=1.-pencil*.33;

@@ -127,8 +127,8 @@ func close() -> void:
  camera=null;preview=null;survey=null;coverage_marks=null;route_art=null;_coverage_ink=null;section=-1;cell=NONE
  buried_art=null
  _diagnostic.clear();_diagnostic_key.clear();_mark_key.clear()
- if not _had_first_person or game.field_control.first_person.active:
-  if _original_mouse!=Input.MOUSE_MODE_CAPTURED or game.get_window().has_focus():Input.mouse_mode=_original_mouse
+ if game.field_control.first_person.active:game.field_control.first_person.update_pointer()
+ elif not _had_first_person and (_original_mouse!=Input.MOUSE_MODE_CAPTURED or game.get_window().has_focus()):Input.mouse_mode=_original_mouse
  if _original_focus:
   var focus:=_original_focus.get_ref() as Control
   if is_instance_valid(focus) and focus.is_visible_in_tree():focus.grab_focus()

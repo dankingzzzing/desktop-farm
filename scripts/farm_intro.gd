@@ -37,7 +37,7 @@ func setup(owner_game:Node3D,first_visit:bool=false)->void:
  _saved_pause=Farm.paused;_was_first_person=game.field_control.first_person.active
  _restore_yaw=game._camera_yaw;_restore_pitch=game.field_control.first_person.pitch
  _previous_camera=get_viewport().get_camera_3d()
- if _was_first_person:game.field_control.first_person.leave()
+ game.field_control.first_person.update_pointer()
  Farm.paused=true;game.hud.close_modals()
  _hud_was_visible=game.hud.root.visible;game.hud.root.hide()
  _field_prompt_visible=game.field_control.prompt.visible;game.field_control.prompt.hide()
@@ -170,9 +170,8 @@ func finish()->void:
   var marker:=FileAccess.open(Farm.primary_save_dir.path_join("arrival-j9-seen"),FileAccess.WRITE)
   if marker:marker.store_line("j9.1");marker.close()
   else:push_warning("Opening preference could not be saved; the next visit can still skip.")
- if (_first_visit or _was_first_person) and not _saved_pause and game.field_control.active and not game.desktop_mode:
-  game.field_control.first_person.toggle()
-  if game.field_control.first_person.active:
-   game._camera_yaw=aim if _first_visit else _restore_yaw
-   game.field_control.first_person.pitch=tilt if _first_visit else _restore_pitch
+ if game.field_control.first_person.active:
+  game._camera_yaw=aim if _first_visit else _restore_yaw
+  game.field_control.first_person.pitch=tilt if _first_visit else _restore_pitch
+  game.field_control.first_person.update_pointer()
  game._update_camera();game._audio();game.hud.refresh();screen.queue_free();set_process(false);completed.emit()

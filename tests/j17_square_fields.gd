@@ -113,7 +113,7 @@ func approaches()->void:
  var common:Dictionary={}
  for id:String in Migration.FIELD_OWNERS:common[id]=d
  check(tested>750 and blocked==0,"actual first-person bidirectional approach samples: %d, blocked: %d"%[tested,blocked])
- check(Roads.edge_for(Vector2(20.,9.9),all)<-.75,"1.75m real central circulation core")
+ check(Roads.edge_for(Vector2(20.,9.9),all)<-.70,"two-tile 1.50m real central circulation core within existing physical 2.40m aisle")
  var moved:=common.duplicate()
  moved["field_sun"]=Vector2(2.25,1.5)
  var displaced:=Roads.field_sections(moved,[0,1,2,3,4,5])

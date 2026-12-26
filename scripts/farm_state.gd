@@ -2,6 +2,7 @@ extends Node
 
 signal changed
 signal save_status_changed
+signal resident_records_restored
 signal message(text: String)
 signal harvested(item: Dictionary)
 signal delivery_completed(value: int)
@@ -408,7 +409,7 @@ func new_farm(announce: bool=true, fresh_slot:bool=false) -> void:
  recipe_mastery.clear()
  kitchen.cancel_manual()
  inventory.clear();inventory_lots.clear();planting_mode=0;plant_serial=0
- progress_data.clear();market_data.clear();kitchen_data.clear();apiary_data.clear();recipe_book.clear();cooking_trials.clear();rabbit_breed_day=-1
+ progress_data.clear();preload("res://scripts/j18_cobble_migration.gd").mark_new(progress_data);market_data.clear();kitchen_data.clear();apiary_data.clear();recipe_book.clear();cooking_trials.clear();rabbit_breed_day=-1
  animals.clear();wild_residents.clear();discovered_coats.clear();delivery.clear()
  pen_supplies.clear();food=75.;water=80.;coat_samples.clear();active_seconds=0.
  coins=100;feed=24;seeds=8;day=1;minute=620.;weather="sun";weather_mode="auto";paused=false
@@ -490,6 +491,7 @@ func advance(delta: float,tick_kitchen: bool=true) -> void:
  if market.farm!=self:market.setup(self)
  active_seconds+=delta
  yard.nursery.tick()
+ yard.courtyard.tick()
  construction.tick(delta)
  minute += delta * 0.65
  if minute >= 1440.0:
@@ -1321,6 +1323,8 @@ func _adopt_slot(slot: SaveSlot,data: Dictionary,simulate_offline: bool) -> void
    layout_migration_plan=plan;layout_migration_pending=true
    _save_slot.write_hold_reason="布局升级待场景验收 · 暂不写入"
   _restore_save(data,simulate_offline)
+  # A live scene (e.g. rollback/reload) must rebind actors to the new rows.
+  resident_records_restored.emit()
  # Even a wholly default legacy farm stays pending until Main is ready.
  if not layout_migration_pending and _save_slot.blocked():
   offline_report=save_status_text()+"。本次进度不会保存，请检查存档和版本后重启。"
@@ -1407,8 +1411,10 @@ func _restore_save(data: Dictionary,simulate_offline: bool) -> void:
  _retired_lapidary=archived.duplicate(true) if archived is Dictionary or archived is Array else archived
  _sync_supplies()
  journey.setup(self)
+ coins+=preload("res://scripts/j18_cobble_migration.gd").retire(progress_data)
  yard.setup(self)
  if simulate_offline and not test_mode:yard.nursery.resume_after(elapsed)
+ if simulate_offline and not test_mode:yard.courtyard.resume_after(elapsed)
  lots.setup(self);cultivation.setup(self)
  market.setup(self)
 

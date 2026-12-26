@@ -4,6 +4,9 @@ const Layout=preload("res://scripts/ranch_layout.gd")
 const Wilds=preload("res://scripts/wilds_terrain.gd")
 const Stream=preload("res://scripts/valley_stream.gd")
 const RoadClearance=preload("res://scripts/road_clearance.gd")
+const HouseWing=preload("res://scripts/farmhouse_wing.gd")
+var house_wing_enabled:=false
+var house_wing_blockers:Array[String]=[]
 const SAVE_KEY:="building_offsets"
 const TURN_KEY:="building_turns"
 const ROTATABLE:=["farmhouse","warehouse"]
@@ -104,6 +107,7 @@ func prepare_obstacles() -> void:
     member.position=member.node.position
     member.basis=member.node.basis
  for area in world.dressing_clearance:
+  if area==HouseWing.reserve_rect():continue # guarded extension, not an existing obstruction
   var id: String=world.homestead.clearance_owner.get(area,authored_site_at(area.get_center()))
   if not sites.has(id):_fixed_clearance.append(area)
   else:_owned_clearance.append({"id":id,"rect":area})
@@ -117,6 +121,9 @@ func prepare_obstacles() -> void:
    if not parts[0].encloses(row.rect):parts.append(row.rect.grow(-.04))
   sites[id].parts=parts
   sites[id].foundation_rect=support
+  if id=="farmhouse":
+   sites[id].base_parts=parts.duplicate()
+   sites[id].base_foundation=support
  _obstacles.assign(_fixed_clearance)
  for p in Layout.COURTYARD_LAMPS:_obstacles.append(_circle_box(p,.17))
  for id in ["companions","meadow"]:
@@ -195,8 +202,60 @@ func restore() -> void:
    if delta==Vector3.ZERO and q==0:continue
    var center: Vector2=sites[id].rect.get_center()+Vector2(delta.x,delta.z)
    if Wilds.contains(center):_apply(id,delta,q)
- if not _offsets.is_empty():world.homestead.sync_layout()
+ _resolve_house_wing()
+ world.homestead.sync_layout()
  _update_ground_materials()
+
+# Load old custom positions unchanged; if there is no legal room for new
+# geometry, retain the complete original cottage. The proposed extension is
+# never a reason to delete/shift a paid road, placed object, or building.
+func _resolve_house_wing() -> void:
+ if not sites.has("farmhouse") or not sites.farmhouse.has("base_parts"):return
+ var id:="farmhouse"
+ var reserve:=HouseWing.reserve_rect()
+ var rect:=translated_rect(id,reserve)
+ house_wing_blockers.clear()
+ var clear:=not Farm.yard.overlaps(rect.grow(.06)) and not RoadClearance.intersects(rect,.12,true)
+ if not clear:house_wing_blockers.append("paving/road")
+ for other in sites:
+  if other==id:continue
+  for part in sites[other].parts:
+   if rect.grow(CLEARANCE).intersects(translated_rect(other,part)):
+    clear=false;house_wing_blockers.append("building "+str(other))
+ for obstacle in _obstacles:
+  if rect.intersects(obstacle.grow(.06)):
+   clear=false;house_wing_blockers.append("obstacle "+str(obstacle))
+ for row in _owned_clearance:
+  if row.id!=id and rect.intersects(translated_rect(row.id,row.rect).grow(.06)):
+   clear=false;house_wing_blockers.append("owned "+str(row.id))
+ for decor in Farm.progress_data.get("decor",[]):
+  var spec:Dictionary=Farm.journey.DECOR.get(decor.get("key",""),{})
+  if rect.grow(float(spec.get("radius",.4))+.08).has_point(Vector2(decor.x,decor.z)):
+   clear=false;house_wing_blockers.append("decoration")
+ for x in [rect.position.x,rect.end.x,rect.get_center().x]:
+  for z in [rect.position.y,rect.end.y,rect.get_center().y]:
+   var p:=Vector2(x,z)
+   if not Wilds.contains(p) or Wilds.in_lake_margin(p,.40) or Layout.pond_distance(p)<.36 or Stream.sample(p).x<.34 or Stream.inlet_distance(p)<.34:clear=false
+ if is_instance_valid(world.creek_crossing) and world.creek_crossing.protection_intersects(rect):clear=false
+ if clear and game_player_inside_wing(rect):clear=false
+ var site:Dictionary=sites[id]
+ var changed:=clear!=house_wing_enabled
+ house_wing_enabled=clear
+ site.parts=site.base_parts.duplicate()
+ site.foundation_rect=site.base_foundation
+ if clear:
+  site.parts.append(reserve)
+  site.foundation_rect=Rect2(site.foundation_rect).merge(reserve)
+ if changed:_build_foundation(id)
+
+func game_player_inside_wing(rect:Rect2)->bool:
+ # No player exists during initial world assembly. A live F9 move must not
+ # materialize a wall around the player while recovering a previously blocked wing.
+ var parent:=world.get_parent()
+ if parent==null:return false
+ var player:Variant=parent.get("field_control")
+ if not is_instance_valid(player) or not player.active:return false
+ return rect.grow(.25).has_point(Vector2(player.position.x,player.position.z))
 
 func _decor_changes(id: String,target: Vector2,q:int) -> Dictionary:
  var source:=footprint(id)
@@ -229,6 +288,8 @@ func check(id: String,target: Vector2,residents: Node3D=null,requested_turn:int=
   var radius: float=Farm.journey.DECOR[row.key].radius
   area=area.merge(_circle_box(Vector2(row.x,row.z),radius))
  var moving: Array[Rect2]=[]
+ if id=="farmhouse" and house_wing_enabled and RoadClearance.intersects(proposed_rect(id,HouseWing.reserve_rect(),target,q),.12,true):
+  return {"error":"农舍新翼必须留出道路通行空间"}
  if Farm.yard.overlaps(area):return {"error":"与自铺道路重叠，请先收起路面"}
  for part in sites[id].parts:moving.append(proposed_rect(id,part,target,q).grow(CLEARANCE))
  for index in decor.carried:
@@ -323,6 +384,7 @@ func commit(id: String,target: Vector2,game: Node3D,requested_turn:int=-1) -> Di
   if not decor.carried.is_empty():Farm.progress_data["decor"]=old_decor
   return {"error":"存档写入失败，建筑仍在原位"}
  _apply(id,shift,q)
+ _resolve_house_wing()
  if id=="farmhouse" and is_instance_valid(world.homestead.farmhouse_door):world.homestead.farmhouse_door.sync()
  world.homestead.sync_layout()
  _update_ground_materials()

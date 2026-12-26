@@ -111,12 +111,13 @@ func open() -> void:
  _was_paused=Farm.paused
  _hud_visible=game.hud.root.visible
  if _was_desktop:game.toggle_desktop()
- if _was_field:game.toggle_field_mode()
- _saved_view={"target":game._camera_target,"pan":game._pan,"size":game._camera_size,"pitch":game._camera_pitch,"yaw":game._camera_yaw,"mode":game._view_mode}
+ _saved_view=game.frame_snapshot()
  game._select(null)
  game.hud.root.hide()
  Farm.paused=true
  active=true
+ game.field_control.first_person.update_pointer()
+ game.field_control.hide()
  game._camera_pitch=52.
  game._camera_yaw=0.
  game._camera_size=maxf(game._camera_size,24.)
@@ -136,15 +137,8 @@ func close() -> void:
  toolbar.hide()
  game.hud.root.visible=_hud_visible
  Farm.paused=_was_paused
- game._camera_target=_saved_view.target
- game._pan=_saved_view.pan
- game._camera_size=_saved_view.size
- game._camera_pitch=_saved_view.pitch
- game._camera_yaw=_saved_view.yaw
- game._view_mode=_saved_view.mode
- game._update_camera()
+ game.restore_frame(_saved_view)
  if _was_desktop:game.toggle_desktop()
- if _was_field:game.toggle_field_mode()
  game.hud.refresh()
 
 func _locate(index: int) -> void:
@@ -175,7 +169,14 @@ func _pick(screen: Vector2) -> String:
  for id in layout.sites:
   if layout.footprint(id).has_point(point):floor_site=id
   var model: Node3D=game.world.shelter_nodes.get(id)
-  if id=="farmhouse":model=game.world.get_node("Farmhouse")
+  if id=="farmhouse":
+   model=game.world.get_node("Farmhouse")
+   if layout.house_wing_enabled:
+    var wing:=game.world.homestead.sites.house.variants.get_node_or_null("LivingWing") as Node3D
+    if is_instance_valid(wing) and wing.is_visible_in_tree():
+     var wing_hit:Variant=game.world._geometry_bounds(wing).intersects_ray(origin,ray)
+     if wing_hit!=null and origin.distance_squared_to(wing_hit)<distance:
+      distance=origin.distance_squared_to(wing_hit);best=id
   elif id=="warehouse":model=game.world.get_node("FarmWarehouse")
   if not is_instance_valid(model) or not model.is_visible_in_tree():continue
   var bounds: AABB=game.world._geometry_bounds(model)

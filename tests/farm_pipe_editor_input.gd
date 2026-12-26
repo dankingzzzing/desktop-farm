@@ -19,6 +19,9 @@ func check(ok:bool,label:String) -> bool:
  return ok
 
 func key(code:Key) -> void:
+ if code==KEY_C and not game.pipe_editor.active:
+  if game.field_control.active:game.hud.field_toggle.item_selected.emit(game.PlayView.THIRD if game.field_control.first_person.active else game.PlayView.FIRST)
+  return
  var e:=InputEventKey.new()
  e.keycode=code;e.pressed=true
  game._input(e)

@@ -17,6 +17,9 @@ var _camera_target: Vector3 = WorldScript.VIEW_TARGET
 var _camera_yaw: float = WorldScript.VIEW_YAW
 var _camera_pitch: float = WorldScript.VIEW_PITCH
 var _view_mode: int = 0
+# The farm camera has exactly one user-owned choice. A tool lens is not a choice.
+enum PlayView { OVERVIEW, THIRD, FIRST }
+var selected_view: int = PlayView.THIRD
 var _desktop_saved_view: Dictionary = {}
 var _desktop_saved_window_mode: int = Window.MODE_WINDOWED
 var _fullscreen_window_size := Vector2i(1600,900)
@@ -150,12 +153,13 @@ func _ready() -> void:
  Farm.harvested.connect(action_feedback.harvest)
  farmhouse_visit=preload("res://scripts/farmhouse_visit.gd").new();add_child(farmhouse_visit);farmhouse_visit.setup(self)
  Farm.changed.connect(_state_changed)
+ Farm.resident_records_restored.connect(_sync_animals)
  music = preload("res://scripts/meadow_music.gd").new()
  add_child(music)
  _apply_quality()
- field_control.set_active(true)
- hud.set_field_mode(true)
  _world_ready=true
+ _load_play_view()
+ _apply_play_view()
  if Farm.layout_migration_pending:
   Farm.complete_layout_migration(self)
   if Farm.layout_migration_pending:
@@ -267,7 +271,9 @@ func _sync_animals() -> void:
   var habitat: String=Farm.outposts.habitat(record)
   var zone: String=world.animal_zone(habitat)
   var ordinal: int=ordinals.get(zone,0);ordinals[zone]=ordinal+1
-  if old and old.visual_key==key and old.habitat_key==habitat:
+  # A reload can replace a Dictionary without changing ID, coat or habitat.
+  # Keep normal ticks cheap, but never let an interaction reach yesterday's row.
+  if old and is_same(old.data,record) and old.visual_key==key and old.habitat_key==habitat:
    old.zone_ordinal=ordinal;continue
   if old:
    # If a held resident matures, carry has a camera-local presentation pose.
@@ -288,7 +294,9 @@ func _sync_animals() -> void:
 
 func locate_forge() -> void:
  hud.close_modals()
- if field_control.active:toggle_field_mode()
+ if field_control.active and not desktop_mode:
+  _face_location(world.forge_workshop.to_global(Vector3(0,1.10,.73)))
+  return
  _camera_target=world.forge_workshop.to_global(Vector3(0,1.10,.73))
  _camera_size=11.9
  _camera_pitch=35.
@@ -301,9 +309,11 @@ func locate_outpost(id: String) -> void:
  if not WorldScript.Layout.OUTPOSTS.has(id):return
  hud.close_modals()
  if desktop_mode:toggle_desktop()
- if field_control.active:toggle_field_mode()
  var spec: Dictionary=WorldScript.Layout.OUTPOSTS[id]
  var rect: Rect2=world.buildings.translated_rect(id,spec.rect)
+ if field_control.active and not desktop_mode:
+  _face_location(world.walk_position(rect.get_center()))
+  return
  _camera_target=world.walk_position(rect.get_center())+Vector3.UP*.35
  _camera_size=11.8;_camera_pitch=51.;_camera_yaw=0.
  _pan=Vector3.ZERO;_view_mode=0
@@ -314,7 +324,9 @@ func locate_homestead_site(id: String) -> void:
  var place: Vector3=world.homestead.point(id)
  if not place.is_finite():return
  hud.close_modals()
- if field_control.active:toggle_field_mode()
+ if field_control.active and not desktop_mode:
+  _face_location(place)
+  return
  _camera_target=place+Vector3.UP*.40
  _camera_size=9.2
  _camera_pitch=42.
@@ -373,15 +385,71 @@ func use_farm_work(id: String) -> void:
   "serving":hud.town_ui.open_bulk_order()
   "grist":work.start_mill()
 
-func toggle_field_mode() -> void:
- if not _world_ready or not is_instance_valid(field_control):return
- if intro and intro.active:return
+func _view_path() -> String:
+ return Farm.primary_save_dir.path_join("view-mode.cfg")
+
+func _load_play_view() -> void:
+ var config:=ConfigFile.new()
+ if config.load(_view_path())==OK:
+  selected_view=clampi(int(config.get_value("camera","selected",PlayView.THIRD)),PlayView.OVERVIEW,PlayView.FIRST)
+ elif not Farm.test_mode and not FileAccess.file_exists(Farm.primary_save_dir.path_join("arrival-j9-seen")):
+  selected_view=PlayView.FIRST
+
+func _apply_play_view() -> void:
+ field_control.set_active(selected_view!=PlayView.OVERVIEW)
+ if selected_view==PlayView.FIRST:
+  if not field_control.first_person.active:field_control.first_person.toggle(true)
+ elif field_control.first_person.active:field_control.first_person.leave()
+ hud.set_field_mode(field_control.active,field_control.first_person.active)
+ hud.update_view_choice()
+ _update_camera()
+
+# This is the ONLY user entry point that changes the selected play view.
+# A button press (including normal keyboard/accessibility activation) calls it.
+func choose_play_view(mode: int) -> void:
+ if not _world_ready or mode<PlayView.OVERVIEW or mode>PlayView.FIRST:return
+ if view_modal() or Farm.paused or field_control.airborne or field_control._pending.is_valid() or field_control.riding.busy():return
+ if selected_view==mode:return
  if desktop_mode:toggle_desktop()
- hud.close_modals()
+ hud.dismiss_navigation()
+ selected_view=mode
  _select(null)
- field_control.set_active(not field_control.active)
- hud.set_field_mode(field_control.active)
- hud.show_toast("实地操作 · WASD 移动 · 空格跳跃 · 左键互动" if field_control.active else "回到观景视角")
+ _apply_play_view()
+ var config:=ConfigFile.new()
+ config.set_value("camera","selected",selected_view)
+ if config.save(_view_path())!=OK:push_warning("Could not save the camera preference (farm save unchanged).")
+
+# The legacy method exists only as a test-fixture entry point. Production
+# interaction code never invokes it, and no keyboard shortcut bypasses the selector.
+func toggle_field_mode() -> void:
+ if not qa_mode:return
+ hud.field_toggle.item_selected.emit(PlayView.OVERVIEW if field_control.active else PlayView.THIRD)
+
+# Tools may borrow a camera and/or pointer, but must not change selected_view.
+func view_modal() -> bool:
+ return (hud.modal_open() or field_control.collection_open() or decorating.active or building_editor.active
+  or pipe_editor.active or order_field_locator.active or farmhouse_visit.active or forge_station.active
+  or fishing.stage!=fishing.Stage.IDLE or (intro and intro.active))
+
+func view_override() -> bool:
+ return desktop_mode or building_editor.active or fishing.stage!=fishing.Stage.IDLE
+
+func frame_snapshot() -> Dictionary:
+ return {"target":_camera_target,"pan":_pan,"size":_camera_size,"pitch":_camera_pitch,"yaw":_camera_yaw,
+  "mode":_view_mode,"walk_pitch":field_control.first_person.pitch,"near":world.camera.near,
+  "fov":world.camera.fov,"lens_size":world.camera.size,"projection":world.camera.projection,
+  "field_visible":field_control.visible,"avatar_visible":field_control.avatar.visible}
+
+func restore_frame(saved: Dictionary) -> void:
+ _camera_target=saved.target;_pan=saved.pan;_camera_size=saved.size
+ _camera_pitch=saved.pitch;_camera_yaw=saved.yaw;_view_mode=saved.mode
+ field_control.first_person.pitch=saved.walk_pitch
+ world.camera.near=saved.near
+ field_control.visible=saved.field_visible
+ field_control.avatar.visible=saved.avatar_visible
+ _update_camera()
+ field_control.first_person.update_pointer()
+
 
 func _audio() -> void:
  if music:music.sync_audio()
@@ -420,14 +488,13 @@ func toggle_fullscreen() -> void:
 func _process(delta: float) -> void:
  _apply_frame_limit()
  if not _world_ready:return
- if not farmhouse_visit.active and not order_field_locator.active and field_control.first_person.active and not field_control.first_person.can_walk(true):
-  field_control.first_person.leave()
+ field_control.first_person.update_pointer()
  if (intro and intro.active) or forge_station.active:return
- if farmhouse_visit.active or pipe_editor.active or order_field_locator.active:
+ if farmhouse_visit.active or pipe_editor.active or order_field_locator.active or building_editor.active:
   pass # Keep time, weather and automation running, but never move/aim the player.
- elif field_control.active:
+ elif field_control.active and not desktop_mode:
   var axis:=Vector2.ZERO
-  var can_move: bool=get_window().has_focus() and not Farm.paused and not hud.modal_open() and not decorating.active
+  var can_move: bool=get_window().has_focus() and not Farm.paused and not hud.modal_open() and not decorating.active and not field_control.first_person.pointer_released
   if can_move:axis=_wasd()
   else:field_control.velocity=Vector2.ZERO
   field_control.step(axis,delta if not Farm.paused else 0.,Input.is_physical_key_pressed(KEY_SHIFT))
@@ -472,7 +539,7 @@ func _exit_tree() -> void:
 func _notification(what: int) -> void:
  if what in [NOTIFICATION_WM_WINDOW_FOCUS_OUT,NOTIFICATION_APPLICATION_FOCUS_OUT]:
   if _world_ready and is_instance_valid(farmhouse_visit) and farmhouse_visit.active:farmhouse_visit.focus_lost()
-  elif _world_ready and is_instance_valid(field_control) and not order_field_locator.active:field_control.first_person.leave()
+  if _world_ready and is_instance_valid(field_control):field_control.first_person.focus_lost()
  if what == NOTIFICATION_WM_CLOSE_REQUEST:
   if Farm.layout_migration_pending:Farm.cancel_layout_migration()
   elif _world_ready:Farm.save_game()
@@ -501,7 +568,7 @@ func _input(event: InputEvent) -> void:
   if pipe_editor.handle_input(event):get_viewport().set_input_as_handled()
   return
  var walk=field_control.first_person
- if walk.active and not walk.can_walk(true):walk.leave()
+ walk.update_pointer()
  if building_editor.active:
   if (event is InputEventKey and building_editor.handle_key(event)) or building_editor.captured_mouse(event):
    get_viewport().set_input_as_handled()
@@ -536,8 +603,10 @@ func _input(event: InputEvent) -> void:
   if event is InputEventKey and event.pressed and not event.echo:
    match event.keycode:
     KEY_ESCAPE:fishing.stop()
-    KEY_C:
-     if not (event.ctrl_pressed or event.alt_pressed or event.meta_pressed):fishing.toggle_view()
+    KEY_C,KEY_F7:
+     # Only the dedicated farm view selector chooses a view. Fishing keeps
+     # the inherited lens; V is a close-up tool for a visible float only.
+     return
     KEY_F8:
      if fishing.stage==fishing.Stage.RESULT and not fishing.catch_data.has("xp"):
       fishing.ui.result_text.text="先选择留入仓库或放回水中，再按 F8 返回桌面。"
@@ -547,9 +616,6 @@ func _input(event: InputEvent) -> void:
      if fishing.stage==fishing.Stage.IDLE:toggle_desktop()
     KEY_E,KEY_ENTER,KEY_KP_ENTER:
      if fishing.stage==fishing.Stage.RESULT:fishing.stop()
-    KEY_F7:
-     fishing.stop()
-     if fishing.stage==fishing.Stage.IDLE:toggle_field_mode()
     KEY_F11:toggle_fullscreen()
     KEY_V:
      if not (event.ctrl_pressed or event.alt_pressed or event.meta_pressed):fishing.framing.toggle_observation(fishing)
@@ -579,25 +645,19 @@ func _input(event: InputEvent) -> void:
    get_viewport().set_input_as_handled()
   return
  if get_viewport().gui_get_focus_owner() is LineEdit:return
- if walk.active and event is InputEventMouse:
+ if walk.active and not desktop_mode and event is InputEventMouse and not walk.pointer_released and not walk._pointer_blocked():
   walk.mouse(event)
   get_viewport().set_input_as_handled()
   return
  if event is InputEventKey and event.pressed and not event.echo:
-  if walk.active and event.keycode in [KEY_B,KEY_G,KEY_F4,KEY_F9,KEY_F10,KEY_P]:
-   walk.leave()
   match event.keycode:
-   KEY_C:
-    if event.ctrl_pressed or event.meta_pressed or event.alt_pressed or get_viewport().gui_get_focus_owner() is TextEdit:return
-    if field_control.active:
-     hud.dismiss_navigation()
-     walk.toggle()
-     get_viewport().set_input_as_handled()
+   KEY_C,KEY_F7:
+    # These old shortcuts are not alternate view selectors.
+    return
    KEY_F10:
     if hud.creator_ui:
      hud.creator_ui.open()
      get_viewport().set_input_as_handled()
-   KEY_F7:toggle_field_mode();get_viewport().set_input_as_handled()
    KEY_F8:toggle_desktop();get_viewport().set_input_as_handled()
    KEY_F9:building_editor.open();get_viewport().set_input_as_handled()
    KEY_G:
@@ -606,8 +666,9 @@ func _input(event: InputEvent) -> void:
     get_viewport().set_input_as_handled()
    KEY_ESCAPE:
     if field_control.active and field_control.resource_work.active():field_control.resource_work.cancel()
-    elif walk.active:
-     walk.leave()
+    elif walk.active and not desktop_mode:
+     if walk.pointer_released:walk.resume_pointer()
+     else:walk.release_pointer()
      hud.root.show()
      get_viewport().set_input_as_handled()
     elif not hud.root.visible:hud.root.show()
@@ -617,13 +678,11 @@ func _input(event: InputEvent) -> void:
     else:_select(null)
    KEY_SPACE,KEY_P:
     if hud.modal_open():return
-    if event.keycode==KEY_SPACE and field_control.active:
+    if event.keycode==KEY_SPACE and field_control.active and not desktop_mode:
      field_control.jump()
     else:hud.toggle_pause()
     get_viewport().set_input_as_handled()
-   KEY_HOME:
-    if field_control.active:toggle_field_mode()
-    reset_camera()
+   KEY_HOME:reset_camera()
    KEY_F1:set_view(0)
    KEY_F2:set_view(1)
    KEY_F3:set_view(2)
@@ -665,11 +724,6 @@ func _input(event: InputEvent) -> void:
     if world.lake_harbor.field==field_control or field_control.shore.wet():
      get_viewport().set_input_as_handled()
      return
-    if walk.active:
-     walk.leave()
-     hud.show_toast("已回到第三人称 · 靠近坐骑后再按 R 骑乘")
-     get_viewport().set_input_as_handled()
-     return
     field_control.riding.toggle()
     get_viewport().set_input_as_handled()
    KEY_Q:
@@ -680,7 +734,7 @@ func _input(event: InputEvent) -> void:
     _camera_yaw-=7.5
     _camera_dirty=true
    KEY_E:
-    if field_control.active:
+    if field_control.active and not desktop_mode:
      field_control.interact()
      get_viewport().set_input_as_handled()
     else:_camera_yaw+=7.5;_camera_dirty=true
@@ -694,7 +748,13 @@ func _input(event: InputEvent) -> void:
   get_window().position = _window_origin+DisplayServer.mouse_get_position()-_drag_origin
 
 func _unhandled_input(event: InputEvent) -> void:
- if not _world_ready or farmhouse_visit.active or pipe_editor.active or order_field_locator.active or field_control.first_person.active or field_control.collection_open():return
+ if not _world_ready or farmhouse_visit.active or pipe_editor.active or order_field_locator.active or field_control.collection_open():return
+ if not desktop_mode and field_control.first_person.active:
+  if not building_editor.active and not view_modal() and field_control.first_person.pointer_released and event is InputEventMouseButton and event.pressed and event.button_index==MOUSE_BUTTON_LEFT:
+   field_control.first_person.resume_pointer()
+   get_viewport().set_input_as_handled()
+   return
+  if not building_editor.active:return
  if forge_station.active:
   forge_station.click_bench(event)
   return
@@ -711,11 +771,11 @@ func _unhandled_input(event: InputEvent) -> void:
      get_viewport().set_input_as_handled()
      return
     if building_editor.active:building_editor.press(event.position)
-    elif field_control.active:field_control.click(event.position,event.shift_pressed,event.ctrl_pressed)
+    elif field_control.active and not desktop_mode:field_control.click(event.position,event.shift_pressed,event.ctrl_pressed)
     else:_pick_observation(event.position)
    MOUSE_BUTTON_RIGHT:
     if field_control.active and field_control.release():get_viewport().set_input_as_handled()
- if not field_control.active and event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE):
+ if (not field_control.active or desktop_mode) and event is InputEventMouseMotion and Input.is_mouse_button_pressed(MOUSE_BUTTON_MIDDLE):
   var factor: float = world.camera.size/get_viewport().get_visible_rect().size.y
   var right: Vector3 = world.camera.global_basis.x
   var forward := Vector3(world.camera.global_basis.z.x,0,world.camera.global_basis.z.z).normalized()
@@ -880,6 +940,7 @@ func camera_zoom_limits() -> Vector2:
  # Compact west/east farm spans about 75m by 33m; leave the HUD
  # allowance and manual zoom without restoring the oversized old viewport.
  if desktop_mode:return Vector2(6.0,96.0)
+ if building_editor and building_editor.active:return Vector2(4.2,130.0)
  if field_control and field_control.active:return Vector2(3.2,32.0)
  match _view_mode:
   1:return Vector2(3.0,22.0)
@@ -888,8 +949,20 @@ func camera_zoom_limits() -> Vector2:
   4:return Vector2(4.2,130.0)
  return Vector2(4.2,105.0)
 
+func _face_location(place: Vector3) -> void:
+ var offset:=place-field_control.position
+ if Vector2(offset.x,offset.z).length_squared()>.01:
+  _camera_yaw=rad_to_deg(atan2(-offset.x,-offset.z))
+  if field_control.first_person.active:field_control.first_person.pitch=0.
+  _camera_dirty=true
+ hud.show_toast("已朝向目的地 · 距离 %.1f 米"%Vector2(offset.x,offset.z).length())
+
 func reset_camera() -> void:
  if hud:hud.dismiss_navigation()
+ if field_control and field_control.active and not desktop_mode and not building_editor.active:
+  if field_control.first_person.active:return
+  _camera_size=field_control.FOLLOW_SIZE;_camera_pitch=34.
+  _pan=Vector3.ZERO;_update_camera();return
  _view_mode = 0
  _pan = Vector3.ZERO
  _camera_size = WorldScript.VIEW_SIZE
@@ -899,7 +972,9 @@ func reset_camera() -> void:
  _update_camera()
 
 func set_view(index: int) -> void:
- if field_control and field_control.active:toggle_field_mode()
+ if field_control and field_control.active and not desktop_mode:
+  hud.show_toast("使用视角按钮选择观景后，可调整景观机位")
+  return
  reset_camera()
  _view_mode = index
  if index == 1:
@@ -956,7 +1031,7 @@ func _clamp_pan() -> void:
  _pan.z=clampf(_pan.z,-57.-_camera_target.z,36.-_camera_target.z)
 
 func _update_camera() -> void:
- if field_control and field_control.first_person.active:
+ if field_control and field_control.first_person.active and not view_override():
   field_control.first_person.sync_camera()
   return
  _camera_dirty=false
@@ -977,11 +1052,13 @@ func _update_camera() -> void:
 
 func toggle_desktop() -> void:
  hud.dismiss_navigation()
- if field_control and field_control.active:toggle_field_mode()
  var window := get_window()
  desktop_mode = not desktop_mode
  if desktop_mode:
-  _desktop_saved_view = {"target":_camera_target,"size":_camera_size,"pan":_pan,"yaw":_camera_yaw,"pitch":_camera_pitch,"view_mode":_view_mode}
+  _desktop_saved_view=frame_snapshot()
+  field_control.settle_residents()
+  field_control.first_person.update_pointer()
+  field_control.hide()
   _desktop_saved_window_mode = window.mode
   _normal_size = window.size
   _normal_pos = window.position
@@ -1015,13 +1092,7 @@ func toggle_desktop() -> void:
   window.borderless = false
   window.always_on_top = false
   window.content_scale_size = Vector2i(1920,1080)
-  _camera_target = _desktop_saved_view["target"]
-  _camera_size = _desktop_saved_view["size"]
-  _pan = _desktop_saved_view["pan"]
-  _camera_yaw = _desktop_saved_view["yaw"]
-  _camera_pitch = _desktop_saved_view["pitch"]
-  _view_mode = _desktop_saved_view.get("view_mode",0)
-  _update_camera()
+  restore_frame(_desktop_saved_view)
   window.size = _normal_size
   window.position = _normal_pos
   window.mode = _desktop_saved_window_mode as Window.Mode

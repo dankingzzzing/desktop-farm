@@ -1122,7 +1122,9 @@ func _structures() -> void:
  _duck_walkway()
  nests=preload("res://scripts/nest_harvest.gd").new();add_child(nests);nests.setup(self)
  model("garden_cart",ground_position(Vector2(9.35,-7.75)),.65,-.28)
- for p in [Vector2(-6.0,-9.5),Vector2(5.7,-9.3)]:model("rock_1",ground_position(p)-Vector3(0,.10,0),1.05)
+ # The authored east-wall rock occupied the new living-wing footprint.
+ # Reuse it as a natural orchard-shoulder boulder, clear of the house and roads.
+ for p in [Vector2(-6.0,-9.5),Vector2(7.40,-13.20)]:model("rock_1",ground_position(p)-Vector3(0,.10,0),1.05)
  facilities = Layout.facilities()
  for facility in facilities:
   var zone: String = facility["zone"]

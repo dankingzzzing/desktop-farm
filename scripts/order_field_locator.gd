@@ -132,7 +132,8 @@ func close() -> void:
  _centers.clear()
  _expected.clear()
  game.hud.visible=_old_hud
- if _old_mouse!=Input.MOUSE_MODE_CAPTURED or game.get_window().has_focus():Input.mouse_mode=_old_mouse
+ if game.field_control.first_person.active:game.field_control.first_person.update_pointer()
+ elif _old_mouse!=Input.MOUSE_MODE_CAPTURED or game.get_window().has_focus():Input.mouse_mode=_old_mouse
  closed.emit()
  if _old_focus:
   var focus:=_old_focus.get_ref() as Control

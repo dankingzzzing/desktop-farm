@@ -36,9 +36,9 @@ func setup(land: Node3D) -> void:
 func _homestead() -> void:
  # These props sit along the east wall, leaving the west-side passage and steps clear.
  _furniture("ranch_barrel",Vector2(5.42,-7.42),1.0,.18,Vector2(.29,.29))
- _furniture("firewood_stack",Vector2(5.55,-10.05),1.0,PI*.5,Vector2(.34,.48))
- _furniture("farm_crate",Vector2(5.55,-8.36),.90,-.07,Vector2(.32,.25))
- _furniture("farm_tools",Vector2(5.58,-9.22),.92,PI*.5,Vector2(.19,.29))
+ _furniture("firewood_stack",Vector2(7.18,-11.20),1.0,PI*.5,Vector2(.34,.48))
+ _furniture("farm_crate",Vector2(7.18,-8.65),.90,-.07,Vector2(.32,.25))
+ _furniture("farm_tools",Vector2(7.18,-9.85),.92,PI*.5,Vector2(.19,.29))
  # A distinct limestone doorstep court; every paver follows the terrain height.
  var paving:=Pavers.new()
  for row in 3:

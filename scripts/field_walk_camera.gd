@@ -26,6 +26,38 @@ var target:=Target.new()
 var animal_pose:=preload("res://scripts/field_animal_pose.gd").new()
 var _reticle: DewPoint
 var _saved: Dictionary={}
+var pointer_released:=false
+
+func _pointer_blocked() -> bool:
+ return game.desktop_mode or game.view_modal() or Farm.paused or game.hud.watching() or not game.hud.root.visible
+
+func update_pointer() -> void:
+ if not active:return
+ # The private cottage viewport owns its own free-look pointer until departure.
+ if game.farmhouse_visit.active:return
+ if pointer_released or _pointer_blocked():_reticle.hide()
+ if DisplayServer.get_name()=="headless":return
+ if pointer_released or _pointer_blocked() or not game.get_window().has_focus():
+  if Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+ elif Input.mouse_mode!=Input.MOUSE_MODE_CAPTURED:
+  game.get_viewport().gui_release_focus()
+  Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
+
+func release_pointer() -> void:
+ pointer_released=true
+ update_pointer()
+
+func resume_pointer() -> void:
+ if not active or _pointer_blocked():return
+ if not game.get_window().has_focus() and not game.qa_mode:return
+ pointer_released=false
+ update_pointer()
+
+func focus_lost() -> void:
+ if active:
+  pointer_released=true
+  if Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
+
 
 func setup(player: Node3D) -> void:
  field=player
@@ -51,12 +83,12 @@ func can_walk(while_carrying:bool=false) -> bool:
   and not game.decorating.active and not game.building_editor.active and not game.forge_station.active
   and not (game.intro and game.intro.active))
 
-func toggle() -> void:
+func toggle(force: bool=false) -> void:
  if active:
   leave()
   return
- if not can_walk() or field.airborne or field._pending.is_valid():return
- if not game.get_window().has_focus() and not game.qa_mode:return
+ if not force and (not can_walk() or field.airborne or field._pending.is_valid()):return
+ if not force and not game.get_window().has_focus() and not game.qa_mode:return
  _saved={"yaw":game._camera_yaw,"pitch":game._camera_pitch,"size":game._camera_size,
   "near":camera.near,"mouse":Input.mouse_mode}
  game._select(null)
@@ -67,13 +99,13 @@ func toggle() -> void:
  game.get_viewport().gui_release_focus()
  pitch=10.
  active=true
+ pointer_released=not game.get_window().has_focus() and not game.qa_mode
  field.world.forge_workshop.update_walk_view(field.position,true,true)
  field.velocity=Vector2.ZERO
  field.avatar.hide()
  field.avatar.set_walk_camera(camera)
  game.hud.set_field_mode(true,true)
- if DisplayServer.get_name()!="headless" and game.get_window().has_focus():
-  Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
+ update_pointer()
  camera.projection=Camera3D.PROJECTION_PERSPECTIVE
  camera.fov=FOV
  camera.near=.045
@@ -90,6 +122,7 @@ func leave() -> void:
  if is_instance_valid(field.held):field.release(true)
  animal_pose.clear()
  active=false
+ pointer_released=false
  field.world.forge_workshop.update_walk_view(field.position,field.active,false)
  if field.world.lake_harbor.field==field:field.world.lake_harbor.hide_row_gloves()
  release_mouse()
@@ -117,9 +150,12 @@ func enter_boat() -> void:
  pitch=19.
 
 func sync_camera() -> void:
+ if game.view_override():return
  game._camera_dirty=false
+ camera.projection=Camera3D.PROJECTION_PERSPECTIVE
+ camera.fov=FOV;camera.near=.045
  var seated: bool=field.world.lake_harbor.field==field
- _reticle.visible=not seated and not field.rest.active()
+ _reticle.visible=not seated and not field.rest.active() and not _pointer_blocked() and not pointer_released
  if seated:
   animal_pose.clear()
   field.world.lake_harbor.sync_row_camera(self)
@@ -129,7 +165,7 @@ func sync_camera() -> void:
  if is_instance_valid(field.held):field._update_held()
  var phase:=-1.
  for arc in field.arcs:
-  if arc.get("impact","")=="step_aside":
+  if arc.get("impact","") in ["step_aside","kick"]:
    phase=clampf(float(arc.age)/.55,0.,1.)
    break
  animal_pose.update(camera,field.avatar,field.held,phase,field.held_age)

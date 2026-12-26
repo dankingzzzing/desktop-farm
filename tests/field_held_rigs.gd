@@ -62,7 +62,11 @@ func _run()->void:
   await process_frame
   await process_frame
   check(osc.max<.003,"%s quiet gap restores original animation"%kind)
-  pose._wriggle_paws(actor,1.56)
+  # The second fidget is intentionally earlier on a baby bird; verify
+  # the actual authored bend at the midpoint of each species' window.
+  var second:float={"chick":1.19,"chicken":1.56,"duck":1.625,"rabbit":1.51}[kind]
+  check(is_equal_approx(Pose.fidget(second,kind).y,.60),"%s second fidget is in its own window"%kind)
+  pose._wriggle_paws(actor,second)
   rig.advance(1./60.)
   await process_frame
   await process_frame

@@ -159,6 +159,8 @@ func _find_bed()->Dictionary:
 
 func refresh()->void:
  if not is_instance_valid(world):return
+ if is_instance_valid(window_box):
+  window_box.visible=not (world.buildings.house_wing_enabled and farm.construction.level("house")>=2)
  var signature:=str([farm.yard.cells.hash(),farm.progress_data.get("decor",[]).hash(),farm.progress_data.get(world.buildings.SAVE_KEY,{}).hash(),farm.progress_data.get(world.buildings.TURN_KEY,{}).hash()])
  if signature==_stamp:return
  _stamp=signature

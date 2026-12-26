@@ -9,18 +9,34 @@ var _boot:Node3D
 
 # Two small, finite wriggles and then rest. x/y are metres; z is roll in
 # radians. There is no per-frame randomness, loop or gameplay timer.
-static func wriggle(age:float)->Vector3:
- if age<0. or age>=1.85:return Vector3.ZERO
- var t:float=(age-.18)/.54
- var weight:=1.
- if t>1.:
-  t=(age-1.34)/.44
-  weight=.60
- if t<=0. or t>=1.:return Vector3.ZERO
- var envelope:=sin(PI*t)
- envelope*=envelope
- var side:=sin(TAU*t)
- return Vector3(.027*side,.014*envelope,.104*side)*envelope*weight
+# Small birds tuck briskly; ducks paddle softly; rabbits curl longer. Each
+# window is finite and frame-rate independent and settles into the same live ID.
+static func fidget(age:float,kind:String="chicken")->Vector2:
+ var start:=.18
+ var first:=.54
+ var second_start:=1.34
+ var second:=.44
+ match kind:
+  "chick":start=.16;first=.40;second_start=1.02;second=.34
+  "duck":start=.29;first=.62;second_start=1.40;second=.45
+  "rabbit":start=.22;first=.71;second_start=1.23;second=.56
+ var phase:float=(age-start)/first
+ var second_phase:=phase>1.
+ if second_phase:phase=(age-second_start)/second
+ if phase<=0. or phase>=1.:return Vector2.ZERO
+ return Vector2(phase,.60 if second_phase else 1.)
+
+static func wriggle(age:float,kind:String="chicken")->Vector3:
+ var window:=fidget(age,kind)
+ if window.y==0.:return Vector3.ZERO
+ var envelope:=pow(sin(PI*window.x),2.)
+ var side:=sin(TAU*window.x)
+ var shape:=Vector3(.027,.014,.104)
+ match kind:
+  "chick":shape=Vector3(.019,.010,.078)
+  "duck":shape=Vector3(.019,.012,.072)
+  "rabbit":shape=Vector3(.024,.023,.093)
+ return Vector3(shape.x*side,shape.y*envelope,shape.z*side)*envelope*window.y
 
 # Sample a few authored gait channels on the *real* rig. The project's existing poultry
 # have no wing bones and the rabbit has no ear bones; don't invent them.
@@ -28,6 +44,7 @@ class TuckedPaws extends SkeletonModifier3D:
  var channels:Array[Dictionary]=[]
  var age:=-1.
  var animal_kind:=""
+ var window:=Vector2.ZERO
  var changed_bones:=0
  func bind(rig:Skeleton3D,player:AnimationPlayer,kind:String)->bool:
   var rabbit:=kind=="rabbit"
@@ -49,10 +66,10 @@ class TuckedPaws extends SkeletonModifier3D:
 
  func _process_modification_with_delta(_dt:float)->void:
   changed_bones=0
-  var phase:float=(age-.18)/.54
-  var second:=phase>1.
-  if second:phase=(age-1.34)/.44
-  if phase<=0. or phase>=1.:return
+  # Presentation samples the window once outside the skeleton callback.
+  if window.y==0.:return
+  var phase:=window.x
+  var second:=window.y<1.
   var s:=sin(PI*phase)
   var amount:=s*s*(.64 if not second else .43)
   var rig:=get_skeleton()
@@ -76,7 +93,7 @@ func _clear_paws()->void:
  _resident=null
 
 func _wriggle_paws(held:Node3D,held_age:float)->void:
- if held_age<0. or held_age>=1.78:
+ if held_age<0. or held_age>=1.90:
   _clear_paws()
   return
  if _resident!=held:
@@ -94,7 +111,9 @@ func _wriggle_paws(held:Node3D,held_age:float)->void:
    rig.add_child(candidate)
    _paws=candidate
   else:candidate.free()
- if is_instance_valid(_paws):_paws.age=held_age
+ if is_instance_valid(_paws):
+  _paws.age=held_age
+  _paws.window=fidget(held_age,_paws.animal_kind)
 
 func _part(from:MeshInstance3D,parent:Node3D,label:String)->MeshInstance3D:
  var part:=MeshInstance3D.new()
@@ -173,14 +192,17 @@ func update(camera:Camera3D,avatar:Node3D,held:Node3D,kick_phase:float,held_age:
   var unit:=depth*tan(deg_to_rad(camera.fov*.5))
   var width:=clampf(float(held.radius)*.65+.020,.07,.22)
   var y:=clampf(lerpf(base.y,chest.y,.95),-unit*.89,-unit*.32)
-  var wig:=wriggle(held_age)
+  var record:Variant=held.get("data")
+  var kind:String=str(record.get("type","chicken")) if record is Dictionary else "chicken"
+  var wig:=wriggle(held_age,kind)
+  var tuck:=.018 if kind=="rabbit" else (.007 if kind=="duck" else .0)
   var uncover:=1.-smoothstep(0.,.22,maxf(0.,held_age))
   for i in 2:
    var s:=float(i*2-1)
    var wrist:=Vector3(s*.53,-.83,.32).normalized().rotated(Vector3.BACK,wig.z*.55)
    var axis:=wrist.cross(Vector3.BACK).normalized()
    var frame:=Basis(axis,wrist,axis.cross(wrist))
-   _palms[i].transform=Transform3D(frame,Vector3(chest.x+s*(width+.036*uncover),y-.09*uncover+s*wig.z*.035,-depth))
+   _palms[i].transform=Transform3D(frame,Vector3(chest.x+s*(width+.036*uncover),y-.09*uncover+s*wig.z*.035-tuck,-depth))
  else:
   _clear_paws()
   # Lift the boot out of the lower-right corner, make the toe read at the

@@ -410,7 +410,10 @@ func end_field_action(where: Vector3) -> void:
  state="idle"
  state_time=.45
  _home_defer=maxf(_home_defer,.6)
+ _facing=visual.rotation.y
+ _turn_velocity=0.
  field_handled=false
+ _play("Idle")
 
 func _process(delta: float) -> void:
  if field_handled or field_attending:return
@@ -428,6 +431,8 @@ func _process(delta: float) -> void:
  mood.tick(delta,float(data["hunger"])>68. and float(data["thirst"])>68.,state in ["sleep","rain_rest"])
  mood.needs(delta,float(data["hunger"]),float(data["thirst"]))
  _pet_time = maxf(0.0,_pet_time-delta)
+ # A hand-fed bite is presentation only; autonomous "eat" still owns replenish.
+ if state=="idle" and _clip=="Eat" and _pet_time<1.3:_play("Idle")
  affection.visible = _pet_time > 0.0
  state_time -= delta
  _care_defer=maxf(0.,_care_defer-delta)
@@ -546,14 +551,17 @@ func _request_care(role: String) -> bool:
  _set_target(point);state="feed_walk" if role=="feed" else "water_walk"
  return true
 
-func react() -> void:
+func react(kind:String="pet") -> void:
  _pet_time = 2.4
  affection.visible = false
  mood.show_mood("heart",true)
  affection.position.y = height+.30
  state = "idle"
  state_time = 3.0
- _play("Jump")
+ # A whole cow should never leap at every stroke or handful of hay.
+ if kind=="feed":_play("Eat")
+ elif data["type"] in ["chick","chicken","rabbit"]:_play("Jump")
+ else:_play("Idle")
 
 const READY_NOTES := {"cow":"可以挤奶","milk_goat":"可以收取山羊奶","sheep":"可以剪毛","alpaca":"可以剪毛","chicken":"窝里有鸡蛋","duck":"窝里有鸭蛋","pig":"已经长成","rabbit":"已经长成"}
 

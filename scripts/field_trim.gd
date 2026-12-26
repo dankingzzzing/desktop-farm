@@ -51,6 +51,7 @@ func refresh(garden: Node3D,section: int,level: int,opened: int) -> void:
    if choice=="quality":_quality(branch,base,sign_z)
    elif choice=="giant":_breeding(branch,base,sign_z)
   if level>=4:_walls(base_craft,base,sign_z)
+  if level>=5:_mineral_inlay(base_craft,base,sign_z,gem)
   # One carefully composed channel stone per section, not 6 identical gems.
   # Crystal remains a semantic render node, not a competing water outlet.
   if level>=5 and i==first:_crystal(base_craft,crystals,base+Vector3(.64,.035,sign_z*.73),gem)
@@ -125,14 +126,27 @@ func _walls(c:Craft,p:Vector3,head:float)->void:
  # The outer edge does not exceed the original soil rectangle (±.893, ±.9m).
  # Gaps between members intentionally avoid coplanar surfaces.
  for side in [-1.,1.]:
+  # The upgraded edging now includes a fitted, visibly layered stone
+  # shoe beneath a retaining board and a broader chamfer-like coping.
+  c.box(p+Vector3(side*.794,.028,0),Vector3(.022,.056,1.48),"MortaredShoe",STONE)
   c.box(p+Vector3(side*.758,.064,0),Vector3(.050,.122,1.50),"SideBoard",WOOD)
   c.box(p+Vector3(side*.758,.129,0),Vector3(.064,.021,1.52),"SideLip",SAND)
+  for z in [-.53,0.,.53]:
+   c.box(p+Vector3(side*.79,.103,z),Vector3(.017,.08,.047),"WeatheredPins",BRASS)
   c.box(p+Vector3(0,.054,(head*.805 if side==head else side*.767)),Vector3(1.48,.104,.046),"EndBoard",WOOD)
   c.box(p+Vector3(0,.112,(head*.805 if side==head else side*.767)),Vector3(1.49,.019,.060),"EndLip",SAND)
   for end in [-1.,1.]:
    # Reserve head stakes have already been installed at the head.
    var corner:=p+Vector3(side*.745,.050,end*.761)
    if end!=head:c.box(corner,Vector3(.078,.104,.097),"CornerFoot",STONE)
+
+func _mineral_inlay(c:Craft,p:Vector3,side:float,tint:Color)->void:
+ # Short fitted ceramic/stone inlays along the outer cap, matching the
+ # bought crystal ridge. No water port or extra planting position.
+ var z:=side*.805
+ for x in [-.32,0.,.32]:
+  c.box(p+Vector3(x,.134,z),Vector3(.16,.022,.058),"RidgeSocket",STONE)
+  c.box(p+Vector3(x,.15,z),Vector3(.131,.011,.048),"RidgeInlay",tint.darkened(.16))
 
 func _crystal(c:Craft,crystals:Craft,p:Vector3,tint:Color)->void:
  c.rod(p,p+Vector3.UP*.080,.115,"ChannelStone",STONE,.106,8)

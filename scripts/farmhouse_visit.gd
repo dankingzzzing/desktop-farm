@@ -115,7 +115,7 @@ func _create_room() -> void:
  var diffuse:=DirectionalLight3D.new();world.add_child(diffuse)
  diffuse.rotation_degrees=Vector3(-48.,-38.,0.);diffuse.light_color=Color("f7deb3")
  diffuse.light_energy=.54;diffuse.shadow_enabled=true
- room=Rooms.new();room.build(world,_tier)
+ room=Rooms.new();room.build(world,_tier,game.world.buildings.house_wing_enabled)
  camera=Camera3D.new();camera.name="CottageEye";world.add_child(camera);camera.near=.045;camera.fov=69.
  camera.make_current()
  pos=room.start();yaw=0.;pitch=.125
@@ -142,6 +142,8 @@ func _restore() -> void:
   field.avatar.reset_feet();field.velocity=Vector2.ZERO
   field._follow_y=field.position.y
   game._camera_target=field.position+Vector3.UP*.52
+  # Exiting through a real door relocates the body and turns it naturally
+  # toward the courtyard. This is a heading change, never a view-mode choice.
   if field.first_person.active:
    game._camera_yaw=rad_to_deg(atan2(-direction.x,-direction.z))
    field.first_person.pitch=7.
@@ -159,7 +161,7 @@ func _restore() -> void:
  hide()
  active=false;stage="";elapsed=0.
  door.swing(0.)
- if _was_first and not field.first_person.active and game.get_window().has_focus():field.first_person.toggle()
+ field.first_person.update_pointer()
  field._update_prompt()
 
 func focus_lost() -> void:

@@ -42,7 +42,7 @@ func run() -> void:
  var raster:Dictionary=world._public_road_field
  # Measure the shipping sampled field, not only the logical path width.
  # Lines avoid cross-streets and tolerate the irregular signed dirt edge.
- for transect in [[Vector2(-.5,6.8),Vector2.RIGHT,Layout.ROAD_WIDTH],[Vector2(4.,.9),Vector2.DOWN,Layout.CROSS_ROAD_WIDTH],[Vector2(5.,-6.35),Vector2.DOWN,Layout.REAR_LANE_WIDTH],[Vector2(7.95,3.9),Vector2.RIGHT,Layout.GARDEN_ROAD_WIDTH]]:
+ for transect in [[Vector2(Layout.MAIN_ROAD[0].x,3.7),Vector2.RIGHT,Layout.ROAD_WIDTH],[Vector2(-4.,Layout.CROSS_ROAD[0].y),Vector2.DOWN,Layout.CROSS_ROAD_WIDTH],[Vector2(6.1,Layout.REAR_LANE[0].y),Vector2.DOWN,Layout.REAR_LANE_WIDTH],[Vector2(Layout.GARDEN_ROAD[0].x,3.95),Vector2.RIGHT,Layout.GARDEN_ROAD_WIDTH]]:
   var measured:=0.
   for sample in range(-150,151):
    var at:Vector2=transect[0]+transect[1]*(.01*sample)
@@ -119,8 +119,12 @@ func run() -> void:
   check(world._path_mask.has(Vector2i(floori(p.x/.16),floori(p.y/.16))),"unchanged intersection and walking center "+str(p))
  var field_raster:Dictionary=world._field_road_field
  var width:=0.
+ # Sample the actual current row lane, perpendicular to the crop row and
+ # away from the intersecting column lanes. Retain the original tolerance.
+ var routes=preload("res://scripts/farm_field_routes.gd")
+ var center:=Vector2(Layout.plot_center(0).x,routes.lane_z(Layout,0))
  for sample in range(-110,111):
-  if field_edge(field_raster,Vector2(11.2+.01*sample,-2.0))<0.:width+=.01
+  if field_edge(field_raster,center+Vector2.DOWN*.01*sample)<0.:width+=.01
  check(absf(width-Layout.FIELD_LANE_WIDTH)<.11,"actual GPU source field establishes the widened picking aisle")
  print("ORGANIC_ROAD ",checks-failures,"/",checks," stones=",total," pockets=",accent," garden=",garden_points," main=",lane_points," occupied_lanes=",covered_road_sections.size()," outside_shoulder=",outliers)
  game.queue_free()

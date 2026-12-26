@@ -4,6 +4,7 @@ const Rules := preload("res://scripts/homestead_buildings.gd")
 const Layout := preload("res://scripts/ranch_layout.gd")
 const Craft := preload("res://scripts/mesh_craft.gd")
 const Trim := preload("res://scripts/homestead_trim.gd")
+const HouseWing := preload("res://scripts/farmhouse_wing.gd")
 const Rooflines := preload("res://scripts/homestead_rooflines.gd")
 const WorkshopQ := preload("res://scripts/workshop_annex_q.gd")
 const YardTrim := preload("res://scripts/yard_trim.gd")
@@ -92,6 +93,10 @@ func reserve(land: Node3D) -> void:
   clearance_owner[FUTURE_FOOTPRINTS[i]]=["farmhouse","","warehouse","farm",""][i]
  _exclude.append_array(FUTURE_FOOTPRINTS)
  world.dressing_clearance.append_array(FUTURE_FOOTPRINTS)
+ # Keep the proposed wing free of generated vegetation; the placement
+ # resolver owns its real foundation only after all saved poses load.
+ _exclude.append(HouseWing.reserve_rect())
+ world.dressing_clearance.append(HouseWing.reserve_rect())
  var compost_bed:=Rect2(CompostYard.FOOT-CompostYard.DRESSING_HALF,CompostYard.DRESSING_HALF*2.)
  _exclude.append(compost_bed)
  world.dressing_clearance.append(compost_bed)
@@ -321,7 +326,12 @@ func _compose(parent: Node3D,blocks: Array,id: String,tier: int,phase: int) -> v
   # The next grade's landmark appears only with the closing roof course.
   var final_trim:=tier>=3 or (tier==2 and phase>=3)
   match id:
-   "house":Trim.cottage(_at(Layout.HOUSE,"HouseJoinery",parent),final_trim,world.window_material)
+   "house":
+    Trim.cottage(_at(Layout.HOUSE,"HouseJoinery",parent),final_trim,world.window_material)
+    if tier>=2 and world.buildings.house_wing_enabled:
+     var wing:=HouseWing.mount(parent,world,tier)
+     var area:=HouseWing.exterior(tier)
+     blocks.append({"rect":Rect2(Layout.HOUSE+area.position,area.size),"top_y":wing.position.y+3.12})
    "warehouse":Trim.warehouse(_at(Layout.WAREHOUSE,"DispatchBay",parent),false)
    "coop":
     Trim.coop_joinery(_at(Layout.SHELTERS.poultry.position,"CoopEntrance",parent))

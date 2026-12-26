@@ -38,7 +38,7 @@ func shore_visit(shore: Dictionary, method_name: String, session_seed: int, pict
  if rod.stage != rod.Stage.IDLE:rod.stop()
  await set_window(Vector2i(1920,1080))
  stand(shore.stand)
- if not field.first_person.active:key(KEY_C)
+ if not field.first_person.active:game.hud.field_toggle.item_selected.emit(game.PlayView.FIRST)
  aim(shore.water)
  key(KEY_E)
  if not need(rod.stage == rod.Stage.PREP and rod.first_person, "actual entry "+method_name):return

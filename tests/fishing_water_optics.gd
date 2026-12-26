@@ -74,7 +74,6 @@ func cast_test(kind:String)->void:
  check(rod.stage==rod.Stage.PREP and rod.first_person,"actual first-person prep "+kind)
  if rod.stage!=rod.Stage.PREP:return
  rod.rng.seed=339113
- if not rod.first_person:key(KEY_C)
  rod.select_method("float")
  key(KEY_E);rod.cast_power=rod.target_power();key(KEY_E,false)
  check(rod.stage==rod.Stage.CAST,"real E cast "+kind)
@@ -145,12 +144,12 @@ func run()->void:
  field=game.field_control;harbor=game.world.lake_harbor;camera=game.world.camera;rod=game.fishing
  for shore in [rod.spots[0],rod.spots.filter(func(p):return p.kind=="pond")[0]]:
   stand(shore.stand)
-  if not field.first_person.active:key(KEY_C)
+  if not field.first_person.active:game.hud.field_toggle.item_selected.emit(game.PlayView.FIRST)
   aim(shore.water);key(KEY_E)
   await cast_test(shore.kind)
   if rod.stage!=rod.Stage.IDLE:rod.stop()
  stand(harbor.board_point())
- if not field.first_person.active:key(KEY_C)
+ if not field.first_person.active:game.hud.field_toggle.item_selected.emit(game.PlayView.FIRST)
  aim(harbor.boat.global_position+Vector3.UP*.23);key(KEY_E)
  if harbor.field==field:
   for i in 93:field.step(Vector2(0,1),DT)

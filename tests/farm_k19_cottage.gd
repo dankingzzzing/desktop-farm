@@ -76,7 +76,14 @@ func room_tests(grade:int) -> void:
  room_ui._process(.15);room_ui._process(.23)
  if not check(room_ui.stage=="walk" and room_ui.room!=null and room_ui.camera.current and room_ui.viewport.own_world_3d,"native door leads to a distinct walkable 3D room"):return
  check(not game.world.visible and not game.residents.visible,"draw only the room, not the concealed farm scenery")
- check(room_ui.room.tier==grade and room_ui.room.floors.size()==grade and room_ui.room.can_stand(room_ui.pos),"actual build level determines the room count and safe arrival")
+ var extended:bool=game.world.buildings.house_wing_enabled and grade>=2
+ check(room_ui.room.tier==grade and room_ui.room.floors.size()==grade+int(extended) and room_ui.room.can_stand(room_ui.pos),"actual build level determines safe arrival and optional additional living space")
+ if extended:
+  check(room_ui.room.expanded and game.world.homestead.sites.house.variants.has_node("LivingWing"),"indoor and exterior addition use the same enabled placement")
+  check(go(Vector2(0.,.18)) and go(Vector2(2.29,.18)),"actual WASD path through side doorway reaches new living room")
+  check(room_ui.room.can_stand(Vector2(2.29,.18)) and not room_ui.room.can_stand(Vector2(1.63,.97)),"new wing is walkable and original wall remains solid outside side portal")
+  await shoot("new-living-wing-"+str(grade))
+  check(go(Vector2(0.,.18)),"return through side portal without crossing wall")
  check(room_ui.room.root.find_child("QuaterniusSingleBed",true,false)!=null,"actual CC0 bed fits the authored footprint")
  var v:Dictionary=room_ui.room.markers
  if grade==1:
@@ -90,7 +97,7 @@ func room_tests(grade:int) -> void:
   check(room_ui.room.lamp_enabled and room_ui.room.lamp.light_energy>.5,"existing lamp is reversible")
  elif grade==2:
   await shoot("05-cottage-II-porch")
-  check(room_ui.pos.y>2.12 and go(Vector2(0.,-.41)),"patio can be crossed through a true doorway opening into the main room")
+  check((not extended or go(Vector2(0.,2.36))) and room_ui.pos.y>2.12 and go(Vector2(0.,-.41)),"patio can be crossed through a true doorway opening into the main room")
   check(not room_ui.room.can_stand(Vector2(1.17,2.22)) and not room_ui.room.can_stand(Vector2(-.88,-2.51)),"side bench obstructs walking, grade III wing is not unlocked")
  elif grade==3:
   check(go(Vector2(0.,-.74)) and go(Vector2(-.96,-.91)) and go(Vector2(-.96,-2.48)),"read room can be reached from courtyard through the two physical doorways")
@@ -134,12 +141,35 @@ func run() -> void:
  farm.construction.data().levels.house=0;farm.changed.emit();room_ui._process(0.)
  check(not game.world.homestead.point("farmhouse_entry").is_finite() and not room_ui.can_enter(),"camp/incomplete building cannot enter")
  farm.construction.data().levels.house=1;farm.changed.emit();room_ui._process(0.)
- reply(KEY_C)
+ game.hud.field_toggle.item_selected.emit(game.PlayView.FIRST)
  check(field.first_person.active,"C enters authentic exterior first person")
  stand(door.house.to_global(Vector3(1.7,0.,3.28)));aim_outside(door.point());reply(KEY_E)
  check(not room_ui.active,"a remote or side-facing click cannot open the house")
- for i in range(1,4):
+ print("HOUSE_WING_AUTHORED ",game.world.buildings.house_wing_blockers)
+ check(game.world.buildings.house_wing_enabled,"authored compact layout reserves an unobstructed living wing")
+ var layout:RefCounted=game.world.buildings
+ # A legacy property can already occupy the expansion land. Resolve must
+ # retain the original cottage and exact road map rather than moving either.
+ var reserve:Rect2=preload("res://scripts/farmhouse_wing.gd").reserve_rect()
+ var legacy:Vector2i=farm.yard.cell(reserve.get_center())
+ var prior:Dictionary=farm.yard.cells.duplicate()
+ var coins:int=farm.coins
+ farm.yard.cells[legacy]="cobble"
+ var original:Dictionary=farm.yard.cells.duplicate()
+ layout._resolve_house_wing()
+ check(not layout.house_wing_enabled and farm.yard.cells==original and farm.coins==coins,"legacy paved tile safely withholds expansion without deleting property or charging coins")
+ farm.yard.cells=prior
+ layout._resolve_house_wing()
+ game.world.homestead.sync_layout()
+ check(layout.house_wing_enabled,"original expansion recovers when legal land is available")
+ for i in [1,2,3,3]:
   farm.construction.data().levels.house=i
+  if i==3 and game.world.buildings.horizontal("farmhouse")==Vector2.ZERO and not get_meta("tested_tier3",false):
+   set_meta("tested_tier3",true)
+   farm.changed.emit();room_ui._process(0.)
+   await room_tests(i)
+   if room_ui.active:room_ui._restore()
+   continue
   if i==3:
    farm.progress_data["building_offsets"]={"farmhouse":[.48,.07,.33]}
    check(farm.save_game() and farm.load_game(false,false),"existing save offset and construction grade survive same durable storage")
@@ -148,7 +178,7 @@ func run() -> void:
   farm.changed.emit();room_ui._process(0.)
   await room_tests(i)
   if room_ui.active:room_ui._restore()
- if field.first_person.active:reply(KEY_C)
+ if field.first_person.active:game.hud.field_toggle.item_selected.emit(game.PlayView.THIRD)
  check(not room_ui.active and not field.first_person.active,"outside perspective can be changed after returning")
  game.queue_free()
  await process_frame;await process_frame

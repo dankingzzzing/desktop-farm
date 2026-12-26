@@ -49,13 +49,18 @@ func run() -> void:
  var field: Node3D=game.field_control
  var entry: Dictionary=rod.spots[0]
  field.position=entry.stand;field.avatar.reset_feet()
+ game.hud.field_toggle.item_selected.emit(game.PlayView.FIRST)
+ var dir:Vector3=game.world.camera.global_position.direction_to(entry.water)
+ game._camera_yaw=rad_to_deg(atan2(-dir.x,-dir.z))
+ field.first_person.pitch=-rad_to_deg(asin(dir.y))
+ game._update_camera()
  field._update_prompt()
  check(field.prompt.visible and "钓鱼" in field.prompt_text.text,"bank affordance is initially visible")
  field.interact()
  check(not field.prompt.visible,"entry hides approach prompt immediately")
  check(rod.stage==rod.Stage.PREP,"production bank interaction")
  rod.rng.seed=43871
- key(KEY_C);check(rod.first_person,"C enters first person")
+ key(KEY_C);check(rod.first_person and field.first_person.active,"rod inherits selected first; C does not leave")
  var area: Vector2=rod.ui.size
  pointer=Vector2(area.x*.30,area.y*.53)
  var stride:=minf(area.x,area.y)*.055
@@ -107,9 +112,10 @@ func run() -> void:
  move_pointer(Vector2(warp,0.));rod._step_line(.005)
  check(not rod.countering and rod._brace_axis==Vector2.ZERO,"large warp ignored")
  pointer=saved
- key(KEY_C);move_pointer(Vector2(-stride,0.));rod._step_line(.005)
- check(not rod.countering and not rod.first_person,"panorama preserves original inputs")
+ var brace_before:Vector2=rod._brace_axis
+ var held_before:bool=rod.holding
  key(KEY_C)
+ check(rod.first_person and rod._brace_axis==brace_before and rod.holding==held_before,"ignored C preserves original rod input state")
  # Repeated small movements can form a deliberate stroke. No input direction
  # from this run carries into a later one, including a repeated direction.
  for i in 5:move_pointer(Vector2(-stride/5.,0.))

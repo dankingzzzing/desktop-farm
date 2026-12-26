@@ -56,12 +56,12 @@ func run() -> void:
  field.velocity=Vector2.ZERO
  avatar.reset_feet()
  field.step(Vector2.ZERO,.02)
+ game.hud.field_toggle.item_selected.emit(game.PlayView.FIRST)
  for style in ["reed","willow","deep"]:
   fish.Gear.data().rods[style]=true
   check(fish.Gear.equip_rod(style),"equip "+style)
   fish.rng.seed=105147
   fish.start(shore)
-  fish.toggle_view()
   check(fish.stage==fish.Stage.PREP and fish.first_person,"genuine first-person session")
   fish.begin_charge()
   fish.cast_power=fish.target_power()

@@ -10,9 +10,13 @@ func parent_actor() -> Node3D:
  var wanted:=int(actor.data.get("parent_id",-1))
  var fallback: Node3D=null
  for other in actor.get_parent().get_children():
-  if other==actor or Farm.is_baby(other.data):continue
+  if other==actor or not other is Node3D or not is_instance_valid(other):continue
+  if not other.get("data") is Dictionary or Farm.is_baby(other.data):continue
+  var wanted_type: String="chicken" if actor.data["type"]=="chick" else str(actor.data["type"])
+  if other.data["type"]!=wanted_type or actor.world.animal_zone(other.habitat_key)!=actor.world.animal_zone(actor.habitat_key):continue
+  if other.field_handled or other.field_attending or (other.adventure and other.adventure.phase!="home"):continue
   if other.animal_id==wanted:return other
-  if other.data["type"]==("chicken" if actor.data["type"]=="chick" else "duck"):fallback=other
+  if fallback==null or other.animal_id<fallback.animal_id:fallback=other
  return fallback
 
 func tick(delta: float) -> void:
@@ -23,12 +27,12 @@ func tick(delta: float) -> void:
  var ordinal:=0
  for other in actor.get_parent().get_children():
   if other==actor:break
-  if Farm.is_baby(other.data) and other.data["type"]==actor.data["type"]:ordinal+=1
+  if other.get("data") is Dictionary and Farm.is_baby(other.data) and other.data["type"]==actor.data["type"] and actor.world.animal_zone(other.habitat_key)==actor.world.animal_zone(actor.habitat_key):ordinal+=1
  var forward:=Vector2(sin(parent.visual.rotation.y),cos(parent.visual.rotation.y))
  var lateral:=Vector2(forward.y,-forward.x)
  var gap:=.66+floorf(ordinal/2.)*.34
  var goal:=Vector2(parent.position.x,parent.position.z)-forward*gap+lateral*(.27 if ordinal%2 else -.27)
- goal=actor.world.animal_free_point(actor.data["type"],goal,actor.radius)
+ goal=actor.world.animal_free_point(actor.habitat_key,goal,actor.radius)
  var distance:=Vector2(actor.position.x,actor.position.z).distance_to(goal)
  if distance<.40:
   if actor.state=="walk":actor.state="idle";actor._route.clear();actor._velocity=Vector3.ZERO;actor._play("Idle")

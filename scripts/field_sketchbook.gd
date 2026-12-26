@@ -136,7 +136,7 @@ func open_pages() -> void:
    tab.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  if latest.is_empty():
   _hud.text(_sheets,"一页空白，一支铅笔。" if _valid_entries(entries) else "旧画页暂时无法读出，已保留原件。",16)
-  var instructions: Label=_hud.text(_sheets,"步行时按 N 留下一笔。按 C 可切到第一人称，把景物放在画面中央。\n\n晴日去花间找蝶，下雨到北湖看船，入夜去屋后的林子等萤火。",16)
+  var instructions: Label=_hud.text(_sheets,"步行时按 N 留下一笔。通过右上角视角按钮选择第一人称，把景物放在画面中央。\n\n晴日去花间找蝶，下雨到北湖看船，入夜去屋后的林子等萤火。",16)
   instructions.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
  _scroll.scroll_vertical=0
  _turn(latest)

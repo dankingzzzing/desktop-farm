@@ -119,6 +119,11 @@ func _bedding()->void:
  _hit({"kind":"compost_yard","id":state.stage,"point":pnt,"reach":1.62,"enabled":state.enabled,"label":state.label},Vector3(.44,.42,.40))
 
 func _work() -> void:
+ if world.service_roads and is_instance_valid(world.service_roads.orchard):
+  var court:Node3D=world.service_roads.orchard.flower_court
+  if is_instance_valid(court):
+   for item:Dictionary in court.offerings():
+    _hit(item,item.half)
  if world.service_roads and world.service_roads.yard:
   var freight:Dictionary=world.service_roads.yard.offering()
   if not freight.is_empty():_hit(freight,Vector3(.18,.105,.15))

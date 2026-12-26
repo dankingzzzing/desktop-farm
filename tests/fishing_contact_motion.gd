@@ -26,7 +26,8 @@ func run() -> void:
  var shore: Dictionary=rod.spots[0]
  var field: Node3D=game.field_control
  field.position=shore.stand;field.avatar.reset_feet()
- rod.start(shore);rod.toggle_view();rod.select_method("float")
+ game.hud.field_toggle.item_selected.emit(game.PlayView.FIRST)
+ rod.start(shore);rod.select_method("float")
  rod.begin_charge();rod.cast_power=rod.target_power();rod.release_cast()
  expect(rod.stage==rod.Stage.CAST,"use actual cast path")
  rod._step_line(1.009)

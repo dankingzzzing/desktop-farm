@@ -36,7 +36,7 @@ static func field_sections(offsets:Dictionary={},built_sections:Array=[0,1])->Ar
  var east:=Vector2(home.end.x,Layout.FIELD_LINK_Z+d.y)
  var garden:=Vector2(Layout.GARDEN_ROAD[0].x,west.y)
  if absf(garden.x-west.x)<3.10 and west.x>garden.x and west.y>=Layout.GARDEN_ROAD[1].y and west.y<=Layout.GARDEN_ROAD[0].y:
-  _connect(routes,[garden,west],1.55,rects,["farm"])
+  _connect(routes,[garden,west],Layout.FOOTPATH_WIDTH,rects,["farm"])
  # The south-west enclosure uses the existing public footroad, not a second
  # narrow track alongside the new pickup lane.
  var bottom:Rect2=rects["field_dew"]
@@ -44,7 +44,7 @@ static func field_sections(offsets:Dictionary={},built_sections:Array=[0,1])->Ar
  var bottom_gate:=Vector2(bottom.position.x,south_gate_z)
  var street:=Vector2(Layout.PUBLIC_STREET_START.x,south_gate_z)
  if bottom_gate.x>street.x and bottom_gate.x-street.x<3.35 and south_gate_z>=Layout.PUBLIC_STREET_START.y and south_gate_z<=Layout.PUBLIC_STREET_END.y:
-  _connect(routes,[street,bottom_gate],1.55,rects,["field_dew"])
+  _connect(routes,[street,bottom_gate],Layout.FOOTPATH_WIDTH,rects,["field_dew"])
  # All east-facing home connections enter the same clear 2.4m north/south
  # spine. Locked fields still have an approach to their real purchase gate.
  # If a player relocates a parcel, keep only safe aligned connections.
@@ -61,11 +61,11 @@ static func field_sections(offsets:Dictionary={},built_sections:Array=[0,1])->Ar
   var gate:=Vector2(r.position.x,float(spec.gate_z)+offset.y)
   if absf((gate.x-centre)-1.20)>.10:continue
   var join:=Vector2(centre,gate.y)
-  _connect(routes,[mid,join],1.75,rects)
-  _connect(routes,[join,gate],1.40,rects,[id])
+  _connect(routes,[mid,join],Layout.FOOTPATH_WIDTH,rects)
+  _connect(routes,[join,gate],Layout.FOOTPATH_WIDTH,rects,[id])
   linked=true
  if linked:
-  _connect(routes,[east,mid],1.55,rects,["farm"])
+  _connect(routes,[east,mid],Layout.FOOTPATH_WIDTH,rects,["farm"])
  # The bottom cross aisle links the public path, both fenced blocks and the
  # real nursery service edge. Never drag the fixed utility trail after F9.
  if 4 in built_sections and 5 in built_sections and absf(d.x)<=.55 and absf(d.y)<=.08 and _shift("field_dew",offsets).is_equal_approx(d) and _shift("field_sun",offsets).is_equal_approx(d):

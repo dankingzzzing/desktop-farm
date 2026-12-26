@@ -45,9 +45,13 @@ func picture(tag: String) -> void:
   check(not rod.framing.observing_float,tag+" no float view for "+other)
  rod.method="float"
  key(KEY_V)
+ var hold_fov:=camera.fov
+ var hold_pose:=camera.global_transform
  key(KEY_C)
- check(not rod.framing.observing_float,tag+" switching out clears inspection")
- key(KEY_C)
- rod.update_framing()
- check(is_equal_approx(camera.fov,start_fov),tag+" switching back starts in normal lens")
+ check(rod.first_person and rod.framing.observing_float and camera.fov==hold_fov and camera.global_transform==hold_pose,tag+" old C cannot change the rod or float inspection")
+ key(KEY_V)
+ for i in 32:
+  await process_frame
+  rod.update_framing()
+ check(is_equal_approx(camera.fov,start_fov),tag+" dedicated float tool restores normal lens")
  key(KEY_V)

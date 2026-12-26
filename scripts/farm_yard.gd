@@ -60,6 +60,7 @@ var _rated_revision:=-1
 var _largest:=0
 var check_space: Callable
 var nursery:=preload("res://scripts/flower_house.gd").new()
+var courtyard:=preload("res://scripts/j18_courtyard.gd").new()
 
 func _number(v: Variant) -> bool:
  return (v is float or v is int) and is_finite(float(v))
@@ -119,6 +120,7 @@ func setup(owner: Node) -> void:
  d.decor=valid
  d.next_decor=next
  nursery.setup(farm,saved.get("nursery"))
+ courtyard.setup(farm,saved.get("courtyard_v1"))
 
 func state() -> Dictionary:
  return farm.progress_data.yard

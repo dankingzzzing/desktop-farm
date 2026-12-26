@@ -1,14 +1,19 @@
 extends RefCounted
 
 # Spatial configuration only. Production, care, movement rules and saves stay separate.
+# Paving scale is the Yard tile size (.75m). Genuine gates, crossings and
+# working lanes remain physical exceptions, not a third cosmetic road grade.
+const ROAD_TILE := .75
+const MAIN_STREET_WIDTH := ROAD_TILE*3.
+const FOOTPATH_WIDTH := ROAD_TILE*2.
 const HOUSE := Vector2(2.8,-9.70)
 const HOUSE_SCALE := 1.05
 const MILL := Vector2(-25.5,-17.4)
 const WAREHOUSE := Vector2(12.0,-10.25)
 # The compact garage shares one surfaced lane with the real freight trajectory.
-const PUBLIC_STREET_START:=Vector2(7.57,9.05)
-const PUBLIC_STREET_END:=Vector2(7.57,14.0)
-const PUBLIC_STREET_WIDTH:=1.50
+const PUBLIC_STREET_START:=Vector2(7.875,9.05)
+const PUBLIC_STREET_END:=Vector2(7.875,14.0)
+const PUBLIC_STREET_WIDTH:=FOOTPATH_WIDTH
 const LEGACY_PICKUP:=Vector2(2.6,9.90)
 const PICKUP:=Vector2(5.25,12.35)
 const PICKUP_YAW:=0.
@@ -39,8 +44,8 @@ const FORGE_PAD_CENTER := FORGE_CENTER+Vector2(FORGE_DECK.position.y+FORGE_DECK.
 const FORGE_PAD := Vector2(FORGE_DECK.size.y,FORGE_DECK.size.x)*.5+Vector2(.20,.16)
 const FORGE_APRON_CENTER := FORGE_CENTER+Vector2(FORGE_RAMP_END+.15,0.)
 const FORGE_APRON_HALF := Vector2(1.02,1.52)
-const FORGE_PATH_WIDTH := 1.46
-const FORGE_TRAIL := [Vector2(-.5,-6.35),Vector2(-3.3,-6.35),Vector2(-5.3,-7.65),Vector2(FORGE_CENTER.x+FORGE_RAMP_END,FORGE_CENTER.y),Vector2(FORGE_CENTER.x+FORGE_DECK.end.y,FORGE_CENTER.y)]
+const FORGE_PATH_WIDTH := FOOTPATH_WIDTH
+const FORGE_TRAIL := [Vector2(-.75,-6.375),Vector2(-3.3,-6.375),Vector2(-5.3,-7.65),Vector2(FORGE_CENTER.x+FORGE_RAMP_END,FORGE_CENTER.y),Vector2(FORGE_CENTER.x+FORGE_DECK.end.y,FORGE_CENTER.y)]
 const MILL_SCALE := .78
 const VIEW_TARGET := Vector3(.4,2.2,.60)
 const VIEW_SIZE := 22.4
@@ -69,7 +74,7 @@ const OUTPOST_FENCE_HEIGHT := .72
 # Primary pedestrian spine joins actual east-facing gates to the west bank.
 const PASTURE_SPINE := [Vector2(-20.42,-7.62),Vector2(-21.25,-4.90),Vector2(-29.95,-4.90),
  Vector2(-29.95,14.95),Vector2(-29.05,14.95)]
-const HOME_PASTURE_LINK := [Vector2(-3.3,-6.35),Vector2(-5.65,-2.65),Vector2(-6.55,-1.05),
+const HOME_PASTURE_LINK := [Vector2(-3.3,-6.375),Vector2(-5.65,-2.65),Vector2(-6.55,-1.05),
  Vector2(-13.9,-1.05),Vector2(-13.9,-6.35),Vector2(-14.6,-10.3),Vector2(-16.72,-10.18)]
 const PASTURE_WALKS := [
  [Vector2(-29.95,-2.25),Vector2(-29.05,-2.25)],
@@ -89,18 +94,18 @@ const COMPOST := Vector2(-32.65,12.50)
 const EGG_CABINET := Vector2(-24.,1.82)
 const FEED_COUNTER := Vector2(-32.13,5.18)
 const WEST_PASTURE_BOUNDS := Rect2(-40.6,-14.2,28.0,32.6)
-const ROAD_WIDTH := 2.65
-const CROSS_ROAD_WIDTH := 1.90
-const REAR_LANE_WIDTH := 1.55
-const GARDEN_ROAD_WIDTH := 1.80
+const ROAD_WIDTH := MAIN_STREET_WIDTH
+const CROSS_ROAD_WIDTH := MAIN_STREET_WIDTH
+const REAR_LANE_WIDTH := FOOTPATH_WIDTH
+const GARDEN_ROAD_WIDTH := FOOTPATH_WIDTH
 const FIELD_LANE_WIDTH := preload("res://scripts/farm_field_routes.gd").WIDTH
 # A continuous foot connection across the retired building site. The pickup
 # remains on its dedicated street and the former apron becomes walkable meadow.
-const RECLAIMED_PATH_WIDTH:=1.65
-const COURT_PATH_WIDTH:=1.40
-const COURT_PATH:=[Vector2(-3.20,6.78),Vector2(-2.15,6.95),Vector2(-.50,6.36),Vector2(1.20,5.38),Vector2(7.95,5.38)]
-const COURT_KITCHEN_PATH:=[Vector2(4.35,.90),Vector2(4.12,2.12),Vector2(4.12,5.38)]
-const RECLAIMED_PATH:=[Vector2(-.5,11.60),Vector2(1.20,10.40),Vector2(4.60,9.65),PUBLIC_STREET_START]
+const RECLAIMED_PATH_WIDTH:=FOOTPATH_WIDTH
+const COURT_PATH_WIDTH:=FOOTPATH_WIDTH
+const COURT_PATH:=[Vector2(-3.20,6.78),Vector2(-2.15,6.95),Vector2(-.50,6.36),Vector2(1.20,5.625),Vector2(7.875,5.625)]
+const COURT_KITCHEN_PATH:=[Vector2(4.35,.75),Vector2(4.125,2.12),Vector2(4.125,5.625)]
+const RECLAIMED_PATH:=[Vector2(-.75,11.60),Vector2(1.20,10.40),Vector2(4.50,9.05),PUBLIC_STREET_START]
 const POND_CENTRE := Vector2(-12.2,4.1)
 const POND_RADII := Vector2(3.25,3.40)
 const POND_SWIM_RADII := Vector2(2.65,2.80)
@@ -163,11 +168,11 @@ const REST_SLOTS := {
  "sheep":[Vector2(-1.35,.80),Vector2(0,.80),Vector2(1.35,.80),Vector2(-1.35,2.15),Vector2(0,2.15),Vector2(1.35,2.15)],
  "pigs":[Vector2(-1.30,.82),Vector2(0,.82),Vector2(1.30,.82),Vector2(-1.30,2.32),Vector2(0,2.32),Vector2(1.30,2.32)]
 }
-const MAIN_ROAD := [Vector2(-.5,11.6),Vector2(-.5,7.8),Vector2(-.5,3.7),Vector2(-.5,.9),Vector2(-.5,-3.4),Vector2(-.5,-6.35)]
-const HOUSE_APPROACH := [Vector2(-.5,-6.35),Vector2(2.8,-6.35),Vector2(2.8,-7.16)]
-const REAR_LANE := [Vector2(2.8,-6.35),Vector2(7.95,-6.35)]
-const CROSS_ROAD := [Vector2(-9.3,.9),Vector2(-5.3,.9),Vector2(-.5,.9),Vector2(4.3,.9),Vector2(7.95,.9)]
-const GARDEN_ROAD := [Vector2(7.95,7.9),Vector2(7.95,-6.35)]
+const MAIN_ROAD := [Vector2(-.75,11.6),Vector2(-.75,7.8),Vector2(-.75,3.7),Vector2(-.75,.75),Vector2(-.75,-3.4),Vector2(-.75,-6.375)]
+const HOUSE_APPROACH := [Vector2(-.75,-6.375),Vector2(2.8,-6.375),Vector2(2.8,-7.16)]
+const REAR_LANE := [Vector2(2.8,-6.375),Vector2(7.875,-6.375)]
+const CROSS_ROAD := [Vector2(-9.3,.75),Vector2(-5.3,.75),Vector2(-.75,.75),Vector2(4.3,.75),Vector2(7.875,.75)]
+const GARDEN_ROAD := [Vector2(7.875,7.9),Vector2(7.875,-6.375)]
 const FARM_RECT := Rect2(9.70,-3.30,8.60,12.85)
 const FARM_GATE_Z := -.50
 const FARM_WORK_SIGN := Vector2(9.24,-1.85)
@@ -280,13 +285,13 @@ static func road_sections(include_forge: bool=true,include_pickup:bool=true) -> 
  if include_forge:
   sections.append([FORGE_TRAIL,FORGE_PATH_WIDTH])
   sections.append([RECLAIMED_PATH,RECLAIMED_PATH_WIDTH])
- sections.append([HOME_PASTURE_LINK,1.20])
- sections.append([PASTURE_SPINE,1.45])
- for walk in PASTURE_WALKS+OUTPOST_PATHS:sections.append([walk,1.10])
+ sections.append([HOME_PASTURE_LINK,FOOTPATH_WIDTH])
+ sections.append([PASTURE_SPINE,FOOTPATH_WIDTH])
+ for walk in PASTURE_WALKS+OUTPOST_PATHS:sections.append([walk,FOOTPATH_WIDTH])
  sections.append([COURT_PATH,COURT_PATH_WIDTH])
- sections.append([COURT_KITCHEN_PATH,1.30])
- sections.append([[Vector2(4.35,-.04),Vector2(4.35,.9)],1.50])
- sections.append([[GARDEN_ROAD[0],PUBLIC_STREET_START],1.65])
+ sections.append([COURT_KITCHEN_PATH,FOOTPATH_WIDTH])
+ sections.append([[Vector2(4.35,-.04),Vector2(4.35,.75)],FOOTPATH_WIDTH])
+ sections.append([[GARDEN_ROAD[0],PUBLIC_STREET_START],FOOTPATH_WIDTH])
  sections.append([[PUBLIC_STREET_START,PUBLIC_STREET_END],PUBLIC_STREET_WIDTH])
  if include_pickup:sections.append([pickup_lane(),PICKUP_TRAVEL_WIDTH])
  return sections
