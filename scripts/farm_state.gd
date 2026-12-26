@@ -61,6 +61,24 @@ const CATALOG := {
 }
 const PROCESSING:={"cow":{"product":"beef","amount":30,"seconds":1500.},"pig":{"product":"pork","amount":5,"seconds":900.},"rabbit":{"product":"rabbit_meat","amount":3,"seconds":720.},"chicken":{"product":"chicken_meat","amount":2,"seconds":600.},"duck":{"product":"duck_meat","amount":3,"seconds":720.}}
 const PRODUCTS := {
+ "pumpkin_mantou":{"name":"黄金南瓜馒头","price":26},
+ "carrot_noodles":{"name":"胡萝卜手擀面","price":17},
+ "garden_chow_mein":{"name":"田园蔬菜炒面","price":28},
+ "veggie_buns":{"name":"三鲜素包","price":33},
+ "noodle_flake_soup":{"name":"田园蔬菜面片汤","price":32},
+ "duck_yolk_pastry":{"name":"金黄鸭蛋酥","price":19},
+ "honey_pumpkin_cakes":{"name":"蜜香南瓜饼","price":50},
+ "forest_tea_cake":{"name":"森林奶茶蛋糕","price":63},
+ "strawberry_bun":{"name":"草莓夹心面包","price":24},
+ "golden_fish_strips":{"name":"金沙鸭蛋鱼柳","price":35},
+ "corn_steamed_fish":{"name":"玉米清蒸鱼","price":38},
+ "tomato_egg_pork":{"name":"番茄滑蛋肉片","price":51},
+ "corn_chicken_soup":{"name":"玉米炖鸡汤","price":41},
+ "chicken_salad":{"name":"田园鸡肉沙拉","price":42},
+ "fried_chicken":{"name":"黄金炸鸡块","price":28},
+ "pumpkin_chicken":{"name":"南瓜焖鸡","price":36},
+ "peking_duck":{"name":"北京烤鸭","price":45},
+ "truffle_rabbit":{"name":"松露烤兔腿","price":50},
  "ember_pepper":{"name":"炽焰椒","price":23},
  "dew_mint":{"name":"露滴薄荷","price":18},
  "wind_bell":{"name":"风铃花","price":25},
@@ -76,7 +94,7 @@ const PRODUCTS := {
  "starberry":{"name":"星灯莓","price":76},
  "moonpumpkin":{"name":"月牙南瓜","price":110},
  "beef_stew":{"name":"田园炖牛肉","price":105},
- "pepper_steak":{"name":"黑椒煎牛排","price":88},
+ "pepper_steak":{"name":"香煎牛排","price":88},
  "roast_beef":{"name":"炉烤牛肉","price":91},
  "steamed_fish":{"name":"竹屉葱香鱼","price":76},
  "crispy_fish":{"name":"酥炸溪鱼","price":84},
@@ -89,7 +107,7 @@ const PRODUCTS := {
   "price": 1
  },
  "rabbit_pot": {
-  "name": "胡萝卜炖兔",
+  "name": "农家炖兔",
   "price": 62
  },
  "duck_stew": {
@@ -241,19 +259,19 @@ const PRODUCTS := {
   "price": 64
  },
  "honey_roast_pork": {
-  "name": "蜜汁烤肉",
+  "name": "蜜汁叉烧",
   "price": 102
  },
  "cabbage_roll": {
-  "name": "田园肉卷",
+  "name": "翡翠肉卷",
   "price": 76
  },
  "fish_soup": {
-  "name": "溪鱼番茄汤",
+  "name": "番茄酸汤鱼",
   "price": 78
  },
  "tomato_pasta": {
-  "name": "番茄小面",
+  "name": "番茄鸡蛋面",
   "price": 67
  },
  "truffle_omelet": {
@@ -1415,6 +1433,7 @@ func _restore_save(data: Dictionary,simulate_offline: bool) -> void:
  yard.setup(self)
  if simulate_offline and not test_mode:yard.nursery.resume_after(elapsed)
  if simulate_offline and not test_mode:yard.courtyard.resume_after(elapsed)
+ dish_mail.restore_open_orders(self)
  lots.setup(self);cultivation.setup(self)
  market.setup(self)
 

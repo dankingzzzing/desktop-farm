@@ -28,7 +28,7 @@ func sync(farm: Node) -> bool:
   if not is_serving_order(mail_order.get("id","")) and mail_order.state in ["unread","pending","accepted"]:mail_order.state="expired"
  var rng:=RandomNumberGenerator.new()
  rng.seed=hash([farm.market_seed,cycle])
- var tier:=mini(2,int(farm.recipe_book.size()/8))
+ var tier:=mini(2,int(farm.kitchen.known_count(farm)/8))
  var options: Dictionary={}
  while tier>=0:
   var limits: Dictionary=LEVELS[tier]
@@ -80,6 +80,15 @@ func order(id: String) -> Dictionary:
 func is_serving_order(id: String) -> bool:
  return id in [BULK_ID,FEAST_ID]
 
+func restore_open_orders(farm: Node) -> void:
+ # Keep finished and in-transit orders, and any order that can still be delivered.
+ for row in data.get("orders",{}).values():
+  if not row is Dictionary or row.get("state","") not in ["unread","pending","accepted"]:continue
+  var key:String=row.get("recipe","")
+  if farm.kitchen.RECIPES.has(key) or not farm.PRODUCTS.has(key):continue
+  if farm.lots.eligible(key,int(row.stars))>=int(row.quantity):continue
+  row.recipe="noodle_flake_soup"
+
 func open_bulk(farm: Node) -> bool:
  if farm.construction.level("kitchen")<2 or farm.paused:return false
  var feast: bool=farm.construction.level("kitchen")>=3
@@ -87,7 +96,7 @@ func open_bulk(farm: Node) -> bool:
  if not order(id).is_empty():return true
  var previous:=data.duplicate(true)
  if not data.has("orders"):data["orders"]={}
- data["orders"][id]={"id":id,"mail_id":id,"recipe":"veg_soup","tier":1 if feast else 0,
+ data["orders"][id]={"id":id,"mail_id":id,"recipe":"noodle_flake_soup","tier":1 if feast else 0,
   "quantity":4 if feast else 2,"stars":3 if feast else 1,"bonus":55 if feast else 35,"xp":35 if feast else 20,
   "issued":farm.day,"deadline":farm.day+3,"state":"pending"}
  if not farm.save_game():

@@ -1,6 +1,6 @@
 extends Control
 
-const Art=preload("res://scripts/cartoon_art.gd")
+const Book=preload("res://scripts/kitchen_ui.gd")
 const FontFace=preload("res://assets/ui/fonts/LXGWWenKaiScreen.ttf")
 
 var card: PanelContainer
@@ -72,7 +72,7 @@ func on_harvest(item: Dictionary) -> void:
  if item.get("source")!="kitchen" or not item.get("discovered",false):return
  var product: String=item["product"]
  if motion:motion.kill()
- picture.texture=Art.texture(product)
+ picture.texture=Book._book_icon(product)
  dish_name.text=Farm.PRODUCTS[product]["name"]
  stars.text="★".repeat(clampi(int(item.get("stars",1)),1,5))+"  ·  已写进食谱手账"
  shown_count+=1

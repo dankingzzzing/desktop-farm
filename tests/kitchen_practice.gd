@@ -312,6 +312,13 @@ func real_retry() -> void:
  var economy:=snapshot()
  click(ui.cook_button)
  await settle()
+ check(steps.supper!=null and steps.visible and not steps.practice,"order opens the new scored round")
+ key(KEY_ESCAPE)
+ await settle()
+ check(not steps.visible and snapshot()==economy,"new order cancellation preserves ingredients")
+ # Exercise the legacy step controller directly to retain its retry coverage.
+ check(steps.begin_experiment(ui.selected,ui.batch,ui.method),"old step controller still starts")
+ await settle()
  if not steps.visible:
   check(false,"real two-portion start")
   return
@@ -479,6 +486,8 @@ func run() -> void:
  await settle(12)
  check(ui.panel.visible and not ui.practice,"normal kitchen through menu")
  if not ui.panel.visible:quit(3);return
+ click(ui.kitchen_tabs[0])
+ await settle()
  await practice_lesson()
  await remix_lesson()
  ui._set_practice(true)

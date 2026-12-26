@@ -27,7 +27,7 @@ const SPICES := {
  "soy":["生抽","563c36"], "oil":["食用油","c38e43"], "sugar":["白糖","d1bd9d"],
  "scallion":["葱花","758c63"], "vinegar":["米醋","ab7357"],
 }
-const SWEET := ["star_milk","moon_pie","bread_pudding","strawberry_milk","egg_custard","wheat_bread","mill_bread","strawberry_tart","honey_milk","honey_pancake","baked_pumpkin"]
+const SWEET := ["star_milk","moon_pie","bread_pudding","strawberry_milk","egg_custard","wheat_bread","mill_bread","strawberry_tart","honey_milk","honey_pancake","baked_pumpkin","duck_yolk_pastry","honey_pumpkin_cakes","forest_tea_cake","strawberry_bun"]
 const POINTS := {"prep":12.,"heat":18.,"done":24.,"handling":16.,"flavor":20.,"plate":10.}
 const LABELS := {"prep":"切配","heat":"火候","done":"熟度","handling":"手法","flavor":"调味","plate":"摆盘"}
 const TARGET := Vector2(.91,1.12)
@@ -60,15 +60,22 @@ var late_additions := 0.
 
 static func preferred(recipe_key: String) -> String:
  match recipe_key:
+  "pumpkin_mantou","veggie_buns","egg_custard","bread_pudding","corn_steamed_fish","cabbage_roll":return "steam"
+  "carrot_noodles","tomato_pasta","noodle_flake_soup","pumpkin_soup","corn_chowder","honey_milk","fish_soup","pork_stew","corn_chicken_soup","pumpkin_chicken","beef_stew","duck_stew","rabbit_pot":return "pot"
+  "garden_chow_mein","tomato_egg_pork":return "wok"
+  "corn_pancake","honey_pancake","honey_pumpkin_cakes","truffle_omelet","pan_fish","pepper_steak":return "pan"
+  "strawberry_tart","moon_pie","duck_yolk_pastry","forest_tea_cake","strawberry_bun","honey_roast_pork","peking_duck","truffle_rabbit":return "oven"
   "griddle_corn_cake":return "griddle"
+  "strawberry_milk","star_milk","chicken_salad":return "mix"
+  "golden_fish_strips","fried_chicken":return "fry"
   "claypot_beef":return "claypot"
   "mortar_jam":return "mortar"
-  "tomato_eggs","garden_stir_fry","tomato_pasta":return "wok"
-  "egg_custard","cabbage_roll","steamed_fish":return "steam"
+  "tomato_eggs","garden_stir_fry":return "wok"
+  "steamed_fish":return "steam"
   "crispy_fish":return "fry"
-  "moon_pie","bread_pudding","chicken_pie","baked_pumpkin","wheat_bread","mill_bread","strawberry_tart","honey_roast_pork","rabbit_pie","roast_beef":return "oven"
-  "beef_stew","veg_soup","pumpkin_soup","pork_stew","duck_stew","rabbit_pot","corn_chowder","fish_soup","honey_milk":return "pot"
-  "star_milk","strawberry_milk","veggie_salad":return "mix"
+  "chicken_pie","baked_pumpkin","wheat_bread","mill_bread","rabbit_pie","roast_beef":return "oven"
+  "veg_soup":return "pot"
+  "veggie_salad":return "mix"
   _:return "pan"
 
 static func family(method: String) -> String:

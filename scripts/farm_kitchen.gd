@@ -2,74 +2,103 @@ extends RefCounted
 
 const Accents := preload("res://scripts/kitchen_accents.gd")
 const Methods := preload("res://scripts/cooking_methods.gd")
+const Sequences := preload("res://scripts/kitchen_sequences.gd")
+const Week := preload("res://scripts/kitchen_week.gd")
+const ROUND_STAGE_MIN := 60
+const ROUND_NORMAL_MIN := 60
+const ROUND_CHALLENGE_MIN := 80
 
 # Ingredients are reserved before cooking. Clearing the job before emitting a
 # reward keeps reloads and signal callbacks from completing the same pot twice.
 const RECIPES={
- "beef_stew":{"ingredients":{"beef":2,"carrot":1,"tomato":1},"seconds":24.,"note":"牛肉小火慢炖，番茄提供清甜。"},
- "star_milk":{"ingredients":{"starberry":2,"milk":1},"seconds":18.,"note":"蓝紫色莓汁在奶里画出小星河。"},
- "moon_pie":{"ingredients":{"moonpumpkin":1,"wheat":2,"honey":1},"seconds":26.,"note":"弯月形的馅料藏在酥皮里。"},
- "bread_pudding":{"ingredients":{"bread_tree":2,"milk":1,"egg":1},"seconds":20.,"note":"树梢的面包吸饱蛋奶，烤得暖暖的。"},
- "veg_soup":{"ingredients":{"carrot":2,"cabbage":1,"tomato":1},"seconds":12.,"note":"胡萝卜、卷心菜和番茄一起咕嘟。"},
- "pumpkin_soup":{"ingredients":{"pumpkin":2,"milk":1},"seconds":14.,"note":"奶香把南瓜煮得软软的。"},
- "strawberry_milk":{"ingredients":{"strawberry":3,"milk":1},"seconds":10.,"note":"摇一摇，留一圈草莓胡子。"},
- "corn_pancake":{"ingredients":{"corn":2,"egg":1,"wheat":1},"seconds":16.,"note":"金黄的小饼，边缘微微脆。"},
- "pan_fish":{"ingredients":{"fish":2,"carrot":1},"seconds":18.,"note":"猫带回来的溪鱼，也能端上餐桌。"},
- "pork_stew":{"ingredients":{"pork":1,"carrot":2,"pumpkin":1},"seconds":20.,"note":"一锅适合慢慢吃的乡村炖菜。"},
- "chicken_pie":{"ingredients":{"chicken_meat":1,"wheat":1,"egg":1},"seconds":22.,"note":"酥皮里藏着农场的好味道。"},
- "duck_stew":{"ingredients":{"duck_meat":1,"pumpkin":1,"carrot":1},"seconds":20.,"note":"暖锅端上桌，今天的忙碌就结束啦。"},
- "rabbit_pot":{"ingredients":{"rabbit_meat":1,"carrot":2,"cabbage":1},"seconds":20.,"note":"添一点蔬菜，炖到香味飘出厨房。"},
- "tomato_eggs":{"ingredients": {"tomato": 2, "egg": 2}, "seconds": 14.0, "note": "番茄先炒出汁，再让鸡蛋软软地凝住。"},
- "baked_pumpkin":{"ingredients": {"pumpkin": 2, "honey": 1}, "seconds": 18.0, "note": "表面薄薄一层蜜，烤到边角变金黄。"},
- "veggie_salad":{"ingredients": {"cabbage": 2, "tomato": 1, "corn": 1}, "seconds": 10.0, "note": "脆叶、番茄与玉米，拌成一盘清爽。"},
- "corn_chowder":{"ingredients": {"corn": 2, "milk": 2}, "seconds": 14.0, "note": "留下完整玉米粒，浓汤带着温柔奶香。"},
- "egg_custard":{"ingredients": {"egg": 2, "milk": 1}, "seconds": 14.0, "note": "火候轻一点，表面才会像布丁一样滑。"},
- "wheat_bread":{"ingredients": {"wheat": 3, "milk": 1}, "seconds": 20.0, "note": "麦香藏在柔软面包里，留一块明早吃。"},
- "mill_bread":{"ingredients":{"flour":2,"milk":1},"seconds":19.,"note":"把新磨的面粉和奶拌匀，烤到外壳泛金。"},
- "griddle_corn_cake":{"ingredients":{"corn":1,"flour":1,"egg":1},"seconds":14.,"note":"把玉米面糊摊薄，两边在铁板上煎出焦边。"},
- "claypot_beef":{"ingredients":{"beef":1,"tomato":2,"cabbage":1},"seconds":20.,"note":"番茄化进汤里，卷心菜最后煨软。"},
- "mortar_jam":{"ingredients":{"strawberry":2,"honey":1},"seconds":10.,"note":"把莓果一点点捣开，用蜂蜜带出果香。"},
- "strawberry_tart":{"ingredients": {"strawberry": 2, "wheat": 2, "egg": 1}, "seconds": 22.0, "note": "酥底托着红果，像一座小小果园。"},
- "honey_milk":{"ingredients": {"honey": 1, "milk": 2}, "seconds": 10.0, "note": "不烫嘴的时候，甜味刚刚好。"},
- "honey_pancake":{"ingredients": {"honey": 1, "wheat": 2, "egg": 1}, "seconds": 18.0, "note": "叠成小山，再慢慢浇上蜂蜜。"},
- "honey_roast_pork":{"ingredients": {"pork": 2, "honey": 1}, "seconds": 24.0, "note": "肉香裹着一层薄蜜，边缘微微焦。"},
- "cabbage_roll":{"ingredients": {"cabbage": 2, "pork": 1, "carrot": 1}, "seconds": 20.0, "note": "菜叶卷住肉馅，切开还能看见橙色小丁。"},
- "fish_soup":{"ingredients": {"fish": 1, "tomato": 2, "cabbage": 1}, "seconds": 18.0, "note": "番茄的酸甜让溪鱼汤更鲜。"},
- "tomato_pasta":{"ingredients": {"wheat": 2, "tomato": 2, "egg": 1}, "seconds": 22.0, "note": "手擀面裹满红色酱汁，趁热拌匀。"},
- "truffle_omelet":{"ingredients": {"truffle": 1, "egg": 2, "milk": 1}, "seconds": 18.0, "note": "蛋卷折三折，把林间的香气留在里面。"},
- "rabbit_pie":{"ingredients": {"rabbit_meat": 1, "wheat": 2, "carrot": 1}, "seconds": 24.0, "note": "酥皮里有兔肉与胡萝卜，适合分享。"},
- "pepper_steak":{"ingredients":{"beef":1,"carrot":1},"seconds":18.,"note":"黑胡椒与两面煎痕包着牛肉香。"},
- "roast_beef":{"ingredients":{"beef":1,"carrot":1},"seconds":20.,"note":"方盘里是烤牛肉与焦边胡萝卜。"},
- "steamed_fish":{"ingredients":{"fish":2,"carrot":1},"seconds":17.,"note":"竹屉蒸熟后点一点生抽和葱花。"},
- "crispy_fish":{"ingredients":{"fish":2,"carrot":1},"seconds":17.,"note":"金黄色时抬篮，沥掉多余的油。"},
- "garden_stir_fry":{"ingredients":{"carrot":2,"cabbage":1,"tomato":1},"seconds":14.,"note":"猛火炒得脆嫩，添一点生抽和米醋。"},
+ "pumpkin_mantou":{"ingredients":{"wheat":1,"pumpkin":1},"seconds":18.0,"note":"小麦为主料，搭配南瓜。"},
+ "carrot_noodles":{"ingredients":{"wheat":1,"carrot":1},"seconds":18.0,"note":"小麦为主料，搭配胡萝卜。"},
+ "garden_chow_mein":{"ingredients":{"wheat":1,"cabbage":1,"carrot":1},"seconds":18.0,"note":"小麦为主料，搭配卷心菜、胡萝卜。"},
+ "tomato_pasta":{"ingredients":{"wheat":2,"tomato":2,"egg":1},"seconds":22.0,"note":"小麦为主料，搭配番茄、鸡蛋。"},
+ "corn_pancake":{"ingredients":{"wheat":1,"corn":2,"egg":1},"seconds":16.0,"note":"小麦为主料，搭配玉米、鸡蛋。"},
+ "veggie_buns":{"ingredients":{"wheat":1,"cabbage":1,"corn":1},"seconds":18.0,"note":"小麦为主料，搭配卷心菜、玉米。"},
+ "honey_pancake":{"ingredients":{"wheat":2,"honey":1,"egg":1},"seconds":18.0,"note":"小麦为主料，搭配蜂蜜、鸡蛋。"},
+ "strawberry_tart":{"ingredients":{"wheat":2,"strawberry":2,"egg":1},"seconds":22.0,"note":"小麦为主料，搭配草莓、鸡蛋。"},
+ "moon_pie":{"ingredients":{"wheat":2,"moonpumpkin":1,"honey":1},"seconds":26.0,"note":"小麦为主料，搭配月牙南瓜、蜂蜜。"},
+ "noodle_flake_soup":{"ingredients":{"wheat":1,"tomato":1,"cabbage":1},"seconds":18.0,"note":"小麦为主料，搭配番茄、卷心菜。"},
+ "griddle_corn_cake":{"ingredients":{"flour":1,"corn":1,"egg":1},"seconds":14.0,"note":"石磨面粉为主料，搭配玉米、鸡蛋。"},
+ "duck_yolk_pastry":{"ingredients":{"flour":1,"duck_egg":1},"seconds":18.0,"note":"石磨面粉为主料，搭配鸭蛋。"},
+ "honey_pumpkin_cakes":{"ingredients":{"flour":1,"pumpkin":1,"honey":1},"seconds":18.0,"note":"石磨面粉为主料，搭配南瓜、蜂蜜。"},
+ "forest_tea_cake":{"ingredients":{"flour":1,"milk_tea_tree":1,"egg":1},"seconds":18.0,"note":"石磨面粉为主料，搭配树生奶茶、鸡蛋。"},
+ "strawberry_bun":{"ingredients":{"flour":1,"strawberry":1},"seconds":18.0,"note":"石磨面粉为主料，搭配草莓。"},
+ "pumpkin_soup":{"ingredients":{"milk":1,"pumpkin":2},"seconds":14.0,"note":"牛奶为主料，搭配南瓜。"},
+ "strawberry_milk":{"ingredients":{"milk":1,"strawberry":3},"seconds":10.0,"note":"牛奶为主料，搭配草莓。"},
+ "corn_chowder":{"ingredients":{"milk":2,"corn":2},"seconds":14.0,"note":"牛奶为主料，搭配玉米。"},
+ "egg_custard":{"ingredients":{"milk":1,"egg":2},"seconds":14.0,"note":"牛奶为主料，搭配鸡蛋。"},
+ "honey_milk":{"ingredients":{"milk":2,"honey":1},"seconds":10.0,"note":"牛奶为主料，搭配蜂蜜。"},
+ "truffle_omelet":{"ingredients":{"milk":1,"truffle":1,"egg":2},"seconds":18.0,"note":"牛奶为主料，搭配松露、鸡蛋。"},
+ "star_milk":{"ingredients":{"milk":1,"starberry":2},"seconds":18.0,"note":"牛奶为主料，搭配星灯莓。"},
+ "bread_pudding":{"ingredients":{"milk":1,"bread_tree":2,"egg":1},"seconds":20.0,"note":"牛奶为主料，搭配树生面包、鸡蛋。"},
+ "pan_fish":{"ingredients":{"fish":2,"carrot":1},"seconds":18.0,"note":"溪鱼为主料，搭配胡萝卜。"},
+ "fish_soup":{"ingredients":{"fish":1,"tomato":2,"cabbage":1},"seconds":18.0,"note":"溪鱼为主料，搭配番茄、卷心菜。"},
+ "golden_fish_strips":{"ingredients":{"fish":1,"duck_egg":1},"seconds":18.0,"note":"溪鱼为主料，搭配鸭蛋。"},
+ "corn_steamed_fish":{"ingredients":{"fish":1,"corn":1},"seconds":18.0,"note":"溪鱼为主料，搭配玉米。"},
+ "pork_stew":{"ingredients":{"pork":1,"carrot":2,"pumpkin":1},"seconds":20.0,"note":"猪肉为主料，搭配胡萝卜、南瓜。"},
+ "honey_roast_pork":{"ingredients":{"pork":2,"honey":1},"seconds":24.0,"note":"猪肉为主料，搭配蜂蜜。"},
+ "cabbage_roll":{"ingredients":{"pork":1,"cabbage":2,"carrot":1},"seconds":20.0,"note":"猪肉为主料，搭配卷心菜、胡萝卜。"},
+ "tomato_egg_pork":{"ingredients":{"pork":1,"tomato":1,"egg":1},"seconds":18.0,"note":"猪肉为主料，搭配番茄、鸡蛋。"},
+ "corn_chicken_soup":{"ingredients":{"chicken_meat":1,"corn":1,"carrot":1},"seconds":18.0,"note":"鸡肉为主料，搭配玉米、胡萝卜。"},
+ "chicken_salad":{"ingredients":{"chicken_meat":1,"cabbage":1,"tomato":1},"seconds":18.0,"note":"鸡肉为主料，搭配卷心菜、番茄。"},
+ "fried_chicken":{"ingredients":{"chicken_meat":1,"egg":1},"seconds":18.0,"note":"鸡肉为主料，搭配鸡蛋。"},
+ "pumpkin_chicken":{"ingredients":{"chicken_meat":1,"pumpkin":1},"seconds":18.0,"note":"鸡肉为主料，搭配南瓜。"},
+ "beef_stew":{"ingredients":{"beef":2,"carrot":1,"tomato":1},"seconds":24.0,"note":"牛肉为主料，搭配胡萝卜、番茄。"},
+ "claypot_beef":{"ingredients":{"beef":1,"tomato":2,"cabbage":1},"seconds":20.0,"note":"牛肉为主料，搭配番茄、卷心菜。"},
+ "pepper_steak":{"ingredients":{"beef":1,"carrot":1},"seconds":18.0,"note":"牛肉为主料，搭配胡萝卜。"},
+ "duck_stew":{"ingredients":{"duck_meat":1,"pumpkin":1,"carrot":1},"seconds":20.0,"note":"鸭肉为主料，搭配南瓜、胡萝卜。"},
+ "peking_duck":{"ingredients":{"duck_meat":1,"honey":1},"seconds":18.0,"note":"鸭肉为主料，搭配蜂蜜。"},
+ "rabbit_pot":{"ingredients":{"rabbit_meat":1,"carrot":2,"cabbage":1},"seconds":20.0,"note":"兔肉为主料，搭配胡萝卜、卷心菜。"},
+ "truffle_rabbit":{"ingredients":{"rabbit_meat":1,"truffle":1},"seconds":18.0,"note":"兔肉为主料，搭配松露。"},
 }
 const INGREDIENTS=["carrot","pumpkin","wheat","flour","corn","tomato","cabbage","strawberry","milk","egg","duck_egg","fish","pork","chicken_meat","duck_meat","rabbit_meat","truffle","honey","beef","milk_tea_tree","bread_tree","starberry","moonpumpkin"]
-const CLUES={"beef_stew":"双份牛肉，配胡萝卜与番茄。","star_milk":"双份星灯莓，一份奶香。","moon_pie":"弯月一份，双份小麦与蜂蜜。","bread_pudding":"树生面包双份，奶与蛋各一份。","veg_soup":"三种菜园蔬菜，橙色根茎要多一点。","pumpkin_soup":"两块金色果肉，配一份奶香。","strawberry_milk":"三颗红色小浆果，遇见一瓶奶。","corn_pancake":"金黄谷物多一点，再找鸡蛋和面粉的原料。","pan_fish":"两份溪里的收获，配一份橙色蔬菜。","pork_stew":"乡村肉香，配双份根茎和金色果肉。","chicken_pie":"鸡舍的两种收获，与麦田相遇。","duck_stew":"鸭肉、金色果肉与橙色根茎。","rabbit_pot":"兔肉、双份胡萝卜和一颗叶球。",
- "tomato_eggs":"两颗番茄，配双份鸡蛋。",
- "baked_pumpkin":"双份金色果肉，刷一层蜂箱的甜。",
- "veggie_salad":"双份叶球，添番茄和一份金黄谷物。",
- "corn_chowder":"玉米与奶香都要双份。",
- "egg_custard":"两颗鸡舍的收获，配一瓶奶。",
- "wheat_bread":"三份麦田原料，一份奶香。",
- "mill_bread":"两份磨坊面粉和一份牛奶，用烤箱烤成。",
- "griddle_corn_cake":"玉米、石磨面粉和鸡蛋各一份，用铁板煎熟。",
- "claypot_beef":"用砂锅炖牛肉、两份番茄和一份卷心菜。",
- "mortar_jam":"把双份草莓与一份蜂蜜放入石臼。",
- "strawberry_tart":"草莓和小麦各双份，添一颗鸡蛋。",
- "honey_milk":"两瓶鲜奶遇见一勺蜂蜜。",
- "honey_pancake":"小麦要双份，蛋与蜂蜜各一份。",
- "honey_roast_pork":"双份猪肉，加一份蜂箱里的甜。",
- "cabbage_roll":"双份叶球，卷住一份猪肉和胡萝卜。",
- "fish_soup":"番茄双份，溪鱼与叶球各一份。",
- "tomato_pasta":"小麦与番茄各两份，用一颗蛋和面。",
- "truffle_omelet":"松露一份，鸡蛋双份，鲜奶少许。",
- "rabbit_pie":"兔肉与胡萝卜各一份，用双份小麦做酥皮。",
- "pepper_steak":"牛肉和胡萝卜各一份，用平底锅把牛排两面煎香。",
- "roast_beef":"牛肉和胡萝卜各一份，换烤箱让表面上色。",
- "steamed_fish":"双份溪鱼、一份胡萝卜，放进竹蒸笼。",
- "crispy_fish":"双份溪鱼、一份胡萝卜，放进炸篮。",
- "garden_stir_fry":"胡萝卜双份、卷心菜和番茄各一份，用炒锅快炒。"}
+const CLUES={
+ "pumpkin_mantou":"小麦＋南瓜",
+ "carrot_noodles":"小麦＋胡萝卜",
+ "garden_chow_mein":"小麦＋卷心菜＋胡萝卜",
+ "tomato_pasta":"小麦＋番茄＋鸡蛋",
+ "corn_pancake":"小麦＋玉米＋鸡蛋",
+ "veggie_buns":"小麦＋卷心菜＋玉米",
+ "honey_pancake":"小麦＋蜂蜜＋鸡蛋",
+ "strawberry_tart":"小麦＋草莓＋鸡蛋",
+ "moon_pie":"小麦＋月牙南瓜＋蜂蜜",
+ "noodle_flake_soup":"小麦＋番茄＋卷心菜",
+ "griddle_corn_cake":"石磨面粉＋玉米＋鸡蛋",
+ "duck_yolk_pastry":"石磨面粉＋鸭蛋",
+ "honey_pumpkin_cakes":"石磨面粉＋南瓜＋蜂蜜",
+ "forest_tea_cake":"石磨面粉＋树生奶茶＋鸡蛋",
+ "strawberry_bun":"石磨面粉＋草莓",
+ "pumpkin_soup":"牛奶＋南瓜",
+ "strawberry_milk":"牛奶＋草莓",
+ "corn_chowder":"牛奶＋玉米",
+ "egg_custard":"牛奶＋鸡蛋",
+ "honey_milk":"牛奶＋蜂蜜",
+ "truffle_omelet":"牛奶＋松露＋鸡蛋",
+ "star_milk":"牛奶＋星灯莓",
+ "bread_pudding":"牛奶＋树生面包＋鸡蛋",
+ "pan_fish":"溪鱼＋胡萝卜",
+ "fish_soup":"溪鱼＋番茄＋卷心菜",
+ "golden_fish_strips":"溪鱼＋鸭蛋",
+ "corn_steamed_fish":"溪鱼＋玉米",
+ "pork_stew":"猪肉＋胡萝卜＋南瓜",
+ "honey_roast_pork":"猪肉＋蜂蜜",
+ "cabbage_roll":"猪肉＋卷心菜＋胡萝卜",
+ "tomato_egg_pork":"猪肉＋番茄＋鸡蛋",
+ "corn_chicken_soup":"鸡肉＋玉米＋胡萝卜",
+ "chicken_salad":"鸡肉＋卷心菜＋番茄",
+ "fried_chicken":"鸡肉＋鸡蛋",
+ "pumpkin_chicken":"鸡肉＋南瓜",
+ "beef_stew":"牛肉＋胡萝卜＋番茄",
+ "claypot_beef":"牛肉＋番茄＋卷心菜",
+ "pepper_steak":"牛肉＋胡萝卜",
+ "duck_stew":"鸭肉＋南瓜＋胡萝卜",
+ "peking_duck":"鸭肉＋蜂蜜",
+ "rabbit_pot":"兔肉＋胡萝卜＋卷心菜",
+ "truffle_rabbit":"兔肉＋松露",
+}
 
 # A ticket is valid only for the current manual session in this process.
 var _manual_ticket: RefCounted
@@ -79,6 +108,12 @@ var _manual_food: Dictionary={}
 var _manual_method := ""
 var _manual_experiment := false
 var _practice := false
+# Only the ticket's own ordered stage receipts qualify for a dish or challenge.
+# These fields are transient: nothing is reserved until the entire chain passes.
+var _round_route: Array=[]
+var _round_ratings: Dictionary={}
+var _round_period := -1
+var _round_repeat := false
 
 func mastery(farm: Node,key: String) -> int:
  if not RECIPES.has(key):return 0
@@ -99,6 +134,12 @@ func auto_unlocked(farm: Node,key: String) -> bool:
 
 func restore_mastery(farm: Node,saved: Variant) -> void:
  farm.recipe_mastery.clear()
+ # Retain retired dishes on disk without adding them to the current handbook.
+ if saved is Dictionary:
+  for key in saved:
+   if RECIPES.has(key) or not farm.PRODUCTS.has(key):continue
+   var old_points:Variant=saved[key]
+   if old_points is int or old_points is float:farm.recipe_mastery[key]=clampi(int(old_points),0,100)
  for key in RECIPES:
   if saved is Dictionary:
    var points: Variant=saved.get(key,0)
@@ -136,13 +177,87 @@ func _begin(farm: Node,key: String,selection: Dictionary,amount: int,method: Str
  _manual_experiment=free_cook
  return _manual_ticket
 
+# Formal dishes use a stable route; unknown free-cook combinations also use
+# two or three distinct operations instead of bypassing the cooking workflow.
+func routes_for(key: String,foods: Dictionary={},method: String="",challenge: bool=false) -> Array:
+ var route:=Sequences.steps_for(key,challenge)
+ if not route.is_empty() or challenge:return route
+ if key!="hodgepodge":return []
+ match method:
+  "wok","pan":return ["cut","flip","salt"]
+  "pot","steam","oven","claypot","fry":return ["cut","heat"]
+  "mortar":return ["cut","mince"]
+  _:
+   if foods.keys().any(func(id):return id in ["pork","beef","rabbit_meat","chicken_meat","duck_meat"]):return ["cut","mince"]
+   return ["cut","salt"]
+
+func begin_round(farm: Node,key: String,selection: Dictionary,amount: int,method: String,period: int=-1,custom: bool=false,practice_round: bool=false,repeat: bool=false) -> RefCounted:
+ if not Methods.TOOLS.has(method):return null
+ var is_challenge:=period>=0
+ if is_challenge:
+  if repeat or custom or practice_round or period!=Week.week(farm) or Week.current(farm).get("challenge",false):return null
+  if key!=Week.menu(farm,period)[6]:return null
+ elif repeat:
+  if custom or practice_round or not is_known(farm,key) or (amount>1 and not auto_unlocked(farm,key)):return null
+ elif practice_round and (custom or not is_known(farm,key)):return null
+ if custom:
+  if not _valid_selection(selection) or key!=match_recipe(selection,method):return null
+ elif not RECIPES.has(key) or selection!=RECIPES[key]["ingredients"] or method!=Methods.preferred(key):return null
+ if (is_challenge or practice_round) and amount!=1:return null
+ var route:=routes_for(key,selection,method,is_challenge)
+ if is_challenge and route.size()!=5:return null
+ if not is_challenge and route.size() not in [2,3]:return null
+ var ticket:=_begin(farm,key,selection,amount,method,custom,is_challenge or practice_round)
+ if ticket==null:return null
+ _round_route=route.duplicate()
+ _round_period=period
+ _round_repeat=repeat
+ return ticket
+
+func round_route(ticket: RefCounted) -> Array:
+ return _round_route.duplicate() if manual_active(ticket) else []
+
+func record_round_stage(ticket: RefCounted,kind: String,score: int) -> bool:
+ if not manual_active(ticket) or score<0 or score>100:return false
+ var index:=_round_ratings.size()
+ if index>=_round_route.size() or _round_route[index]!=kind or _round_ratings.has(kind):return false
+ _round_ratings[kind]=score
+ return true
+
+func retry_round(ticket: RefCounted) -> bool:
+ if not manual_active(ticket) or _round_route.is_empty():return false
+ _round_ratings.clear()
+ return true
+
+func _round_passed(ticket: RefCounted,ratings: Dictionary) -> bool:
+ if not manual_active(ticket) or _round_route.is_empty() or ratings.size()!=_round_route.size() or ratings!=_round_ratings:return false
+ var total:=0
+ for kind in _round_route:
+  var value:Variant=ratings.get(kind)
+  # A missed or failed operation may not be compensated by other stages.
+  if not value is int or value<ROUND_STAGE_MIN or value>100:return false
+  total+=value
+ return roundi(float(total)/_round_route.size())>=(ROUND_CHALLENGE_MIN if _round_period>=0 else ROUND_NORMAL_MIN)
+
+func submit_challenge_round(farm: Node,ticket: RefCounted,ratings: Dictionary) -> Dictionary:
+ if not _practice or _round_period<0 or not _round_passed(ticket,ratings):return {"accepted":false}
+ if _round_period!=Week.week(farm) or _manual_recipe!=Week.menu(farm,_round_period)[6] or Week.current(farm).get("challenge",false):return {"accepted":false,"expired":true}
+ var accepted:=Week.claim(farm,true,_round_period)
+ if accepted:cancel_manual(ticket)
+ return {"accepted":accepted,"retry":not accepted}
+
+func submit_practice_round(ticket: RefCounted,ratings: Dictionary) -> bool:
+ if not _practice or _round_period>=0 or not _round_passed(ticket,ratings):return false
+ cancel_manual(ticket)
+ return true
+
 func manual_active(ticket: RefCounted) -> bool:
  return ticket!=null and ticket==_manual_ticket
 
 # One practice lock covers the entire lesson. Changing pans never reopens the
 # stove, removes an ingredient already prepared, or creates an inventory claim.
 func revise_practice(ticket: RefCounted,selection: Dictionary,method: String) -> bool:
- if not _practice or not manual_active(ticket) or not Methods.TOOLS.has(method):return false
+ if not _practice or not _round_route.is_empty() or not manual_active(ticket) or not Methods.TOOLS.has(method):return false
  if not _valid_selection(selection,1):return false
  for id in _manual_food:
   if selection.get(id)!=_manual_food[id]:return false
@@ -163,6 +278,10 @@ func cancel_manual(ticket: RefCounted=null) -> void:
  _manual_method=""
  _manual_experiment=false
  _practice=false
+ _round_route.clear()
+ _round_ratings.clear()
+ _round_period=-1
+ _round_repeat=false
 
 func _mastery_gain(farm: Node,key: String,score: int) -> int:
  if not RECIPES.has(key):return 0
@@ -172,7 +291,7 @@ func _mastery_gain(farm: Node,key: String,score: int) -> int:
 # The minigame submits its final score with the ticket returned by begin_manual.
 # The accepted reward is saved with the pot and awarded when its timer completes.
 func submit_manual_score(farm: Node,ticket: RefCounted,score: int) -> Dictionary:
- if not manual_active(ticket) or _practice or _manual_experiment or score<60 or score>100:
+ if not manual_active(ticket) or _practice or not _round_route.is_empty() or _manual_experiment or score<60 or score>100:
   return {"accepted":false,"reward":0}
  var key := _manual_recipe
  var amount := _manual_amount
@@ -181,8 +300,29 @@ func submit_manual_score(farm: Node,ticket: RefCounted,score: int) -> Dictionary
  var accepted := _reserve(farm,key,RECIPES[key]["ingredients"],amount,not is_known(farm,key),reward,score)
  return {"accepted":accepted,"reward":reward if accepted else 0}
 
+func submit_round(farm: Node,ticket: RefCounted,ratings: Dictionary) -> Dictionary:
+ if _practice or _round_period>=0 or not _round_passed(ticket,ratings):return {"accepted":false}
+ var total:=0
+ for value in ratings.values():
+  if not value is int or value<0 or value>100:return {"accepted":false}
+  total+=value
+ var score:=roundi(float(total)/ratings.size())
+ if score<60:return {"accepted":false}
+ var key:=_manual_recipe
+ var details:={"method":_manual_method,"round_scores":ratings.duplicate(),"unknown_combination":key=="hodgepodge"}
+ var accent:=accent_for(key,_manual_food)
+ if not accent.is_empty():details["accent"]=accent
+ var reward:=0 if _round_repeat else _mastery_gain(farm,key,score)
+ var status:=_try_reserve(farm,key,_manual_food,_manual_amount,not is_known(farm,key),reward,score,details,ticket)
+ if status==ERR_UNAVAILABLE:cancel_manual(ticket)
+ return {"accepted":status==OK,"retry":status==ERR_FILE_CANT_WRITE}
+
+func repeat_known(farm: Node,key: String,count: int) -> bool:
+ if not is_known(farm,key) or not RECIPES.has(key):return false
+ return _reserve(farm,key,RECIPES[key].ingredients,count,false)
+
 func submit_manual_result(farm: Node,ticket: RefCounted,marks: Dictionary) -> Dictionary:
- if not manual_active(ticket) or _practice or not marks.has_all(["done","flavor","handling","plate"]):return {"accepted":false}
+ if not manual_active(ticket) or _practice or not _round_route.is_empty() or not marks.has_all(["done","flavor","handling","plate"]):return {"accepted":false}
  var score:=Methods.total(marks)
  if score<60 and not _manual_experiment:return {"accepted":false}
  var key:=_manual_recipe if score>=60 else "hodgepodge"
@@ -197,6 +337,12 @@ func submit_manual_result(farm: Node,ticket: RefCounted,marks: Dictionary) -> Di
  # Only a write failure leaves the completed plate open for another attempt.
  if status==ERR_UNAVAILABLE:cancel_manual(ticket)
  return {"accepted":status==OK,"retry":status==ERR_FILE_CANT_WRITE,"recipe":key,"score":score}
+
+func known_count(farm: Node) -> int:
+ var total:=0
+ for key in RECIPES:
+  if farm.recipe_book.has(key):total+=1
+ return total
 
 func is_known(farm: Node,key: String) -> bool:return farm.recipe_book.has(key)
 
@@ -335,8 +481,9 @@ func tick(farm: Node,delta: float) -> void:
   farm.recipe_mastery[key]=mini(100,mastery(farm,key)+reward)
  var discovered=RECIPES.has(key) and not farm.recipe_book.has(key)
  if discovered:farm.recipe_book[key]={"day":farm.day,"ingredients":RECIPES[key].ingredients.duplicate(true)}
- if key!="hodgepodge":farm.recipe_book[key]["best_stars"]=maxi(int(farm.recipe_book[key].get("best_stars",1)),int(job.get("stars",1)))
+ if farm.recipe_book.has(key):farm.recipe_book[key]["best_stars"]=maxi(int(farm.recipe_book[key].get("best_stars",1)),int(job.get("stars",1)))
  var hint="做法已记进手账，下次可以直接照着做。" if key!="hodgepodge" else "味道失败，已打上像素马赛克。"+_next_hint(ingredients)
+ if not RECIPES.has(key) and key!="hodgepodge":hint="旧版料理已做好，成品保留在仓库。"
  if key=="hodgepodge" and job.has("method"):
   if int(job.get("manual_score",0))<60:hint="熟度或综合成绩没过线。留意两面进度、火候和调味份量。"
   elif job.get("unknown_combination",false):hint="这组食材与当前厨具还没配成菜。试着换一种做法。"+_next_hint(ingredients)
@@ -353,9 +500,12 @@ func tick(farm: Node,delta: float) -> void:
  farm.cooking_trials.append({"accent":accent,"new_accent":new_note,"day":farm.day,"result":key,"ingredients":ingredients.duplicate(true),"new":discovered,"hint":hint,"stars":int(job.get("stars",1)),"method":job.get("method",""),"score":int(job.get("manual_score",-1)),"marks":job.get("marks",{})})
  if farm.cooking_trials.size()>20:farm.cooking_trials.pop_front()
  farm.lots.add(key,amount,{"stars":int(job.get("stars",1)),"variant":"artisan" if job.get("rare",false) and key!="hodgepodge" else "plain"})
+ var previous_progress:Dictionary=farm.progress_data.duplicate(true)
+ preload("res://scripts/kitchen_week.gd").served(farm,key,discovered)
  var xp=amount*(1 if key=="hodgepodge" else 3)
  var level_message:String=farm.journey.award(xp,false)
  if not farm.save_game():
+  farm.progress_data=previous_progress
   farm.inventory=before_inventory
   farm.inventory_lots=before_lots
   farm.recipe_book=before_book
@@ -379,5 +529,5 @@ func tick(farm: Node,delta: float) -> void:
   var points := mastery(farm,key)
   mastery_note=" · 熟练度 +%d · %s（%d / 100）"%[points-mastery_before,mastery_label(farm,key),points]
   if int(job.get("manual_score",-1))>=0:mastery_note=" · 成绩 %d 分"%int(job["manual_score"])+mastery_note
-  if points==100 and mastery_before<100:mastery_note+=" · 自动烹饪已解锁"
+  if points==100 and mastery_before<100:mastery_note+=" · 批量烹饪已解锁"
  farm.message.emit(("发现新食谱！" if discovered else "做好啦 · ")+"%d 份%s已放进仓库"%[amount,dish_name(farm,key,accent)]+(" · 新风味已记下" if new_note else "")+mastery_note)
