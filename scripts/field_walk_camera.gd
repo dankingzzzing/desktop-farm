@@ -152,8 +152,11 @@ func enter_boat() -> void:
 func sync_camera() -> void:
  if game.view_override():return
  game._camera_dirty=false
- camera.projection=Camera3D.PROJECTION_PERSPECTIVE
- camera.fov=FOV;camera.near=.045
+ # Keep the actual aiming eye, without repeatedly dirtying the renderer when
+ # there is no head motion. A temporary tool lens is restored on the next sync.
+ if camera.projection!=Camera3D.PROJECTION_PERSPECTIVE:camera.projection=Camera3D.PROJECTION_PERSPECTIVE
+ if not is_equal_approx(camera.fov,FOV):camera.fov=FOV
+ if not is_equal_approx(camera.near,.045):camera.near=.045
  var seated: bool=field.world.lake_harbor.field==field
  _reticle.visible=not seated and not field.rest.active() and not _pointer_blocked() and not pointer_released
  if seated:
@@ -161,7 +164,8 @@ func sync_camera() -> void:
   field.world.lake_harbor.sync_row_camera(self)
   return
  var standing_eye:=field.global_position+Vector3.UP*EYE_HEIGHT
- camera.global_transform=Transform3D(Basis(Vector3.UP,deg_to_rad(game._camera_yaw))*Basis(Vector3.RIGHT,-deg_to_rad(pitch)),field.rest.eye(standing_eye))
+ var pose:=Transform3D(Basis(Vector3.UP,deg_to_rad(game._camera_yaw))*Basis(Vector3.RIGHT,-deg_to_rad(pitch)),field.rest.eye(standing_eye))
+ if camera.global_transform!=pose:camera.global_transform=pose
  if is_instance_valid(field.held):field._update_held()
  var phase:=-1.
  for arc in field.arcs:

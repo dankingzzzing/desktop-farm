@@ -49,6 +49,7 @@ var _land_animals: Array = []
 var _wind_key: float = -1.0
 var _wind_drift:=Vector2.ZERO
 var _wind_force:=Vector2.ZERO
+var _published_breeze:=Vector4.INF
 var _forest_chunks: Array = []
 var _grass_setting=""
 var _obstacle_cache: Dictionary={}
@@ -1838,12 +1839,24 @@ func _bake_mesh(node: Node3D,parent_transform: Transform3D = Transform3D.IDENTIT
    if found:return found
  return null
 
+## The border GLB runs U=1 at each blade foot to U=0 at its own tip, while
+## V crosses the blade. Fix the bend axis on just the exported render copy,
+## leaving its source, topology, transforms and the procedural LODs untouched.
+static func _rooted_grass_blade(source:Mesh)->ArrayMesh:
+ var channels:=source.surface_get_arrays(0)
+ var uv:PackedVector2Array=channels[Mesh.ARRAY_TEX_UV]
+ for i in uv.size():
+  uv[i]=Vector2(uv[i].x,clampf(1.-uv[i].x,0.,1.))
+ channels[Mesh.ARRAY_TEX_UV]=uv
+ var mesh:=ArrayMesh.new();mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,channels)
+ return mesh
+
 func _grass(rng: RandomNumberGenerator) -> void:
  # Follow the same centreline that paints the trail. Trim only after all RNG
  # draws for a clump, leaving every off-trail blade and wilds seed unchanged.
  var trail:=Wilds.harbor_route()
  var blade_scene: Node3D = load("res://assets/grass_blade.glb").instantiate()
- var border_blade := _bake_mesh(blade_scene)
+ var border_blade := _rooted_grass_blade(_bake_mesh(blade_scene))
  blade_scene.free()
  var blade := _short_grass_mesh()
  var pasture_tiers:Array[Mesh]=[blade,_short_grass_mesh(12,2),_short_grass_mesh(12,1)]
@@ -2256,16 +2269,15 @@ func tick(delta: float) -> void:
  var wind_key: float = 1.0 if raining else 0.0
  var wind_changed: bool = wind_key != _wind_key
  _wind_key = wind_key
- grass_material.set_shader_parameter("valley_flow",flow)
+ if flow!=_published_breeze:
+  _published_breeze=flow
+  RenderingServer.global_shader_parameter_set(&"valley_flow",flow)
  ground_material.set_shader_parameter("breeze_time",_clock)
  path_material.set_shader_parameter("breeze_time",_clock)
- if forest_grass_material:forest_grass_material.set_shader_parameter("valley_flow",flow)
- for m in _foliage_materials:m.set_shader_parameter("valley_flow",flow)
  for m in [water_material,container_water_material,lake_water_material]:
   if m==null:continue
   m.set_shader_parameter("breeze_time",_clock)
   if wind_changed:m.set_shader_parameter("wind_strength",1.4 if raining else 1.0)
- for m in _pond_plant_materials:m.set_shader_parameter("valley_flow",flow)
  if fish_material:fish_material.set_shader_parameter("breeze_time",_clock)
  _update_pond_fish()
  if rain:rain.speed_scale = 0.0 if Farm.paused else 1.0

@@ -53,6 +53,10 @@ environment/defaults/default_clear_color=Color(0.65, 0.74, 0.62, 1)
 
 [shader_globals]
 
+valley_flow={
+"type": "vec4",
+"value": Vector4(0, 0, -0.92, 0.36)
+}
 farm_surface_weather={
 "type": "vec2",
 "value": Vector2(0, 0)

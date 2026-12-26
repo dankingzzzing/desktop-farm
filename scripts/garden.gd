@@ -438,7 +438,7 @@ func drip_root(index:int)->Vector3:
  if not _drip_roots.has(index) or index>=beds.size():return Vector3.INF
  return beds[index].to_global(_drip_roots[index])
 
-func tick(flow: Vector4) -> void:
+func tick(_flow: Vector4) -> void:
  var want=detailed
  if world.camera.size<9.:want=true
  elif world.camera.size>10.5:want=false
@@ -447,4 +447,3 @@ func tick(flow: Vector4) -> void:
   for bed in beds:
    for group in bed.get_children():
     if group.has_meta("crop_lod"):group.visible=bool(group.get_meta("crop_lod"))==detailed
- for mat in plant_materials.values():mat.set_shader_parameter("valley_flow",flow)

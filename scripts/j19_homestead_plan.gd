@@ -6,6 +6,10 @@ const YAW := PI*.5
 const KITCHEN_LIMITS := Rect2(-8.08,2.53,5.36,5.75)
 const CENTER := Vector2(2.8,-2.70)
 const RADIUS := 2.85
+# The old post (.86,-7.36) stood inside the companion pen. Keep the mailbox
+# just outside the porch through-lane, reachable without stepping into either.
+const MAIL_POST := Vector2(1.64,-6.98)
+const MAIL_STANCE := Vector2(2.80,-6.375)
 const RING_STEPS := 32
 const HIVE_POSITIONS := [CENTER+Vector2(2.15,3.75),CENTER+Vector2(3.12,3.25)]
 const HIVE_YAW := [-2.60,-2.39]

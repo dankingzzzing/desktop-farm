@@ -11,8 +11,11 @@ void vertex(){
  world=(MODEL_MATRIX*vec4(VERTEX,1.0)).xyz;
  // The heavier crown follows the passing grass; fallen leaves stay put.
  float weight=clip_ground_scatter?0.:smoothstep(1.7,5.5,world.y);
- vec2 bend=valley_breeze(world.xz,.68).xy;
- VERTEX+=transpose(MODEL_NORMAL_MATRIX)*vec3(bend.x,0.,bend.y)*(.063*weight);
+ // Broad crowns trail a passing front; detached leaf tips respond slightly
+ // faster. Do not apply the offset to bark or fallen ground scatter.
+ float lag=individual_leaves ? .47 : .74;
+ vec2 bend=valley_breeze(world.xz,lag).xy;
+ VERTEX+=transpose(MODEL_NORMAL_MATRIX)*vec3(bend.x,-.045*dot(bend,bend),bend.y)*(.082*weight);
 }
 void fragment(){
  vec2 land_uv=(world.xz-vec2(-27.,-29.))/vec2(47.,44.);

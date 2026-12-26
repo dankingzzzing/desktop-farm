@@ -2,6 +2,7 @@ extends RefCounted
 const Plan=preload("res://scripts/j19_homestead_plan.gd")
 const Craft=preload("res://scripts/mesh_craft.gd")
 const Botany=preload("res://scripts/flower_house_botany_art.gd")
+const GardenWind=preload("res://scripts/j20_garden_wind.gd")
 
 static func _base(court:Node3D,p:Vector2,lift:float=0.)->Vector3:
  return Vector3(p.x,court.land.height_at(p.x,p.y)+lift,p.y)
@@ -36,21 +37,23 @@ static func _frame(c:Craft,court:Node3D,bed:int,material:String)->void:
    elif material=="terracotta":
     c.rod(at+Vector3.UP*.047-Vector3(direction.x,0,direction.y)*step*.43,at+Vector3.UP*.047+Vector3(direction.x,0,direction.y)*step*.43,.036,"ClayCoping",Color("d9a181"),.036,8)
 
-static func _specimen(c:Craft,p:Vector3,id:String,phase:int,i:int)->void:
+static func _specimen(c:GardenWind,p:Vector3,id:String,phase:int,i:int)->void:
  # One living clump per seed transaction: distinct height and leaf silhouettes.
  var rng:=RandomNumberGenerator.new();rng.seed=71721+i*919
  for n in 3:
   var a:float=TAU*n/3.+rng.randf_range(-.15,.15)
   var offset:=Vector3(cos(a),0.,sin(a))*.072
+  c.plant_root=p+offset
   Botany.build(c,p+offset,id,phase,i*11+n*7+23)
 
 # A modest evergreen border keeps an unplanted court from becoming a blank
 # slab. It only occupies the outer rim, never a purchasable planting socket.
-static func _herb_border(c:Craft,court:Node3D,bed:int)->void:
+static func _herb_border(c:GardenWind,court:Node3D,bed:int)->void:
  var side:=1. if bed==0 else -1.
  for sprig in 5:
   var p:=Plan.petal_point(bed,(sprig+.5)/5.,.88)
   var base:=_base(court,p,.026)
+  c.plant_root=base
   for blade in 5:
    var turn:=1.17*sprig+TAU*blade/5.+.32*bed
    var dir:=Vector3(cos(turn),0.,sin(turn))
@@ -63,9 +66,10 @@ static func _herb_border(c:Craft,court:Node3D,bed:int)->void:
 
 static func build(court:Node3D,parent:Node3D,bed:int,_rect:Rect2,book:RefCounted)->void:
  var c:=Craft.new()
+ var plants:=GardenWind.new()
  var level:int=book.state().level
  _frame(c,court,bed,str(book.state().frame))
- _herb_border(c,court,bed)
+ _herb_border(plants,court,bed)
  var wood:=Color("af875f");var trim:=Color("806347")
  var pot:=Color("c7825e");var soil:=Color("624834")
  # Real selectable positions. Nothing growing in locked/empty pots.
@@ -82,7 +86,7 @@ static func build(court:Node3D,parent:Node3D,bed:int,_rect:Rect2,book:RefCounted
    c.rod(base+Vector3.UP*.154,base+Vector3.UP*.160,.176,"PlantEarth",soil,.176,12)
    base.y+=.16
   var phase:int=book.phase(i)
-  if phase>0:_specimen(c,base,book.species(i),phase,i)
+  if phase>0:_specimen(plants,base,book.species(i),phase,i)
   # Small timber tag provides real physical aiming cue without floating labels.
   c.box(base+Vector3(.11,.052,.13),Vector3(.065,.105,.021),"SeedMarker",trim)
   c.box(base+Vector3(.11,.109,.13),Vector3(.095,.054,.027),"SeedTag",Color("e4d0ae"))
@@ -101,7 +105,7 @@ static func build(court:Node3D,parent:Node3D,bed:int,_rect:Rect2,book:RefCounted
  c.rod(foot+Vector3.UP*.105,foot+Vector3.UP*.162,.077,"GlazedVase",Color("a0b6a1"),.053,12)
  c.rod(foot+Vector3.UP*.163,foot+Vector3.UP*.168,.039,"VaseOpening",Color("425f50"),.039,12)
  var id:String=book.state().displays[bed]
- if id!="":_specimen(c,foot+Vector3.UP*.152,id,3,8+bed)
+ if id!="":_specimen(plants,foot+Vector3.UP*.152,id,3,8+bed)
  # The actual garden manager's little seed shelf is its own interactive object.
  var seedbench:=_base(court,station_position(bed),.035)
  var sh:=.26 if level==1 else (.39 if level==2 else .56)
@@ -117,3 +121,4 @@ static func build(court:Node3D,parent:Node3D,bed:int,_rect:Rect2,book:RefCounted
   c.box(seedbench+Vector3(0.,sh+.263,-.12),Vector3(.33,.035,.075),"ShelfLattice",wood)
   c.rod(seedbench+Vector3(.10,sh+.047,-.02),seedbench+Vector3(.10,sh+.109,-.02),.049,"CopperCup",Color("be9257"),.06,10)
  c.mount(parent)
+ plants.mount_plants(parent)

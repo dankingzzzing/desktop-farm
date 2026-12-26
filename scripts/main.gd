@@ -46,6 +46,9 @@ var forge_station: CanvasLayer
 var fishing: Node3D
 var _hd_fullscreen:=false
 var intro: CanvasLayer
+const OrbitFraming=preload("res://scripts/field_orbit_framing.gd")
+var _field_orbit:=OrbitFraming.new()
+var _framed_field_limit:=32.
 var _camera_dirty=false
 var _world_ready:=false
 var _loading: CanvasLayer
@@ -944,7 +947,7 @@ func camera_zoom_limits() -> Vector2:
  if field_control and field_control.active:return Vector2(3.2,32.0)
  match _view_mode:
   1:return Vector2(3.0,22.0)
-  2:return Vector2(4.2,32.0)
+  2:return Vector2(4.2,_framed_field_limit)
   3:return Vector2(4.2,80.0)
   4:return Vector2(4.2,130.0)
  return Vector2(4.2,105.0)
@@ -982,22 +985,43 @@ func set_view(index: int) -> void:
   _camera_size = 8.8
   _camera_pitch = 34.0
  elif index == 2:
-  _camera_target = Vector3(21.5,.8,2.1)
-  _camera_size = 20.0
-  _camera_yaw = 0.0
-  _camera_pitch = 48.0
+  var fit:=OrbitFraming.fields_frame(world,_lens_aspect(),desktop_mode)
+  _camera_target=fit["target"];_camera_size=fit["size"];_framed_field_limit=maxf(32.,_camera_size)
+  _camera_yaw=0.;_camera_pitch=OrbitFraming.FIELD_PITCH
  elif index == 3:
   _camera_target=Vector3(-8.0,.9,-14.7);_camera_size=18.5;_camera_yaw=0;_camera_pitch=42.0
  elif index == 4:
   _camera_target=Vector3(-3.6,.8,-7.3);_camera_size=44.0;_camera_yaw=0;_camera_pitch=58.0
  _update_camera()
 
+func _lens_aspect()->float:
+ var size_px:=get_viewport().get_visible_rect().size
+ return size_px.x/maxf(1.,size_px.y)
+
+func _free_follow_orbit()->bool:
+ return (_world_ready and selected_view==PlayView.THIRD and field_control.active and not field_control.first_person.active
+  and not view_override() and not farmhouse_visit.active and not pipe_editor.active and not order_field_locator.active
+  and not forge_station.active and not (intro and intro.active) and not field_control.riding.busy()
+  and world.lake_harbor.field!=field_control)
+
 func _ease_camera(delta: float) -> void:
  var previous=world.camera.global_transform;var previous_size=world.camera.size
  _update_camera()
  var desired=world.camera.global_transform;var desired_size=world.camera.size
- var blend=1.-exp(-delta*22.)
- world.camera.global_transform=previous.interpolate_with(desired,blend);world.camera.size=lerpf(previous_size,desired_size,blend)
+ var following:=_free_follow_orbit()
+ var pivot:=_camera_target+_pan
+ # Reclaim room gradually when stepping out from a wall. Retraction below
+ # remains immediate; only a widening third-person boom gets the softer ease.
+ var extending:bool=following and pivot.distance_to(desired.origin)>pivot.distance_to(previous.origin)+.14
+ var blend:=1.-exp(-delta*(8. if extending else 22.))
+ var pose:Transform3D=previous.interpolate_with(desired,blend)
+ if following and pose.origin.distance_squared_to(desired.origin)>.000001:
+  # A blend between two safe endpoints can still cut a corner through a wall.
+  var safe:=_field_orbit.guard(world,pivot,pose.origin,world.camera.near,_lens_aspect())
+  if not safe.is_equal_approx(pose.origin):
+   pose.origin=safe
+   if (pivot-safe).cross(Vector3.UP).length_squared()>.00000001:pose=pose.looking_at(pivot,Vector3.UP)
+ world.camera.global_transform=pose;world.camera.size=lerpf(previous_size,desired_size,blend)
  _camera_dirty=world.camera.global_position.distance_to(desired.origin)>.0005 or world.camera.global_basis.get_rotation_quaternion().angle_to(desired.basis.get_rotation_quaternion())>.0001 or absf(world.camera.size-desired_size)>.001
 
 # WASD pans the observation camera on the ground plane, sharing the exact pan
@@ -1048,7 +1072,10 @@ func _update_camera() -> void:
  var pitch := deg_to_rad(_camera_pitch)
  var distance := 40.0 if desktop_mode else _camera_size*.5/tan(deg_to_rad(WorldScript.VIEW_FOV*.5))
  var offset := Vector3(sin(yaw)*cos(pitch),sin(pitch),cos(yaw)*cos(pitch))*distance
- world.camera.look_at_from_position(_camera_target+_pan+offset,_camera_target+_pan)
+ var pivot:=_camera_target+_pan
+ var eye:=pivot+offset
+ if _free_follow_orbit():eye=_field_orbit.guard(world,pivot,eye,world.camera.near,_lens_aspect())
+ world.camera.look_at_from_position(eye,pivot)
 
 func toggle_desktop() -> void:
  hud.dismiss_navigation()

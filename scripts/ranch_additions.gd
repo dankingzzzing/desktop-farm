@@ -10,8 +10,12 @@ func setup(land: Node3D,blockers: Array[Vector3],paced: bool=false) -> void:
  _fishing_aprons(blockers)
  _clear_road_dressing(blockers)
  _prop_contacts();_clear_road_dressing(blockers,true);_clear_forge(blockers);_outdoor_mud()
- mailbox=world.model("entrance_mailbox",world.ground_position(Vector2(.86,-7.36)),.85,-.12);mailbox.name="EntranceMailbox";mailbox.set_meta("batchable",false)
- world.dressing_clearance.append(Rect2(.48,-7.74,.76,.76))
+ var post:Vector2=preload("res://scripts/j19_homestead_plan.gd").MAIL_POST
+ mailbox=world.model("entrance_mailbox",world.ground_position(post),.85,-.12);mailbox.name="EntranceMailbox";mailbox.set_meta("batchable",false)
+ var post_rect:=Rect2(post-Vector2.ONE*.38,Vector2.ONE*.76)
+ # Its centre lies inside the farmhouse parcel, so the existing footprint
+ # mapper follows F9 moves/turns without extending the porch foundation.
+ world.dressing_clearance.append(post_rect)
  world.buildings.track("farmhouse",mailbox)
  world.rabbit_enclosure=preload("res://scripts/rabbit_enclosure.gd").new();world.add_child(world.rabbit_enclosure);world.rabbit_enclosure.setup(world)
  world.buildings.track("rabbits",world.rabbit_enclosure)

@@ -3,6 +3,7 @@ extends Node3D
 ## form an open-sided wisteria trellis, not a fake workstation. All scenery
 ## yields to the owner's own paving, furniture and moved buildings.
 const Stamp=preload("res://scripts/j9_asset_copse.gd")
+const GardenWind=preload("res://scripts/j20_garden_wind.gd")
 const Craft=preload("res://scripts/mesh_craft.gd")
 const CourtArt=preload("res://scripts/j18_courtyard_art.gd")
 const Roads=preload("res://scripts/road_clearance.gd")
@@ -22,12 +23,18 @@ var open_posts: Array[Vector2]=[]
 var _finger:=""
 var _flower_finger:=""
 var cultivated:Array[Node3D]=[null,null]
+var rim_marks:MeshInstance3D
+var _soil_material:StandardMaterial3D
+var _rim_material:StandardMaterial3D
 func build(world:Node3D)->void:
  land=world;farm=land.get_node("/root/Farm");name="FlowerCourt"
+ _soil_material=_vertex_surface(.98,true);_rim_material=_vertex_surface(.93)
  for i in BEDS.size():
   var bed:=Node3D.new();bed.name="FlowerBed_%d"%i;add_child(bed);bed_nodes.append(bed)
   _bed(bed,BEDS[i],i)
  trellis=Node3D.new();trellis.name="OpenFlowerTrellis";add_child(trellis);_trellis()
+ rim_marks=preload("res://scripts/j20_garden_setts.gd").new()
+ add_child(rim_marks);rim_marks.setup(world)
  farm.changed.connect(refresh)
  refresh()
 
@@ -50,31 +57,58 @@ func _bed(parent:Node3D,_r:Rect2,index:int)->void:
     st.add_vertex(_pt(p,.038))
  st.generate_normals()
  var soil:=MeshInstance3D.new();soil.name="GroundedGardenSoil";soil.mesh=st.commit()
- var earth:=StandardMaterial3D.new();earth.vertex_color_use_as_albedo=true;earth.vertex_color_is_srgb=true;earth.roughness=.98;earth.cull_mode=BaseMaterial3D.CULL_DISABLED
- soil.material_override=earth;parent.add_child(soil)
+ soil.material_override=_soil_material;parent.add_child(soil)
  if index<2:return
- var craft:=Craft.new();var palette:=_stone_palette()
- var rim:=Plan.outline(index)
+ # Keep every block and its palette, but not five nodes, five materials and
+ # five submissions per ornamental bed. One independently hideable surface.
+ var edge:=SurfaceTool.new();edge.begin(Mesh.PRIMITIVE_TRIANGLES)
+ var palette:=_stone_palette();var rim:=Plan.outline(index)
  for k in rim.size():
   var a:Vector2=rim[k];var b:Vector2=rim[(k+1)%rim.size()]
   var count:=maxi(1,ceili(a.distance_to(b)/.28));var step:=a.distance_to(b)/count
   var dir:=(b-a).normalized()
   for j in count:
-   var p:=a.lerp(b,(float(j)+.5)/count);var m:=BoxMesh.new()
-   m.size=Vector3(maxf(.02,step-.005),.095,.085)
-   var color_id:=posmod(k+j+index,palette.size())
-   craft.add(m,Transform3D(Basis(Vector3.UP,atan2(-dir.y,dir.x)),_pt(p,.038)),"PetalRim%d"%color_id,palette[color_id])
- craft.mount(parent)
+   var p:=a.lerp(b,(float(j)+.5)/count)
+   _kerbstone(edge,p,dir,maxf(.02,step-.005),palette[posmod(k+j+index,palette.size())])
+ var masonry:=MeshInstance3D.new();masonry.name="FittedPetalRim"
+ masonry.mesh=edge.commit();masonry.material_override=_rim_material
+ parent.add_child(masonry)
  var rng:=RandomNumberGenerator.new();rng.seed=71519+index*431
  var wild:Array[Transform3D]=[];var daisies:Array[Transform3D]=[];var herbs:Array[Transform3D]=[]
  for i in 5:
   for j in 2:
    var p:=Plan.petal_point(index,(i+.5+rng.randf_range(-.16,.16))/5.,(.5+j+rng.randf_range(-.08,.08))*.5)
-   var at:=Stamp.at(_pt(p,.034),Vector3.ONE*rng.randf_range(.41,.59),rng.randf()*TAU)
-   if (i+index)%4==0:herbs.append(at)
-   elif (i+j)%3==0:daisies.append(at)
+   # Low leaves beside the walk, a taller drift behind; repeat a pale ribbon
+   # of daisies across adjacent pockets instead of mixing species like confetti.
+   var height:=rng.randf_range(.36,.45) if j==1 else rng.randf_range(.55,.68)
+   var at:=Stamp.at(_pt(p,.034),Vector3.ONE*height,rng.randf()*TAU)
+   var band:=i if index in [2,4] else 4-i
+   if j==1 and band<3:herbs.append(at)
+   elif band>=2 and band<=3:daisies.append(at)
    else:wild.append(at)
- Stamp.place(parent,"woodland_flowers",wild);Stamp.place(parent,"flowers",daisies);Stamp.place(parent,"kitchen_herbs",herbs)
+ GardenWind.stamp(parent,"woodland_flowers",wild);GardenWind.stamp(parent,"flowers",daisies);GardenWind.stamp(parent,"kitchen_herbs",herbs)
+
+func _vertex_surface(rough:float,two_sided:=false)->StandardMaterial3D:
+ var m:=StandardMaterial3D.new();m.vertex_color_use_as_albedo=true
+ m.vertex_color_is_srgb=true;m.roughness=rough
+ if two_sided:m.cull_mode=BaseMaterial3D.CULL_DISABLED
+ return m
+
+func _kerbstone(st:SurfaceTool,p:Vector2,d:Vector2,length_:float,color:Color)->void:
+ var u:=d*length_*.5;var v:=Vector2(-d.y,d.x)*.0425
+ var top:=PackedVector3Array();var low:=PackedVector3Array();var h:=_height(p)
+ for offset:Vector2 in [-u-v,u-v,u+v,-u+v]:
+  var q:=p+offset;var cap:=p+offset*.92
+  low.append(Vector3(q.x,h-.0095,q.y));top.append(Vector3(cap.x,h+.0855,cap.y))
+ _face(st,top[0],top[1],top[2],color);_face(st,top[0],top[2],top[3],color)
+ for i in 4:
+  var j:=(i+1)%4
+  _face(st,low[i],low[j],top[j],color);_face(st,low[i],top[j],top[i],color)
+
+func _face(st:SurfaceTool,a:Vector3,b:Vector3,c:Vector3,col:Color)->void:
+ var n:=(c-a).cross(b-a).normalized()
+ for p:Vector3 in [a,b,c]:
+  st.set_normal(n);st.set_color(col);st.add_vertex(p)
 
 func _trellis()->void:
  var c:=Craft.new()
@@ -150,6 +184,7 @@ func refresh()->void:
  var key:=str([farm.yard.cells.hash(),farm.progress_data.get("decor",[]).hash(),farm.progress_data.get(land.buildings.SAVE_KEY,{}).hash(),farm.progress_data.get(land.buildings.TURN_KEY,{}).hash()])
  if _finger==key:return
  _finger=key;live_rects.clear();open_posts.clear()
+ rim_marks.sync_owner()
  for i in bed_nodes.size():
   # Each flower bed independently yields if a player builds or paves here.
   var free:=_petal_clear(i)

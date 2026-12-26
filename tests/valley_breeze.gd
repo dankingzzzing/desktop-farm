@@ -19,13 +19,19 @@ func check(ok: bool,label: String) -> void:
   push_error("BREEZE "+label)
 
 func _shared() -> bool:
- var sample: Vector4=world.grass_material.get_shader_parameter("valley_flow")
- var materials: Array=[world.forest_grass_material]
+ var sample:Vector4=world._published_breeze
+ if not sample.is_finite() or not ProjectSettings.has_setting("shader_globals/valley_flow"):return false
+ # RendererRD forbids reading global parameters outside editor mode. Audit the
+ # exact published vector and real shader paths; native motion is verified by A/B frames.
+ var expected:=Vector4(world._wind_drift.x,world._wind_drift.y,world._wind_force.x,world._wind_force.y)
+ if sample!=expected:return false
+ var materials:Array=[world.grass_material,world.forest_grass_material]
  materials.append_array(world._pond_plant_materials)
  materials.append_array(world._foliage_materials)
  materials.append_array(world.garden.plant_materials.values())
  for mat in materials:
-  if mat.get_shader_parameter("valley_flow")!=sample:return false
+  if not is_instance_valid(mat) or not is_instance_valid(mat.shader):return false
+  if not FileAccess.get_file_as_string(mat.shader.resource_path).contains("valley_breeze.gdshaderinc"):return false
  return true
 
 func _capture(label: String) -> Image:
@@ -87,13 +93,13 @@ func _run() -> void:
  check(world._pond_plant_materials.size()>0 and world._foliage_materials.size()>0 and not world.garden.plant_materials.is_empty(),"native plant channels available")
  check(_shared(),"sward, woodland, pond, crowns and crop materials share the same frame")
  var chunks: int=world.grass_chunks.size()
- var original: Vector4=world.grass_material.get_shader_parameter("valley_flow")
+ var original:Vector4=world._published_breeze
  check(original.is_finite() and original.z<0. and original.w>0.,"dry prevailing breeze")
  farm.paused=true
  farm.weather="rain"
  farm.rain_direction=55.
  world.tick(.5)
- check(world.grass_material.get_shader_parameter("valley_flow")==original and _shared(),"pause freezes flow even during weather changes")
+ check(world._published_breeze==original and _shared(),"pause freezes flow even during weather changes")
  farm.paused=false
  world.tick(.01)
  check(world._wind_force.x<0.,"changing rain slant does not snap direction")
@@ -142,8 +148,11 @@ func _run() -> void:
   root.size=Vector2i(1080,720)
   var camera: Camera3D=world.camera
   camera.set_perspective(63.,.045,150.)
-  var eye: Vector3=world.walk_position(Vector2(-11.15,-9.56))+Vector3.UP*.70
-  camera.look_at_from_position(eye,eye+Vector3(2.,-.52,-.21))
+  # The old observer now lives inside the enlarged forge. Use the lake
+  # trail just south of the established NorthLaneMeadow drift (-1.39,-14.68).
+  var eye:Vector3=world.walk_position(Vector2(-2.78,-13.96))+Vector3.UP*1.12
+  var target:Vector3=world.ground_position(Vector2(-.75,-15.05))+Vector3.UP*.22
+  camera.look_at_from_position(eye,target)
   print("BREEZE_CAMERA ",camera.global_transform)
   await _frames("sun")
   await _frames("rain")

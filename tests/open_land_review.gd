@@ -9,13 +9,21 @@ func _mail() -> void:
  var ui: Node=hud.town_ui
  var stock: Dictionary=farm.inventory.duplicate(true)
  var coins: int=farm.coins
- tap(KEY_C)
- if not _walk(Vector2(field.SPAWN.x,post.z)):return
+ select_view(game.PlayView.FIRST);await settle()
+ var plan:=preload("res://scripts/j19_homestead_plan.gd")
+ var via:Array[Vector2]=[]
+ for i in range(1,Layout.MAIN_ROAD.size()):via.append(Layout.MAIN_ROAD[i])
+ var ring:=plan.ring_points()
+ for i in range(12,25,2):via.append(ring[i])
+ via.append(plan.MAIL_STANCE)
+ for point:Vector2 in via:
+  if not _walk(point):return
+ field.first_person.resume_pointer()
  aim(post+Vector3.UP*.84)
  if not check(field._interactable.get("kind")=="mail" and field.prompt.is_visible_in_tree(),"mailbox, not parked vehicle"):return
  tap(KEY_E)
  await create_timer(.33).timeout
- if not check(ui.panel.is_visible_in_tree() and mobile_again() and not hud.dashboard.is_visible_in_tree(),"mail releases the camera and owns the HUD"):return
+ if not check(ui.panel.is_visible_in_tree() and pointer_free() and not hud.dashboard.is_visible_in_tree(),"mail releases the pointer, preserves the first-person eye and owns the HUD"):return
  if ui.tab!="daily":
   click(ui.panel.find_child("Read_daily",true,false))
   await settle()
@@ -69,7 +77,7 @@ func _mail() -> void:
  check(ui.panel.is_visible_in_tree() and not board.is_visible_in_tree() and ui.issue_id=="daily/%d"%farm.day,"back to the same newspaper")
  tap(KEY_ESCAPE)
  await settle()
- check(_dashboard() and mobile_again() and field.active and not farm.paused and farm.coins==coins and farm.inventory==stock,"browsing preserves wallet, stock and controls")
+ check(_dashboard() and first_selected() and field.active and not farm.paused and farm.coins==coins and farm.inventory==stock,"browsing preserves wallet, stock, first-person selection and controls")
 
 func _open_east() -> bool:
  var rules=farm.construction

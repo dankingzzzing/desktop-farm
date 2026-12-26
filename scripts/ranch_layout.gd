@@ -105,7 +105,10 @@ const RECLAIMED_PATH_WIDTH:=FOOTPATH_WIDTH
 const COURT_PATH_WIDTH:=FOOTPATH_WIDTH
 const COURT_PATH:= [Vector2(5.70,7.38),Vector2(7.875,7.38)]
 const COURT_KITCHEN_PATH:= [Vector2(-3.00,5.15),Vector2(-.75,5.15)]
-const RECLAIMED_PATH:=[Vector2(-.75,11.60),Vector2(1.20,10.40),Vector2(4.50,9.05),PUBLIC_STREET_START]
+# A single usable garden verge replaces the pointed sliver beside the old
+# diagonal. The two-stone row sits on the owner's paving grid; the fillet
+# joins the three-stone street without adding a second route around the corner.
+const RECLAIMED_PATH:=[Vector2(-.75,8.625),Vector2(-.693,8.912),Vector2(-.530,9.155),Vector2(-.287,9.318),Vector2(0.,9.375),Vector2(7.875,9.375)]
 const POND_CENTRE := Vector2(-12.2,4.1)
 const POND_RADII := Vector2(3.25,3.40)
 const POND_SWIM_RADII := Vector2(2.65,2.80)
@@ -168,7 +171,7 @@ const REST_SLOTS := {
  "sheep":[Vector2(-1.35,.80),Vector2(0,.80),Vector2(1.35,.80),Vector2(-1.35,2.15),Vector2(0,2.15),Vector2(1.35,2.15)],
  "pigs":[Vector2(-1.30,.82),Vector2(0,.82),Vector2(1.30,.82),Vector2(-1.30,2.32),Vector2(0,2.32),Vector2(1.30,2.32)]
 }
-const MAIN_ROAD := [Vector2(-.75,11.60),Vector2(-.75,1.40),Vector2(-.68,1.00),Vector2(-.50,.60),Vector2(.18,-.08)]
+const MAIN_ROAD := [Vector2(-.75,8.625),Vector2(-.75,1.40),Vector2(-.68,1.00),Vector2(-.50,.60),Vector2(.18,-.08)]
 const HOUSE_APPROACH := [Vector2(2.80,-7.16),Vector2(2.80,-5.55)]
 const REAR_LANE := [Vector2(5.65,-2.625),Vector2(7.875,-2.625)]
 const CROSS_ROAD := [Vector2(-5.25,-3.0),Vector2(-3.375,-3.0),Vector2(-1.05,-3.0)]

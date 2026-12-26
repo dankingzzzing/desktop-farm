@@ -31,7 +31,9 @@ var _rng:=RandomNumberGenerator.new()
 var rain_field:=preload("res://scripts/j8_rain_field.gd").new()
 var _sent_surface:=Vector2(-1,-1)
 var _miniature:=-1
+var _puddle_meshes:Array[MeshInstance3D]=[]
 var _outer_puddles:Array[MeshInstance3D]=[]
+var _puddles_draw_state:=-1
 const RAIN_RECEIVER:=1<<12
 var roof_drips: Node3D
 var water_impacts: Node3D
@@ -54,6 +56,12 @@ func setup(land: Node3D,animals: Node3D) -> void:
 	pond_reflection.name="PondReflections";pond_reflection.viewport.size=Vector2i(512,288);pond_reflection._frame=2
 	world.water_material.set_shader_parameter("surface_reflection",pond_reflection.viewport.get_texture())
 	world.water_material.set_shader_parameter("has_scene_reflection",true)
+	# water.gdshader fully blends to the analytic sky outside the pond-distance
+	# texture. The creek and non-pond materials cannot show the mirror there.
+	var pond_bounds:AABB=world.pond_surface.global_transform*world.pond_surface.get_aabb()
+	var domain:Rect2=Layout.POND_FIELD_BOUNDS
+	pond_reflection.add_receiver(AABB(Vector3(domain.position.x,pond_bounds.position.y,domain.position.y),
+		Vector3(domain.size.x,pond_bounds.size.y,domain.size.y)))
 	_puddles()
 	_audio()
 	world.rain=rain
@@ -182,7 +190,21 @@ func _puddles() -> void:
 					st.set_uv(uv);st.set_normal(world.meadow_normal(p.x,p.y));st.add_vertex(world.ground_position(p)+Vector3(0,.017,0))
 		var mesh:=MeshInstance3D.new();mesh.name="RainPuddle%d"%i;mesh.mesh=st.commit();mesh.material_override=puddle_material
 		mesh.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF;add_child(mesh)
+		_puddle_meshes.append(mesh)
 		if i>=11:_outer_puddles.append(mesh)
+		reflection.add_receiver(mesh.global_transform*mesh.get_aabb())
+	_sync_puddle_draws()
+
+func _sync_puddle_draws() -> void:
+	# Shader ALPHA is multiplied by wetness exactly: dry patches previously
+	# still submitted transparent geometry and sampled the screen for no pixels.
+	var draw:bool=wetness>0.
+	var state:int=int(draw)+2*int(world._miniature)
+	if state==_puddles_draw_state:return
+	_puddles_draw_state=state
+	for mesh in _puddle_meshes:mesh.visible=draw
+	if draw and world._miniature:
+		for mesh in _outer_puddles:mesh.visible=false
 
 func _audio() -> void:
 	rain_audio=AudioStreamPlayer.new();rain_audio.name="RainAmbience";rain_audio.stream=load("res://assets/audio/rain_loop.wav")
@@ -253,8 +275,8 @@ func tick(delta: float) -> void:
 	if mini!=_miniature:
 		_miniature=mini
 		RenderingServer.global_shader_parameter_set("farm_weather_compact",bool(mini))
-		for pool in _outer_puddles:pool.visible=not bool(mini)
 		refresh_collision()
+	_sync_puddle_draws()
 	rain_field.track(get_viewport().get_camera_3d(),direction,raining,speed_scale)
 	var surface:=Vector2(wetness,1.0 if raining else 0.0)
 	if surface!=_sent_surface:

@@ -13,6 +13,47 @@ var groups: Array[Dictionary] = []
 var actors: Array[Dictionary] = []
 var _materials: Dictionary = {}
 var _frame := 0
+# A capture only has a visual effect when at least one of its receiving surfaces
+# is in the main camera's frustum. These are conservative WORLD-space bounds,
+# not the actors/objects mirrored into the texture. Never cull on an empty list.
+var _receivers: Array[AABB] = []
+var _moving_groups: Array[Dictionary] = []
+var _last_view := Transform3D.IDENTITY
+var _last_projection := Projection()
+var _view_cached := false
+var _receiver_in_view := true
+var _was_receiving := false
+var captures := 0
+var skipped_offscreen := 0
+
+func add_receiver(bounds: AABB) -> void:
+	_receivers.append(bounds.grow(.12)) # conservative wave / frustum-edge allowance
+	_view_cached=false
+
+# Godot camera frustum normals face out. An entire box must be on the outside
+# of ONE plane to reject it; testing only its centre or eight visible corners
+# loses near-plane crossings and huge surfaces which enclose the frustum.
+static func box_in_view(bounds: AABB,planes: Array[Plane]) -> bool:
+	var midpoint:=bounds.get_center()
+	var half_size:=bounds.size*.5
+	for plane in planes:
+		if plane.distance_to(midpoint)>plane.normal.abs().dot(half_size)+.001:return false
+	return true
+
+func _visible_receiver() -> bool:
+	if _receivers.is_empty():return true
+	var main:Camera3D=world.camera
+	var pose:=main.get_camera_transform()
+	var lens:=main.get_camera_projection()
+	if _view_cached and _last_view==pose and _last_projection==lens:return _receiver_in_view
+	_last_view=pose;_last_projection=lens;_view_cached=true
+	var planes:=main.get_frustum()
+	_receiver_in_view=false
+	for bounds in _receivers:
+		if box_in_view(bounds,planes):
+			_receiver_in_view=true
+			break
+	return _receiver_in_view
 
 var _visibility_stamp=""
 var _actor_ids: Dictionary={}
@@ -53,14 +94,19 @@ func setup(land: Node3D,animals: Node3D) -> void:
 				if capture_bounds.size!=Vector2.ZERO:
 					var box: AABB=mesh_transform*mesh.get_aabb()
 					if not capture_bounds.intersects(Rect2(Vector2(box.position.x,box.position.z),Vector2(box.size.x,box.size.z))):continue
-				if moving:moving_indices.append(entries.size())
-				entries.append({"source":node,"local":local_transform,"index":index})
+				var record:Dictionary={"source":node,"local":local_transform,"index":index}
+				if moving:
+					moving_indices.append(entries.size())
+					record["prior"]=null
+				entries.append(record)
 		if entries.is_empty():continue
 		mm.instance_count=entries.size()
 		var instance:=MultiMeshInstance3D.new();instance.multimesh=mm;instance.layers=render_layer
 		instance.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(instance)
-		groups.append({"entries":entries,"moving_indices":moving_indices,"mm":mm})
+		var group:Dictionary={"entries":entries,"moving_indices":moving_indices,"mm":mm}
+		groups.append(group)
+		if not moving_indices.is_empty():_moving_groups.append(group)
 	_sync_static()
 	_sync_actors()
 
@@ -126,7 +172,10 @@ func _dynamic(node: Node) -> bool:
 func _sync_static() -> void:
 	var stamp=str(world.background_land.visible)+str(Farm.decorations)+str(world.garden.detailed)
 	var refresh=stamp!=_visibility_stamp;_visibility_stamp=stamp
-	for group in groups:
+	# Stable visibility needs only groups containing movable geometry. A ratio of
+	# zero-scale to visible changes still forces every affected instance to upload.
+	var relevant:Array[Dictionary]=groups if refresh else _moving_groups
+	for group in relevant:
 		var mm: MultiMesh=group["mm"]
 		var indices: Array = range(group["entries"].size()) if refresh else group["moving_indices"]
 		for i in indices:
@@ -135,13 +184,14 @@ func _sync_static() -> void:
 			var hidden_transform=Transform3D(Basis.from_scale(Vector3.ZERO),Vector3.ZERO)
 			# A rebuilt site can be detached before queue_free() invalidates it.
 			if is_instance_valid(node) and node.is_inside_tree() and node.is_visible_in_tree():
-				var local: Transform3D=entry["local"]
 				if node is MultiMeshInstance3D:
-					if node.multimesh==null or int(entry["index"])>=node.multimesh.instance_count:
-						mm.set_instance_transform(i,hidden_transform)
-						continue
-					local=node.multimesh.get_instance_transform(entry["index"])
-				hidden_transform=mirror*node.global_transform*local
+					if node.multimesh!=null and int(entry["index"])<node.multimesh.instance_count:
+						hidden_transform=mirror*node.global_transform*node.multimesh.get_instance_transform(entry["index"])
+				else:
+					hidden_transform=mirror*node.global_transform*entry["local"]
+			if entry.has("prior"):
+				if entry["prior"]!=null and entry["prior"]==hidden_transform:continue
+				entry["prior"]=hidden_transform
 			mm.set_instance_transform(i,hidden_transform);static_uploads+=1
 
 func _sync_actors() -> void:
@@ -177,8 +227,20 @@ func _paint_actor(node: Node) -> void:
 
 func tick(wetness: float,daylight: float) -> void:
 	_frame+=1
-	if wetness<.06:viewport.render_target_update_mode=SubViewport.UPDATE_DISABLED;return
-	if _frame%4!=0:return
+	if wetness<.06:
+		_was_receiving=false
+		if viewport.render_target_update_mode!=SubViewport.UPDATE_DISABLED:viewport.render_target_update_mode=SubViewport.UPDATE_DISABLED
+		return
+	if _was_receiving and _frame%4!=0:return
+	if not _visible_receiver():
+		_was_receiving=false
+		if _frame%4==0:skipped_offscreen+=1
+		if viewport.render_target_update_mode!=SubViewport.UPDATE_DISABLED:viewport.render_target_update_mode=SubViewport.UPDATE_DISABLED
+		return
+	# Returning to a receiver needs a fresh image immediately, not a stale
+	# one for up to four frames. Normal visible cadence remains one in four.
+	_was_receiving=true
+	captures+=1
 	var main_size: Vector2=world.camera.get_viewport().get_visible_rect().size
 	var capture_size:=Vector2i(viewport.size.x,clampi(roundi(viewport.size.x*main_size.y/maxf(1.,main_size.x)),128,768))
 	if viewport.size!=capture_size:viewport.size=capture_size
