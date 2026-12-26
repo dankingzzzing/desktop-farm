@@ -79,9 +79,16 @@ func run() -> void:
   quit(1)
   return
  check(atlas.get_size()==Vector2i(1024,576),"fish portrait atlas dimensions changed")
- for i in Catalog.SPECIES.size():
-  var rect:=Rect2i(i%4*256,floori(i/4.)*144,256,144)
-  var region:=atlas.get_region(rect).get_used_rect()
-  check(region.has_area() and Rect2i(4,4,248,136).encloses(region),"empty or clipped portrait: %d"%i)
+ var rare:=Image.new()
+ check(rare.load_png_from_buffer(FileAccess.get_file_as_bytes("res://assets/fishing/rare_portraits.png"))==OK,"rare portraits")
+ var seen: Dictionary={}
+ for id in Catalog.SPECIES:
+  var tile:=Catalog.art(id) as AtlasTexture
+  var sheet:=rare if Catalog.SPECIES[id].has("hunt") else atlas
+  var region:=sheet.get_region(Rect2i(tile.region)).get_used_rect()
+  check(region.has_area() and Rect2i(4,4,248,136).encloses(region),"empty or clipped portrait: "+id)
+  var path:=tile.atlas.resource_path+str(tile.region)
+  check(not seen.has(path),"duplicate portrait "+id)
+  seen[path]=true
  print("FISH_GEOMETRY species=",patterns.size()," fin profiles=",tails.size()," errors=",errors)
  quit(1 if errors else 0)

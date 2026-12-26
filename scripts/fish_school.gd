@@ -88,6 +88,39 @@ func _new_goal(a: Dictionary) -> void:
   if score>best_score:best=q;best_score=score
  a["goal"]=best
 
+# A well-placed bait draws nearby fish. A rough entry or a hook sends
+# them away. Steering and bank avoidance remain in the normal swim loop.
+func react(at: Vector2,feeding: bool) -> void:
+ for a in fish:
+  var p: Vector2=a.p
+  var distance:=p.distance_to(at)
+  if distance>(2.8 if feeding else 1.45):continue
+  var heading:=p.direction_to(at)
+  if heading.is_zero_approx():heading=Vector2.from_angle(a.heading)
+  var goal:=at-heading*.28 if feeding else p-heading*.95
+  for angle in [0.,.65,-.65,1.2,-1.2]:
+   var candidate:=p+(goal-p).rotated(angle)
+   if not _clear(candidate,.27):continue
+   a.goal=candidate
+   a.mode="cruise"
+   a.timer=5. if feeding else 2.
+   a.pursuit=0.
+   a.surge=0. if feeding else 1.1
+   break
+
+func follow(at: Vector2,twitch: bool) -> void:
+ # A moving lure leads nearby fish. A frightened school still flees first.
+ for a in fish:
+  var p: Vector2=a.p
+  if a.get("surge",0.)>0. or p.distance_squared_to(at)>4.:continue
+  var goal:=at+p.direction_to(at).orthogonal()*.15
+  if not _clear(goal,.24):continue
+  a.mode="cruise"
+  a.goal=goal
+  a.timer=.62
+  a.pursuit=.45
+  a.sprint=twitch
+
 func advance_to(time: float) -> void:
  var elapsed:=maxf(0.,time-previous_time);previous_time=time
  if elapsed<=0.:
@@ -102,7 +135,9 @@ func advance_to(time: float) -> void:
 func _step(a: Dictionary,dt: float) -> void:
  var p: Vector2=a["p"];var goal: Vector2=a["goal"]
  a["timer"]-=dt
- if a["timer"]<=0. or (p.distance_to(goal)<.25 and a["mode"]=="cruise"):_new_goal(a);goal=a["goal"]
+ var following: bool=a.get("pursuit",0.)>0. and a.get("surge",0.)<=0.
+ if following:a.pursuit-=dt
+ if a["timer"]<=0. or (not following and p.distance_to(goal)<.25 and a["mode"]=="cruise"):_new_goal(a);goal=a["goal"]
  var desired:=(goal-p).normalized()
  if desired.length_squared()<.01:desired=Vector2(sin(a["heading"]),cos(a["heading"]))
  var forward:=Vector2(sin(a["heading"]),cos(a["heading"]))
@@ -135,7 +170,9 @@ func _step(a: Dictionary,dt: float) -> void:
    if distance>.01 and distance<.34:desired+=away/distance*(.34-distance)*.70
  var target_heading:=atan2(desired.x,desired.y)
  var angle:=wrapf(target_heading-float(a["heading"]),-PI,PI)
- var max_turn:=1.05 if river else .92
+ var fleeing: bool=a.get("surge",0.)>0.
+ if fleeing:a.surge-=dt
+ var max_turn:=2.7 if fleeing or following else (1.05 if river else .92)
  var turn:=clampf(angle*1.8,-max_turn,max_turn)
  if a["mode"]!="cruise" and _clear(p+forward*.5,.35):turn*=.16
  a["angular_speed"]=move_toward(float(a["angular_speed"]),turn,dt*1.8)
@@ -144,9 +181,11 @@ func _step(a: Dictionary,dt: float) -> void:
  var target_speed:=(.19 if river else .24)*float(a["scale"])
  if a["mode"]=="drift":target_speed=.025
  elif a["mode"]=="forage":target_speed=.045
+ if fleeing:target_speed*=2.4
+ elif following:target_speed*=(3. if a.sprint else 1.85)*smoothstep(.12,.46,p.distance_to(goal))
  target_speed*=lerpf(1.,.28,smoothstep(.4,2.3,absf(angle)))
  if not _clear(p+forward*.30,.24):target_speed=0.
- a["speed"]=move_toward(float(a["speed"]),target_speed,dt*.22)
+ a["speed"]=move_toward(float(a["speed"]),target_speed,dt*(1.1 if following or fleeing else .22))
  var q:=p+forward*float(a["speed"])*dt
  var water:=Stream.sample(q) if river else Vector2.INF
  var bed:=_clear_bed(q,.20,water)

@@ -1,8 +1,10 @@
 extends Control
 
 const Catalog=preload("res://scripts/fish_catalog.gd")
+const Derby=preload("res://scripts/fishing_derby.gd")
 const Gear=preload("res://scripts/fishing_progress.gd")
 const Creel=preload("res://scripts/fishing_creel.gd")
+const Ecology=preload("res://scripts/fishing_ecology.gd")
 const Type=preload("res://scripts/fishing.gd")
 const FONT=preload("res://assets/ui/fonts/LXGWWenKaiScreen.ttf")
 const INK=Color("364d46")
@@ -49,6 +51,8 @@ var bait_select: OptionButton
 var cast_button: Button
 var power_track: ColorRect
 var power_region: ColorRect
+var precision_band: ColorRect
+var chum_button: Button
 var power_mark: ColorRect
 var power_label: Label
 var _merchant_tab:=0
@@ -145,7 +149,7 @@ func setup(host: Node3D) -> void:
  filters.add_theme_constant_override("separation",9)
  page.add_child(filters)
  var exclusive_group:=ButtonGroup.new()
- for pair in [["all","全部"],["creek","溪流"],["pond","池塘"],["lake","湖泊"]]:
+ for pair in [["all","全部"],["creek","溪流"],["pond","池塘"],["lake","湖泊"],["rare","稀有鱼"],["king","鱼王挑战"],["derby","钓鱼赛"]]:
   var id: String=pair[0]
   var button: Button=hud.button(filters,pair[1],func():water_filter=id;_refresh_book(),"",Vector2(108,35))
   button.name="FishWater_"+id
@@ -274,7 +278,12 @@ func _build_tackle() -> void:
  close.name="CloseFishingTackle"
  close.accessibility_name="收竿"
  close.tooltip_text="收竿 · Esc"
- hud.text(body,"抛竿落点",18,INK)
+ var target_row:=HBoxContainer.new()
+ body.add_child(target_row)
+ hud.text(target_row,"抛竿落点",18,INK).size_flags_horizontal=SIZE_EXPAND_FILL
+ chum_button=_keyboard_button(target_row,"",fishing.scatter_bait,"",Vector2(164,32))
+ chum_button.name="ScatterBait"
+ chum_button.add_theme_font_size_override("font_size",15)
  point_buttons=HBoxContainer.new()
  body.add_child(point_buttons)
  fishing_forecast=hud.text(body,"",16,INK.lightened(.19))
@@ -312,6 +321,10 @@ func _build_tackle() -> void:
  power_region.color=MOSS
  power_region.mouse_filter=MOUSE_FILTER_IGNORE
  power_track.add_child(power_region)
+ precision_band=ColorRect.new()
+ precision_band.color=Color("f4c66a")
+ precision_band.mouse_filter=MOUSE_FILTER_IGNORE
+ power_track.add_child(precision_band)
  power_mark=ColorRect.new()
  power_mark.color=Color("745334")
  power_mark.mouse_filter=MOUSE_FILTER_IGNORE
@@ -337,13 +350,27 @@ func update_cast_strength() -> void:
  var high:=clampf(ideal+span,0.,1.)
  power_region.position.x=margin*width
  power_region.size=Vector2((high-margin)*width,power_track.size.y)
+ var precise: float=Type.PRECISE_METRES/(float(Gear.rod().reach)-Type.MIN_CAST_RANGE)
+ precision_band.position.x=maxf(0.,ideal-precise)*width
+ precision_band.size=Vector2(minf(1.,ideal+precise)*width-precision_band.position.x,power_track.size.y)
  power_mark.position.x=clampf(fishing.cast_power*width-1.5,0.,maxf(0.,width-3.))
  power_mark.size=Vector2(3.,power_track.size.y)
  var aimed: bool=absf(ideal-fishing.cast_power)<=span
- var action:="对准绿带松手"
+ var action:="绿带命中 · 金带精准"
+ fishing.preview_ring.hide()
  if fishing.casting:
+  var sample: Dictionary=fishing.cast_sample()
+  var exact: bool=sample.miss<=Type.PRECISE_METRES
   action="现在松手" if aimed else ("继续蓄力" if fishing.cast_power<ideal else "已越过目标")
- power_mark.color=DEEP if aimed else Color("874125")
+  if exact:action="精准 · 现在松手"
+  if sample.error!="":
+   action=sample.error
+  else:
+   fishing.preview_ring.position=sample.at+Vector3.UP*.032
+   fishing.preview_ring.material_override.albedo_color=Color("ffcf52") if exact else (Color("91edba") if aimed else Color("fa9069"))
+   fishing.preview_ring.show()
+  action="%.1f 米 · "%sample.distance+action
+ power_mark.color=DEEP if aimed else RUST
  power_region.color=Color("a5c986") if aimed else MOSS
  power_label.text="力度 %d%% · 目标 %d%%　%s"%[roundi(fishing.cast_power*100.),roundi(ideal*100.),action]
 
@@ -398,16 +425,42 @@ func update_forecast(message: String="") -> void:
  for key in order.slice(0,3):names.append(Catalog.SPECIES[key]["name"])
  var remaining:=Creel.available(fishing.spot)
  var within: bool=fishing.can_reach(fishing.spot)
- fishing_forecast.text="容易上钩 · "+"、".join(names)
- if fishing.spot.id==fishing.school_id:fishing_forecast.text+="\n瞄准水纹 · 咬钩更快，匹配钓法更易遇到好鱼"
+ var rate:=Ecology.activity(fishing.spot.zone)
+ var activity: String="活跃" if rate>=1.14 else ("较静" if rate<1. else "平稳")
+ var weather: String="雨" if Farm.weather=="rain" else "晴"
+ var bonus: String=" · 赛事 +15" if fishing.spot.kind==Derby.water() else ""
+ var school: String=" · 鱼群聚集" if fishing.spot.id==fishing.school_id else ""
+ fishing_forecast.text="%s · %s · 鱼口%s%s\n易钓　%s%s"%[Ecology.period(),weather,activity,school,"、".join(names),bonus]
+ _update_chum(Ecology.patch(),within and remaining>0)
  if remaining==0:fishing_forecast.text="今天已钓空，换个落点或等明天。"
  elif not within:fishing_forecast.text="需要更长的鱼竿，或换到更近的位置。"
  if message!="":fishing_forecast.text=message
  cast_button.disabled=remaining<1 or not within
 
+func _update_chum(patch: Dictionary,usable: bool) -> void:
+ var ready: bool=fishing.bait_choice in Ecology.CHUM_TYPES
+ chum_button.disabled=not ready or not patch.is_empty() or not usable
+ chum_button.text="G 打窝 · 消耗 1 份" if ready else "打窝 · 先选食饵"
+ chum_button.tooltip_text="选择谷香团、果蜜饵、蚯蚓或发酵谷糟。消耗一份聚鱼 90 游戏分钟，一次只能有一个窝点。"
+ if not patch.is_empty():
+  var place: String="本区" if patch.id==fishing.spot.id else "别处"
+  chum_button.text="%s · %s %d 分"%[place,Gear.BAITS[patch.bait].name,int(patch.until)-Ecology.clock()]
+  chum_button.add_theme_color_override("font_disabled_color",SEA)
+ else:chum_button.remove_theme_color_override("font_disabled_color")
+
 func _update_rig() -> void:
  for button in method_buttons.get_children():button.set_pressed_no_signal(String(button.name)==fishing.method)
+ var clue:=Ecology.royal_hint(fishing.spot,fishing.method)
  method_help.text=Gear.METHODS[fishing.method]["detail"]
+ if not fishing.can_reach(fishing.spot):
+  var at: Vector3=fishing.spot.water-fishing.farmer.position
+  method_help.text="此处需要 %.1f 米竿距，试试更长的鱼竿。"%(ceilf(Vector2(at.x,at.z).length()*10.)*.1)
+ elif fishing.hunt_candidate()!="":
+  method_help.text="稀有鱼出没 · "+Catalog.SPECIES[fishing.hunt_candidate()].name+"\n瞄准金带，出现追饵提示后按 Q"
+ elif clue!="":
+  method_help.text=clue+"\n"+("留鱼或放流均可获额外 25 经验" if not Creel.king_today() else "仍可在此垂钓普通鱼类")
+ elif fishing.bait_choice in Ecology.CHUM_TYPES:
+  method_help.text=Gear.BAITS[fishing.bait_choice].effect+"\n打窝聚鱼 90 游戏分钟 · 抛竿另耗一份饵"
  var gear:=Gear.data()
  rod_select.clear()
  for key in Gear.RODS:
@@ -426,7 +479,12 @@ func _update_rig() -> void:
   if fishing.bait_choice==key:bait_select.select(index)
  update_cast_strength()
  _water_day=Farm.day
- _water_period=str(Farm.is_night())+Farm.weather
+ _water_period=_water_stamp()
+
+func _water_stamp() -> String:
+ var slot:=floori(Farm.minute/120.)
+ var until:=int(Ecology.patch().get("until",0))
+ return "%d/%d/%s/%s"%[slot,until,Ecology.period(),Farm.weather]
 
 func open_book() -> void:
  hud.close_modals()
@@ -436,10 +494,103 @@ func open_book() -> void:
  hud._modal_backdrop.show()
  hud.call_deferred("_fit_layout")
 
+func _king_page() -> void:
+ var record:=Creel.record_for("king")
+ var count:=int(record.get("crowns",0))
+ var best: String="尚未钓起" if count==0 else "最长 %.1f cm"%record.get("crown_best",0.)
+ book_summary.text="夜潮鲤王　累计 %d 尾　%s　每日首次钓起额外 +%d 钓鱼经验"%[count,best,Creel.KING_XP]
+ var panel: PanelContainer=hud.panel(rows,Vector2(0,316))
+ panel.size_flags_horizontal=SIZE_EXPAND_FILL
+ panel.add_theme_stylebox_override("panel",hud.style(Color("f4f1dc"),16,Color("c7cbab")))
+ var row:=HBoxContainer.new()
+ row.add_theme_constant_override("separation",22)
+ panel.add_child(row)
+ var portrait:=VBoxContainer.new()
+ portrait.alignment=BoxContainer.ALIGNMENT_CENTER
+ row.add_child(portrait)
+ _image(portrait,Catalog.art("king"),Vector2(222,136))
+ _center(portrait,"夜潮鲤王",26)
+ _center(portrait,"湖泊深槽 · 76–82 cm",16)
+ var info:=VBoxContainer.new()
+ info.size_flags_horizontal=SIZE_EXPAND_FILL
+ info.alignment=BoxContainer.ALIGNMENT_CENTER
+ info.add_theme_constant_override("separation",10)
+ row.add_child(info)
+ var weather_ok:=Farm.weather=="rain" or Farm.is_night()
+ var status: String="当前可挑战" if weather_ok else "等到夜间或下雨时再来"
+ if Creel.king_today():status="今日已完成 · 明日再来"
+ elif weather_ok and int(Gear.data().bait.get("mash",0))<1 and Ecology.patch().get("bait","")!="mash":
+  status="鱼口正好 · 先去厨房制饵"
+ hud.text(info,status,23,SEA)
+ var qty:=int(Gear.data().bait.get("mash",0))
+ var lines: Array[String]=[
+  "出发　夜间 20:30 至次日 06:00，或任意雨天。乘船到湖上，选深槽、沉底，推荐溪谷远投竿。",
+  "打窝　厨房用玉米 ×2、小麦 ×1 做 5 份发酵谷糟。选中后按 G 消耗 1 份，聚鱼 %d 游戏分钟。当前持有 %d 份。"%[Ecology.CHUM_DURATION,qty],
+  "抛竿　对准金带松手。窝点生效后，换成基础饵也能钓到鱼王。",
+  "搏鱼　先向上带竿抵住下潜，再反向应对横冲。错过可等下一次，留鱼或放流均可领奖。"]
+ for text_line in lines:
+  var label: Label=hud.text(info,text_line,17,INK)
+  label.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+
+func _derby_page() -> void:
+ var data:=Derby.today()
+ var points:=Derby.total(data)
+ var kind: String=Catalog.WATERS[Derby.water()]
+ book_summary.text="第 %d 天 · 溪谷钓鱼赛　%s加分　　历史最高 %d 分　累计金牌 %d 枚"%[Farm.day,kind,data.best,data.wins]
+ var wrap:=VBoxContainer.new()
+ wrap.size_flags_horizontal=SIZE_EXPAND_FILL
+ wrap.add_theme_constant_override("separation",12)
+ rows.add_child(wrap)
+ var header:=HBoxContainer.new()
+ wrap.add_child(header)
+ hud.text(header,"今日 %d 分 · %s"%[points,Derby.MEDALS[data.tier]],25,DEEP).size_flags_horizontal=SIZE_EXPAND_FILL
+ var next: String="已领完今日奖励"
+ if data.tier<3:
+  var tier: int=data.tier+1
+  next="距%s还差 %d 分 · 至少 %d 种鱼"%[Derby.MEDALS[tier],maxi(0,Derby.GOALS[tier]-points),tier]
+ hud.text(header,next,19,SEA)
+ var board:=HBoxContainer.new()
+ board.add_theme_constant_override("separation",12)
+ wrap.add_child(board)
+ for i in 3:
+  var panel: PanelContainer=hud.panel(board,Vector2(0,171))
+  panel.size_flags_horizontal=SIZE_EXPAND_FILL
+  var actual: bool=i<data.rows.size()
+  panel.add_theme_stylebox_override("panel",hud.style(Color("e1eedc") if actual else Color("f3f0dd"),16,Color("c7cfb4")))
+  var card:=VBoxContainer.new()
+  card.alignment=BoxContainer.ALIGNMENT_CENTER
+  panel.add_child(card)
+  if actual:
+   var row: Dictionary=data.rows[i]
+   _image(card,Catalog.art(row.id),Vector2(140,78))
+   _center(card,"%s · %d 分"%[Catalog.SPECIES[row.id].name,row.score],21)
+   _center(card,"%s　%.1f cm"%[Catalog.WATERS[row.water],row.length],16)
+  else:
+   _center(card,"第 %d 席 · 待上榜"%(i+1),20)
+   _center(card,"钓获新的鱼种即可入围",16)
+ var prizes:=HBoxContainer.new()
+ wrap.add_child(prizes)
+ for i in range(1,4):
+  var label:=_center(prizes,"%s %d 分 · %s%d 金币"%[Derby.MEDALS[i],Derby.GOALS[i],"已领 " if i<=data.tier else "+",Derby.PRIZES[i]],18)
+  label.size_flags_horizontal=SIZE_EXPAND_FILL
+  label.add_theme_color_override("font_color",SEA if i<=data.tier else GOLD.darkened(.35))
+ for rule in ["留鱼或放流自动参赛。只计分数最高的三种鱼，同种取最高分。每天零点换场，达标自动发奖。",
+  "每尾 25 分，按该鱼种体长加 0–60 分，每星加 8 分。在%s钓获再加 15 分。"%kind]:
+  var text_line: Label=hud.text(wrap,rule,17,INK)
+  text_line.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+
 func _refresh_book() -> void:
  for row in rows.get_children():
   rows.remove_child(row)
   row.queue_free()
+ rows.columns=1 if water_filter in ["king","derby"] else 2
+ (rows.get_parent() as ScrollContainer).scroll_vertical=0
+ if water_filter=="derby":
+  _derby_page()
+  return
+ if water_filter=="king":
+  _king_page()
+  return
  var records:=Creel.records()
  var found:=0
  for key in Catalog.SPECIES:
@@ -447,7 +598,9 @@ func _refresh_book() -> void:
   var entry:=Creel.record_for(key)
   var caught:=int(entry.get("count",0))>0
   if caught:found+=1
-  if water_filter!="all" and water_filter not in spec["waters"]:continue
+  if water_filter=="rare":
+   if not spec.has("hunt"):continue
+  elif water_filter!="all" and water_filter not in spec["waters"]:continue
   var band: PanelContainer=hud.panel(rows,Vector2(0,118))
   band.size_flags_horizontal=SIZE_EXPAND_FILL
   band.add_theme_stylebox_override("panel",hud.style(Color("f7f4e5"),14,Color("d8ddc5")))
@@ -456,8 +609,9 @@ func _refresh_book() -> void:
   if not caught:art.modulate=Color(.33,.42,.36,.53)
   var information:=VBoxContainer.new();information.size_flags_horizontal=SIZE_EXPAND_FILL;line.add_child(information)
   var lake_only: bool=spec["waters"]==["lake"]
-  var heading: String=spec["name"] if caught else "待收录"
-  if lake_only:heading+=" · 湖泊限定"
+  var heading: String=spec["name"] if caught or spec.has("hunt") else "待收录"
+  if spec.has("hunt"):heading+=" · "+("已收录" if caught else "待追饵")
+  elif lake_only:heading+=" · 湖泊限定"
   hud.text(information,heading,20,INK)
   var habitat: Label=hud.text(information,Catalog.habitat(key),15,INK.lightened(.23))
   habitat.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
@@ -465,6 +619,11 @@ func _refresh_book() -> void:
   for bait in spec["baits"].slice(0,2):names.append(Gear.BAITS[bait]["name"])
   var advice: Label=hud.text(information,Gear.METHODS[spec["method"]]["name"]+" · "+" / ".join(names),15,INK.lightened(.23))
   advice.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+  if key=="king":
+   var note: Label=hud.text(information,"查看「鱼王挑战」了解钓法与奖励",15,SEA)
+   note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+   if entry.get("crowns",0)>0:
+    hud.text(information,"鱼王 %d 尾 · 最长 %.1f cm"%[entry.crowns,entry.get("crown_best",0.)],16,GOLD.darkened(.3))
   if caught:
    var best: float=entry.get("best",0.)
    var weight: float=entry.get("mass",Catalog.mass(key,best))
@@ -475,14 +634,22 @@ func _refresh_book() -> void:
   if Catalog.SPECIES.has(key):combined+=int(Creel.record_for(key).get("count",0))
  book_summary.text="已收录 %d / %d 种　累计钓获 %d 尾　湖泊鱼种可乘船寻找"%[found,Catalog.SPECIES.size(),combined]
 
+ if water_filter=="rare":
+  book_summary.text="按下方条件选钓组，瞄准金带抛竿。鱼追过来时按 Q 逗饵，等正式咬钩再点左键。"
+
 var _goal_tick: float = 0.0
 
 func update_goal(delta: float=0.0) -> void:
  _goal_tick-=delta
  if _goal_tick>0.0:return
  _goal_tick=.25
- if fishing.stage==Type.Stage.PREP and not picker_open() and (_water_day!=Farm.day or _water_period!=str(Farm.is_night())+Farm.weather):
-  update_tackle()
+ if fishing.stage==Type.Stage.PREP and not fishing.casting and not picker_open():
+  if _water_day!=Farm.day or _water_period!=_water_stamp():
+   fishing._choose_school()
+   update_tackle()
+  else:
+   var patch:=Ecology.patch()
+   if not patch.is_empty():_update_chum(patch,not cast_button.disabled)
  var records: Variant=Farm.progress_data.get("fish_records",{})
  var has_catch: bool=records is Dictionary and not records.is_empty()
  goal.visible=fishing.farmer.active and fishing.game.world.lake_harbor.field==null and not has_catch and fishing.stage==Type.Stage.IDLE and not hud.modal_open() and not fishing.farmer.resource_work.active()
@@ -519,7 +686,8 @@ func show_stage(stage: int) -> void:
  banner.visible=stage in [Type.Stage.CAST,Type.Stage.WAIT,Type.Stage.BITE,Type.Stage.LAND]
  match stage:
   Type.Stage.CAST:
-   _copy("抛投中 · "+_zone_name(fishing.spot.zone),Gear.METHODS[fishing.method].name+" · "+Gear.BAITS[fishing._bait].name)
+   var grade: String="精准" if fishing.cast_accuracy>=1. else ("命中" if fishing.cast_accuracy>=.70 else "偏离")
+   _copy(grade+" · "+_zone_name(fishing.spot.zone),"偏差 %.2f 米 · "%fishing.cast_error+("鱼王挑战" if fishing.king_fight else Gear.BAITS[fishing._bait].name))
   Type.Stage.WAIT,Type.Stage.BITE:update_signal()
   Type.Stage.LAND:_copy("收竿，接住了！","接下来可选择留鱼或放流")
  cue.queue_redraw()
@@ -530,7 +698,24 @@ func update_signal() -> void:
  if fishing.stage==Type.Stage.BITE:
   _copy("咬钩了！左键提竿","还剩 %.1f 秒 · 按住会继续加力"%(ceilf(fishing.hook_left()*10.)*.1))
   return
+ if fishing.pursuing!="":
+  if fishing.elapsed<Type.HUNT_BEGIN:
+   _copy("有鱼靠近 · 先别动","等追饵提示出现再按 Q")
+   return
+  if fishing.in_pursuit():
+   _copy("稀有鱼追饵 · 按 Q","还剩 %.1f 秒 · 轻拨引鱼咬钩"%(ceilf((Type.HUNT_END-fishing.elapsed)*10.)*.1))
+   return
+  _copy("稀有鱼游远了","继续等普通鱼咬钩")
+  return
+ if fishing.testing_bait():
+  var sign: String={"bottom":"竿尖轻颤","lure":"拟饵受碰","float":"浮漂点动"}[fishing.method]
+  var note: String="见咬钩提示再提竿"
+  if fishing.method=="lure" and fishing._jig_ready>fishing.elapsed:
+   note="%.1f 秒后可按 Q · "%(ceilf((fishing._jig_ready-fishing.elapsed)*10.)*.1)+note
+  _copy(sign+" · 鱼在试饵",note)
+  return
  var school: String="命中鱼群 · " if fishing.school_hit else ""
+ if fishing.king_fight:school="鱼王挑战 · "
  match fishing.method:
   "bottom":_copy(school+"留意竿尖","见提竿提示按左键")
   "lure":
@@ -546,13 +731,22 @@ func update_signal() -> void:
 func _draw_cue() -> void:
  var c:=cue.size*.5
  var bite: bool=fishing.stage==Type.Stage.BITE
+ var tap: float=fishing.nibble_strength()
  cue.draw_circle(c,29.,Color("fae1ac") if bite else CELADON,true,-1.,true)
+ if fishing.in_pursuit():
+  var left: float=(Type.HUNT_END-fishing.elapsed)/(Type.HUNT_END-Type.HUNT_BEGIN)
+  cue.draw_arc(c,29.,-PI*.5,TAU*left-PI*.5,60,SEA,4.,true)
  if bite:
   var ratio: float=clampf(fishing.hook_left()/fishing._hook_seconds,0.,1.)
   cue.draw_arc(c,29.,-PI*.5,TAU*ratio-PI*.5,60,RUST,3.,true)
+ if tap>.01:
+  cue.draw_arc(c,24.+4.*tap,0.,TAU,48,Color(SEA,tap*.8),1.6,true)
  if fishing.stage==Type.Stage.LAND:
   cue.draw_polyline(PackedVector2Array([c+Vector2(-11.,2.),c+Vector2(-3.,10.),c+Vector2(13.,-7.)]),DEEP,3.,true)
   return
+ # Follow the same tap as the tackle. Keep the hook countdown exclusive
+ # to a real strike, including when the rig is hard to see from shore.
+ c+=Vector2(-4.,1.)*tap if fishing.method=="lure" else Vector2.DOWN*(4.*tap)
  match fishing.method:
   "bottom":
    cue.draw_polyline(PackedVector2Array([c+Vector2(-13.,13.),c+Vector2(-6.,1.),c+Vector2(3.,-7.),c+Vector2(13.,-9.)]),DEEP,3.,true)
@@ -582,6 +776,8 @@ func show_result(catch_data: Dictionary) -> void:
  banner.hide()
  result_title.text="发现新鱼种" if catch_data["first"] else ("刷新体长纪录" if catch_data["best"] else "今天的渔获")
  result_title.add_theme_color_override("font_color",GOLD.darkened(.32) if catch_data["first"] else INK)
+ if catch_data.get("crown",false):result_title.text="挑战成功 · 夜潮鲤王"
+ if Catalog.SPECIES[catch_data.species].has("hunt"):result_title.text="追饵成功 · 稀有鱼"
  result_fish.text=Catalog.SPECIES[catch_data["species"]]["name"]
  picture.texture=Catalog.art(catch_data["species"])
  result_origin.text="%s · %s   /   %s · %s"%[_water_name(),_zone_name(fishing.spot.zone),Gear.METHODS[fishing.method].name,Gear.BAITS[fishing._bait].name]
@@ -600,6 +796,9 @@ func show_disposition(kept: bool,xp: int) -> void:
  if not kept:
   var report: String=fishing.catch_data.get("survey_reward","")
   result_text.text+="\n"+(report if report!="" else "今日护溪 · 已放流 %d / 2 种"%Creel.releases_today().size())
+ if fishing.catch_data.has("crown_xp"):
+  result_title.text+=" · 含鱼王奖励 +%d 经验"%fishing.catch_data.crown_xp
+ if fishing.catch_data.has("derby"):result_text.text+="\n"+fishing.catch_data.derby
  decisions.hide()
  done_buttons.show()
 
@@ -678,6 +877,11 @@ func fight_action() -> PackedStringArray:
   if fishing.first_person and active.x!=0.:
    return PackedStringArray(["鼠标向"+names[opposite]+"移 "+arrows[opposite],"鱼向"+names[index]+"冲，或按住 "+key])
   return PackedStringArray(["按住 "+key,"鱼向"+names[index]+"冲，往反方向带竿"])
+ if fishing.run_warning()>0.:
+  return PackedStringArray(["鱼要冲了","留意拉扯方向，准备反向带竿"])
+ if fishing.counter_feedback>0.:
+  var rest_tip: String="张力偏紧，松开左键减力" if fishing.tension>=fishing.target+fishing.window else "趁鱼停顿收线，保持在绿带内"
+  return PackedStringArray(["已稳住鱼势",rest_tip])
  if fishing.pump_feedback>0.:
   return PackedStringArray(["提竿成功","暂时加快收线，留意线张力"])
  if fishing.ready_to_pump():
@@ -695,7 +899,7 @@ func _fight_card() -> void:
  var width:=FIGHT_CARD_SIZE.x
  _panel(Rect2(Vector2.ZERO,FIGHT_CARD_SIZE),RUST if hot else Color("99ac8c"),18.)
  _panel(Rect2(Vector2(2.,2.),FIGHT_CARD_SIZE-Vector2(4.,4.)),PAPER,16.)
- draw_string(FONT,Vector2(17,31),_water_name()+" · 搏鱼",HORIZONTAL_ALIGNMENT_LEFT,-1,20,DEEP)
+ draw_string(FONT,Vector2(17,31),"夜潮鲤王 · 挑战" if fishing.king_fight else _water_name()+" · 搏鱼",HORIZONTAL_ALIGNMENT_LEFT,-1,20,DEEP)
  _panel(Rect2(width-91.,10.,74.,28.),Color("f8dbc4") if urgent else CELADON,12.)
  draw_string(FONT,Vector2(width-91.,30.),"余 %d 秒"%ceili(fishing.fight_left()),HORIZONTAL_ALIGNMENT_CENTER,74,15,RUST if urgent else DEEP)
  draw_line(Vector2(17,46),Vector2(width-17.,46),Color("d7d8ba"),1.25,true)
@@ -705,6 +909,8 @@ func _fight_card() -> void:
  if struggle:
   var counter: float=fishing._counter_for/Type.COUNTER_TIME
   _meter(Rect2(18,113,296,6),counter,SEA)
+ elif fishing.run_warning()>0.:
+  _meter(Rect2(18,113,296,6),fishing.run_warning(),GOLD)
 
  var tension_state: String="危险" if hot else ("偏松" if fishing.tension<=fishing.target-fishing.window else ("偏紧" if fishing.tension>=fishing.target+fishing.window else "合适"))
  draw_string(FONT,Vector2(17,147),"线张力 · "+tension_state,HORIZONTAL_ALIGNMENT_LEFT,-1,18,RUST if hot else DEEP)
@@ -718,15 +924,21 @@ func _fight_card() -> void:
  draw_line(Vector2(threshold,205),Vector2(threshold,219),INK,2.,true)
 
  var distance: float=fishing.bobber.position.distance_to(fishing.farmer.position)
- draw_string(FONT,Vector2(17,247),"鱼势 · %s  /  %.1f 米"%[fishing._profile.name,distance],HORIZONTAL_ALIGNMENT_LEFT,-1,16,INK)
+ var motion: String="横冲" if fishing.king_fight and fishing.pull_direction.x!=0. else fishing._profile.name
+ draw_string(FONT,Vector2(17,247),"鱼势 · %s  /  %.1f 米"%[motion,distance],HORIZONTAL_ALIGNMENT_LEFT,-1,16,INK)
  var relief: String="R 放线护线 · 略退进度" if fishing._release_cd<=0. else "放线恢复 · %.1f 秒"%(ceilf(fishing._release_cd*10.)*.1)
  draw_string(FONT,Vector2(17,272),relief,HORIZONTAL_ALIGNMENT_LEFT,-1,16,RUST if hot and fishing._release_cd<=0. else INK)
- if not struggle and fishing._pump_cd>0. and fishing.pump_feedback<=0.:
+ if fishing.king_fight:
+  var move_name: String=["抵住下潜","抵住横冲","已稳住 · 继续收线"][fishing.king_counters]
+  draw_string(FONT,Vector2(17,296),"反向带竿 %d / %d · %s"%[fishing.king_counters,Type.KING_COUNTERS,move_name],HORIZONTAL_ALIGNMENT_LEFT,-1,16,SEA)
+ elif not struggle and fishing._pump_cd>0. and fishing.pump_feedback<=0.:
   draw_string(FONT,Vector2(17,296),pump_advice(),HORIZONTAL_ALIGNMENT_LEFT,-1,15,INK)
  draw_line(Vector2(17,310),Vector2(width-17.,310),Color("d7d8ba"),1.25,true)
  var stalled: bool=fishing.fish_energy>Type.ENERGY_GATE and fishing.progress>=Type.REEL_LIMIT
  draw_string(FONT,Vector2(17,337),"收线  %d%%"%roundi(fishing.progress*100.),HORIZONTAL_ALIGNMENT_LEFT,-1,20,DEEP)
- if stalled:draw_string(FONT,Vector2(146,337),"体力降至 %d%% 可收完"%roundi(Type.ENERGY_GATE*100.),HORIZONTAL_ALIGNMENT_RIGHT,168,15,RUST)
+ if fishing.needs_counter() and fishing.progress>=Type.REEL_LIMIT:
+  draw_string(FONT,Vector2(146,337),"还需反向带竿",HORIZONTAL_ALIGNMENT_RIGHT,168,15,RUST)
+ elif stalled:draw_string(FONT,Vector2(146,337),"体力降至 %d%% 可收完"%roundi(Type.ENERGY_GATE*100.),HORIZONTAL_ALIGNMENT_RIGHT,168,15,RUST)
  _meter(Rect2(18,346,296,11),fishing.progress,GOLD)
 
 func _tension_rail(rail: Rect2,hot: bool) -> void:

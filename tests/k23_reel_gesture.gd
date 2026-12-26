@@ -75,6 +75,30 @@ func run() -> void:
   fish.handle_mouse(true)
   advance(12)
   check(fish.stage==fish.Stage.FIGHT and fish.holding,"real hooked fight")
+  var full_length:=Vector2(avatar._rod_length,.10).length()
+  var measured:=0.
+  for piece in avatar.rod_pieces:measured+=piece.mesh.height
+  check(absf(measured-full_length)<.001,style+" loaded rod does not stretch")
+  var straight_tip: Vector3=avatar.rod_tip.position
+  var old_load: float=avatar.rod_load
+  avatar._bend_rod(1.)
+  check(avatar.rod_tip.position.y<straight_tip.y and avatar.rod_tip.position.z<straight_tip.z,style+" tension bends tip toward water")
+  avatar._bend_rod(old_load)
+  var side: float=avatar.rod_side_load
+  var speed: float=fish._rod_velocity
+  var right: Vector3=game.world.camera.global_basis.x
+  for sign_x in [-1.,1.]:
+   avatar.rod_side_load=0.
+   avatar._bend_rod(old_load)
+   var centered: Vector3=avatar.rod_tip.global_position
+   fish._load_rod(.1,old_load,sign_x)
+   avatar._bend_rod(old_load)
+   var shift: Vector3=avatar.rod_tip.global_position-centered
+   check(shift.dot(right)*sign_x>0.,style+" tip follows screen-space pull")
+  avatar.rod_side_load=side
+  avatar.rod_load=old_load
+  fish._rod_velocity=speed
+  avatar._bend_rod(old_load)
   var from: Vector3=avatar.rod.to_local(avatar.hands[0].global_position)
   if style in ["reed","willow"]:await picture(style+"_early")
   var angle: float=avatar._retrieve_angle

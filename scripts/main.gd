@@ -544,6 +544,8 @@ func _input(event: InputEvent) -> void:
      if not (event.ctrl_pressed or event.alt_pressed or event.meta_pressed):fishing.framing.toggle_observation(fishing)
     KEY_R:fishing.pay_out()
     KEY_Q:fishing.nudge_bait()
+    KEY_G:
+     if not (event.ctrl_pressed or event.alt_pressed or event.meta_pressed):fishing.scatter_bait()
     KEY_SPACE:fishing.pump_rod()
     _:return
    get_viewport().set_input_as_handled()

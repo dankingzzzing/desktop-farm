@@ -30,13 +30,16 @@ const PALETTE:={
  "catfish":["24354b","a3bdcc","4f7392","94bed2",12],
  "bass":["344f48","dde0a3","65816a","233f30",13],
  "betta":["492365","cd7dc1","c03977","ffc07f",14],
- "ember":["562c3a","fc9162","dd392c","ffb341",15]
+ "ember":["562c3a","fc9162","dd392c","ffb341",15],
+ "jade":["074851","c5ffe6","1b967b","ffd876",16],
+ "sunset":["a32e50","ffe8aa","fb624a","fff5db",17],
+ "aurora":["181e66","b2defa","785aca","3affdb",18]
 }
 
-# The six tetra variants share a rig. Split tail depth, lobe flare and dorsal rake
+# The tetra variants share a rig. Split tail depth, lobe flare and dorsal rake
 # alter the free edges only; keep the fin bases, skinned joints and length anchors.
 const TETRA_FINS:={
- "minnow":Vector3(.15,.90,.00), "dace":Vector3(.27,1.04,.045),
+ "jade":Vector3(.31,1.18,.033), "minnow":Vector3(.15,.90,.00), "dace":Vector3(.27,1.04,.045),
  "trout":Vector3(.08,1.15,-.04), "shiner":Vector3(.00,1.12,-.015),
  "chub":Vector3(.34,1.03,.025), "pike":Vector3(.41,1.23,.068)
 }

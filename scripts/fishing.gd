@@ -8,6 +8,11 @@ const Catalog=preload("res://scripts/fish_catalog.gd")
 const Creel=preload("res://scripts/fishing_creel.gd")
 const FishModel=preload("res://scripts/fishing_fish_model.gd")
 const Lure=preload("res://assets/fishing/lure_cc0.glb")
+const Ecology=preload("res://scripts/fishing_ecology.gd")
+const PRECISE_METRES:=.22
+const GREEN_METRES:=.45
+const FIRST_BITE:=1.90
+const KING_COUNTERS:=2
 const WINDOW:=.192
 const CAST_RAMP:=1.10
 const COUNTER_TIME:=.62
@@ -43,6 +48,22 @@ var pull_direction:=Vector2.ZERO
 var pull_offset:=Vector2.ZERO
 var countering:=false
 var _previous_pull:=-1
+var _natural_run:=INF
+var _run_start:=0.
+var _rod_velocity:=0.
+var _tip_velocity:=0.
+var _side_velocity:=0.
+var _tip_load:=0.
+const HUNT_BEGIN:=.95
+const HUNT_END:=2.45
+var pursuing:=""
+var follower: Node3D
+var _size_roll:=0.
+var _track_in:=0.
+var _deck:=Rect2()
+var _reel_drive:=0.
+var counter_feedback:=0.
+const RUN_WARNING:=.48
 var _next_pull:=0.
 var _steady_for:=0.
 var _interrupted_for:=0.
@@ -77,8 +98,13 @@ var aim_ring: MeshInstance3D
 var school_rings: Array[MeshInstance3D]=[]
 var school_time:=0.
 var school_id:=""
+var school_zone:=""
 var school_center:=Vector3.ZERO
 var school_hit:=false
+var king_fight:=false
+var king_counters:=0
+var cast_error:=0.
+var preview_ring: MeshInstance3D
 var catch_model: Node3D
 var cast_wake:=preload("res://scripts/fishing_cast_wake.gd").new()
 var line: ImmediateMesh
@@ -94,7 +120,12 @@ var _hook_audio: AudioStreamPlayer
 var framing=preload("res://scripts/fishing_camera.gd").new()
 var _base_yaw:=0.
 var _splash: Array[MeshInstance3D]=[]
+var _entry_drops: Array[MeshInstance3D]=[]
+var _impact:=1.
 var _splash_age:=1.
+var _entry_age:=1.
+var _entry_at:=Vector3.ZERO
+var _entry_heading:=Vector2.ZERO
 var _splash_at:=Vector3.ZERO
 var _splash_tangent:=Vector2.RIGHT
 var _fish_was_clear:=false
@@ -141,7 +172,7 @@ func setup(host: Node3D) -> void:
  var shell:=lure.find_child("Lure_3",true,false) as MeshInstance3D
  if shell and shell.mesh:
   var bounds: AABB=(_lure_body.global_transform.affine_inverse()*shell.global_transform)*shell.get_aabb()
-  lure.scale=Vector3.ONE*(.23/maxf(.01,bounds.size.z))
+  lure.scale=Vector3.ONE*(.17/maxf(.01,bounds.get_longest_axis_size()))
   lure.position=-bounds.get_center()*lure.scale
   shell.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
   for index in shell.mesh.get_surface_count():
@@ -157,6 +188,13 @@ func setup(host: Node3D) -> void:
  aim_ring.material_override=_paint(Color("e6ed9c"),true)
  aim_ring.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
  add_child(aim_ring)
+ preview_ring=MeshInstance3D.new()
+ preview_ring.name="LandingPreview"
+ preview_ring.mesh=ring
+ preview_ring.scale=Vector3.ONE*.57
+ preview_ring.material_override=_paint(Color.WHITE,true)
+ preview_ring.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+ add_child(preview_ring)
  # Three pooled glints travel outwards above the active feeding patch.
  for i in 3:
   var wake:=MeshInstance3D.new()
@@ -183,7 +221,7 @@ func _bank_camera(water_weight: float,lift: float,extent: float,pitch: float,res
 
 # Brief ballistic spray from a real re-entry, anchored to the water the fish
 # crossed. Never attach a moving fountain to submerged fish or waiting tackle.
-func _fish_reentry(before: Vector3,after: Vector3,kind: String) -> void:
+func _fish_reentry(before: Vector3,after: Vector3,kind: String,dt: float=1./60.) -> void:
  var xz:=Vector2(after.x,after.z)
  var y:=_water_height(kind,xz)-.006
  if after.y>y+.035:
@@ -201,27 +239,67 @@ func _fish_reentry(before: Vector3,after: Vector3,kind: String) -> void:
  var travel:=xz-old_xz
  _splash_tangent=travel.normalized() if travel.length_squared()>.000001 else Vector2.RIGHT
  _splash_age=0.
- _tackle_contact(_splash_at,.82,true)
- if _splash.is_empty():
-  for i in 5:
+ # Velocity normal to the local water plane and displaced body size govern
+ # the spray. Use the real frame interval so low FPS does not enlarge a splash.
+ var speed:=maxf(0.,old_depth-depth)/maxf(.001,dt)
+ _impact=clampf(.54+.23*sqrt(speed)+.006*length_cm,.70,1.45)
+ _tackle_contact(_splash_at,minf(1.,.76*_impact),true)
+ _pool_drops(_splash,5)
+
+func _trail(at: Vector3,before: Vector3,dt: float) -> void:
+ var p:=Vector2(at.x,at.z)
+ var speed:=Vector2(at.x-before.x,at.z-before.z)/maxf(.001,dt)
+ var depth:=_water_height(spot.kind,p)-at.y
+ var strength:=smoothstep(.18,1.7,speed.length())*(1.-smoothstep(.06,.24,absf(depth)))
+ if strength<.01:
+  cast_wake.clear_trail()
+  return
+ cast_wake.trail(p,speed,minf(.86,-_shore(spot.kind,p)*.73),strength)
+
+func _pool_drops(pool: Array[MeshInstance3D],count: int) -> void:
+ if pool.is_empty():
+  for i in count:
    var bead:=_sphere(self,Vector3.ZERO,.011,Color("91b9ba"))
    bead.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
    bead.hide()
-   _splash.append(bead)
+   pool.append(bead)
+
+func _start_entry(at: Vector3) -> void:
+ _entry_age=0.
+ _entry_at=at
+ _entry_heading=Vector2(at.x-farmer.position.x,at.z-farmer.position.z).normalized()
+ _pool_drops(_entry_drops,6)
+
+func _step_entry(delta: float) -> void:
+ if _entry_age>=.32:return
+ _entry_age+=delta
+ var impact:=lerpf(.65,1.,cast_power)*(.85 if method=="float" else 1.)
+ for i in _entry_drops.size():
+  var drop:=_entry_drops[i]
+  var t:=_entry_age-.008*(i%3)
+  var h:=t*((.89+.16*(i%3))*impact-4.9*t)
+  drop.visible=t>0. and h>.002
+  if not drop.visible:continue
+  var spread:=_entry_heading.rotated((i-2.5)*.86)*(.37+.14*(i%2))
+  var xz:=(spread+_entry_heading*.17)*t*impact
+  drop.global_position=_entry_at+Vector3(xz.x,h,xz.y)
+  drop.scale=Vector3(.70,1.3,.70)*impact*clampf(h/.012,.18,1.)
 
 func _step_drops(seconds: float) -> void:
- if _splash_age>=.34:return
+ _step_entry(seconds)
+ if _splash_age>=.41:return
  _splash_age+=maxf(0.,seconds)
  for i in _splash.size():
   var drop:=_splash[i]
   var t:=_splash_age-.009*float(i%3)
-  var vy:=.78+.10*float((i*3)%5)
+  var vy:=(.78+.10*float((i*3)%5))*_impact
   var h:=vy*t-4.9*t*t
   drop.visible=t>0. and h>.003
   if not drop.visible:continue
   var lateral:=_splash_tangent.rotated(float(i-2)*.91)*(.22+.095*float((i*2)%5))
-  drop.global_position=_splash_at+Vector3(lateral.x*t,h,lateral.y*t)
-  var width:=clampf(h/.035,.32,1.)
+  var travel:=(lateral+_splash_tangent*.23)*t*_impact
+  drop.global_position=_splash_at+Vector3(travel.x,h,travel.y)
+  var width:=clampf(h/.035,.32,1.)*_impact
   drop.scale=Vector3(width,width*1.35,width)
 
 func _find_spots() -> void:
@@ -237,6 +315,10 @@ func _find_spots() -> void:
    if absf(stand.y-water.y)>.65:continue
    spots.append({"stand":stand,"water":Vector3(pool.x,water.y+.026,pool.y),"kind":"creek","id":"creek_%d"%index})
    break
+ var boards:=game.world.get_node_or_null("PondDeckPlanks") as MeshInstance3D
+ if boards:
+  var bounds:=boards.global_transform*boards.get_aabb()
+  _deck=Rect2(bounds.position.x,bounds.position.z,bounds.size.x,bounds.size.z)
  var deck:=Vector2(-12.20,9.24)
  var pond:=Vector2(-11.95,6.88)
  if farmer._clear(deck,deck+Vector2(.12,0)):
@@ -256,6 +338,8 @@ func nearby() -> Dictionary:
 func start(entry: Dictionary,repeat_cast: bool=false,repeat_view: bool=false) -> void:
  if stage!=Stage.IDLE or entry.is_empty() or Farm.paused:return
  _entry=entry
+ king_fight=false
+ king_counters=0
  casting=false
  cast_power=0.
  cast_points=_points(entry)
@@ -320,7 +404,8 @@ func _points(entry: Dictionary) -> Array[Dictionary]:
    var near:=bank-water+bow*.94
    var across:=bow.orthogonal()*sqrt(2.2*2.2-.94*.94)
    offsets={"shore":[near+across,near-across,-heading*.85],"open":[Vector2.ZERO],"deep":[heading*2.85,heading*2.15,side*2.65,-side*2.65]}
-  "pond":offsets={"shore":[-heading*.94,-heading*.48],"open":[Vector2.ZERO],"deep":[heading*1.44,heading*.86,side*1.41]}
+  # Aim alongside the timber landing, clear of the planks even in eye view.
+  "pond":offsets={"shore":[-side*.87+heading*.52,-side*.79+heading*.23,side*.81+heading*.26],"open":[Vector2.ZERO],"deep":[heading*1.44,heading*.86,side*1.41]}
   _:offsets={"shore":[-heading*.50,-heading*.33,side*.65],"open":[Vector2.ZERO],"deep":[side*1.30,-side*1.30,side*.85,-side*.85]}
  for zone in offsets:
   for offset in offsets[zone]:
@@ -336,7 +421,7 @@ func _points(entry: Dictionary) -> Array[Dictionary]:
 func can_reach(point: Dictionary) -> bool:
  var at: Vector3=point["water"]
  var distance:=Vector2(at.x-farmer.position.x,at.z-farmer.position.z).length()
- return distance<=float(Gear.rod()["reach"])
+ return distance<=float(Gear.rod()["reach"])+.00001
 
 func select_point(point: Dictionary) -> void:
  if stage!=Stage.PREP:return
@@ -371,19 +456,36 @@ func _choose_school() -> void:
  school_id=""
  school_hit=false
  school_time=0.
- var best:=-1
- # Hold the same patch through a session. Reopening cannot reroll the shoal.
- for point in cast_points:
-  if Creel.available(point)<=0:continue
-  var score:=posmod(hash(str(point.id))+Farm.day*7919+int(Farm.minute/240.)*179+Farm.market_seed,997)
-  if score>best:
-   school_id=point.id
-   school_center=point.water
-   best=score
+ for ring in school_rings:ring.hide()
+ var patch:=Ecology.school(cast_points)
+ if not patch.is_empty():
+  school_zone=patch.zone
+  school_id=patch.id
+  school_center=patch.water
+
+func _disturb_school(at: Vector3,feeding: bool) -> void:
+ var school: RefCounted
+ if spot.kind=="pond":school=game.world.pond_school
+ elif spot.kind=="creek":school=game.world.details.stream_school
+ if school:school.react(Vector2(at.x,at.z),feeding)
+
+func scatter_bait() -> void:
+ if stage!=Stage.PREP or Farm.paused or casting or not can_reach(spot) or not Ecology.patch().is_empty():return
+ if bait_choice not in Ecology.CHUM_TYPES:
+  ui.update_forecast("选用谷香团、果蜜饵、赤土蚯蚓或发酵谷糟打窝。")
+  return
+ if not Ecology.scatter(spot,bait_choice,method):
+  ui.update_forecast("打窝失败，检查鱼饵余量与存档。")
+  return
+ _check_bait()
+ _choose_school()
+ _disturb_school(spot.water,true)
+ ui.update_tackle()
 
 func _school_pulse(delta: float) -> void:
  if school_id=="":return
- school_time=fposmod(school_time+delta,2.4)
+ var pace:=Ecology.activity(school_zone)
+ school_time=fposmod(school_time+delta*pace,2.4)
  for i in school_rings.size():
   var ring:=school_rings[i]
   var t:=fposmod(school_time/2.4+float(i)/3.,1.)
@@ -394,7 +496,9 @@ func _school_pulse(delta: float) -> void:
   ring.show()
 
 func _catch_table(point: Dictionary,precision: float) -> Dictionary:
+ if precision>=1. and Ecology.royal_ready(point,method):return {"king":1.}
  var table:=Catalog.weights(point.kind,point.zone,method,bait_choice,Farm.is_night(),Farm.weather=="rain")
+ Ecology.adjust(table,point,precision,point.id==school_id and precision>=.70)
  for key in table:
   var spec: Dictionary=Catalog.SPECIES[key]
   if point.zone in spec.zones and spec.method==method:
@@ -411,7 +515,7 @@ func target_power() -> float:
  return clampf(inverse_lerp(MIN_CAST_RANGE,float(Gear.rod()["reach"]),distance),0.,1.)
 
 func power_tolerance() -> float:
- return clampf(.48/(float(Gear.rod()["reach"])-MIN_CAST_RANGE),.065,.13)
+ return GREEN_METRES/(float(Gear.rod()["reach"])-MIN_CAST_RANGE)
 
 func begin_charge() -> void:
  if stage!=Stage.PREP or casting or Farm.paused or not can_reach(spot) or Creel.available(spot)<1:return
@@ -420,38 +524,46 @@ func begin_charge() -> void:
  cast_power=0.
  farmer.avatar.configure_rod(Gear.rod())
 
+# Preview and release share the same water, hull and distance checks.
+func cast_sample() -> Dictionary:
+ var water: Vector3=spot.water
+ var aimed:=Vector2(water.x,water.z)
+ var feet:=Vector2(farmer.position.x,farmer.position.z)
+ var distance:=lerpf(MIN_CAST_RANGE,float(Gear.rod().reach),cast_power)
+ var landed:=feet+feet.direction_to(aimed)*distance
+ var kind: String=spot.kind
+ var miss:=landed.distance_to(aimed)
+ var info:={"distance":distance,"miss":miss,"error":"","point":spot,
+  "at":Vector3(landed.x,_water_height(kind,landed),landed.y)}
+ if kind=="lake" and distance<1.68:
+  info.error="离船太近"
+ elif _shore(kind,landed)>=-.13:
+  info.error="落点在岸上"
+ else:
+  var separation:=miss
+  for candidate in cast_points:
+   var point: Vector3=candidate.water
+   var gap:=landed.distance_to(Vector2(point.x,point.z))
+   if gap+.16<separation:
+    info.point=candidate
+    separation=gap
+  if Creel.available(info.point)<1:info.error="落点已钓空"
+ return info
+
 func release_cast() -> void:
  if not casting:return
  casting=false
+ preview_ring.hide()
  if stage!=Stage.PREP or Farm.paused:return
- var water: Vector3=spot["water"]
- var aimed:=Vector2(water.x,water.z)
- var feet:=Vector2(farmer.position.x,farmer.position.z)
- var direction:=feet.direction_to(aimed)
- var distance:=lerpf(MIN_CAST_RANGE,float(Gear.rod()["reach"]),cast_power)
- var landed:=feet+direction*distance
- var kind: String=spot["kind"]
- if kind=="lake" and distance<1.68:
-  ui.update_tackle("落点太近，蓄力让鱼线越过船头。")
+ var sample:=cast_sample()
+ if sample.error!="":
+  var help: String="，请加力抛过船头或换到船侧。" if sample.error=="离船太近" else "，请调整力度或换个落点。"
+  ui.update_tackle(sample.error+help)
   return
- if _shore(kind,landed)>=-.13:
-  ui.update_tackle("线落在岸上，松手前让力度接近绿区。")
-  return
- var nearest: Dictionary=spot
- var miss:=landed.distance_to(aimed)
- var separation:=miss
- for candidate in cast_points:
-  var point: Vector3=candidate["water"]
-  var gap:=landed.distance_to(Vector2(point.x,point.z))
-  if gap+.16<separation:
-   nearest=candidate
-   separation=gap
- if Creel.available(nearest)<1:
-  ui.update_tackle("这个落点今天已钓空。换个位置或力度。")
-  return
- cast_accuracy=1.-smoothstep(.19,.86,miss)
- var destination:=nearest.duplicate()
- destination["water"]=Vector3(landed.x,_water_height(kind,landed),landed.y)
+ cast_error=sample.miss
+ cast_accuracy=1.-smoothstep(PRECISE_METRES,.86,cast_error)
+ var destination: Dictionary=sample.point.duplicate()
+ destination.water=sample.at
  _cast_to(destination)
 
 func _cast_to(destination: Dictionary) -> void:
@@ -464,6 +576,7 @@ func _cast_to(destination: Dictionary) -> void:
   _check_bait()
   ui.update_tackle("鱼饵无法取用，请重新选择。")
   return
+ king_fight=cast_accuracy>=1. and Ecology.royal_ready(destination,method)
  spot=destination
  farmer._face(spot["water"])
  school_hit=spot.id==school_id and cast_accuracy>=.70
@@ -477,7 +590,6 @@ func _cast_to(destination: Dictionary) -> void:
  _lure_body.visible=method=="lure"
  if _lure_finish:
   _lure_finish.albedo_color=Color("c39348") if _bait=="spinner" else Color("9cb3a5")
- var lake: bool=spot["kind"]=="lake"
  tension=.43;target=.45;progress=0.;fish_energy=1.;holding=false
  line_wear=0.;burst=0.;_release_cd=0.
  strain=0.;chase=0.;hook_pull=Vector3.ZERO
@@ -487,18 +599,44 @@ func _cast_to(destination: Dictionary) -> void:
  _pump_ready_time=0.
  _pump_cd=0.
  _jig_ready=.85
+ var technique: Dictionary=Gear.METHODS[method]
+ var specialised: bool=Gear.rod().favours==method
+ farmer.avatar.configure_rod(Gear.rod())
+ var ordinary:=Catalog.draw_species(rng,table)
+ _size_roll=rng.randf()
+ seed_phase=rng.randf()*TAU
+ _set_fish(ordinary)
+ wait_time=rng.randf_range(2.6,5.5)*float(technique["wait"])*float(Gear.BAITS[_bait]["wait"])*(1.-cast_accuracy*.17)
+ if specialised and method=="lure":wait_time*=.84
+ if school_hit:wait_time*=.72
+ wait_time/=Ecology.activity(spot.zone)
+ if school_hit and Ecology.chum_at(spot)!="":wait_time*=.82
+ if cast_accuracy<.35:wait_time+=.6
+ # Finish the 0.72 s entry/rebound before the first testing tap.
+ wait_time=maxf(wait_time,FIRST_BITE)
+ pursuing=hunt_candidate() if cast_accuracy>=1. else ""
+ if pursuing!="":wait_time=maxf(wait_time,HUNT_END+1.16)
+ _track_in=0.
+ _advance(Stage.CAST)
+
+func _length_for(spec: Dictionary) -> float:
+ var technique: Dictionary=Gear.METHODS[method]
+ var size_roll:=_size_roll
+ size_roll=lerpf(size_roll,sqrt(size_roll),float(technique["size"])*2.2+(.22 if _bait=="mash" else 0.))
+ var cm:=snappedf(lerpf(spec["length"].x,spec["length"].y,size_roll),.1)
+ if king_fight:cm=snappedf(lerpf(76.,82.,size_roll),.1)
+ return cm
+
+func _set_fish(id: String) -> void:
+ var lake: bool=spot.kind=="lake"
  var skill:=Gear.level()
  var equipment:=Gear.rod()
  var technique: Dictionary=Gear.METHODS[method]
  var specialised: bool=equipment["favours"]==method
- farmer.avatar.configure_rod(equipment)
- fish=Catalog.draw_species(rng,table)
+ fish=id
  var spec: Dictionary=Catalog.SPECIES[fish]
  _profile=Catalog.PROFILES[spec["fight"]]
- var size_roll:=rng.randf()
- size_roll=lerpf(size_roll,sqrt(size_roll),float(technique["size"])*2.2+(.22 if _bait=="mash" else 0.))
- length_cm=snappedf(lerpf(spec["length"].x,spec["length"].y,size_roll),.1)
- seed_phase=rng.randf()*TAU
+ length_cm=_length_for(spec)
  var size_factor:=Catalog.size_ratio(fish,length_cm)
  _fight_power=float(spec["force"])+size_factor*.34+(.16 if lake else 0.)
  _stability=float(equipment["drag"])+.08*(skill-1)
@@ -506,10 +644,57 @@ func _cast_to(destination: Dictionary) -> void:
  window=clampf(WINDOW-(.012 if lake else 0.)-.038*maxf(0.,_fight_power-1.)+float(equipment["window"])+float(technique["window"])+(.013 if specialised else 0.)+(.020 if _bait=="focus" else 0.),.10,.29)
  _fight_rate=clampf((.288 if lake else .34)/(_fight_power*.49+.63)+.007*(skill-1),.149,.33)
  _hook_seconds=float(technique["hook"])+(.20 if specialised else 0.)
- wait_time=rng.randf_range(2.6,5.5)*float(technique["wait"])*float(Gear.BAITS[_bait]["wait"])*(1.-cast_accuracy*.17)
- if specialised and method=="lure":wait_time*=.84
- if school_hit:wait_time*=.72
- _advance(Stage.CAST)
+
+func hunt_candidate() -> String:
+ return Catalog.pursuit(spot.kind,spot.zone,method,bait_choice,Farm.minute,Farm.weather=="rain")
+
+func in_pursuit() -> bool:
+ return pursuing!="" and stage==Stage.WAIT and elapsed>=HUNT_BEGIN and elapsed<HUNT_END
+
+func _let_go() -> void:
+ pursuing=""
+ if is_instance_valid(follower):
+  follower.queue_free()
+  follower=null
+
+func _follow_bait(delta: float) -> void:
+ # Quietly retarget the nearest school at 5 Hz, never teleport a free swimmer.
+ _track_in-=delta
+ if _track_in<=0. and method!="bottom" and (method=="lure" or bait_nudged or pursuing!=""):
+  _track_in=.2
+  var school: RefCounted
+  if spot.kind=="pond":school=game.world.pond_school
+  elif spot.kind=="creek":school=game.world.details.stream_school
+  if school:school.follow(Vector2(bobber.position.x,bobber.position.z),nudge_feedback>0.)
+ if not is_instance_valid(follower):return
+ var missed:=pursuing!="" and elapsed>=HUNT_END
+ var side:=Vector3(spot.water-farmer.position)
+ side.y=0.
+ side=side.normalized().cross(Vector3.UP)
+ # At the east bank the reeds conceal an approach from the shore.
+ if spot.kind=="pond" and side.dot(Vector3(Layout.POND_CENTRE.x,spot.water.y,Layout.POND_CENTRE.y)-spot.water)<0.:
+  side=-side
+ var distance:=lerpf(1.25,.38,smoothstep(0.,HUNT_BEGIN,elapsed)) if pursuing!="" else .11
+ var depth:=-.115
+ if missed:
+  var retreat:=smoothstep(HUNT_END,HUNT_END+.65,elapsed)
+  distance+=.73*retreat
+  depth-=.24*retreat
+  if retreat>=1.:
+   cast_wake.clear_trail()
+   _let_go()
+   return
+ var offset:=side*distance+Vector3.UP*depth+side.cross(Vector3.UP)*sin(elapsed*5.)*.095
+ var dst:=_water_clamped(Vector3(bobber.position.x,spot.water.y,bobber.position.z),offset)
+ var direction:=dst-bobber.position if missed else bobber.position-dst
+ if not follower.visible:
+  follower.position=dst
+  follower.rotation.y=atan2(direction.x,direction.z)
+  follower.show()
+ var before:=follower.position
+ follower.position=follower.position.lerp(dst,1.-exp(-delta*8.))
+ _trail(follower.position,before,delta)
+ follower.rotation.y=lerp_angle(follower.rotation.y,atan2(direction.x,direction.z),1.-exp(-delta*9.))
 
 func _advance(next: Stage) -> void:
  var arrived:=stage==Stage.CAST and next==Stage.WAIT
@@ -517,6 +702,8 @@ func _advance(next: Stage) -> void:
  stage=next;elapsed=0.
  ui.show_stage(next)
  if next==Stage.BITE:
+  cast_wake.clear_trail()
+  if pursuing!="":_let_go()
   var water: Vector3=spot["water"]
   var out:=water-farmer.position
   out.y=0.
@@ -529,15 +716,34 @@ func _advance(next: Stage) -> void:
   if not Farm.muted:_hook_audio.play()
  if next==Stage.WAIT:
   cast_origin=bobber.position
-  if arrived:_tackle_contact(bobber.global_position,1.)
+  if arrived:
+   if pursuing!="":
+    follower=FishModel.new()
+    add_child(follower)
+    var rare: Dictionary=Catalog.SPECIES[pursuing]
+    follower.setup(rare,maxf(.24,_length_for(rare)*.0145))
+    follower.move(false,1.36)
+    follower.hide()
+   _tackle_contact(bobber.global_position,1.)
+   _disturb_school(bobber.global_position,cast_accuracy>=.70)
+   if cast_wake.visible:_start_entry(cast_wake.global_position)
   if spot["kind"]=="lake":_lake_camera(.51,maxf(5.75,farmer.position.distance_to(spot["water"])*.85+2.))
   else:_bank_camera(.53,.40,5.12,24.)
  if next==Stage.FIGHT:
+  # The fish now carries the hook. A second lure at the surface would
+  # float in midair while the fish dives or leaps away from that anchor.
+  _lure_body.hide()
+  _sinker.hide()
   _fish_was_clear=false
   pull_direction=Vector2.ZERO
   pull_offset=Vector2.ZERO
   countering=false
   _previous_pull=-1
+  _disturb_school(bobber.global_position,false)
+  _natural_run=1.55 if king_fight else 1.65/float(_profile["tempo"])+.30
+  _run_start=0.
+  counter_feedback=0.
+  _reel_drive=0.
   _next_pull=.8
   _steady_for=0.
   _interrupted_for=0.
@@ -548,6 +754,7 @@ func _advance(next: Stage) -> void:
   else:_bank_camera(.53,.39,5.45,19.,true)
   fight_focus=game._camera_target
  if next==Stage.LAND:
+  cast_wake.clear_trail()
   holding=false
   if spot["kind"]=="lake":_lake_camera(.64,5.45)
   else:_bank_camera(.36,.58,4.9,23.)
@@ -558,6 +765,12 @@ func _advance(next: Stage) -> void:
   if not Farm.muted:_hook_audio.play()
 
 func _show_hooked_fish() -> void:
+ # A successful chase keeps the same skinned fish through the hook and fight.
+ if is_instance_valid(follower):
+  catch_model=follower
+  follower=null
+  catch_model.move(false,1.18)
+  return
  var spec: Dictionary=Catalog.SPECIES[fish]
  catch_model=FishModel.new()
  add_child(catch_model)
@@ -619,13 +832,25 @@ func _over_fishing_dashboard(viewport_at: Vector2) -> bool:
 
 func nudge_bait() -> void:
  if stage!=Stage.WAIT or Farm.paused or method=="bottom":return
+ if pursuing!="" and elapsed<HUNT_BEGIN:return
+ if in_pursuit():
+  _set_fish(pursuing)
+  pursuing=""
+  # Give both taps time to finish; a successful twitch is not itself a bite.
+  wait_time=elapsed+1.26
+  _jig_ready=wait_time
+  bait_nudged=true
+  nudge_feedback=.61
+  _tackle_contact(bobber.global_position,.55,true)
+  ui.update_signal()
+  return
  if method=="lure":
   if elapsed<_jig_ready:return
   _jig_ready=elapsed+1.15
-  wait_time=maxf(elapsed+.40,wait_time-(.76 if Gear.rod()["favours"]=="lure" else .59))
+  wait_time=minf(wait_time,maxf(maxf(FIRST_BITE,elapsed+.40),wait_time-(.76 if Gear.rod()["favours"]=="lure" else .59)))
  else:
   if bait_nudged:return
-  wait_time=maxf(elapsed+.48,wait_time-1.23)
+  wait_time=minf(wait_time,maxf(maxf(FIRST_BITE,elapsed+.48),wait_time-1.23))
  bait_nudged=true
  _tackle_contact(bobber.global_position,.40,true)
  nudge_feedback=.61
@@ -649,7 +874,7 @@ func pump_rod() -> void:
  _pump_ready_time=0.
  pump_feedback=.67
  progress=minf(1.,progress+(.075 if spot["kind"]=="lake" else .114))
- fish_energy=maxf(0.,fish_energy-.079)
+ fish_energy=maxf(_energy_reserve(),fish_energy-.079)
  tension=minf(.82,tension+.13)
  if not Farm.muted:_hook_audio.play()
 
@@ -720,7 +945,24 @@ func _steering() -> Vector2:
   return _brace_axis
  return Vector2.ZERO
 
+# The line telegraphs a run before the fish accelerates. Slack can provoke
+# an earlier run, but a tired fish no longer starts one on its own.
+func _energy_reserve() -> float:
+ # Each unopposed run preserves a small reserve of the carp's strength.
+ return .09*(KING_COUNTERS-king_counters) if king_fight else 0.
+
+func is_diving() -> bool:
+ return _profile==Catalog.PROFILES["dive"] and not (king_fight and pull_direction.x!=0.)
+
+func needs_counter() -> bool:
+ return king_fight and king_counters<KING_COUNTERS
+
+func run_warning() -> float:
+ if stage!=Stage.FIGHT or pull_direction!=Vector2.ZERO or (fish_energy<=ENERGY_GATE and not needs_counter()) or not is_finite(_natural_run):return 0.
+ return smoothstep(_natural_run-RUN_WARNING,_natural_run,elapsed)
+
 func _step_pull(delta: float,steering: Vector2,steady: bool) -> void:
+ counter_feedback=maxf(0.,counter_feedback-delta)
  if pull_direction==Vector2.ZERO:
   if steady:
    _steady_for+=delta
@@ -731,35 +973,54 @@ func _step_pull(delta: float,steering: Vector2,steady: bool) -> void:
    if _can_struggle:_interrupted_for+=delta
  var difficulty:=clampf((_fight_power-.85)/1.5,0.,1.)
  var interrupted:=_can_struggle and _interrupted_for>=lerpf(1.15,.72,difficulty)
- if pull_direction==Vector2.ZERO and interrupted and elapsed>=_next_pull:
+ var rested:=(fish_energy>ENERGY_GATE or needs_counter()) and elapsed>=_natural_run
+ if pull_direction==Vector2.ZERO and (interrupted or rested) and elapsed>=_next_pull:
   _clear_mouse_brace()
   _can_struggle=false
+  _steady_for=0.
   _interrupted_for=0.
   _counter_for=0.
   var choices: Array=_profile["directions"]
   var direction: int=choices[rng.randi_range(0,choices.size()-1)]
   if direction==_previous_pull:direction=choices[rng.randi_range(0,choices.size()-1)]
+  # First a deep dive, then a dash across the angler. Missed counters
+  # leave a fresh opportunity even when the fish is already exhausted.
+  if needs_counter():
+   direction=2 if king_counters==0 else (1 if _previous_pull!=1 else 3)
   _previous_pull=direction
   pull_direction=DIRECTIONS[direction]
   _pull_grace_until=elapsed+lerpf(1.10,.78,difficulty)+minf(_stability*.12,.18)
-  _pull_until=elapsed+lerpf(2.7,2.1,difficulty)
-  _next_pull=_pull_until+1.3
+  _run_start=elapsed
+  var duration:=lerpf(2.7,2.1,difficulty)
+  if not interrupted:
+   duration=lerpf(1.48,2.27,clampf((float(_profile.run)-.79)*2.,0.,1.))*lerpf(.84,1.,fish_energy)
+  if needs_counter():
+   duration=2.32
+   _pull_grace_until=elapsed+1.22
+  _pull_until=maxf(_pull_grace_until+.42,elapsed+duration)
  if pull_direction!=Vector2.ZERO and (elapsed>=_pull_until or _counter_for>=COUNTER_TIME):
+  if _counter_for>=COUNTER_TIME:
+   counter_feedback=.72
+   if needs_counter():king_counters+=1
   _clear_mouse_brace()
   pull_direction=Vector2.ZERO
+  _next_pull=elapsed+1.3
+  _natural_run=elapsed+lerpf(4.1,2.55,fish_energy)/float(_profile.tempo)+counter_feedback
+  if needs_counter():_natural_run=elapsed+1.94
  countering=pull_direction!=Vector2.ZERO and steering==-pull_direction
  _counter_for=_counter_for+delta if countering else 0.
- var desired:=Vector2.ZERO if countering else pull_direction*(.47+_fight_power*.31)
+ var effort:=lerpf(.66,1.,fish_energy)
+ var desired:=Vector2.ZERO if countering else pull_direction*(.47+_fight_power*.31)*effort
  pull_offset=pull_offset.lerp(desired,1.-exp(-delta*(6.8 if countering else 4.3)))
 
 func _run_position(water: Vector3) -> Vector3:
  var run:=sin(elapsed*(1.72+_fight_power*.23)*float(_profile["tempo"])+seed_phase)
- var distance: float=(.21+_fight_power*.20+burst*.62)*_profile["run"]
+ var distance: float=(.21+_fight_power*.20+burst*.62)*_profile["run"]*lerpf(.53,1.,fish_energy)
  var heading:=Vector3(water.x-farmer.position.x,0.,water.z-farmer.position.z).normalized()
  var sideways:=Vector3(-heading.z,0.,heading.x)
  var offset:=heading*run*distance+sideways*(sin(elapsed*2.9)*minf(.42,distance*.48))
  offset.y=-.085+sin(elapsed*(8.+_fight_power*2.))*lerpf(.037,.105,burst)
- if _profile==Catalog.PROFILES["dive"]:offset.y-=burst*.125
+ if is_diving():offset.y-=burst*.125
  var camera_basis: Basis=game.world.camera.global_transform.basis
  var right:=Vector3(camera_basis.x.x,0.,camera_basis.x.z).normalized()
  var up:=Vector3(camera_basis.y.x,0.,camera_basis.y.z).normalized()
@@ -769,7 +1030,11 @@ func _run_position(water: Vector3) -> Vector3:
 func _shore(kind: String,point: Vector2) -> float:
  match kind:
   "lake":return Wilds.signed_shore(point)
-  "pond":return Layout.pond_distance(point)
+  "pond":
+   var clearance:=Layout.pond_distance(point)
+   if not _deck.has_area():return clearance
+   var nearest:=point.clamp(_deck.position,_deck.end)
+   return maxf(clearance,-nearest.distance_to(point))
   _:return Stream.sample(point).x
 
 func _water_height(kind: String,point: Vector2) -> float:
@@ -820,8 +1085,64 @@ func _water_clamped(water: Vector3,offset: Vector3) -> Vector3:
    return Vector3(point.x,_water_height(spot["kind"],point)+offset.y,point.y)
  return water+Vector3.UP*offset.y
 
+# Two short tests of the bait. They move the actual tackle but do not
+# open a hook window or draw from the species/size RNG.
+func testing_bait() -> bool:
+ return stage==Stage.WAIT and elapsed>=.74 and elapsed<wait_time and wait_time-elapsed<=1.08
+
+func nibble_strength() -> float:
+ if not testing_bait():return 0.
+ var until:=wait_time-elapsed
+ var first:=maxf(0.,1.-absf(until-.92)/.16)
+ var last:=maxf(0.,1.-absf(until-.34)/.19)
+ return smoothstep(0.,1.,first)*.56+smoothstep(0.,1.,last)
+
+func _burst_goal() -> float:
+ if pull_direction==Vector2.ZERO:return .19*run_warning()
+ var age:=maxf(0.,elapsed-_run_start)
+ var force:=lerpf(.70,1.,fish_energy)*(.58 if countering else 1.)
+ if king_fight and pull_direction.x!=0.:return force*(.84+.16*cos(age*9.))
+ if _profile==Catalog.PROFILES["dart"]:return force*(.59+.39*pow(cos(age*8.),2.))
+ if _profile==Catalog.PROFILES["dive"]:return force*lerpf(.60,1.,smoothstep(0.,.65,age))
+ if _profile==Catalog.PROFILES["roll"]:return force*(.70+.25*sin(age*7.))
+ return force*(.93-.17*smoothstep(.85,2.,age))
+
+func _step_tension(delta: float) -> void:
+ # A loaded spool takes a short moment to start winding. Letting go or
+ # paying out breaks the drive immediately, even during a fast run.
+ var winding:=holding and _release_cd<=1.08
+ _reel_drive=move_toward(_reel_drive,1. if winding else 0.,delta*6.)
+ var effort:=lerpf(.55,.86,_reel_drive) if winding else -.72
+ var drag:=burst*(.17+_fight_power*.11)*(1.-minf(.70,_stability*.49))
+ tension=clampf(tension+delta*(effort+drag),0.,1.)
+
+func _load_rod(delta: float,load_goal: float,side_goal: float=0.) -> void:
+ # Damped spring, substepped to keep the tip stable on long frames.
+ var avatar: Node3D=farmer.avatar
+ var count:=clampi(ceili(delta*120.),1,15)
+ var dt:=minf(delta,.125)/count
+ var load_now: float=avatar.rod_load
+ var flex: float=avatar._rod_flex
+ var side_axis: float=avatar.rod.global_basis.x.dot(game.world.camera.global_basis.x)
+ var side: float=avatar.rod_side_load
+ var stiffness:=485./flex
+ for i in count:
+  _rod_velocity+=((load_goal-load_now)*stiffness-_rod_velocity*29.)*dt
+  load_now+=_rod_velocity*dt
+  _tip_velocity+=((load_now-_tip_load)*710./flex-_tip_velocity*19.)*dt
+  _tip_load+=_tip_velocity*dt
+  _side_velocity+=((side_goal*side_axis-side)*370./flex-_side_velocity*24.)*dt
+  side+=_side_velocity*dt
+ avatar.rod_load=clampf(load_now,0.,1.)
+ avatar.tip_recoil=clampf((_tip_load-load_now)*flex,-.23,.23)
+ avatar.rod_side_load=clampf(side,-1.,1.)
+
+
 func step(delta: float) -> void:
  if stage==Stage.PREP:
+  if Farm.paused:
+   if casting:ui._cancel_input()
+   return
   _school_pulse(delta)
   if casting and game.get_window().has_focus():
    cast_power=minf(1.,cast_power+delta/CAST_RAMP)
@@ -863,29 +1184,35 @@ func _step_line(delta: float) -> void:
    if elapsed>=1.03:_advance(Stage.WAIT)
   Stage.WAIT:
    nudge_feedback=maxf(0.,nudge_feedback-delta)
-   var nibble:=smoothstep(wait_time-.43,wait_time,elapsed)*sin(elapsed*31.)
+   var nibble:=nibble_strength()
    var offset:=Vector3(sin(elapsed*1.54)*.08,sin(elapsed*4.1)*.019+nudge_feedback*.16*sin(elapsed*22.),sin(elapsed*1.23)*.11)
    if method=="bottom":
     offset.y=-smoothstep(0.,1.12,elapsed)*.35
    elif method=="lure":
-    offset.y-=.09*smoothstep(0.,.20,elapsed)
+    offset.y-=.09*smoothstep(0.,.20,elapsed)+.043*nibble
     offset+=(-cast_origin+farmer.position).normalized()*nudge_feedback*.36
-    _lure_body.rotation.x=sin(elapsed*4.)*.15+nudge_feedback*.65
+    _lure_body.rotation.x=sin(elapsed*4.)*.15+nudge_feedback*.65-.52*nibble
     _lure_body.rotation.y=sin(elapsed*5.)*.28
    else:
     var dip:=_float_entry_dip(elapsed,cast_power)
-    offset.y+=dip-nibble*.049
+    offset.y+=dip-nibble*.054
     # Tiny tilt in the plane of travel; it returns exactly upright at rest.
     var incoming:=Vector2(water.x-farmer.position.x,water.z-farmer.position.z).normalized()
-    _float_body.rotation=Vector3(-dip*incoming.y*3.8,0.,dip*incoming.x*3.8)
+    var tilt:=-dip*3.8+nibble*.23
+    _float_body.rotation=Vector3(tilt*incoming.y,0.,-tilt*incoming.x)
    bobber.position=_water_clamped(water,offset)
-   farmer.avatar.rod_load=.28*nudge_feedback+absf(nibble)*(.34 if method=="bottom" else .13)
+   _follow_bait(delta)
+   _load_rod(delta,.28*nudge_feedback+nibble*(.46 if method=="bottom" else .19))
    if elapsed>=wait_time:_advance(Stage.BITE)
   Stage.BITE:
    var lunge:=smoothstep(0.,.39,elapsed)
    bobber.position=_water_clamped(water,hook_pull*lunge+Vector3(0.,-.13+sin(elapsed*18.)*.053,0.))
+   if is_instance_valid(follower):
+    var towards:=Vector3(hook_pull.x,0.,hook_pull.z).normalized()
+    follower.position=follower.position.lerp(bobber.position-towards*length_cm*.005-Vector3.UP*.045,1.-exp(-delta*18.))
+    follower.rotation.y=lerp_angle(follower.rotation.y,atan2(towards.x,towards.z),1.-exp(-delta*14.))
    farmer.avatar.reel_effort=.17+lunge*.25
-   farmer.avatar.rod_load=lerpf(farmer.avatar.rod_load,.45+lunge*.44,1.-exp(-delta*15.))
+   _load_rod(delta,.45+lunge*.37+.085*sin(elapsed*19.),.21*lunge)
    gesture="fish_bite"
    pose=.12+lunge*.19
    # The bite is visible in the float/line. No floating spray at submerged tackle.
@@ -894,22 +1221,20 @@ func _step_line(delta: float) -> void:
     return
   Stage.FIGHT:
    _step_pull(delta,_steering(),absf(target-tension)<window+.035)
-   burst=move_toward(burst,.79 if pull_direction!=Vector2.ZERO else 0.,delta*4.2)
+   burst=lerpf(burst,_burst_goal(),1.-exp(-delta*13.))
    var struggling:=pull_direction!=Vector2.ZERO
    var missed:=struggling and not countering and elapsed>_pull_grace_until
-   if struggling:burst=maxf(burst,.70)
    _release_cd=maxf(0.,_release_cd-delta)
    var rhythm: float=elapsed*_profile["tempo"]
    var gust:=sin(rhythm*(2.1+_fight_power*.62)+seed_phase)*.53+sin(rhythm*(4.4+_fight_power)+seed_phase)*.27+sin(rhythm*9.1)*.10
    var energy_factor:=lerpf(.62,1.,fish_energy)
    target=clampf(.48+gust*(.18+_fight_power*.095)*float(_profile["swing"])*energy_factor+burst*.11,.10,.91)
-   var pull:=.80 if holding else -.72
-   tension=clampf(tension+delta*(pull+burst*(.17+_fight_power*.11)*(1.-minf(.70,_stability*.49))),0.,1.)
+   _step_tension(delta)
    var matched:=absf(target-tension)<window
    var fatigue:=.26/lerpf(.85,1.6,clampf((_fight_power-.75)/1.7,0.,1.))
    var surge:=fatigue if matched and not missed else -.055 if tension<target-window else 0.
    if countering:surge+=.11
-   fish_energy=clampf(fish_energy-delta*surge,0.,1.)
+   fish_energy=clampf(fish_energy-delta*surge,_energy_reserve(),1.)
    _pump_cd=maxf(0.,_pump_cd-delta)
    pump_feedback=maxf(0.,pump_feedback-delta)
    if matched and target<.55 and not struggling:
@@ -921,9 +1246,11 @@ func _step_line(delta: float) -> void:
    if countering and not dangerous:wear-=.10
    line_wear=clampf(line_wear+delta*wear*(1.-minf(.56,_stability*.31)),0.,1.)
    var gain:=_fight_rate*(.68 if burst>.50 else 1.) if matched else -(.021+_fight_power*.013)
+   if matched:
+    gain*=lerpf(.52,1.38,_reel_drive)
    if missed:gain=-.035-_fight_power*.018
    if countering:gain=_fight_rate*1.06 if matched else _fight_rate*.40
-   progress=clampf(progress+delta*gain,0.,REEL_LIMIT if fish_energy>ENERGY_GATE else 1.)
+   progress=clampf(progress+delta*gain,0.,REEL_LIMIT if fish_energy>ENERGY_GATE or needs_counter() else 1.)
    strain=lerpf(strain,(.60 if dangerous else .16)*burst+.61*line_wear,1.-exp(-delta*11.))
    chase=lerpf(chase,progress*.65,1.-exp(-delta*4.))
    gesture="fish_reel"
@@ -933,25 +1260,31 @@ func _step_line(delta: float) -> void:
    closing.y=0.
    var line_anchor:=_water_clamped(water,closing*chase*.86)
    bobber.position=_run_position(line_anchor)
-   farmer.avatar.rod_load=lerpf(farmer.avatar.rod_load,clampf(.19+tension*.53+burst*.32,0.,1.),1.-exp(-delta*14.))
+   var pulse:=sin(elapsed*23.)*(.022+.055*burst)*fish_energy
+   var side_flex:=pull_direction.x*burst+pull_offset.x*.20
+   _load_rod(delta,.11+tension*.64+burst*.28+pulse+run_warning()*.09,clampf(side_flex,-1.,1.))
    var focus_offset:=bobber.position-water
    focus_offset.y=0.
    game._camera_target=fight_focus+focus_offset*.17+Vector3.UP*(pump_feedback*.045)
    game._camera_dirty=true
    var change:=bobber.position-old_position
    var turn:=atan2(change.x,change.z)+sin(elapsed*14.)*(.16+burst*.48)
-   catch_model.rotation=Vector3(sin(elapsed*12.)*.20,turn,sin(elapsed*18.)*burst*.42)
+   if change.length_squared()>.000001:
+    catch_model.rotation.y=lerp_angle(catch_model.rotation.y,turn,1.-exp(-delta*13.))
+   catch_model.rotation.x=sin(elapsed*12.)*.20
+   catch_model.rotation.z=sin(elapsed*18.)*burst*.42
    var lake: bool=spot["kind"]=="lake"
    var wave:=maxf(0.,sin(elapsed*(6.2+_fight_power)))
    var jump_power:=maxf(maxf(burst,pump_feedback),.20*fish_energy if _profile==Catalog.PROFILES["roll"] else 0.)
    var leap:=pow(wave,1.50 if lake else 2.15)*jump_power*(.84 if lake else .62)
-   if _profile==Catalog.PROFILES["dive"]:leap*=.47
+   if is_diving():leap*=.47
    breach=leap
    var previous_fish:=catch_model.global_position
    catch_model.position=bobber.position+Vector3.UP*(leap-.084)
    catch_model.move(leap>.18,1.+burst*.87)
    if leap>.12:catch_model.rotation.x-=wave*.72
-   _fish_reentry(previous_fish,catch_model.global_position,String(spot["kind"]))
+   _fish_reentry(previous_fish,catch_model.global_position,String(spot["kind"]),delta)
+   _trail(catch_model.global_position,previous_fish,delta)
    var brace: Vector2=-pull_direction if countering else pull_direction*.44
    farmer.avatar.reel_brace=farmer.avatar.reel_brace.lerp(brace,1.-exp(-delta*10.))
    var lift:=.33 if countering else .23*jump_power
@@ -967,7 +1300,7 @@ func _step_line(delta: float) -> void:
    for drop in _splash:drop.hide()
    gesture="fish_land"
    strain=move_toward(strain,0.,delta*2.)
-   farmer.avatar.rod_load=move_toward(farmer.avatar.rod_load,0.,delta*1.5)
+   _load_rod(delta,0.)
    pose=smoothstep(0.,.92,elapsed)
    var hand: Vector3=farmer.avatar.hands[1].global_position
    var t:=smoothstep(0.,1.04,elapsed)
@@ -976,6 +1309,7 @@ func _step_line(delta: float) -> void:
    bobber.position=catch_model.position+Vector3.UP*.21
    if elapsed>=1.14:
     catch_data=Creel.landed(fish,length_cm)
+    if king_fight:catch_data["crown"]=true
     _advance(Stage.RESULT)
     _hide_tackle(true)
     ui.show_result(catch_data)
@@ -999,12 +1333,17 @@ func _draw_line() -> void:
  if not bobber.visible:return
  var from: Vector3=farmer.avatar.rod_tip.global_position
  var to:=bobber.position
+ if stage==Stage.FIGHT and is_instance_valid(catch_model):to=catch_model.global_position
  line.surface_begin(Mesh.PRIMITIVE_LINE_STRIP)
  for guide in farmer.avatar.rod_guides:
   line.surface_add_vertex(guide.global_position)
  for index in 9:
   var t:=index/8.
-  var slack:=.04 if stage==Stage.BITE else lerpf(.21,.012,tension) if stage==Stage.FIGHT else .12
+  var slack:=.04 if stage==Stage.BITE else lerpf(.30,.008,sqrt(tension)) if stage==Stage.FIGHT else .12
+  if stage==Stage.WAIT:slack-=nibble_strength()*.09
+  if stage==Stage.FIGHT:
+   slack+=.15*smoothstep(1.08,1.30,_release_cd)
+   slack*=clampf(from.distance_to(to)*.28,.32,1.)
   line.surface_add_vertex(from.lerp(to,t)-Vector3.UP*sin(t*PI)*slack)
  line.surface_end()
 
@@ -1047,10 +1386,19 @@ func stop(message: String="") -> void:
 
 func _hide_tackle(show_catch: bool=false) -> void:
  line.clear_surfaces()
- bobber.hide();aim_ring.hide();cast_wake.clear()
+ bobber.hide();aim_ring.hide();preview_ring.hide();cast_wake.clear()
  for ring in school_rings:ring.hide()
  breach=0.
  _splash_age=1.
+ _entry_age=1.
+ for drop in _entry_drops:drop.hide()
+ _let_go()
+ _rod_velocity=0.
+ _tip_velocity=0.
+ _tip_load=0.
+ _side_velocity=0.
+ farmer.avatar.tip_recoil=0.
+ farmer.avatar.rod_side_load=0.
  _fish_was_clear=false
  for drop in _splash:drop.hide()
  farmer.avatar.reel_brace=Vector2.ZERO

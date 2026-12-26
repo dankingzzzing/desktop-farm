@@ -29,11 +29,12 @@ func _observation_fov(session: Node3D) -> float:
 var _arms:=preload("res://scripts/water_sleeves.gd").new()
 
 # Keep the actual rod, guides, hands and bending rig. Do not hide the entire
-# avatar: its hands are descendants of the torso. Layers survive blink updates.
+# avatar: its hands are descendants of the torso. Preserve the angler's shadow
+# and avoid changing light layer membership while the player moves.
 func set_angler(avatar: Node3D,enabled: bool) -> void:
  if not enabled:
   for piece in _hidden_parts:
-   if is_instance_valid(piece):piece.layers=_hidden_parts[piece]
+   if is_instance_valid(piece):piece.cast_shadow=_hidden_parts[piece]
   _hidden_parts.clear()
   observing_float=false
   _lens_mix=0.
@@ -43,8 +44,8 @@ func set_angler(avatar: Node3D,enabled: bool) -> void:
  if not _hidden_parts.is_empty():return
  for piece in avatar.find_children("*","GeometryInstance3D",true,false):
   if avatar.rod.is_ancestor_of(piece):continue
-  _hidden_parts[piece]=piece.layers
-  piece.layers=0
+  _hidden_parts[piece]=piece.cast_shadow
+  piece.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 
 func angler_view(session: Node3D) -> void:
  var camera: Camera3D=world.camera
