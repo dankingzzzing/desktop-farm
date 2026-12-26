@@ -128,17 +128,31 @@ func set_option(section: int, kind: String, enabled: bool) -> bool:
  var key:=str(section)
  var current: Dictionary=_rows.get(key,{})
  if bool(current.get(kind,false))==enabled:return true
- var draft: Dictionary=_rows.duplicate(true)
- var proposed: Dictionary=draft.get(key,{})
+ var proposed: Dictionary=current.duplicate()
  if enabled:proposed[kind]=true
  else:proposed.erase(kind)
+ return _commit_options(section,proposed,[kind])
+
+# One save for the complete plan. Never buy seeds or open a valve implicitly.
+func set_rotation(section:int,enabled:bool)->bool:
+ if farm==null or _working or farm.save_blocked() or not farm.fields.is_open(section):return false
+ var proposed:Dictionary={}
+ if enabled:
+  for kind in KINDS:
+   if kind!="care" or level(section)==COOP_LEVEL:proposed[kind]=true
+ if _rows.get(str(section),{})==proposed:return true
+ return _commit_options(section,proposed,KINDS)
+
+func _commit_options(section:int,proposed:Dictionary,changed:Array)->bool:
+ var key:=str(section)
+ var draft:Dictionary=_rows.duplicate(true)
  if proposed.is_empty(): draft.erase(key)
  else:draft[key]=proposed
  _working=true
  var success: bool=farm._write_automation_settings(_settings_for(draft,_levels))
  if success:
   _rows=draft
-  _failed_jobs.erase(_job_key(section,kind))
+  for kind in changed:_failed_jobs.erase(_job_key(section,kind))
   if not _rows.has(key):_resume_delays.erase(section)
   if _rows.is_empty():_clock=0.
  _working=false

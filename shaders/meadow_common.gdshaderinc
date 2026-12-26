@@ -400,6 +400,10 @@ vec3 meadow_color(vec3 p){
    gravel=mix(gravel,vec3(.275,.229,.159)*(.94+.12*wash),settle*.36);
    gravel=mix(gravel,mix(vec3(.268,.174,.098),vec3(.335,.243,.146),wash),.54*exitsoil);
    gravel=mix(gravel,vec3(.191,.150,.108)*(.82+.40*wash),loading*.81);
+   // Gravel gathers on the turning shoulder. Follow the route field at junctions.
+   float verge=smoothstep(-.41,-.23,sd)*(1.-smoothstep(-.17,-.04,sd));
+   float cobbles=smoothstep(.51,.69,meadow_noise(p.xz*9.8+fieldgrain));
+   gravel=mix(gravel,vec3(.44,.38,.295)*(.83+.36*wash),verge*cobbles*.78);
    gravel+=grains*vec3(.055,.049,.033);
    gravel*=1.-wetness*(.19+.11*fieldgrain);
    // Keep the centre and shoulders legible across the entire real turning

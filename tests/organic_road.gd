@@ -42,12 +42,16 @@ func run() -> void:
  var raster:Dictionary=world._public_road_field
  # Measure the shipping sampled field, not only the logical path width.
  # Lines avoid cross-streets and tolerate the irregular signed dirt edge.
- for transect in [[Vector2(Layout.MAIN_ROAD[0].x,3.7),Vector2.RIGHT,Layout.ROAD_WIDTH],[Vector2(-4.,Layout.CROSS_ROAD[0].y),Vector2.DOWN,Layout.CROSS_ROAD_WIDTH],[Vector2(6.1,Layout.REAR_LANE[0].y),Vector2.DOWN,Layout.REAR_LANE_WIDTH],[Vector2(Layout.GARDEN_ROAD[0].x,3.95),Vector2.RIGHT,Layout.GARDEN_ROAD_WIDTH]]:
+ for transect in [[Vector2(Layout.MAIN_ROAD[0].x,3.7),Vector2.RIGHT,Layout.ROAD_WIDTH],[Vector2(-4.,Layout.CROSS_ROAD[0].y),Vector2.DOWN,Layout.CROSS_ROAD_WIDTH],[Vector2(6.60,Layout.REAR_LANE[0].y),Vector2.DOWN,Layout.REAR_LANE_WIDTH],[Vector2(Layout.GARDEN_ROAD[0].x,3.95),Vector2.RIGHT,Layout.GARDEN_ROAD_WIDTH]]:
   var measured:=0.
   for sample in range(-150,151):
    var at:Vector2=transect[0]+transect[1]*(.01*sample)
    if field_edge(raster,at)<0.:measured+=.01
   check(absf(measured-float(transect[2]))<.11,"runtime road skin matches its widened travel band: "+str(measured))
+ # The west end now intersects the farmhouse ring. Check connectivity separately.
+ for step in 20:
+  var along:Vector2=Layout.REAR_LANE[0].lerp(Layout.REAR_LANE[1],float(step)/19.)
+  check(field_edge(raster,along)<0.,"rear lane connects the ring to the garden")
  var meshes:=world.find_children("RoadEdgePebbles*","MultiMeshInstance3D",true,false)
  check(meshes.size()==6,"road stones still batch 3 shared shapes for ranch and 3 for moving garden")
  var full_shapes: Dictionary={}

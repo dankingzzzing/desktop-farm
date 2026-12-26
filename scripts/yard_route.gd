@@ -69,7 +69,11 @@ func connect_to(yard: RefCounted,goal: Vector2i,material: String) -> Dictionary:
    var next: Vector2i=here+dir
    if visited.has(next) or _block(yard,next)!="":continue
    var weight:=8 if yard.cells.get(next,"")==material else 10
-   var cost: int=costs[here]+weight
+   # A short bend penalty keeps long lanes straight and avoids repeated
+   # doglegs around a reused strip. Never bypass brush clearance.
+   var bend:=0
+   if previous.has(here) and here-Vector2i(previous[here])!=dir:bend=2*width
+   var cost: int=costs[here]+weight+bend
    if cost>=int(costs.get(next,2147483647)):continue
    previous[next]=here
    costs[next]=cost

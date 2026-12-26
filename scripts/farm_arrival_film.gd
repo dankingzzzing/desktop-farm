@@ -231,12 +231,16 @@ func seek(t:float,delta:float)->void:
  if t<4.:
   shot=0
   var u:=_ease(0.,4.,t)
-  _pose(Vector3(25.,12.8,30.).lerp(Vector3(20.,10.1,24.),u),Vector3(.7,2.35,-4.8).lerp(Vector3(1.8,2.2,-2.3),u),lerpf(47.,44.,u),.28,190.)
+  var drift:=sin(PI*u)
+  var crane:=Vector3(25.,12.8,30.).lerp(Vector3(20.,10.1,24.),u)+Vector3(-1.55,.56,1.30)*drift
+  _pose(crane,Vector3(.7,2.35,-4.8).lerp(Vector3(1.8,2.2,-2.3),u),lerpf(47.,44.,u),.28,190.)
  elif t<8.:
   shot=1
   if t<6.:
    var u:=_ease(4.,6.,t)
-   _pose(home+Vector3(-3.35,2.40,7.05).lerp(Vector3(-2.10,2.28,6.72),u),home+Vector3.UP*2.25,56.,.18)
+   var porch:=Vector3(-3.35,2.40,7.05).lerp(Vector3(-2.10,2.28,6.72),u)
+   porch.y+=.18*sin(u*PI)
+   _pose(home+porch,home+Vector3.UP*lerpf(2.25,1.93,u),lerpf(56.,52.,u),.18)
   else:
    var u:=_ease(6.,8.,t)
    _pose(shop_from.lerp(shop_to,u),shop_target,54.,.18)

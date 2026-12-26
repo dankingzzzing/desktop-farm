@@ -16,6 +16,9 @@ var _disclosure: Button
 var _body: VBoxContainer
 var _dispatch_summary: Label
 var _batches: Dictionary[String,Label]={}
+var _rotation: Button
+var _gauges: Array[ProgressBar]=[]
+var _counts: Array[Label]=[]
 var _coverage: Label
 var _handoff: Button
 var _hold_note: Label
@@ -82,6 +85,28 @@ func build(hud: CanvasLayer) -> void:
  _hold_note.name="AutomationHoldNote"
  _hold_note.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
  _hold_note.hide()
+ var dashboard:=HBoxContainer.new()
+ dashboard.name="FieldWorkload"
+ dashboard.add_theme_constant_override("separation",10)
+ _body.add_child(dashboard)
+ for i in ROWS.size():
+  var column:=VBoxContainer.new()
+  column.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+  dashboard.add_child(column)
+  _counts.append(hud.text(column,"",14,INK))
+  var meter:=ProgressBar.new()
+  meter.show_percentage=false
+  meter.custom_minimum_size.y=7
+  meter.mouse_filter=Control.MOUSE_FILTER_IGNORE
+  for part in ["background","fill"]:
+   var paint:=StyleBoxFlat.new()
+   paint.set_corner_radius_all(3)
+   paint.bg_color=Color("dce5d6") if part=="background" else Color(["448ea4","ce8432","669244","9269a1"][i])
+   meter.add_theme_stylebox_override(part,paint)
+  column.add_child(meter)
+  _gauges.append(meter)
+ _rotation=hud.button(dashboard,"联动作业",_toggle_rotation,"",Vector2(106,35))
+ _rotation.name="RotationPlan"
  _build_navigation(hud)
  _dispatch_summary=hud.text(_body,"",15,INK)
  _dispatch_summary.name="AutomationDispatchSummary"
@@ -393,6 +418,14 @@ func refresh_section(section: int) -> void:
  var covered:=0
  for index: int in Layout.field_plots(section):
   if Farm.construction.plot_open(index):covered+=1
+ for i in ROWS.size():
+  var count:=int(state.get(ROWS[i][0]+"_count",0))
+  _counts[i].text="%s %d"%[["待浇","可收","可播","待护"][i],count]
+  _gauges[i].max_value=maxi(1,covered)
+  _gauges[i].value=count
+ var full:=enabled==(4 if Farm.automation.level(section)==2 else 3)
+ _rotation.text="关闭全部" if full else "联动作业"
+ _rotation.tooltip_text="关闭本区全部作业" if full else "启用本区灌溉、收获与原种补播，二级工位同时巡护。保留手动接手和阀门状态。"
  _coverage.text="本区开垦范围 · 覆盖 %d 畦 · 库存 %d 颗种子"%[covered,Farm.seeds]
  var plan: Dictionary=Farm.fields.replant_plan(section)
  var crop_counts: Dictionary[String,int]={}
@@ -508,6 +541,14 @@ func _toggle_valve() -> void:
 
 func _set_expanded(expanded: bool) -> void:
  _body.visible=expanded
+ refresh_section(_section)
+
+func _toggle_rotation()->void:
+ var snapshot:Dictionary=Farm.automation_status(_section)
+ var full:bool=snapshot.water and snapshot.harvest and snapshot.sow and (Farm.automation.level(_section)<2 or snapshot.care)
+ var saved:bool=Farm.automation.set_rotation(_section,not full)
+ _error.text="联动方案未保存，已保留原设置。"
+ _error.visible=not saved
  refresh_section(_section)
 
 func _set_option(enabled: bool,kind: String) -> void:

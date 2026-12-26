@@ -53,6 +53,17 @@ func run() -> void:
   if farm.construction.plot_open(index):count+=1
  check(coverage.text.contains("覆盖 %d 畦"%count) and coverage.text.contains("%d 颗种子"%farm.seeds),"shows actual plottable coverage and seed balance")
  check(sow_plan.text.contains("上次种的品种") and sow_plan.text.contains("先手种"),"explains that changing the crop requires manual planting")
+ var plan_button:=options.find_child("RotationPlan",true,false) as Button
+ fields.field_scroll.ensure_control_visible(plan_button)
+ await settle()
+ click(plan_button)
+ await settle()
+ var plan:Dictionary=farm.automation_status(0)
+ check(plan.harvest and plan.water and plan.sow and not plan.care,"one transaction enables available equipment only")
+ click(plan_button)
+ await settle()
+ plan=farm.automation_status(0)
+ check(not plan.harvest and not plan.water and not plan.sow,"second click disarms complete rotation")
  var initial_seeds: int=farm.seeds
  var initial_coins: int=farm.coins
  for pair: Array in [["water","AutomationWater"],["harvest","AutomationHarvest"],["sow","AutomationSow"]]:

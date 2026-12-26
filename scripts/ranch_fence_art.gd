@@ -162,6 +162,14 @@ static func gate_posts(parent:Node3D,zone:String,width:float,height:float,ends:A
 				c.rod(boot-Vector3.UP*.035,boot+Vector3.UP*.122,.087,"StoneSocket",Color("938776"),.067,8)
 				c.rod(boot+Vector3.UP*.105,boot+Vector3.UP*.134,.071,"StoneShoulder",Color("baac93"),.060,8)
 			c.rod(boot+Vector3.UP*(height*.56),boot+Vector3.UP*(height*.63),.064,"ForgedCollar",SAGE,.063,8)
+		if grade>=2 and not farm:
+			# Stationary enamel finial, coloured by pen. Clearance stays unchanged.
+			var enamel:Color={"poultry":Color("cc743f"),"rabbits":Color("b57b87"),"cattle":Color("597c89"),"pigs":Color("b75949"),"sheep":Color("879756")}.get(zone,SAGE)
+			var top:=cap+Vector3.UP*.034
+			c.rod(top,top+Vector3.UP*.029,.042,"GlazedCollar",enamel,.054,8)
+			c.rod(top+Vector3.UP*.029,top+Vector3.UP*.066,.054,"GlazedCrown",enamel,.021,8)
+			if grade==3:
+				c.rod(top+Vector3.UP*.066,top+Vector3.UP*.084,.023,"BrassStud",BRASS,.012,8)
 		if grade>=3 and not farm:
 			var arm:=joint+Vector3(0,height*.48,sign_z*.010)
 			var end:=joint+Vector3(0,height*.18,sign_z*minf(.32,width*.19))

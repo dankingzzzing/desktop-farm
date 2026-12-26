@@ -932,7 +932,16 @@ func _barn_water(parent: Node3D,blocks: Array,at: Vector2,phase: int) -> void:
   for z in [-.162,.162]:
    c.box(Vector3(0,.21,z),Vector3(.505,.23,.075),"TroughSides",WOOD)
  if phase>=3:
-  c.box(Vector3(0,.219,0),Vector3(.53,.02,.25),"LowWater",Color("94bcb0"))
+  c.box(Vector3(0,.219,0),Vector3(.50,.02,.245),"LowWater",Color("94bcb0"))
+  # The floating ball is linked to the inlet, inside the stone footprint.
+  c.rod(Vector3(.26,.36,-.12),Vector3(.188,.244,.052),.009,"FloatArm",PALE)
+  c.rod(Vector3(.188,.228,.052),Vector3(.188,.265,.052),.041,"CopperFloat",Color("bd7543"),.029,10)
+  for side in [-1.,1.]:
+   for x in [-.19,.19]:
+    var face:float=side*.187
+    c.box(Vector3(x,.219,face),Vector3(.044,.195,.028),"TroughStrap",Color("425f5e"))
+    for y in [.152,.278]:
+     c.rod(Vector3(x,y,side*.198),Vector3(x,y,side*.205),.011,"StrapRivet",PALE)
   c.rod(Vector3(.26,.123,-.12),Vector3(.26,.45,-.12),.040,"FloatPipe",BLUE)
   c.rod(Vector3(.26,.45,-.12),Vector3(.10,.45,-.12),.039,"Inlet",BLUE)
   c.rod(Vector3(.10,.45,-.12),Vector3(.10,.402,-.12),.035,"Inlet",BLUE)
