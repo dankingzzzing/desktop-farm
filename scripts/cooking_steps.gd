@@ -503,7 +503,34 @@ func _commit_remix(selection: Dictionary,choice: String) -> void:
   heading.text="练习 · "+_practice_dish()
   heading_icon.texture=Art.texture(recipe) if Farm.kitchen.is_known(Farm,recipe) else Craft.cookware(method)
 
+var supper: Control
+
+func play_round(key: String,count: int,foods: Dictionary,choice: String,period: int=-1,custom: bool=false,practice_round: bool=false,repeat: bool=false) -> bool:
+ if visible or Farm.paused:return false
+ ticket=Farm.kitchen.begin_round(Farm,key,foods,count,choice,period,custom,practice_round,repeat)
+ if ticket==null:
+  hud.kitchen_ui.notice("请核对库存和炉火状态。")
+  return false
+ free_cook=custom
+ practice=practice_round
+ content.hide()
+ supper=preload("res://scripts/kitchen_round.gd").new()
+ card.add_child(supper)
+ supper.setup(self,key,foods,choice,period,practice_round)
+ show()
+ call_deferred("_fit_card")
+ return true
+
 func handle_key(event: InputEventKey) -> void:
+ if supper:
+  if event.echo:return
+  if event.keycode==KEY_SPACE:
+   if event.pressed:supper.press()
+   else:supper.release()
+  elif event.pressed and event.keycode==KEY_ESCAPE:cancel()
+  elif event.pressed and event.keycode==KEY_P:supper.toggle()
+  elif event.pressed:supper.arrow_key(event.keycode)
+  return
  if not visible or not event.pressed or event.alt_pressed or event.ctrl_pressed or event.meta_pressed:return
  if event.echo and event.keycode not in [KEY_LEFT,KEY_RIGHT,KEY_UP,KEY_DOWN]:return
  if remix:
@@ -534,6 +561,11 @@ func _toggle_pause() -> void:
  pause_button.text="继续 · P" if paused_here else "暂停 · P"
 
 func cancel() -> void:
+ if supper:
+  card.remove_child(supper)
+  supper.queue_free()
+  supper=null
+  content.show()
  if paused_here:
   Farm.paused=false
   paused_here=false

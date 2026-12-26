@@ -1,13 +1,42 @@
 extends Node
 
 const Steps=preload("res://scripts/cooking_steps.gd")
+const STEP_TAGS:={"salt":"撒料","heat":"控火","mince":"剁馅","cut":"切片","flip":"颠勺"}
+
+# The same route provider opens the actual round. Do not guess from tools or ingredients in the UI.
+func route_caption(key:String,foods:Dictionary,choice:String,challenge:=false,short:=false) -> String:
+ var route:Array=Farm.kitchen.routes_for(key,foods,choice,challenge)
+ var labels:=PackedStringArray()
+ for step in route:labels.append(STEP_TAGS[step])
+ if short:return "→".join(labels)
+ return "%d 步 · %s"%[route.size()," → ".join(labels)]
+
 const Methods=preload("res://scripts/cooking_methods.gd")
 const ToolRack=preload("res://scripts/cooking_tool_rack.gd")
 const Icons=preload("res://scripts/craft_icons.gd")
 const PANEL_SIZE:=Vector2(1084,730)
 var steps: Control
+var table: HBoxContainer
 const Gear=preload("res://scripts/fishing_progress.gd")
 const Art=preload("res://scripts/cartoon_art.gd")
+const RecipeIcons42 := preload("res://scripts/recipe_icons_42.gd")
+const BOOK_SHEET := preload("res://assets/ui/crayon/recipe_book.png")
+# Physical rows in the artwork. Never index by the filtered recipe order.
+const BOOK_TILES := [
+ "beef_stew","star_milk","moon_pie","bread_pudding","veg_soup","pumpkin_soup","strawberry_milk",
+ "corn_pancake","pan_fish","pork_stew","chicken_pie","duck_stew","rabbit_pot","tomato_eggs",
+ "baked_pumpkin","veggie_salad","corn_chowder","egg_custard","wheat_bread","mill_bread","griddle_corn_cake",
+ "claypot_beef","mortar_jam","strawberry_tart","honey_milk","honey_pancake","honey_roast_pork","cabbage_roll",
+ "fish_soup","tomato_pasta","truffle_omelet","rabbit_pie","pepper_steak","roast_beef","steamed_fish",
+ "crispy_fish","garden_stir_fry"
+]
+const ADDITION_SHEET := preload("res://assets/ui/crayon/recipe_additions.png")
+const ADDITION_TILES := [
+ "pumpkin_mantou","carrot_noodles","garden_chow_mein","veggie_buns","noodle_flake_soup","duck_yolk_pastry",
+ "honey_pumpkin_cakes","forest_tea_cake","strawberry_bun","golden_fish_strips","corn_steamed_fish","tomato_egg_pork",
+ "corn_chicken_soup","chicken_salad","fried_chicken","pumpkin_chicken","peking_duck","truffle_rabbit"
+]
+static var book_icons: Dictionary={}
 var hud: CanvasLayer
 var panel: PanelContainer
 var pages: Array[Control]=[]
@@ -60,6 +89,20 @@ var book_detail: VBoxContainer
 var book_filters: Array[Button]=[]
 var book_group:=0
 var book_key:=""
+var book_listing:Control
+var book_detail_frame:Control
+var book_tally:Label
+var book_list_count:Label
+var book_folio_no:Label
+var book_return_page:=3
+var current_page:=3
+var normal_head:HBoxContainer
+var grove_nav:HBoxContainer
+var normal_foot:HBoxContainer
+var book_backdrop:TextureRect
+var kitchen_frame:StyleBox
+var grove_notice:Label
+
 var clear_pot: Button
 var pot_art: TextureRect
 var order_quantity: Button
@@ -187,6 +230,23 @@ func build(owner_hud: CanvasLayer):
  hud=owner_hud
  panel=hud.panel(hud.root,PANEL_SIZE)
  panel.name="GardenKitchen"
+ kitchen_frame=panel.get_theme_stylebox("panel")
+ book_backdrop=TextureRect.new()
+ book_backdrop.name="RecipeBookKitchenBackdrop"
+ book_backdrop.texture=preload("res://assets/ui/crayon/grove_stove.png")
+ book_backdrop.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+ book_backdrop.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_COVERED
+ book_backdrop.self_modulate=Color("62584c")
+ book_backdrop.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ book_backdrop.z_index=91
+ hud.root.add_child(book_backdrop)
+ book_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+ book_backdrop.offset_left=-90
+ book_backdrop.offset_right=90
+ book_backdrop.offset_top=-90
+ book_backdrop.offset_bottom=90
+ book_backdrop.hide()
+ panel.visibility_changed.connect(func(): book_backdrop.visible=panel.visible and current_page==1)
  panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
  panel.offset_left=-PANEL_SIZE.x*.5
  panel.offset_right=PANEL_SIZE.x*.5
@@ -199,23 +259,45 @@ func build(owner_hud: CanvasLayer):
  var head:=HBoxContainer.new()
  head.add_theme_constant_override("separation",8)
  box.add_child(head)
+ normal_head=head
  hud.text(head,"林间厨房   ",29,INK)
  kitchen_tabs.append(_tab(head,"自由下锅",_page.bind(0),"KitchenExperimentTab",132,"seed"))
  book_tab=_tab(head,"食谱手账",_page.bind(1),"KitchenCookbookTab",208,"leaf")
  kitchen_tabs.append(book_tab)
  kitchen_tabs.append(_tab(head,"厨房饵料",_page.bind(2),"KitchenBaitTab",132,"fish"))
+ var start_tab:Button=_tab(head,"林间小灶",_page.bind(3),"GroveTab",138,"basket")
+ kitchen_tabs.append(start_tab)
+ head.move_child(start_tab,1)
  _flex(head)
  _skin(hud.button(head,"",hud.close_modals,"close",Vector2(42,42)),"tab").tooltip_text="关闭厨房"
+ var nav:=HBoxContainer.new()
+ nav.name="GroveKitchenUtility"
+ nav.add_theme_constant_override("separation",8)
+ box.add_child(nav)
+ grove_nav=nav
+ hud.text(nav,"林间厨房",20,INK)
+ grove_notice=hud.text(nav,"",15,NOTE)
+ grove_notice.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ grove_notice.clip_text=true
+ var bait:=_skin(hud.button(nav,"厨房饵料",_page.bind(2),"fish",Vector2(115,36)),"tab",17)
+ bait.name="GroveBait"
+ var leave:=_skin(hud.button(nav,"退出厨房",hud.close_modals,"close",Vector2(110,36)),"tab",17)
+ leave.name="GroveExit"
  _build_experiment(box)
  _build_book(box)
  bait_recipes=VBoxContainer.new()
  bait_recipes.size_flags_vertical=Control.SIZE_EXPAND_FILL
  box.add_child(bait_recipes)
  pages.append(bait_recipes)
+ table=preload("res://scripts/kitchen_table.gd").new()
+ box.add_child(table)
+ table.setup(self)
+ pages.append(table)
  var footer:=HBoxContainer.new()
  footer.add_theme_constant_override("separation",14)
  footer.custom_minimum_size.y=84
  box.add_child(footer)
+ normal_foot=footer
  result_art=Art.picture(footer,"veg_soup",Vector2(58,58))
  var notes:=VBoxContainer.new()
  notes.size_flags_horizontal=Control.SIZE_EXPAND_FILL
@@ -339,24 +421,130 @@ func _build_experiment(box: VBoxContainer) -> void:
  wait_note.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
  wait_box.hide()
 
+func _book_rule(host: Node) -> void:
+ var rule:=ColorRect.new()
+ rule.color=Color("b6946180")
+ rule.custom_minimum_size.y=1
+ rule.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ rule.size_flags_vertical=Control.SIZE_SHRINK_CENTER
+ rule.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ host.add_child(rule)
+
+func _book_box(host: Node,fill: Color,edge: Color,px: int,py: int) -> VBoxContainer:
+ var frame:=PanelContainer.new()
+ frame.add_theme_stylebox_override("panel",_paper(fill,edge,px,py,9))
+ host.add_child(frame)
+ var content:=VBoxContainer.new()
+ content.add_theme_constant_override("separation",9)
+ frame.add_child(content)
+ return content
+
+func _book_list() -> void:
+ book_detail_frame.hide()
+ book_listing.show()
+
+func _book_close() -> void:
+ _page(book_return_page)
+
 func _build_book(box: VBoxContainer) -> void:
+ var page:=VBoxContainer.new()
+ page.name="GroveRecipeFolio"
+ page.size_flags_vertical=Control.SIZE_EXPAND_FILL
+ page.add_theme_constant_override("separation",12)
+ box.add_child(page)
+ pages.append(page)
+ var head:=HBoxContainer.new()
+ head.add_theme_constant_override("separation",15)
+ page.add_child(head)
+ var imprint:Label=hud.text(head,"小灶  /  手记",16,Color("736648"))
+ imprint.custom_minimum_size.x=124
+ _book_rule(head)
+ var ribbon:=PanelContainer.new()
+ var title_skin:=_paper(Color("456544"),Color("b59a62"),30,6,8)
+ title_skin.border_width_bottom=3
+ ribbon.add_theme_stylebox_override("panel",title_skin)
+ head.add_child(ribbon)
+ var title:Label=hud.text(ribbon,"食 谱 手 账",29,Color("fff7d7"))
+ title.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+ _book_rule(head)
+ var endcap:=HBoxContainer.new()
+ endcap.custom_minimum_size.x=124
+ endcap.alignment=BoxContainer.ALIGNMENT_END
+ head.add_child(endcap)
+ var close:=_skin(hud.button(endcap,"返回",_book_close,"close",Vector2(90,41)),"quiet",17)
+ close.name="CloseRecipeFolio"
+ close.focus_mode=Control.FOCUS_ALL
+ close.tooltip_text="合上手账，回到刚才的厨房页面"
  var spread:=HBoxContainer.new()
- spread.add_theme_constant_override("separation",18)
+ spread.name="OpenPages"
+ spread.add_theme_constant_override("separation",12)
  spread.size_flags_vertical=Control.SIZE_EXPAND_FILL
- box.add_child(spread)
- pages.append(spread)
- var left:=VBoxContainer.new()
- left.size_flags_horizontal=Control.SIZE_EXPAND_FILL
- left.add_theme_constant_override("separation",10)
- spread.add_child(left)
- var filters:=HBoxContainer.new()
- left.add_child(filters)
- for caption in ["全册","已收录","味道线索","能做"]:
+ page.add_child(spread)
+ var rail:=_book_box(spread,Color("f0e9d5"),Color("d2c3a2"),8,16)
+ rail.get_parent().custom_minimum_size.x=144
+ var index_caption:Label=hud.text(rail,"页签索引",19,INK)
+ index_caption.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+ _book_rule(rail)
+ for caption in ["全部食谱","已收录","待发现","能做"]:
   var i:=book_filters.size()
-  book_filters.append(_tab(filters,caption,_filter_book.bind(i),"RecipeFilter"+str(i),116))
- book_scroll=_shelf(left)
+  var b:=_tab(rail,caption,_filter_book.bind(i),"RecipeFilter"+str(i),0)
+  b.focus_mode=Control.FOCUS_ALL
+  b.custom_minimum_size.y=47
+  b.add_theme_font_size_override("font_size",18)
+  b.add_theme_stylebox_override("normal",_paper(Color("f8f3e4"),Color("d4c8ae"),7,5,6))
+  b.add_theme_stylebox_override("hover",_paper(Color("e5e6ca"),Color("a5ae87"),7,5,6))
+  var down:=_paper(Color("416449"),Color("36573d"),7,5,6)
+  b.add_theme_stylebox_override("pressed",down)
+  b.add_theme_stylebox_override("hover_pressed",down)
+  b.add_theme_color_override("font_pressed_color",CREAM)
+  b.add_theme_color_override("font_hover_pressed_color",CREAM)
+  book_filters.append(b)
+ var blank:=Control.new()
+ blank.size_flags_vertical=Control.SIZE_EXPAND_FILL
+ blank.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ rail.add_child(blank)
+ var sprig:=Art.picture(rail,"wheat",Vector2(52,52))
+ sprig.size_flags_horizontal=Control.SIZE_SHRINK_CENTER
+ var idx:Label=hud.text(rail,"收 录 进 度",14,NOTE)
+ idx.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+ book_tally=hud.text(rail,"",24,INK)
+ book_tally.name="RecipeBookProgress"
+ book_tally.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+ var listing:=_book_box(spread,Color("fdfaf0"),Color("d8cbaa"),12,12)
+ listing.get_parent().size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ book_listing=listing.get_parent()
+ var list_head:=HBoxContainer.new()
+ listing.add_child(list_head)
+ hud.text(list_head,"菜谱目录",20,INK)
+ _flex(list_head)
+ book_list_count=hud.text(list_head,"",15,NOTE)
+ book_list_count.tooltip_text="选择菜谱可翻阅做法或味道线索。"
+ book_scroll=_shelf(listing)
  cookbook=_grid(book_scroll)
- book_detail=_column(spread)
+ cookbook.columns=3
+ cookbook.add_theme_constant_override("h_separation",11)
+ cookbook.add_theme_constant_override("v_separation",12)
+ var detail:=_book_box(spread,Color("f8f2df"),Color("cabb96"),15,12)
+ detail.get_parent().size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ book_detail_frame=detail.get_parent()
+ book_detail_frame.hide()
+ var dhead:=HBoxContainer.new()
+ detail.add_child(dhead)
+ var back:=_skin(hud.button(dhead,"返回目录",_book_list,"",Vector2(101,37)),"quiet",16)
+ back.name="BackToRecipeCards"
+ back.focus_mode=Control.FOCUS_ALL
+ hud.text(dhead,"灶边笔记",20,INK)
+ _flex(dhead)
+ book_folio_no=hud.text(dhead,"",15,NOTE)
+ _book_rule(detail)
+ var scroll:=_shelf(detail)
+ scroll.name="RecipeDetailScroll"
+ book_detail=VBoxContainer.new()
+ book_detail.name="RecipeDetails"
+ book_detail.size_flags_horizontal=Control.SIZE_EXPAND_FILL
+ book_detail.size_flags_vertical=Control.SIZE_EXPAND_FILL
+ book_detail.add_theme_constant_override("separation",10)
+ scroll.add_child(book_detail)
 
 func _filter_pantry(group: String) -> void:
  pantry_group=group
@@ -364,6 +552,7 @@ func _filter_pantry(group: String) -> void:
  refresh(true)
 
 func _filter_book(group: int) -> void:
+ _book_list()
  book_group=group
  book_scroll.scroll_vertical=0
  book_key=""
@@ -383,6 +572,23 @@ func _set_max_batch(key: String) -> void:
   batch=amount
   refresh(true)
 
+static func _book_icon(key: String) -> Texture2D:
+ if RecipeIcons42.has(key):return RecipeIcons42.texture(key)
+ if book_icons.has(key):return book_icons[key]
+ var index:=BOOK_TILES.find(key)
+ var sheet:Texture2D=BOOK_SHEET
+ if index<0:
+  index=ADDITION_TILES.find(key)
+  sheet=ADDITION_SHEET
+ if index<0:return Art.texture(key)
+ var columns:=floori(sheet.get_width()/128.0)
+ var tile:=AtlasTexture.new()
+ tile.atlas=sheet
+ tile.region=Rect2((index%columns)*128,floori(float(index)/columns)*128,128,128)
+ tile.filter_clip=true
+ book_icons[key]=tile
+ return tile
+
 func _refresh_book(busy: bool) -> void:
  # Recipe numbers always refer to their original place, even after filtering.
  var known:=PackedStringArray()
@@ -394,56 +600,89 @@ func _refresh_book(busy: bool) -> void:
    if _portions(key)>0:available.append(key)
   else:unknown.append(key)
  book_filters[1].text="已收录 · "+str(known.size())
- book_filters[2].text="线索 · "+str(unknown.size())
+ book_filters[2].text="待发现  "+str(unknown.size())
  book_filters[3].text="能做 · "+str(available.size())
  book_filters[3].tooltip_text="已收录且库存够做至少一份原方的食谱"
  for i in book_filters.size():book_filters[i].set_pressed_no_signal(i==book_group)
  var visible_keys: PackedStringArray=[known+unknown,known,unknown,available][book_group]
  if book_key not in visible_keys:book_key="" if visible_keys.is_empty() else visible_keys[0]
  _clear(cookbook)
+ book_tally.text="%d / %d"%[known.size(),Farm.kitchen.RECIPES.size()]
+ book_list_count.text="%d 道"%visible_keys.size()
  for key in visible_keys:
   var recorded:=Farm.recipe_book.has(key)
-  var number: int=Farm.kitchen.RECIPES.keys().find(key)+1
-  var label: String=Farm.PRODUCTS[key]["name"] if recorded else "线索  %02d"%number
+  var label:String=Farm.PRODUCTS[key]["name"]
   var b:=_tab(cookbook,label,_choose_recipe.bind(key),"RecipePage_"+key,0)
-  b.alignment=HORIZONTAL_ALIGNMENT_LEFT
+  b.focus_mode=Control.FOCUS_ALL
+  b.alignment=HORIZONTAL_ALIGNMENT_CENTER
+  b.icon_alignment=HORIZONTAL_ALIGNMENT_CENTER
+  b.vertical_icon_alignment=VERTICAL_ALIGNMENT_TOP
+  b.expand_icon=true
   b.size_flags_horizontal=Control.SIZE_EXPAND_FILL
-  b.custom_minimum_size.y=72
-  b.add_theme_constant_override("h_separation",14)
-  if recorded:
-   if book_group==3:
-    b.text+="  ×%d"%_portions(key)
-    b.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-    b.clip_text=true
-   b.icon=Art.texture(key)
-   b.add_theme_constant_override("icon_max_width",48)
-   b.add_theme_font_size_override("font_size",21)
-   b.add_theme_stylebox_override("normal",_paper(CREAM,EDGE,8,4))
-   b.tooltip_text=Farm.kitchen.RECIPES[key]["note"]
-  else:
-   # Only a clue, never the unseen dish or its ingredients list.
-   var lead: String=String(Farm.kitchen.CLUES[key]).trim_suffix("。").get_slice("，",0)
-   b.text="  %02d    "%number+lead
-   b.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
-   b.clip_text=true
-   b.custom_minimum_size.y=58
-   b.add_theme_color_override("font_color",NOTE)
-   b.tooltip_text=Farm.kitchen.CLUES[key]
+  b.custom_minimum_size.y=196
+  b.icon=_book_icon(key)
+  b.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+  b.add_theme_constant_override("icon_max_width",126)
+  b.add_theme_constant_override("h_separation",10)
+  b.add_theme_font_size_override("font_size",19)
+  b.add_theme_color_override("font_color",INK)
+  b.text_overrun_behavior=TextServer.OVERRUN_TRIM_ELLIPSIS
+  b.clip_text=true
+  for state in ["normal","hover","pressed","hover_pressed"]:
+   var active:bool=state in ["pressed","hover_pressed"]
+   var fill:=Color("e4ecd7") if active else (Color("f3efdc") if state=="hover" else Color("fffcf2"))
+   var edge:=Color("80966a") if active else Color("dcd2b7")
+   var sheet:=_paper(fill,edge,9,5,7)
+   sheet.border_width_bottom=4 if active else 2
+   sheet.content_margin_top=30
+   sheet.content_margin_bottom=12
+   b.add_theme_stylebox_override(state,sheet)
+  var chip:=PanelContainer.new()
+  chip.name="EntrySeal"
+  chip.mouse_filter=Control.MOUSE_FILTER_IGNORE
+  chip.add_theme_stylebox_override("panel",_paper(Color("e1edd6") if recorded else Color("f4ecd8"),Color("cbceb1") if recorded else Color("ded0ae"),6,2,4))
+  b.add_child(chip)
+  chip.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+  chip.offset_left=8
+  chip.offset_right=76
+  chip.offset_top=6
+  chip.offset_bottom=30
+  var tag:String=("可做%d份"%_portions(key) if book_group==3 else "已收录") if recorded else "待发现"
+  var seal:Label=hud.text(chip,tag,15,LEAF if recorded else Color("79643a"))
+  seal.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
+  seal.mouse_filter=Control.MOUSE_FILTER_IGNORE
+  var num:Label=hud.text(b,"№ %02d"%(Farm.kitchen.RECIPES.keys().find(key)+1),14,Color("7a765e"))
+  num.mouse_filter=Control.MOUSE_FILTER_IGNORE
+  num.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+  num.offset_left=-63
+  num.offset_top=6
+  num.offset_right=-10
+  num.offset_bottom=31
+  num.horizontal_alignment=HORIZONTAL_ALIGNMENT_RIGHT
+  b.tooltip_text=Farm.kitchen.RECIPES[key]["note"] if recorded else Farm.kitchen.CLUES[key]
   b.set_pressed_no_signal(book_key==key)
  _show_recipe(busy)
 
 func _choose_recipe(key: String) -> void:
  book_key=key
+ book_listing.hide()
+ book_detail_frame.show()
  for b: Button in cookbook.get_children():b.set_pressed_no_signal(b.name=="RecipePage_"+key)
+ (book_detail.get_parent() as ScrollContainer).scroll_vertical=0
  _show_recipe(not Farm.kitchen_data.is_empty())
 
 func _try_clue() -> void:
+ table._clear_selection()
+ table._switch(0)
+ _page(3)
  pinned_clue=book_key
- _page(0)
+ refresh(true)
 
 func _show_recipe(busy: bool) -> void:
  _clear(book_detail)
  var key:=book_key
+ var ordinal:int=Farm.kitchen.RECIPES.keys().find(key)
+ book_folio_no.text="第 %02d 页"%(ordinal+1) if ordinal>=0 else ""
  if key.is_empty() or not Farm.recipe_book.has(key):
   var empty:=key.is_empty()
   var blank:=VBoxContainer.new()
@@ -451,12 +690,17 @@ func _show_recipe(busy: bool) -> void:
   blank.alignment=BoxContainer.ALIGNMENT_CENTER
   blank.add_theme_constant_override("separation",18)
   book_detail.add_child(blank)
-  Art.picture(blank,"leaf",Vector2(58,58)).size_flags_horizontal=Control.SIZE_SHRINK_CENTER
+  var hint_icon:=TextureRect.new()
+  hint_icon.texture=Art.texture("leaf") if empty else _book_icon(key)
+  hint_icon.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+  hint_icon.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+  hint_icon.custom_minimum_size=Vector2(115,115)
+  blank.add_child(hint_icon)
   var heading: String="手账已集齐" if book_group==2 else "还没收录食谱"
   if book_group==3:heading="暂无能做的原方"
-  if not empty:heading="味道线索  %02d"%(Farm.kitchen.RECIPES.keys().find(key)+1)
+  if not empty:heading=Farm.PRODUCTS[key].name+" · 待发现"
   hud.text(blank,heading,26,INK).horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
-  var note: String="试试换一种厨具，看看熟悉的食材会有什么变化。" if empty else Farm.kitchen.CLUES[key]
+  var note: String="试试为主料搭配不同配料，发现新的菜谱。" if empty else Farm.kitchen.CLUES[key]
   if book_group==3:note="去已收录页查看缺少的食材。" if not Farm.recipe_book.is_empty() else "先去自由下锅试做，成功后食谱会记在这里。"
   var clue: Label=hud.text(blank,note,20,NOTE)
   clue.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
@@ -470,7 +714,14 @@ func _show_recipe(busy: bool) -> void:
  var head:=HBoxContainer.new()
  head.add_theme_constant_override("separation",8)
  book_detail.add_child(head)
- Art.picture(head,key,Vector2(70,70))
+ var dish:=TextureRect.new()
+ dish.texture=_book_icon(key)
+ dish.texture_filter=CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+ dish.expand_mode=TextureRect.EXPAND_IGNORE_SIZE
+ dish.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+ dish.custom_minimum_size=Vector2(70,70)
+ dish.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ head.add_child(dish)
  var title:=VBoxContainer.new()
  title.alignment=BoxContainer.ALIGNMENT_CENTER
  head.add_child(title)
@@ -508,8 +759,8 @@ func _show_recipe(busy: bool) -> void:
   _flex(row)
   hud.text(row,"库存 %d"%have if have>=want else "还缺 %d"%(want-have),17,NOTE if have>=want else RUST)
  var estimate: Dictionary=Farm.market.cooking_preview(key,batch)
- var value_label: Label=hud.text(book_detail,"原方普通品质 · %d 份  /  加工收益 %+d 金币\n原料可卖 %d  ·  菜品预计 %d\n自动烹饪约 %.1f 秒"%[
-  batch,estimate["profit"],estimate["ingredients"],estimate["sale"],estimate["seconds"]],17,LEAF)
+ var value_label: Label=hud.text(book_detail,"原方普通品质 · %d 份  /  加工收益 %+d 金币\n原料可卖 %d  ·  菜品预计 %d\n本锅工序：%s"%[
+  batch,estimate["profit"],estimate["ingredients"],estimate["sale"],route_caption(key,recipe.ingredients,Methods.preferred(key))],17,LEAF)
  value_label.name="CookingEstimate_"+key
  value_label.tooltip_text="按今日普通品质卖价估算。行情随日期变化，装车时锁价。星级、异色与巨型批次按现有规则另计。"
  var points: int=Farm.kitchen.mastery(Farm,key)
@@ -530,14 +781,20 @@ func _show_recipe(busy: bool) -> void:
  lesson.name="PracticeRecipe_"+key
  lesson.disabled=busy
  lesson.tooltip_text="按原方和推荐厨具练一份，无需备料，不消耗库存，不入仓。"
- var manual:=_skin(hud.button(actions,"手动烹饪 · "+Methods.TOOLS[Methods.preferred(key)]["tool"],func():steps.begin(key,batch),"",Vector2(0,50)),"primary",20)
+ var manual:=_skin(hud.button(actions,"手动烹饪 · "+Methods.TOOLS[Methods.preferred(key)]["tool"],func():play_recipe(key,batch),"",Vector2(0,50)),"primary",20)
  manual.size_flags_horizontal=Control.SIZE_EXPAND_FILL
  manual.disabled=not available
  manual.name="ManualCook_"+key
- var auto_title: String="自动烹饪 · %d 份"%batch if unlocked else "自动烹饪还需 %d 熟练度"%(100-points)
- var automatic:=_skin(hud.button(book_detail,auto_title,func():Farm.kitchen.start(Farm,key,batch);refresh(true),"",Vector2(0,42)))
- automatic.disabled=not available or not unlocked
+ var auto_title: String="原方复做 · %d 份"%batch if unlocked else "复做一份 · 满熟练度可批量"
+ var automatic:=_skin(hud.button(book_detail,auto_title,func():repeat_recipe(key,batch),"",Vector2(0,42)))
+ automatic.tooltip_text="完成本锅全部工序后出餐，不增加熟练度。满熟练度可一次做多份。"
+ automatic.disabled=not available or (not unlocked and batch!=1)
  automatic.name="Cook_"+key
+
+func repeat_recipe(key:String,count:int) -> void:
+ if steps.visible or not Farm.kitchen_data.is_empty() or not Farm.recipe_book.has(key):return
+ if count<1 or count>10 or (count>1 and not Farm.kitchen.auto_unlocked(Farm,key)):return
+ steps.play_round(key,count,Farm.kitchen.RECIPES[key].ingredients,Methods.preferred(key),-1,false,false,true)
 
 func _practice_recipe(key: String) -> void:
  if steps.visible or not Farm.kitchen_data.is_empty() or not Farm.recipe_book.has(key):return
@@ -547,7 +804,7 @@ func _practice_recipe(key: String) -> void:
  pinned_clue=""
  _notice=""
  _page(0)
- _experiment()
+ steps.play_round(key,1,selected,method,-1,false,true)
 
 func _plan_accent(key: String,id: String) -> void:
  if steps.visible or not Farm.kitchen_data.is_empty() or not Farm.recipe_book.has(key) or Farm.kitchen.Accents.note(key,id).is_empty():return
@@ -559,9 +816,23 @@ func _plan_accent(key: String,id: String) -> void:
  _page(0)
 
 func _page(index: int):
+ if index==1 and current_page!=1:
+  book_return_page=current_page
+  _book_list()
+ current_page=index
+ book_backdrop.visible=panel.visible and index==1
  for i in pages.size():pages[i].visible=i==index
  for i in kitchen_tabs.size():kitchen_tabs[i].set_pressed_no_signal(i==index)
- if index!=0:pinned_clue=""
+ normal_head.visible=index not in [1,3]
+ grove_nav.visible=index==3
+ normal_foot.visible=index not in [1,3]
+ if index==1:
+  panel.add_theme_stylebox_override("panel",_paper(Color("f6edd5"),Color("96784f"),16,14,13))
+ elif index==3:
+  panel.add_theme_stylebox_override("panel",_paper(Color("f4eedb"),Color("a08b68"),14,10,12))
+ else:panel.add_theme_stylebox_override("panel",kitchen_frame)
+ panel.custom_minimum_size=Vector2(1084,642) if index==3 else PANEL_SIZE
+ if index not in [0,3]:pinned_clue=""
  refresh(true)
 
 func open():
@@ -569,11 +840,14 @@ func open():
   hud.buildings.open("kitchen")
   return
  _notice=""
- hud.close_modals();hud.toast.hide();panel.show();hud.present_panel(panel);hud._modal_backdrop.show();refresh(true);hud.call_deferred("_fit_layout")
+ pinned_clue=""
+ grove_notice.text=""
+ table._home()
+ hud.close_modals();hud.toast.hide();panel.show();hud.present_panel(panel);hud._modal_backdrop.show();_page(3);hud.call_deferred("_fit_layout")
 
 func _center_panel() -> void:
  if not panel or not panel.visible:return
- var space:=panel.get_combined_minimum_size().max(PANEL_SIZE)
+ var space:=panel.get_combined_minimum_size().max(panel.custom_minimum_size)
  panel.offset_left=-space.x*.5
  panel.offset_right=space.x*.5
  panel.offset_top=-space.y*.5
@@ -584,6 +858,7 @@ func notice(value: String) -> void:
  _notice=value
  _notice_until=Time.get_ticks_msec()+4200
  status.text=value
+ if is_instance_valid(grove_notice):grove_notice.text=value
 
 func open_order_recipe(recipe: String,amount: int) -> void:
  if not Farm.kitchen.RECIPES.has(recipe):return
@@ -615,10 +890,13 @@ func finish_practice(review: String) -> void:
  _practice_review=review
  refresh(true)
 
+func play_recipe(key: String,count: int,period: int=-1) -> void:
+ steps.play_round(key,count,Farm.kitchen.RECIPES[key].ingredients,Methods.preferred(key),period)
+
 func _experiment():
  if method.is_empty() or steps.visible:return
  if practice:steps.begin_practice(selected,method)
- elif steps.begin_experiment(selected,batch,method):pinned_clue=""
+ elif steps.play_round(Farm.kitchen.match_recipe(selected,method),batch,selected,method,-1,true):pinned_clue=""
  refresh(true)
 
 func _select_method(id: String) -> void:
@@ -653,7 +931,7 @@ func refresh(force: bool=false):
   var job: Dictionary=Farm.kitchen_data
   var key: String=job["recipe"]
   var revealed: bool=Farm.recipe_book.has(key) and not job.get("trial",false)
-  wait_art.texture=Art.texture(key if revealed else "veg_soup")
+  wait_art.texture=_book_icon(key if revealed else "veg_soup")
   wait_title.text=("%s · %d 份"%[Farm.PRODUCTS[key]["name"],job["amount"]]) if revealed else "神秘的一锅"
  _refresh_countdown()
  quality_toggle.text="食材选择：精品优先" if Farm.cooking_best else "食材选择：普通优先"
@@ -662,9 +940,10 @@ func refresh(force: bool=false):
  if not force and stamp==_stamp:return
  _stamp=stamp
  if bait_recipes.visible:_bait_page()
- book_tab.text="食谱手账 · %d / %d"%[Farm.recipe_book.size(),Farm.kitchen.RECIPES.size()]
+ book_tab.text="食谱手账 · %d / %d"%[Farm.kitchen.known_count(Farm),Farm.kitchen.RECIPES.size()]
  if pages[0].visible:_refresh_pantry(busy)
  elif pages[1].visible:_refresh_book(busy)
+ elif table.visible:table.refresh()
  if bait_recipes.visible:
   result_art.texture=Art.texture("fish")
   result_text.text="制好的鱼饵会收入渔具袋。到了水边，选好钓法后就能换饵。"
@@ -677,9 +956,9 @@ func refresh(force: bool=false):
   result_text.text="手账线索  ·  "+Farm.kitchen.CLUES[pinned_clue]
  elif Farm.cooking_trials.is_empty():
   result_art.texture=Art.texture("fish")
-  result_text.text="同一份溪鱼换平底锅、蒸笼或炸锅，会做出不同的菜。"
+  result_text.text="选一种主料，再加一至两种配料，配方匹配后自动进入相应烹饪。"
  else:
-  var last: Dictionary=Farm.cooking_trials.back();result_art.texture=Art.texture(last["result"])
+  var last: Dictionary=Farm.cooking_trials.back();result_art.texture=_book_icon(last["result"])
   var analysis: Dictionary=last.get("marks",{})
   var details:=PackedStringArray()
   if not analysis.is_empty():
@@ -773,6 +1052,9 @@ func _refresh_pantry(busy: bool) -> void:
    var names:=PackedStringArray()
    for id in Farm.kitchen.Accents.NOTES[key]:names.append(Farm.PRODUCTS[id]["name"])
    pot_hint.text="可照原方，也可任选加一份："+" / ".join(names)
+  if not practice and selected.size()>=2:
+   # Reveal the workflow only once the player has actually picked a combination.
+   pot_hint.text+="\n本锅工序："+route_caption(key,selected,method)
  var missing:=PackedStringArray()
  for key in selected:
   var need: int=int(selected[key])*batch-int(Farm.inventory.get(key,0))
@@ -791,6 +1073,7 @@ func _process(_delta: float) -> void:
  if not panel or not panel.visible:return
  if not _notice.is_empty() and Time.get_ticks_msec()>=_notice_until:
   _notice=""
+  if is_instance_valid(grove_notice):grove_notice.text=""
   _refresh_countdown()
  elif not Farm.kitchen_data.is_empty():_refresh_countdown()
 

@@ -2,10 +2,10 @@ extends RefCounted
 
 const CHAPTERS=[
  {"title":"一封迟来的信","story":"把一篮蔬菜交给邻居，她会带来外婆留下的灌渠图和一车建材。","choices":[{"carrot":4,"wheat":3},{"cabbage":3,"tomato":3}],"stars":1,"coins":120,"xp":25,"wood":6,"stone":4,"perk":"水渠图纸 · 菜田可扩到十二畦，建成后可以开闸浇水"},
- {"title":"把炊烟请回来","story":"送一份热菜和一罐蜂蜜。石匠回来帮忙，溪谷的风车就能重新磨面。","choices":[{"egg_custard":1,"honey":1},{"tomato_eggs":1,"honey":1},{"pumpkin_soup":1,"honey":1},{"veg_soup":1,"honey":1}],"stars":1,"coins":170,"xp":35,"wood":5,"stone":5,"perk":"风车图纸 · 建成后可以磨面粉，并缩短烹饪收尾"},
+ {"title":"把炊烟请回来","story":"送一份热菜和一罐蜂蜜。石匠回来帮忙，溪谷的风车就能重新磨面。","choices":[{"egg_custard":1,"honey":1},{"tomato_pasta":1,"honey":1},{"pumpkin_soup":1,"honey":1},{"noodle_flake_soup":1,"honey":1}],"stars":1,"coins":170,"xp":35,"wood":5,"stone":5,"perk":"风车图纸 · 建成后可以磨面粉，并缩短烹饪收尾"},
  {"title":"溪谷的第一面旗","story":"春天的丰收祭有一个空席位。带一篮三星作物与两罐蜂蜜，手账就会为你留出一页参赛席位。","choices":[{"pumpkin":2,"honey":2},{"strawberry":3,"honey":2},{"corn":3,"honey":2}],"stars":3,"coins":230,"xp":45,"perk":"开启丰收祭 · 用料理和三位邻居争取每日名次"}
 ]
-const FAVORITES=["egg_custard","pumpkin_soup","tomato_eggs","corn_pancake","honey_milk","pan_fish","wheat_bread"]
+const FAVORITES=["egg_custard","pumpkin_soup","tomato_pasta","corn_pancake","honey_milk","pan_fish","pumpkin_mantou"]
 const RIVALS=["榛果面包房","石桥小馆","溪湾花厨"]
 const FESTIVAL_COINS=[190,110,65,22]
 const FESTIVAL_XP=[34,26,18,10]

@@ -2,6 +2,7 @@ extends RefCounted
 
 static var _cache: Dictionary={}
 static var _regions: Dictionary={}
+const RecipeIcons42 := preload("res://scripts/recipe_icons_42.gd")
 const Food := preload("res://scripts/food_illustration.gd")
 const CRAYON:=["cow","sheep","pig","rabbit","chicken","chick","duck","duckling","cat","dog","alpaca","goata","turtle","chicken_meat","duck_meat","berries"]
 # This 1254px page does not follow a strict tile grid. Keep the dog and goat
@@ -84,6 +85,7 @@ static func _botanical_plate(key: String) -> Texture2D:
  sheet.generate_mipmaps()
  return ImageTexture.create_from_image(sheet)
 static func texture(key: String) -> Texture2D:
+ if RecipeIcons42.has(key):return RecipeIcons42.texture(key)
  var aliases={"app":"naiwa_story_icon","shop":"warehouse","basket":"warehouse","hay":"wheat","animal_milk_goat":"animal_goata","goat_milk":"milk","mill_bread":"wheat_bread"}
  key=aliases.get(key,key)
  if _cache.has(key):return _cache[key]
@@ -93,7 +95,7 @@ static func texture(key: String) -> Texture2D:
   _cache[key]=_tile("res://assets/ui/crayon/fantasy_goods.png",["milk_tea_tree","bread_tree","starberry","moonpumpkin","beef","fantasy_seed"].find(key));return _cache[key]
  if key in ["beef_stew","star_milk","moon_pie","bread_pudding"]:return texture({"beef_stew":"pork_stew","star_milk":"strawberry_milk","moon_pie":"strawberry_tart","bread_pudding":"egg_custard"}[key])
  if key=="hodgepodge":_cache[key]=Food.failed_dish();return _cache[key]
- if key=="flour":_cache[key]=Food.flour_sack();return _cache[key]
+ if key=="flour":_cache[key]=load("res://assets/ui/crayon/kitchen_flour.png");return _cache[key]
  if key in Food.COOKWARE_DISHES:_cache[key]=Food.cookware_dish(key);return _cache[key]
  if key in EXTRA_MEALS:_cache[key]=_tile("res://assets/ui/crayon/kitchen_extension.png",EXTRA_MEALS.find(key));return _cache[key]
  if key in GOODS:

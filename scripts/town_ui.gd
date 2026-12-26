@@ -805,7 +805,7 @@ func _dish_mail() -> void:
  Art.picture(header,["carrot","strawberry","honey"][int(row.tier)],Vector2(58,58))
  hud.text(header,Farm.dish_mail.CUSTOMERS[int(row.tier)],24)
  hud.text(content,"%s · %s"%["溪谷晚宴" if feast else ("暖炉厨房的第一批出餐" if bulk else rule.name),_dish_status(row.state)],22)
- hud.text(content,"晚宴需要四份三星蔬菜汤，备齐后一起出车。" if feast else ("两份蔬菜汤装在一起，送给傍晚来吃饭的邻居。" if bulk else "想请你准备农场风味料理，送到溪谷市。"),18)
+ hud.text(content,"晚宴需要四份三星%s，备齐后一起出车。"%Farm.PRODUCTS[row.recipe].name if feast else ("两份%s装在一起，送给傍晚来吃饭的邻居。"%Farm.PRODUCTS[row.recipe].name if bulk else "想请你准备农场风味料理，送到溪谷市。"),18)
  var dish:=HBoxContainer.new()
  content.add_child(dish)
  Art.picture(dish,row.recipe,Vector2(72,72))

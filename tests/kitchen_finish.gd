@@ -3,6 +3,7 @@ extends SceneTree
 # --script res://tests/kitchen_finish.gd -- --test --save-dir=<empty folder> [--art-review]
 class Room extends Node3D:
  var fishing: Node3D
+ var world: Dictionary={"lapidary_workshop":null}
 
 var count:=0
 var failed:=0
