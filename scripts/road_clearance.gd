@@ -5,6 +5,7 @@ extends RefCounted
 const Layout=preload("res://scripts/ranch_layout.gd")
 const EDGE_BUFFER:=.08
 const FieldRoutes=preload("res://scripts/farm_field_routes.gd")
+const Profile=preload("res://scripts/farm_road_profile.gd")
 static var _public:Array=[]
 static var _field:Array=[]
 static var _rectangles:Array[Rect2]=[]
@@ -72,7 +73,7 @@ static func field_sections(offsets:Dictionary={},built_sections:Array=[0,1])->Ar
   var bottom:Rect2=rects["field_dew"]
   var south:=Vector2(centre,bottom.end.y+.92)
   var corner:=Vector2(30.62,south.y)
-  _connect(routes,[Vector2(centre,13.50+d.y),south,corner,Vector2(corner.x,-1.40)],1.15,rects)
+  _connect(routes,[Vector2(centre,13.50+d.y),south,corner,Vector2(corner.x,-1.40)],FieldRoutes.LINK_WIDTH,rects)
  return routes
 
 static func configure(offsets:Dictionary={},built_sections:Array=[0,1],pickup:bool=true,_freight:bool=true)->void:
@@ -103,7 +104,7 @@ static func edge_for(p:Vector2,roads:Array)->float:
    d=minf(d,Vector2(maxf(q.x,0.),maxf(q.y,0.)).length()+minf(maxf(q.x,q.y),0.))
    continue
   for i in line.size()-1:
-   d=minf(d,p.distance_to(Geometry2D.get_closest_point_to_segment(p,line[i],line[i+1]))-half)
+   d=minf(d,Profile.edge(p,line[i],line[i+1],half))
  return d
 
 static func _rect_edge(p:Vector2)->float:

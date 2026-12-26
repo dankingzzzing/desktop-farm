@@ -47,7 +47,7 @@ func build(w:Node3D)->void:
  # Crescent orchard wall stays below the seat line; a broad mouth opens to road.
  for i in range(12):
   var a:float=deg_to_rad(111.+i*13.2)
-  var p:=TREE+Vector2(cos(a)*1.52,sin(a)*1.23)
+  var p:=_wall_centre(i)
   _slab(st,p,.33,.29,.22+rand.randf()*.04,a,i,rocks[i%4])
   _slab(st,p+Vector2.from_angle(a)*.035,.34,.28,.115,a+.04,i+22,rocks[(i+2)%4],.203)
  # An irregular fan of fieldstone at street level, not a second parallel road.
@@ -81,11 +81,17 @@ func refresh()->void:
  west.visible=open
 func wall_centres()->Array[Vector2]:
  return stone_wall_centres()
+# The end block lives beside the trellis road's squared shoulder. Its
+# actual mesh and movement guard use the same adjusted centre, retaining the
+# continuous crescent and the old approach to the bench.
+static func _wall_centre(i:int)->Vector2:
+ var a:=deg_to_rad(111.+i*13.2)
+ var offset:=Vector2(0.,.20) if i==11 else Vector2.ZERO
+ return TREE+Vector2(cos(a)*1.52,sin(a)*1.23)+offset
+
 static func stone_wall_centres()->Array[Vector2]:
  var out:Array[Vector2]=[]
- for i in 12:
-  var a:=deg_to_rad(111.+i*13.2)
-  out.append(TREE+Vector2(cos(a)*1.52,sin(a)*1.23))
+ for i in 12:out.append(_wall_centre(i))
  return out
 
 func blocks(p:Vector2,previous:Vector2,r:float)->bool:

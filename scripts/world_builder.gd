@@ -886,6 +886,8 @@ func _bind_road_fields(mat:ShaderMaterial,offsets:Dictionary)->void:
  mat.set_shader_parameter("compact_field_road",_field_road_field.get("texture"))
  mat.set_shader_parameter("compact_field_bounds",_field_road_field.get("bounds",Vector4.ZERO))
  mat.set_shader_parameter("field_envelopes",_field_envelopes(offsets))
+ var court:Rect2=preload("res://scripts/j19_homestead_plan.gd").STONE_COURT
+ mat.set_shader_parameter("home_court_limits",Vector4(court.position.x,court.position.y,court.end.x,court.end.y))
 
 func _refresh_road_layout(use_saved:bool=false)->void:
  var offsets:=_road_offsets(use_saved)

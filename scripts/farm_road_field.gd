@@ -1,5 +1,6 @@
 extends RefCounted
 const FieldRoutes=preload("res://scripts/farm_field_routes.gd")
+const Profile=preload("res://scripts/farm_road_profile.gd")
 const RANGE:=.50
 const STEP:=.095
 const PAD:=.65
@@ -34,11 +35,14 @@ static func raster(routes:Array,rectangles:Array=[])->Dictionary:
    var lo:Vector2i=Vector2i(((area.position-bounds.position)/step).floor()).max(Vector2i.ZERO)
    var hi:Vector2i=Vector2i(((area.end-bounds.position)/step).ceil()).min(Vector2i(width-1,height-1))
    var span:=b-a;var length:=maxf(.00001,span.length_squared())
+   var square:=Profile.square(span,half)
+   var middle:=(a+b)*.5
+   var extent:=span.abs()*.5+Vector2.ONE*half
    for y in range(lo.y,hi.y+1):
     var row:=y*width
     for x in range(lo.x,hi.x+1):
      var p:=bounds.position+(Vector2(x,y)+Vector2.ONE*.5)*step
-     var d:float=(p-a-span*clampf((p-a).dot(span)/length,0.,1.)).length()-half
+     var d:float=Profile.stone_edge(p-middle,extent) if square else (p-a-span*clampf((p-a).dot(span)/length,0.,1.)).length()-half
      var shade:=clampi(roundi((.5+d/(RANGE*2.))*255.),0,255)
      if shade<bytes[row+x]:bytes[row+x]=shade
  for rect:Rect2 in surfaces:

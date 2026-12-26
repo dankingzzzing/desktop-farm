@@ -8,6 +8,7 @@ uniform sampler2D compact_public_road : hint_default_white,filter_linear,repeat_
 uniform vec4 compact_public_bounds;
 uniform sampler2D compact_field_road : hint_default_white,filter_linear,repeat_disable;
 uniform vec4 compact_field_bounds;
+uniform vec4 home_court_limits = vec4(0.0);
 uniform vec4 field_envelopes[6];
 uniform vec4 forge_path[6];
 uniform int forge_path_count=0;
@@ -166,63 +167,8 @@ float turned_soil(vec2 p,int index,float grit){
 // World-locked gouache. Grass blades and soil share the same washes; only the
 // solid surface takes the fine pencil marks (no crawling ink on moving tips).
 #ifdef MEADOW_INK
-// Main and cross roads share the meadow surface. These bounds only grade the
-// existing dirt, never the grass mask, walkable ground or a player's paving.
-// Each vector = fixed centre line, half-width, start and end along the route.
 uniform vec4 cart_lane;
 uniform vec4 cross_lane;
-// This visual region follows the repositionable garden. Expansion lanes
-// use their actual existing rectangles; no duplicate layout/physics layer.
-float garden_lane_tint(vec2 p){
- return 1.-smoothstep(-.04,.12,compact_field_edge(p));
-}
-vec3 crossroads(vec3 soil,vec2 p,float wash,float crumbs,float sweep,float px){
- vec2 d=p-vec2(cart_lane.x,cross_lane.x);
- float x=abs(d.x);
- float z=abs(d.y);
- if(x<cart_lane.y && p.y>cart_lane.z && p.y<cart_lane.w){
-  // Twin pressed clay runs frame a broken camber. Taper near intersections
-  // so the main lane reads as a continuous width, instead of painted rails.
-  float run=min(p.y-cart_lane.z,cart_lane.w-p.y);
-  float wheel=smoothstep(.0,1.2,run)*smoothstep(.56,1.34,z);
-  float stripe=x/cart_lane.y;
-  float rut_side=stripe-.55+(wash-.5)*.098;
-  float press=(1.-smoothstep(.11,.32,abs(rut_side)))*(1.-smoothstep(.76,.98,stripe));
-  float chalk=(1.-smoothstep(.075,.245,abs(rut_side-.155)));
-  float island=abs(d.x/cart_lane.y+(sweep-.5)*.22+(wash-.5)*.14);
-  float crown=(1.-smoothstep(.08,.38,island+(crumbs-.5)*.09))*smoothstep(.26,.67,sweep*.72+wash*.28);
-  soil=mix(soil,soil*vec3(.83,.80,.78),press*wheel*.74);
-  soil=mix(soil,soil*vec3(1.17,1.22,1.25),chalk*wheel*.76);
-  // Keep the grassy crown cool without making it deeper than the pressed
-  // wheel channels. A player reads the two grooves even in monochrome.
-  soil=mix(soil,soil*vec3(.96,.96,.95),crown*wheel*.36);
- }
- if(z>=cross_lane.y || p.x<cross_lane.z || p.x>cross_lane.w)return soil;
- float ends=min(p.x-cross_lane.z,cross_lane.w-p.x);
- float tread=(1.-smoothstep(.56,1.,z/cross_lane.y))*smoothstep(.0,.63,ends);
- soil=mix(soil,soil*vec3(.90,.91,.95),tread);
- if(x>2.26 || px>=.14)return soil;
- // Sunk sandstone bridge in two offset courses. The soft raised bevel is
- // painted into the true surface; there's never geometry over the lane.
- vec2 grid=d/vec2(.52,cross_lane.y*.82)+vec2(.50,1.00);
- grid+=vec2((wash-.5)*.17,(sweep-.5)*.12)+(crumbs-.5)*.071;
- grid.x+=.47*mod(floor(grid.y),2.);
- vec2 tile=floor(grid);
- float pick=meadow_hash(tile+vec2(22.,7.));
- float angle=(pick-.5)*.37;
- vec2 q=mat2(vec2(cos(angle),sin(angle)),vec2(-sin(angle),cos(angle)))*(fract(grid)-.5);
- q.x+=q.y*(pick-.5)*.27;
- vec2 ext=abs(q)-vec2(.30+pick*.042,.29-pick*.026);
- float slab=length(max(ext,vec2(0.)))+min(max(ext.x,ext.y),0.)-.102;
- float aa=clamp(px*1.53,.012,.16);
- float face=1.-smoothstep(-aa,aa,slab);
- float bevel=1.-smoothstep(.015,.074+aa,abs(slab+.057));
- float contour=1.-smoothstep(.014,.033+aa,abs(slab+.004));
- float age=(1.-smoothstep(.70,1.91,x+(pick-.5)*.61))*tread*(1.-smoothstep(.049,.14,px));
- vec3 stone=mix(vec3(.379,.306,.211),vec3(.608,.529,.388),pick)*(.91+.15*wash+.04*crumbs);
- stone+=vec3(.143,.119,.075)*bevel*clamp(-q.y-q.x*.58,-1.,1.);
- return mix(soil,mix(soil*(.82-.09*contour),stone,face),age);
-}
 float leaf_stroke(vec2 p,float tilt,float aa){
  // One tapered nib, bent at its tip. Units are fractions of a scatter cell.
  float t=clamp(p.y,0.,1.);
@@ -261,6 +207,69 @@ vec3 meadow_ink(vec2 axes,float px){
  return vec3(blades,max(dark,pair*step(.53,seed.y)),fleck*dark)*detail;
 }
 #endif
+// J21: the house has a carefully laid sandstone courtyard. Outside its
+// thresholds a farm, forest and herding trail retain natural compacted earth.
+// Both finishes use the same world road boundary; the mask only selects
+// a material, never introduces a new path or intrudes upon the owner's tiles.
+float home_court_mask(vec2 p){
+ if(home_court_limits.z<=home_court_limits.x)return 0.;
+ vec2 edges=max(home_court_limits.xy-p,p-home_court_limits.zw);
+ return 1.-smoothstep(-.018,.018,max(edges.x,edges.y));
+}
+vec3 unified_earth_surface(vec2 position_xz,float edge,vec3 meadow){
+ // The original warm earthen pigment and chips are retained on all
+ // surrounding working lanes, without the old isolated dark wheel marks.
+ float wash=meadow_noise(position_xz*vec2(2.15,1.45)+vec2(24.7,18.4));
+ float crumbs=meadow_noise(position_xz*8.9+vec2(7.1,-2.6));
+ float packed=smoothstep(.31,.66,wash*.78+crumbs*.22);
+ vec3 earth=mix(vec3(.365,.277,.183),vec3(.459,.349,.226),packed);
+ earth*=.93+.13*crumbs;
+ float chips=smoothstep(.70,.84,crumbs*.60+wash*.40);
+ earth+=vec3(.063,.051,.031)*chips;
+ float margin=smoothstep(-.19,.005,edge);
+ earth=mix(earth,mix(meadow,earth,.68),margin*.45);
+ earth*=1.-wetness*.28;
+ return mix(meadow,earth,1.-smoothstep(-.045,.035,edge));
+}
+vec3 unified_road_surface(vec2 position_xz,float pixel_span,float edge,vec3 meadow){
+ const float tile_size=.75;
+ vec2 cell=position_xz/tile_size+.5;
+ vec2 id=floor(cell);
+ vec2 tile_local=fract(cell)-.5;
+ float pick=meadow_hash(id+vec2(23.7,-9.2));
+ // Two existing noise samples: stone-scale bedding and fine mineral grains.
+ // Their low-frequency part softly mottles each dressed face. The same
+ // samples produce sparse chipped arrises instead of a perfectly moulded grid.
+ float broad=meadow_noise(position_xz*vec2(3.8,5.7)+vec2(8.2,3.4));
+ float grain=meadow_noise(position_xz*20.0);
+ float corner=.033;
+ vec2 q=abs(tile_local)-(vec2(.490)-corner);
+ float slab=(length(max(q,vec2(0.)))+min(max(q.x,q.y),0.)-corner)*tile_size;
+ float chip=smoothstep(.62,.84,broad)*smoothstep(.56,.82,grain);
+ slab+=(broad-.5)*.008+chip*.010;
+ float aa=clamp(pixel_span*.62,.0035,.07);
+ float tile_detail=1.-smoothstep(.070,.32,pixel_span);
+ float fine_detail=1.-smoothstep(.020,.075,pixel_span);
+ float face=1.-smoothstep(-aa,aa,slab);
+ float bevel=1.-smoothstep(.007+aa,.019+aa,abs(slab+.016));
+ // Natural warm grey sandstone: subtle variation between slabs, with a
+ // clearly visible cloudy mineral pattern even under diffuse midday light.
+ float mineral=smoothstep(.23,.78,broad*.85+grain*.15);
+ vec3 face_color=mix(vec3(.358,.326,.267),vec3(.442,.409,.333),pick);
+ face_color*=.82+.36*mineral;
+ face_color+=vec3(.064,.052,.040)*(grain-.5)*fine_detail;
+ vec3 grout=vec3(.338,.309,.249);
+ vec3 stone=mix(grout,face_color,face);
+ stone+=vec3(.041,.036,.027)*bevel*face*clamp(-tile_local.y-tile_local.x*.37,-1.,1.)*tile_detail;
+ stone=mix(vec3(.402,.369,.300),stone,tile_detail);
+ // A narrow, continuous joint where paving meets the bank, never a second
+ // wider road shadow. When a route joins another, the union has no seam.
+ float border=1.-smoothstep(.018,.060,abs(edge+.055));
+ stone=mix(stone,vec3(.337,.309,.242),border*.36*tile_detail);
+ stone*=1.-wetness*.25;
+ float coverage=1.-smoothstep(-.045,.035,edge);
+ return mix(meadow,stone,coverage);
+}
 vec3 meadow_color(vec3 p){
  // Overlapping cool and warm cut-paper shapes, not an all-screen tint.
  vec2 axes=mat2(vec2(.839,.545),vec2(-.545,.839))*p.xz;
@@ -339,111 +348,6 @@ vec3 meadow_color(vec3 p){
  ground=mix(ground,vec3(.25,.222,.160),wet_bank*(.40+meadow_noise(p.xz*17.)*.15)*smoothstep(-.30,.10,pond_floor));
  float silt=(1.-smoothstep(.02,.20,stream_edge))*smoothstep(-.24,-.10,stream_edge);
  ground=mix(ground,vec3(.35,.31,.22),silt*.30*river_presence);
- float distance=road_edge(p.xz);
- if(distance<.19){
-  // Only change the visual edge; grass exclusion, navigation and the road's
-  // shared distance map still use the exact original alignment.
-  float wash=meadow_noise(p.xz*vec2(2.15,1.45)+vec2(24.7,18.4));
-  float crumbs=meadow_noise(p.xz*8.9+vec2(7.1,-2.6));
-  float fray=(wash-.5)*.07+(crumbs-.5)*.035;
-  float edge=distance+fray*smoothstep(-.30,-.055,distance);
-  float travelled=1.-smoothstep(-.048,.068,edge);
-  float firm=(1.-smoothstep(-.18,-.028,edge))*(.64+.36*wash);
-  // Pale sand and toast-coloured patches like imperfect overprinting.
-  float grain=mix(.5,tooth,.68);
-  float chips=smoothstep(.67,.74,crumbs*.38+wash*.62);
-  float rut=craft.r*(.65+wash*.35);
-  float stamp=smoothstep(.42,.53,wash*.78+crumbs*.22);
-  vec3 loam=mix(vec3(.391,.255,.150),vec3(.463,.331,.195),stamp);
-  vec3 shoulder=mix(ground,loam,.67);
-  vec3 soil=mix(shoulder,loam,.57+.43*firm)*(.95+grain*.10)+vec3(.058,.050,.031)*chips;
-  // Broken pencil where the road meets the verge. Derive both strokes
-  // from the worn alignment so moved garden lanes carry their own edge.
-  float pencil=(1.-smoothstep(.009,.049,abs(edge-.003)))*smoothstep(.19,.51,wash);
-  float lip=(1.-smoothstep(.012,.057,abs(edge+.075)))*smoothstep(.38,.66,crumbs*.45+wash*.55);
-  soil*=1.-rut*.18;
-#ifdef MEADOW_INK
-  float line_detail=1.-smoothstep(.027,.092,px);
-  pencil*=line_detail;
-  lip*=line_detail;
-  float dust=1.-smoothstep(.006,.028,px);
-  float flecks=meadow_noise(axes*vec2(16.,32.));
-  soil*=1.+dust*(smoothstep(.72,.80,flecks)*.085-(1.-smoothstep(.15,.21,flecks))*.11);
-  float accent=.48+.52*smoothstep(.18,.51,crumbs);
-  soil*=1.-pen.y*accent*.19;
-  soil+=pen.z*accent*vec3(.132,.113,.077);
-  float garden_lane=garden_lane_tint(p.xz);
-  float swept=(1.-smoothstep(-.24,.053,edge))*(.79+wash*.18);
-  soil=mix(soil,mix(vec3(.414,.328,.206),vec3(.506,.422,.274),swept),garden_lane*.83);
-  soil=crossroads(soil,p.xz,wash,crumbs,sweep,px);
-#endif
-  soil*=mix(1.,.68,wetness*(.68+.32*crumbs));
-  // The pickup court is packed gravel, not a second copy of the field loam.
-  // The actual signed road field is the same short, 3.2m-wide dispatch lane;
-  // wheel marks are tonal detail, not the surface itself.
-  if(service_road_bounds.z>0. && all(greaterThanEqual(p.xz,service_road_bounds.xy)) && all(lessThan(p.xz,service_road_bounds.xy+service_road_bounds.zw))){
-   float sd=texture(service_road_field,(p.xz-service_road_bounds.xy)/service_road_bounds.zw).r-.5;
-   float grains=smoothstep(.60,.74,meadow_noise(p.xz*23.0));
-#ifdef MEADOW_INK
-   grains*=1.-smoothstep(.03,.105,px);
-#endif
-   // This is a working farm yard: compacted clay toward the hauling spur,
-   // cooler coarse shoulder on the east turn, and cart/foot scuff by the
-   // dispatch pallet. These are ground materials, not road lines or obstacles.
-   float fieldgrain=meadow_noise(p.xz*vec2(.44,.31)+vec2(31.6,9.8));
-   float braid=smoothstep(.12,.75,fieldgrain*.65+wash*.26+crumbs*.09);
-   float shoulderwear=smoothstep(-.45,-.07,sd+(fieldgrain-.50)*.075);
-   float settle=smoothstep(.31,.82,fieldgrain)*shoulderwear;
-   float loading=1.-smoothstep(.28,1.28,length((p.xz-vec2(5.25,12.35))/vec2(1.55,2.10))+.20*(wash-.5));
-   float exitsoil=smoothstep(16.5,20.5,p.z+(fieldgrain-.5)*.8);
-   vec3 gravel=mix(vec3(.226,.174,.109),vec3(.388,.313,.203),braid);
-   gravel=mix(gravel,vec3(.275,.229,.159)*(.94+.12*wash),settle*.36);
-   gravel=mix(gravel,mix(vec3(.268,.174,.098),vec3(.335,.243,.146),wash),.54*exitsoil);
-   gravel=mix(gravel,vec3(.191,.150,.108)*(.82+.40*wash),loading*.81);
-   // Gravel gathers on the turning shoulder. Follow the route field at junctions.
-   float verge=smoothstep(-.41,-.23,sd)*(1.-smoothstep(-.17,-.04,sd));
-   float cobbles=smoothstep(.51,.69,meadow_noise(p.xz*9.8+fieldgrain));
-   gravel=mix(gravel,vec3(.44,.38,.295)*(.83+.36*wash),verge*cobbles*.78);
-   gravel+=grains*vec3(.055,.049,.033);
-   gravel*=1.-wetness*(.19+.11*fieldgrain);
-   // Keep the centre and shoulders legible across the entire real turning
-   // envelope. Regrowth is confined to the final narrow, frayed edge of the
-   // existing SDF, never a world-x blend that erases the far turning lane.
-   float frayed=sd+(fieldgrain-.5)*.10+(sweep-.5)*.055;
-   float edge_tuft=smoothstep(-.32,.045,frayed);
-   float tufts=smoothstep(.45,.82,fieldgrain*.62+wash*.24+crumbs*.14);
-   vec3 meadow_cover=mix(grass*.90,grass*vec3(1.03,.99,.88),smoothstep(.25,.66,fieldgrain));
-   vec3 lane=mix(gravel,meadow_cover,edge_tuft*(.16+.29*tufts)*(1.-.35*loading));
-   float service_mix=1.-smoothstep(-.095,.075,frayed);
-   soil=mix(soil,lane,service_mix);
-   pencil*=1.-service_mix*.70;
-   lip*=1.-service_mix*.55;
-  }
-  // On the retained public workshop street the banks are porous rather
-  // than a hard painted outline. Reuse sampled grain, no additional texture
-  // fetch or collider. Keep the working core and vehicle turnaround untouched.
-  if(public_street_half>0. && p.z>public_street.y && p.z<public_street.w){
-   float verge=linked_road(p.xz,public_street,public_street_half);
-   float seam=smoothstep(-.20,-.03,verge+(wash-.5)*.07)*(1.-smoothstep(.04,.25,verge));
-   float tufts=smoothstep(.28,.72,.64*wash+.36*crumbs);
-   soil=mix(soil,mix(ground,soil,.24),seam*(.28+.52*tufts));
-   pencil*=1.-.73*seam;
-  }
-  // Raised bed margin: mossy shoulders blend back into the living field.
-  // This shading follows the actual repositionable plot; no extra path is authored.
-  bool by_bed=false;
-  for(int parcel=0;parcel<6;parcel++){
-   vec4 bounds=field_envelopes[parcel];
-   if(bounds.z>0.0 && all(lessThan(abs(p.xz-bounds.xy),bounds.zw+vec2(.20)))){by_bed=true;}
-  }
-  if(by_bed){
-   float fringe=smoothstep(-.32,-.018,edge+(daub-.5)*.13);
-   soil=mix(soil,mix(ground,vec3(.296,.276,.153),.19),fringe*.23);
-  }
-  ground=mix(ground,soil,travelled*.98);
-  ground*=1.-pencil*.33;
-  ground+=lip*vec3(.087,.073,.042)*(1.-.55*wetness);
- }
  ground*=1.0-craft.g*.18-craft.a*.09;
  for(int section=0;section*6<cultivated_count;section++){
   vec4 bounds=cultivated_regions[section];
@@ -462,5 +366,21 @@ vec3 meadow_color(vec3 p){
  float alpine_moss=smoothstep(.30,.67,meadow_noise(p.xz*5.3+vec2(19.,7.)));
  cap*=.30+.70*alpine_moss;
  ground=mix(ground,vec3(.285,.300,.225)*(.96+meadow_noise(p.xz*38.)*.08),cap*.78);
+ // Apply the two deliberate finishes last. Shared SDF width and wet
+ // response always remain; only at a courtyard threshold do materials meet.
+ float distance=road_edge(p.xz);
+ if(distance<.06){
+  float stone_zone=home_court_mask(p.xz);
+  if(stone_zone<=0.){
+   ground=unified_earth_surface(p.xz,distance,ground);
+  }else{
+#ifdef MEADOW_INK
+   vec3 stone=unified_road_surface(p.xz,px,distance,ground);
+#else
+   vec3 stone=unified_road_surface(p.xz,.012,distance,ground);
+#endif
+   ground=stone_zone>=1.?stone:mix(unified_earth_surface(p.xz,distance,ground),stone,stone_zone);
+  }
+ }
  return ground;
 }

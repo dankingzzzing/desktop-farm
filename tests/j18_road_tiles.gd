@@ -127,7 +127,7 @@ func run()->void:
   var full:=Roads.field_sections(offsets,[0,1,2,3,4,5])
   check(full.size()>work.size()+6,"all gates remain connected after the real saved F9 shift")
   for section in full.slice(work.size()):
-   check(float(section[1]) in [FieldRoutes.LINK_WIDTH,1.15],"public farm lane or dedicated maintenance route")
+   check(is_equal_approx(float(section[1]),FieldRoutes.LINK_WIDTH),"all exterior field connectors use the same maintenance width")
  check(is_equal_approx(FieldRoutes.WIDTH,.80) and is_equal_approx(FieldRoutes.PIPE_CROSSING_WIDTH,1.24),"narrow working lanes preserve the original hidden pipe crown clearance")
  print("J18_ROAD_TILES ",total-failed,"/",total)
  quit(1 if failed else 0)

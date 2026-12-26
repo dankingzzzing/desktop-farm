@@ -6,6 +6,9 @@ const YAW := PI*.5
 const KITCHEN_LIMITS := Rect2(-8.08,2.53,5.36,5.75)
 const CENTER := Vector2(2.8,-2.70)
 const RADIUS := 2.85
+# Stone is an intentional household courtyard finish, not the farm default.
+# Bounds align with the world .75m setts; outer lanes use compacted earth.
+const STONE_COURT := Rect2(-1.875,-8.625,9.00,9.75)
 # The old post (.86,-7.36) stood inside the companion pen. Keep the mailbox
 # just outside the porch through-lane, reachable without stepping into either.
 const MAIL_POST := Vector2(1.64,-6.98)

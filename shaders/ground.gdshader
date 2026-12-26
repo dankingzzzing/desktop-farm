@@ -23,7 +23,8 @@ void fragment(){
  // Exposed mineral shoulders belong only to steep stream banks, rather than
  // painting dark circles over the meadow or changing its shared normals.
  float bank_distance=stream_shore(world.xz);
- float valley_face=(1.-smoothstep(.38,.72,terrain_up))*smoothstep(.18,.52,bank_distance)*(1.-smoothstep(1.35,2.0,bank_distance));
+ float road_surface=1.-smoothstep(-.045,.035,road_edge(world.xz));
+ float valley_face=(1.-smoothstep(.38,.72,terrain_up))*smoothstep(.18,.52,bank_distance)*(1.-smoothstep(1.35,2.0,bank_distance))*(1.-road_surface);
  vec3 mineral=vec3(.27,.258,.195)*(.93+meadow_noise(world.xz*18.)*.10);
  ALBEDO=mix(ALBEDO,mineral,valley_face*.82);
  // Highland country: the ring of mountains added beyond the meadow. Altitude
@@ -53,8 +54,8 @@ void fragment(){
  vec3 dp1=dFdx(VERTEX),dp2=dFdy(VERTEX);vec3 r1=cross(dp2,NORMAL),r2=cross(NORMAL,dp1);
  float det=dot(dp1,r1);
  if(abs(det)>.0000001)NORMAL=normalize(abs(det)*NORMAL-sign(det)*(slope.x*r1+slope.y*r2));
- ROUGHNESS=mix(1.0,.63,wetness*max(habitat.r,craft.r));
- AO=1.0-craft.a*.22;
+ ROUGHNESS=mix(mix(1.0,.63,wetness*max(habitat.r,craft.r)),mix(mix(.99,.72,wetness),mix(.93,.65,wetness),home_court_mask(world.xz)),road_surface);
+ AO=mix(1.0-craft.a*.22,1.0,road_surface);
  ALBEDO=mix(ALBEDO,far_tone,far_air);
  }
 }
