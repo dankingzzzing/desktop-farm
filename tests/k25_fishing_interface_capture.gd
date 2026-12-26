@@ -147,6 +147,7 @@ func run() -> void:
  await frames(4)
  game.hud._fit_layout();game.hud._process(7.)
  field=game.field_control;harbor=game.world.lake_harbor;camera=game.world.camera;rod=game.fishing
+ rod.simple_mode=false # This regression exercises the optional precision controls.
  game._update_camera()
  var shore: Dictionary=rod.spots[0]
  await shore_visit(shore,"float",43871,true)

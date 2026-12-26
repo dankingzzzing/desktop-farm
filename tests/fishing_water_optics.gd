@@ -142,6 +142,7 @@ func run()->void:
   print("K24_WEATHER verified wind=",wind," cloud=",cover," wet=",wet," emitter=",game.weather_fx.rain.emitting)
  game.hud._fit_layout();game.hud._process(7.)
  field=game.field_control;harbor=game.world.lake_harbor;camera=game.world.camera;rod=game.fishing
+ rod.simple_mode=false # This regression exercises the optional precision controls.
  for shore in [rod.spots[0],rod.spots.filter(func(p):return p.kind=="pond")[0]]:
   stand(shore.stand)
   if not field.first_person.active:game.hud.field_toggle.item_selected.emit(game.PlayView.FIRST)

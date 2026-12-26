@@ -151,6 +151,7 @@ func run() -> void:
  harbor=game.world.lake_harbor
  camera=game.world.camera
  rod=game.fishing
+ rod.simple_mode=false # This regression exercises the optional precision controls.
  rod.rng.seed=43871
  game._update_camera()
  var near:=camera.near

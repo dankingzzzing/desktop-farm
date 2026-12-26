@@ -46,6 +46,7 @@ func run() -> void:
  for i in 3:await process_frame
  game.hud._fit_layout()
  rod=game.fishing
+ rod.simple_mode=false # This regression exercises the optional precision controls.
  var field: Node3D=game.field_control
  var entry: Dictionary=rod.spots[0]
  field.position=entry.stand;field.avatar.reset_feet()

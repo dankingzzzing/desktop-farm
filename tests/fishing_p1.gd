@@ -88,6 +88,7 @@ func prepare(tag: String) -> bool:
  game.hud._fit_layout()
  game.hud._process(7.)
  rod=game.fishing
+ rod.simple_mode=false # This regression exercises the optional precision controls.
  rod.rng.seed=30571
  return true
 

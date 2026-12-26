@@ -563,8 +563,11 @@ func animate(delta: float,motion: Vector3,carrying: bool,gesture: String,action:
    if gesture=="fish_cast":
     var windup:=sin(smoothstep(0.,.56,action)*PI*.5)
     var cast:=smoothstep(.46,1.,action)
-    arms[index].rotation.x-=windup*(1.-cast)*1.40
-    elbows[index].rotation.x+=cast*.66
+    var sweep:=sin(PI*cast)
+    arms[index].rotation.x-=windup*(1.-cast)*(1.37 if index==1 else 1.05)
+    arms[index].rotation.y+=side*(-.15*windup+.23*sweep)*(1.-cast)
+    hands[index].rotation.z=side*(.19*windup-.29*sweep)*(1.-cast*.75)
+    elbows[index].rotation.x+=cast*(.69 if index==1 else .41)
    elif gesture=="fish_reel" or gesture=="fish_land":
     arms[index].rotation.x-=action*(1.05 if index==1 else .58)
     elbows[index].rotation.x+=action*.37
@@ -596,14 +599,25 @@ func animate(delta: float,motion: Vector3,carrying: bool,gesture: String,action:
  knife.visible=knife_drawn and not seated and not fishing and not carrying
  if fishing:
   var yaw: float=atan2(rod_aim.x,rod_aim.z) if rod_aim.length_squared()>.001 else global_rotation.y
-  var pitch:=(-.36-1.24*pose) if gesture=="fish_cast" else (-.30-action*.54+pull.y*.21)
+  var pitch:=-.30-action*.54+pull.y*.21
+  if gesture=="fish_cast":
+   var wind:=smoothstep(.12,.51,pose)
+   var snap:=smoothstep(.47,.73,pose)
+   pitch=-.42-.91*wind+.94*snap-.07*sin(smoothstep(.71,1.,pose)*PI)
+  if gesture=="fish_wait":pitch+=.014*sin(breath*1.31)
+  if gesture=="fish_land":pitch-=.15*sin(PI*action)
   rod.global_basis=Basis(Vector3.UP,yaw)*Basis(Vector3.RIGHT,pitch)
   _bend_rod(rod_load)
   _reel_grip_mix=move_toward(_reel_grip_mix,1. if gesture=="fish_reel" else 0.,delta*6.)
   if gesture!="fish_cast" or action<.45:
    var brace_point:=rod_grip.global_position
    var retrieve_point:=reel_knob.global_position if rod_reel.visible else rod.to_global(rod_grip.position+Vector3(0.,0.,-.116*_support_slide))
-   _grip(0,brace_point.lerp(retrieve_point,smoothstep(0.,1.,_reel_grip_mix)))
+   var support:=brace_point.lerp(retrieve_point,smoothstep(0.,1.,_reel_grip_mix))
+   if gesture=="fish_land":
+    var palm:=to_global(Vector3(-.105,.80,.285))
+    support=support.lerp(palm,smoothstep(.11,.86,action))
+    hands[0].rotation.z=.29*smoothstep(.30,.83,action)
+   _grip(0,support)
  # Follow the final elbow/grip pose, not an earlier transient animation pose.
  for i in _sleeve_rigs.size():
   _sleeve_rigs[i].set_bone_pose_rotation(1,elbows[i].quaternion)

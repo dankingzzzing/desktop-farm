@@ -104,6 +104,7 @@ func run() -> void:
  print("FISHING_VIEW ",root.size," focused=",root.has_focus())
  if "--compact-fishing" in args:check(root.size==Vector2i(900,600),"compact window")
  rod=game.fishing
+ rod.simple_mode=false # This regression exercises the optional precision controls.
  ui=rod.ui
  var field: Node3D=game.field_control
  rod.rng.seed=43871

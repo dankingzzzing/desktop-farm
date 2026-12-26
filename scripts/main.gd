@@ -639,8 +639,15 @@ func _input(event: InputEvent) -> void:
    get_viewport().set_input_as_handled()
   elif event is InputEventMouseMotion and fishing.rod_motion(event):
    get_viewport().set_input_as_handled()
+  elif event is InputEventMouseButton and fishing.stage==fishing.Stage.PREP and fishing.simple_mode and event.button_index==MOUSE_BUTTON_LEFT:
+   # GUI buttons, the pop-up picker and the farm dashboard handle their own
+   # events; an unobstructed scene click casts at the selected bank-side point.
+   var local:Vector2=fishing.ui.get_global_transform_with_canvas().affine_inverse()*event.position
+   if not fishing.ui.tackle.get_rect().has_point(local) and not fishing._over_fishing_dashboard(event.position) and not hud.modal_open() and not fishing.ui.picker_open():
+    if event.pressed:fishing.easy_cast()
+    get_viewport().set_input_as_handled()
   elif event is InputEventMouseButton and fishing.stage not in [fishing.Stage.PREP,fishing.Stage.RESULT]:
-   if event.button_index==MOUSE_BUTTON_LEFT:fishing.handle_mouse(event.pressed,event.position)
+   if event.button_index==MOUSE_BUTTON_LEFT:fishing.handle_pointer(event.pressed,event.position)
    elif event.button_index==MOUSE_BUTTON_RIGHT and event.pressed:fishing.stop()
    get_viewport().set_input_as_handled()
   return

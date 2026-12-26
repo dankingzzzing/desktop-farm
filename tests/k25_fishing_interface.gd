@@ -191,6 +191,7 @@ func run()->void:
  while not game._world_ready:await process_frame
  game.set_process(false);await frames(4);game.hud._fit_layout();game.hud._process(7.)
  field=game.field_control;camera=game.world.camera;rod=game.fishing;harbor=game.world.lake_harbor
+ rod.simple_mode=false # This regression exercises the optional precision controls.
  if native:check(root.size==resolution,"native interface window has actual requested size")
  var ponds:Array=rod.spots.filter(func(s):return s.kind=="pond")
  if not need(not ponds.is_empty(),"real pond bank exists"):quit(1);return
