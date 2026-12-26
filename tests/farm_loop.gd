@@ -108,9 +108,11 @@ func verify_loop() -> void:
   if key=="minnow":check("no duplicate reward",build.stock("wood")==wood)
  check("once daily",build.stock("wood")==wood+2 and build.stock("stone")==stone+2 and release.releases_today().size()==2)
  var smith=farm.smithy
- var job: Dictionary=smith._new_job("iron")
+ # Iron now stops at +9. Use a forgeable +15 blade for the 100 / 1000
+ # shatter tier so this regression reaches the fishing and save checks below.
+ var job: Dictionary=smith._new_job("streamfish_blade")
+ job.hits=15
  job.strain=99
- job.hits=26
  job.frenzy=1.5
  check("rainbow high stress",smith.odds(job).shatter==0 and smith.preview(job,"chip").strain==99)
  job.frenzy=0.

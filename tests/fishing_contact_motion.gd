@@ -37,8 +37,10 @@ func run() -> void:
  expect(rod.stage==rod.Stage.CAST and high-low>.020 and not rod.cast_wake.visible,"terminal approach descends before any contact")
  rod._step_line(.008)
  expect(rod.stage==rod.Stage.WAIT and rod.cast_wake.visible,"one landing at transition")
+ expect(rod._entry_drops.size()==6 and rod._entry_at==rod.cast_wake.global_position,"tackle spray begins at the true impact")
  var rng_state: int=rod.rng.state
  rod._step_line(.075)
+ expect(rod._entry_drops.any(func(drop):return drop.visible and drop.global_position.y>rod._entry_at.y),"tackle spray rises above water")
  var float_xz:=Vector2(rod.bobber.position.x,rod.bobber.position.z)
  var surface: float=rod._water_height(shore.kind,float_xz)
  expect(rod.bobber.position.y<surface-.012 and rod.bobber.position.y>surface-.065,"physical float dips just below waterline")
@@ -50,6 +52,7 @@ func run() -> void:
  expect(rod._float_entry_dip(.27,.5)>0.,"small rebound after depression")
  rod._step_line(.47)
  expect(rod._float_body.rotation.is_zero_approx(),"stable upright pose after transient")
+ expect(rod._entry_drops.all(func(drop):return not drop.visible),"entry droplets settle before next motion")
  # The rig anchor is 2.2–2.6 cm above authored water; at peak 1.9 cm idle heave
  # the white bulb must still enter it and the orange crown must stay readable.
  var bulb_floor: float=rod._float_body.position.y+.012-.045*.87

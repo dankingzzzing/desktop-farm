@@ -26,14 +26,29 @@ const SPECIES:={
  "catfish":{"name":"铁甲鲇","waters":["lake"],"zones":["deep"],"method":"bottom","baits":["worm","mash"],"weight":13.,"length":Vector2(31,86),"kg":12.5,"coins":98,"stars":4,"force":1.96,"fight":"dive","model":"catfish","tint":Color("485d76"),"shape":Vector2(1.16,.91)},
  "bass":{"name":"碎石鲈","waters":["pond","lake"],"zones":["open"],"method":"lure","baits":["spinner","clear"],"weight":15.,"length":Vector2(24,49),"kg":2.75,"coins":54,"stars":3,"force":1.51,"fight":"roll","model":"flowerhorn","tint":Color("7d9181"),"shape":Vector2(.83,.84)},
  "betta":{"name":"霞尾斗鱼","waters":["pond"],"zones":["shore"],"method":"float","baits":["fruit","lunar"],"condition":"dusk","weight":8.,"length":Vector2(9,22),"kg":.20,"coins":48,"stars":3,"force":1.17,"fight":"dart","model":"betta","tint":Color("9363a3"),"shape":Vector2(.80,1.01)},
- "ember":{"name":"赤鳍岩鲳","waters":["lake"],"zones":["open","deep"],"method":"lure","baits":["spinner","lure","lunar"],"condition":"dusk","weight":5.,"length":Vector2(30,64),"kg":6.1,"coins":118,"stars":4,"force":2.01,"fight":"roll","model":"piranha","tint":Color("b86355"),"shape":Vector2(.90,1.07)}
+ "ember":{"name":"赤鳍岩鲳","waters":["lake"],"zones":["open","deep"],"method":"lure","baits":["spinner","lure","lunar"],"condition":"dusk","weight":5.,"length":Vector2(30,64),"kg":6.1,"coins":118,"stars":4,"force":2.01,"fight":"roll","model":"piranha","tint":Color("b86355"),"shape":Vector2(.90,1.07)},
+ "jade":{"name":"翠羽马口","waters":["creek"],"zones":["open"],"method":"lure","baits":["spinner"],"hunt":"清晨 06:00–09:00","weight":0.,"length":Vector2(24,44),"kg":1.32,"coins":83,"stars":4,"force":1.64,"fight":"dart","model":"tetra","tint":Color("43b88b"),"shape":Vector2(.77,.86)},
+ "sunset":{"name":"晚霞锦鲫","waters":["pond"],"zones":["shore"],"method":"float","baits":["fruit"],"hunt":"黄昏 17:00–20:30 或雨天","weight":0.,"length":Vector2(19,39),"kg":1.47,"coins":91,"stars":4,"force":1.58,"fight":"roll","model":"goldfish","tint":Color("e37660"),"shape":Vector2(.98,.94)},
+ "aurora":{"name":"极光斗鱼","waters":["lake"],"zones":["open"],"method":"lure","baits":["clear"],"hunt":"夜间 20:30–06:00","weight":0.,"length":Vector2(17,31),"kg":.61,"coins":119,"stars":4,"force":1.87,"fight":"run","model":"betta","tint":Color("569ada"),"shape":Vector2(.87,.94)}
 }
+
+# Precision and a timed twitch are required. These fish never enter the random draw.
+static func pursuit(water: String,zone: String,method: String,bait: String,minute: float,rain: bool) -> String:
+ var id: String={"creek":"jade","pond":"sunset","lake":"aurora"}.get(water,"")
+ if id=="":return ""
+ var spec: Dictionary=SPECIES[id]
+ if zone not in spec.zones or method!=spec.method or bait not in spec.baits:return ""
+ match id:
+  "jade":return id if minute>=360. and minute<540. else ""
+  "sunset":return id if rain or (minute>=1020. and minute<1230.) else ""
+  "aurora":return id if minute>=1230. or minute<360. else ""
+ return ""
 
 static func weights(water: String,zone: String,method: String,bait: String,night: bool,raining: bool) -> Dictionary:
  var result: Dictionary={}
  for key in SPECIES:
   var spec: Dictionary=SPECIES[key]
-  if water not in spec["waters"]:continue
+  if water not in spec["waters"] or spec.has("hunt"):continue
   match spec.get("condition",""):
    "dusk":
     if not (night or raining):continue
@@ -79,13 +94,17 @@ static func habitat(key: String) -> String:
  for water in spec["waters"]:names.append(WATERS[water])
  var places:=PackedStringArray()
  for zone in spec["zones"]:places.append(ZONES[zone])
+ if spec.has("hunt"):return "%s · %s · %s"%[names[0],places[0],spec.hunt]
  var time:=String({"dusk":" · 夜晚或雨中","creek_rain":" · 溪流需下雨或果蜜/发酵饵"}.get(spec.get("condition",""),""))
  return "%s · %s%s"%["、".join(names),"、".join(places),time]
 
 static func art(key: String) -> Texture2D:
  var tile:=AtlasTexture.new()
- tile.atlas=load("res://assets/fishing/fish_portraits.png")
  var index:=SPECIES.keys().find(key)
+ if SPECIES[key].has("hunt"):
+  index=["jade","sunset","aurora"].find(key)
+  tile.atlas=load("res://assets/fishing/rare_portraits.png")
+ else:tile.atlas=load("res://assets/fishing/fish_portraits.png")
  tile.region=Rect2((index%4)*256,(index/4)*144,256,144)
  tile.filter_clip=true
  return tile

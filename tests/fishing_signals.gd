@@ -37,6 +37,51 @@ func settle_frame(tag: String) -> void:
   await RenderingServer.frame_post_draw
   check(root.get_texture().get_image().save_png(farm.save_dir.path_join(tag+".png"))==OK,"capture "+tag)
 
+func exercise_runs() -> void:
+ # Repeat the pull clock without touching the live catch RNG or inventory.
+ var sample=load("res://scripts/fishing.gd").new()
+ sample.stage=sample.Stage.FIGHT
+ sample.rng.seed=285
+ var pulses: Array[float]=[]
+ for style in ["dart","run","dive","roll"]:
+  sample._profile=sample.Catalog.PROFILES[style]
+  sample.pull_direction=Vector2.ZERO
+  sample.fish_energy=1.
+  sample._natural_run=1.5
+  sample._next_pull=.8
+  sample.elapsed=1.25
+  check(sample.run_warning()>0. and sample.run_warning()<1.,style+" run telegraphed")
+  sample.elapsed=1.51
+  sample._step_pull(.01,Vector2.ZERO,true)
+  check(sample.pull_direction!=Vector2.ZERO,style+" steady tension still permits a run")
+  var peak: float=sample._burst_goal()
+  sample.elapsed+=.21
+  pulses.append(sample._burst_goal()-peak)
+  var direction: Vector2=sample.pull_direction
+  sample._step_pull(.3,direction,true)
+  check(not sample.countering and sample._counter_for==0.,"following the fish earns no counter")
+  for i in 40:
+   sample.elapsed+=1./60.
+   sample._step_pull(1./60.,-direction,true)
+  check(sample.pull_direction==Vector2.ZERO and sample.counter_feedback>0.,style+" correct counter interrupts the run")
+  sample.fish_energy=.1
+  sample.elapsed=sample._natural_run+.1
+  sample._step_pull(.02,Vector2.ZERO,true)
+  check(sample.pull_direction==Vector2.ZERO and sample.run_warning()==0.,style+" tired fish rests")
+ check(pulses[0]<-.3 and absf(pulses[1])<.01 and pulses[2]>0. and pulses[3]>.2,"dart, run, dive and roll have distinct forces")
+ var tensions: Array[float]=[]
+ for fps in [30,60,120]:
+  sample.tension=.3
+  sample._reel_drive=0.
+  sample.holding=true
+  for frame in roundi(fps*.4):sample._step_tension(1./fps)
+  tensions.append(sample.tension)
+  sample.holding=false
+  sample._step_tension(1./fps)
+  check(sample.tension<tensions.back(),"letting go eases load immediately")
+ check(tensions.max()-tensions.min()<.007,"consistent line effort at 30, 60 and 120 Hz")
+ sample.free()
+
 func run() -> void:
  farm=root.get_node("Farm")
  var args:=Array(OS.get_cmdline_user_args())
@@ -45,6 +90,7 @@ func run() -> void:
   quit(2)
   return
  print("FISHING_PID ",OS.get_process_id())
+ exercise_runs()
  game=load("res://scenes/main.tscn").instantiate()
  root.add_child(game)
  current_scene=game
@@ -87,6 +133,20 @@ func run() -> void:
  var after: float=rod.wait_time
  key(KEY_Q)
  check(rod.bait_nudged and "已轻拨" in ui.hint.text and after==rod.wait_time,"float nudge once")
+ rod.wait_time=maxf(rod.wait_time,2.)
+ rod.elapsed=rod.wait_time-.93
+ rod._step_line(.01)
+ check(rod.nibble_strength()>.5 and rod.nibble_strength()<.6 and "试饵" in ui.title.text,"soft tap arrives first")
+ rod.elapsed=rod.wait_time-.63
+ rod._step_line(.01)
+ check(rod.nibble_strength()==0. and "试饵" in ui.title.text,"signal persists during break between taps")
+ rod.elapsed=rod.wait_time-.35
+ rod._step_line(.01)
+ check(rod.nibble_strength()>.95 and "试饵" in ui.title.text,"readable test bite before the strike")
+ rod.handle_mouse(true)
+ check(rod.stage==rod.Stage.WAIT and not rod.holding,"test bite cannot set hook")
+ rod.handle_mouse(false)
+ await settle_frame("nibble")
  rod.elapsed=rod.wait_time-.01
  rod._step_line(.02)
  check(rod.stage==rod.Stage.BITE,"wait to bite")
@@ -103,6 +163,13 @@ func run() -> void:
  rod._step_line(.01)
  rod.tension=.05
  check("按住" in ui.tension_advice(),"low tension")
+ var start_clock: float=rod.elapsed
+ rod.elapsed=rod._natural_run-.22
+ check("鱼要冲了" in ui.fight_action()[0],"warning before natural run")
+ rod.elapsed=start_clock
+ rod.counter_feedback=.4
+ check("已稳住" in ui.fight_action()[0],"short counter feedback")
+ rod.counter_feedback=0.
  rod.tension=.95
  check("松开" in ui.tension_advice(),"redline")
  key(KEY_R)
@@ -144,6 +211,9 @@ func run() -> void:
  for i in 63:rod._step_line(1./60.)
  key(KEY_Q)
  check(not rod.bait_nudged and "Q" not in ui.hint.text,"bottom no prompts for inactive key")
+ rod.elapsed=rod.wait_time-.39
+ rod._step_line(.05)
+ check("竿尖" in ui.title.text and field.avatar.rod_load>.05,"bottom rig telegraphs through rod flex")
  rod.stop()
  var ponds: Array=rod.spots.filter(func(p):return p.kind=="pond")
  if not ponds.is_empty():
@@ -174,6 +244,11 @@ func run() -> void:
   check(rod.bait_nudged and "秒后" in ui.hint.text,"lure cooldown resets")
   rod._step_line(.01)
   await settle_frame("lure")
+  rod.elapsed=rod.wait_time-.15
+  rod._jig_ready=0.
+  var pending: float=rod.wait_time
+  key(KEY_Q)
+  check(rod.wait_time==pending,"late jig never delays an imminent bite")
   rod.catch_data=rod.Creel.landed(rod.fish,rod.length_cm)
   rod._advance(rod.Stage.RESULT)
   ui.show_result(rod.catch_data)

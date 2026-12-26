@@ -11,6 +11,12 @@ static func record_for(key: String) -> Dictionary:
  var row: Variant=records().get(key,{})
  return row if row is Dictionary else {}
 
+const Derby=preload("res://scripts/fishing_derby.gd")
+const KING_XP:=25
+
+static func king_today() -> bool:
+ return int(record_for("king").get("crown_day",-1))==Farm.day
+
 static func _taken_today() -> Dictionary:
  var state: Variant=Farm.progress_data.get("fishing_water",{})
  if not state is Dictionary or int(state.get("day",-1))!=Farm.day:return {}
@@ -46,7 +52,9 @@ static func survey_hint(key: String) -> String:
  return "放流即可完成护溪 · 木料和石料各 2"
 
 static func settle(catch_data: Dictionary,point: Dictionary,keep: bool,at: Vector3) -> bool:
+ if catch_data.has("xp"):return true
  var key: String=catch_data["species"]
+ var crown: bool=key=="king" and catch_data.get("crown",false) and not king_today()
  var length: float=catch_data["length"]
  var stars: int=catch_data["stars"]
  var old_survey: Variant=Farm.progress_data.get("release_survey")
@@ -70,6 +78,14 @@ static func settle(catch_data: Dictionary,point: Dictionary,keep: bool,at: Vecto
  var released:=clampi(int(old_row.get("released",0)),0,count-1)+int(not keep)
  next_records[key]={"count":count,"released":released,"best":maxf(length,float(old_row.get("best",0.))),
   "mass":maxf(float(catch_data["mass"]),float(old_row.get("mass",0.))),"stars":maxi(stars,int(old_row.get("stars",1)))}
+ if key=="king":
+  # Ordinary night carp must not erase a previous challenge record.
+  for field in ["crown_day","crowns","crown_best"]:
+   if old_row.has(field):next_records[key][field]=old_row[field]
+  if crown:
+   next_records[key]["crown_day"]=Farm.day
+   next_records[key]["crowns"]=int(old_row.get("crowns",0))+1
+   next_records[key]["crown_best"]=maxf(length,float(old_row.get("crown_best",0.)))
  var gear:=Gear.data()
  var gear_xp: int=gear["xp"]
  var ranch_xp: int=Farm.progress_data.get("xp",0)
@@ -79,6 +95,9 @@ static func settle(catch_data: Dictionary,point: Dictionary,keep: bool,at: Vecto
  var reward: String=""
  Farm.progress_data["fish_records"]=next_records
  var xp:=Gear.award(stars,Catalog.size_ratio(key,length),keep)
+ if crown:
+  gear.xp+=KING_XP
+  xp+=KING_XP
  if keep:
   var taken:=_taken_today().duplicate()
   var id: String=point["id"]
@@ -91,7 +110,14 @@ static func settle(catch_data: Dictionary,point: Dictionary,keep: bool,at: Vecto
  var legacy: Variant=Farm.progress_data.get("valley_lab")
  var spent_luck: bool=bool(catch_data.get("luck",false)) and legacy is Dictionary and legacy.get("fortune_armed",false)==true
  if spent_luck:legacy["fortune_armed"]=false
+ var previous: Variant=Farm.progress_data.get(Derby.KEY)
+ var entry:=Derby.enter(catch_data,point.kind)
+ Farm.progress_data[Derby.KEY]=entry.data
+ Farm.coins+=int(entry.coins)
  if not Farm.save_game():
+  Farm.coins-=int(entry.coins)
+  if previous==null:Farm.progress_data.erase(Derby.KEY)
+  else:Farm.progress_data[Derby.KEY]=previous
   if old_survey==null:Farm.progress_data.erase("release_survey")
   else:Farm.progress_data.release_survey=old_survey
   materials.wood=old_wood
@@ -107,6 +133,8 @@ static func settle(catch_data: Dictionary,point: Dictionary,keep: bool,at: Vecto
    Farm.seeds=seeds
   if spent_luck:legacy["fortune_armed"]=true
   return false
+ catch_data["derby"]=Derby.result_line(entry)
+ if crown:catch_data["crown_xp"]=KING_XP
  catch_data["xp"]=xp
  catch_data["survey_reward"]=survey_reward
  if keep:

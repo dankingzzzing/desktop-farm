@@ -44,14 +44,32 @@ func step(seconds: float) -> void:
  if not visible or seconds<=0. or not is_finite(seconds):return
  age=minf(LIFETIME,age+seconds)
  if age>=LIFETIME:
-  clear()
+  _clear_contact()
  else:
   _publish()
 
 func _publish() -> void:
  _surface.set_shader_parameter(CONTACT,Vector4(_origin.x,_origin.y,age/LIFETIME,surface_radius))
 
+var _trailing:=false
+
+func trail(at: Vector2,velocity: Vector2,radius: float,strength: float) -> void:
+ if not is_instance_valid(_surface) or radius<.08 or velocity.is_zero_approx():
+  clear_trail()
+  return
+ _surface.set_shader_parameter("fish_trail",Vector4(at.x,at.y,radius,strength))
+ _surface.set_shader_parameter("fish_heading",velocity.normalized())
+ _trailing=true
+
+func clear_trail() -> void:
+ if _trailing and is_instance_valid(_surface):_surface.set_shader_parameter("fish_trail",Vector4.ZERO)
+ _trailing=false
+
 func clear() -> void:
+ clear_trail()
+ _clear_contact()
+
+func _clear_contact() -> void:
  if surface_radius>0. and is_instance_valid(_surface):
   _surface.set_shader_parameter(CONTACT,Vector4.ZERO)
   _surface.set_shader_parameter(DRIFT,Vector2.ZERO)

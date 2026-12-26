@@ -57,6 +57,8 @@ var knife_drawn:=false
 var oar_grips: Array[Marker3D]=[]
 var rod_aim:=Vector3.ZERO
 var rod_load:=0.
+var rod_side_load:=0.
+var tip_recoil:=0.
 var eyes: Array[MeshInstance3D]=[]
 var _brows:Array[Node3D]=[]
 var _pupils:Array[Node3D]=[]
@@ -247,15 +249,28 @@ func set_retrieve_input(delta: float,working: bool,line_load: float) -> void:
  _support_slide=lerpf(_support_slide,stroke,1.-exp(-delta*16.))
 
 func _bend_rod(load_amount: float) -> void:
+ # Rotate four fixed-length segments. Rebuilding longer cylinders under
+ # tension stretched the tip and regenerated four meshes every frame.
  var previous:=Vector3(0.,0.,.25)
+ var segment:=Vector2(_rod_length,.10).length()/rod_pieces.size()
+ var rest:=atan2(.10,_rod_length)
+ var bend:=clampf(load_amount*_rod_flex,0.,1.15)
  for i in rod_pieces.size():
-  var t:=float(i+1)/rod_pieces.size()
-  var next:=Vector3(0.,.10*t-load_amount*.78*_rod_flex*t*t,.25+_rod_length*t)
+  var u:=(float(i)+.5)/rod_pieces.size()
+  var arc:=u*(.62+.38*u)
+  # A flex wave reaches the thin end after the grip. Keep every joint the
+  # same length even during the small overshoot following a line release.
+  var angle:=rest-1.16*bend*arc-tip_recoil*u*u*u
+  var lateral:=rod_side_load*_rod_flex*arc*.38
+  var tangent:=Vector3(sin(lateral)*cos(angle),sin(angle),cos(lateral)*cos(angle))
+  var next:=previous+tangent*segment
   var part:=rod_pieces[i]
   var shaft:=part.mesh as CylinderMesh
-  shaft.height=previous.distance_to(next)
-  part.transform=Transform3D(Basis(Quaternion(Vector3.UP,(next-previous).normalized())),(next+previous)*.5)
-  rod_guides[i].position=next-Vector3.UP*(.029-float(i)*.005)
+  if not is_equal_approx(shaft.height,segment):shaft.height=segment
+  var axis:=Basis(Quaternion(Vector3.UP,tangent))
+  part.transform=Transform3D(axis,(next+previous)*.5)
+  var down:=Vector3.DOWN.slide(tangent).normalized()
+  rod_guides[i].transform=Transform3D(axis,next+down*(.029-float(i)*.005))
   previous=next
  rod_tip.position=rod_guides.back().position
 

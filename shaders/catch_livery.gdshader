@@ -37,7 +37,7 @@ void fragment() {
   float rim=tail ? length(vec2(u-.724,v*.97))/.283 : abs(v)*3.7;
   float trim=smoothstep(.71,.98,rim);
   color=mix(back,fin,.48+.49*smoothstep(.05,.65,rim));
-  color=mix(color,(pattern==7 || pattern==14 || pattern==15) ? mark : belly,.56*trim);
+  color=mix(color,(pattern==7 || pattern==14 || pattern>=15) ? mark : belly,.56*trim);
   color*=.92+.08*detail+.18*(ribs-.5)*detail;
   color+=.15*pow(ribs,10.0)*detail*belly;
  } else {
@@ -91,6 +91,17 @@ void fragment() {
   } else if (pattern==15) {
    motif=.78*stroke(y+.05,.013,aa)*flank;
    color=mix(color,fin,.78*smoothstep(.01,.19,-side));
+  } else if (pattern==16) {
+   motif=stroke(y-.038,.013,aa)*flank;
+   color=mix(color,back*.44,stroke(y+.008,.015,aa)*flank);
+   motif=max(motif,.85*smoothstep(.60,.82,cos(55.0*(u-.36*v)))*flank*smoothstep(.03,.09,y));
+  } else if (pattern==17) {
+   motif=oval(p,vec2(.34,.06),vec2(.09,.14),aa);
+   motif=max(motif,oval(p,vec2(.54,-.09),vec2(.09,.105),aa));
+   motif=max(motif,oval(p,vec2(.65,.045),vec2(.062,.061),aa));
+  } else if (pattern==18) {
+   float wave=y-.044*sin(18.0*u);
+   motif=max(stroke(wave,.018,aa),.74*stroke(wave-.07,.009,aa))*flank;
   }
   color=mix(color,mark,motif);
   // Staggered scale glints fade before a fish becomes a few pixels wide.
