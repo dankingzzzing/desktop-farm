@@ -898,9 +898,9 @@ func _refresh_road_layout(use_saved:bool=false)->void:
  if public_changed:
   _public_road_pickup=pickup_uses_street
   _public_road_field=RoadField.raster(Layout.road_sections(true,pickup_uses_street),Layout.road_rectangles(pickup_uses_street))
- if changed or not _road_fields_ready:
+ if changed or public_changed:
   _field_road_signature=signature
-  _field_road_field=RoadField.raster(RoadContract.field_sections(offsets,opened))
+  _field_road_field=RoadField.raster(RoadContract.field_sections(offsets,opened),[],Layout.road_sections(true,pickup_uses_street))
  # Freight circuit is physical only once its owner actually installs it.
  # While assembling, reserve the proposed path against dressing; a withheld
  # installation later clears the query and its separate meadow mask.
@@ -944,6 +944,7 @@ func _road_verge_instances(_obsolete_texture:Image=null) -> Array:
  var style_rng:=RandomNumberGenerator.new()
  # Only follow the exposed perimeter of the union of roads. Junctions remain open.
  var verge_roads:=Layout.road_sections(false,false)
+ var verge_junctions:=RoadContract.prepared_junctions(verge_roads)
  for section in verge_roads:
   var points: Array = section[0]
   var half: float = section[1]*.5+.075
@@ -968,9 +969,9 @@ func _road_verge_instances(_obsolete_texture:Image=null) -> Array:
      if side in [0,2]:outward=Vector2(0,-1 if side==0 else 1)
      else:outward=Vector2(1 if side==1 else -1,0)
      for adjustment in 3:
-      var sample_distance:float=RoadContract.edge_for(p,verge_roads)
+      var sample_distance:float=RoadContract.edge_for(p,verge_roads,verge_junctions)
       p+=outward*clampf(.075-sample_distance,-.045,.045)
-     var distance:float=RoadContract.edge_for(p,verge_roads)
+     var distance:float=RoadContract.edge_for(p,verge_roads,verge_junctions)
      if RoadContract.all_edge(p)<.05:continue
      if distance<.033 or distance>.14:continue
      var cell := Vector2i(roundi(p.x/.18),roundi(p.y/.18))

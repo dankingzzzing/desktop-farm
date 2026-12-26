@@ -72,10 +72,14 @@ const OUTPOST_CAPACITY := 2
 const OUTPOST_GATE_WIDTH := 1.85
 const OUTPOST_FENCE_HEIGHT := .72
 # Primary pedestrian spine joins actual east-facing gates to the west bank.
-const PASTURE_SPINE := [Vector2(-20.42,-7.62),Vector2(-21.25,-4.90),Vector2(-29.95,-4.90),
+# The last .34 m east and .70 m west follow the stone bridge axis (116).
+# The goat gate branches on land, not from a stack of perpendicular square caps.
+const PASTURE_SPINE := [Vector2(-20.42,-7.62),Vector2(-21.00,-7.22),Vector2(-21.26,-6.83),
+ Vector2(-21.46,-6.16),Vector2(-21.72,-5.61),Vector2(-22.12,-5.19),Vector2(-22.65,-4.98),Vector2(-23.12,-4.90),Vector2(-29.95,-4.90),
  Vector2(-29.95,14.95),Vector2(-29.05,14.95)]
 const HOME_PASTURE_LINK := [Vector2(-5.25,-3.0),Vector2(-5.25,-1.05),
- Vector2(-13.9,-1.05),Vector2(-13.9,-6.35),Vector2(-14.6,-10.3),Vector2(-16.72,-10.18)]
+ Vector2(-13.9,-1.05),Vector2(-13.9,-6.35),Vector2(-14.36,-9.72),Vector2(-14.75,-10.03),
+ Vector2(-15.48,-10.10),Vector2(-16.22,-10.29),Vector2(-16.44,-10.374),Vector2(-16.72,-10.18)]
 const PASTURE_WALKS := [
  [Vector2(-29.95,-2.25),Vector2(-29.05,-2.25)],
  [Vector2(-29.95,7.40),Vector2(-29.05,7.40)],
@@ -86,7 +90,7 @@ const PASTURE_WALKS := [
  [Vector2(-29.95,12.50),Vector2(-31.50,12.50)]
 ]
 const OUTPOST_PATHS := [
- [Vector2(-20.42,-7.62),Vector2(-21.,-7.60),Vector2(-21.,-8.35),Vector2(-21.77,-8.35)],
+ [Vector2(-21.00,-7.22),Vector2(-21.18,-7.65),Vector2(-21.43,-8.06),Vector2(-21.77,-8.35)],
  [Vector2(-29.95,-4.90),Vector2(-29.95,-9.52),Vector2(-30.86,-9.52)],
  [Vector2(-29.95,10.95),Vector2(-21.2,10.95),Vector2(-21.2,14.52),Vector2(-20.35,14.52)]
 ]

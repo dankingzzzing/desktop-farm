@@ -8,6 +8,12 @@ const FieldRoutes=preload("res://scripts/farm_field_routes.gd")
 const Profile=preload("res://scripts/farm_road_profile.gd")
 static var _public:Array=[]
 static var _field:Array=[]
+const Junctions=preload("res://scripts/farm_road_junctions.gd")
+static var _all:Array=[]
+static var _public_pockets:Array=[]
+static var _all_pockets:Array=[]
+static var _public_index:Dictionary={}
+static var _all_index:Dictionary={}
 static var _rectangles:Array[Rect2]=[]
 static var _configured:=false
 
@@ -23,7 +29,7 @@ static func _connect(routes:Array,points:Array,width:float,rects:Dictionary,door
   var area:Rect2=rects[id].grow(width*.5+.05)
   for i in points.size()-1:
    if _segment_rect(points[i],points[i+1],area):return
- routes.append([points,width])
+ routes.append([points,width,false,"field_gate",0.] if doors.size()==1 else [points,width])
 
 static func field_sections(offsets:Dictionary={},built_sections:Array=[0,1])->Array:
  var routes:Array=FieldRoutes.sections(Layout,offsets,built_sections)
@@ -74,6 +80,18 @@ static func field_sections(offsets:Dictionary={},built_sections:Array=[0,1])->Ar
   var south:=Vector2(centre,bottom.end.y+.92)
   var corner:=Vector2(30.62,south.y)
   _connect(routes,[Vector2(centre,13.50+d.y),south,corner,Vector2(corner.x,-1.40)],FieldRoutes.LINK_WIDTH,rects)
+ # Min-union of two merely touching flat caps has a zero-distance seam at
+ # the gate. Let an OPEN gate's narrow lip run inside the *existing* aisle
+ # for one aisle width; the silhouette and plantable plots do not change.
+ # Closed/moved/missing entries never receive a spurious strip beyond the gate.
+ for approach in routes:
+  if approach.size()<5:continue
+  var line:Array=approach[0];var gate:Vector2=line[-1]
+  for aisle in routes:
+   if aisle.size()!=3 or aisle[2]!=true:continue
+   var path:Array=aisle[0]
+   if gate.is_equal_approx(path[0]) and (gate-Vector2(line[0])).dot(Vector2(path[1])-gate)>0.:
+    approach[4]=minf(FieldRoutes.WIDTH,gate.distance_to(path[1]));break
  return routes
 
 static func configure(offsets:Dictionary={},built_sections:Array=[0,1],pickup:bool=true,_freight:bool=true)->void:
@@ -83,6 +101,11 @@ static func configure(offsets:Dictionary={},built_sections:Array=[0,1],pickup:bo
  _public=Layout.road_sections(true,pickup)
  _rectangles=Layout.road_rectangles(pickup)
  _field=field_sections(offsets,built_sections)
+ _all=_public+_field
+ _public_pockets=Junctions.compile(_public)
+ _all_pockets=_public_pockets+Junctions.compile(_field,_public)
+ _public_index=Junctions.index(_public_pockets)
+ _all_index=Junctions.index(_all_pockets)
  _configured=true
 
 static func public_sections()->Array:
@@ -91,9 +114,12 @@ static func public_sections()->Array:
 
 static func all_sections()->Array:
  if not _configured:configure()
- return _public+_field
+ return _all
 
-static func edge_for(p:Vector2,roads:Array)->float:
+static func prepared_junctions(roads:Array)->Dictionary:
+ return Junctions.index(Junctions.compile(roads))
+
+static func edge_for(p:Vector2,roads:Array,prepared:Variant=null)->float:
  var d:=INF
  for road in roads:
   var line:Array=road[0]
@@ -104,7 +130,14 @@ static func edge_for(p:Vector2,roads:Array)->float:
    d=minf(d,Vector2(maxf(q.x,0.),maxf(q.y,0.)).length()+minf(maxf(q.x,q.y),0.))
    continue
   for i in line.size()-1:
-   d=minf(d,Profile.edge(p,line[i],line[i+1],half))
+   if road.size()>3 and road[3]=="field_gate":
+    d=minf(d,Profile.gate_edge(p,line[i],line[i+1],half,FieldRoutes.WIDTH*.5,float(road[4])))
+   else:d=minf(d,Profile.edge(p,line[i],line[i+1],half))
+ if prepared is Dictionary:return Junctions.nearby(p,d,prepared)
+ if is_same(roads,_all):return Junctions.nearby(p,d,_all_index)
+ if is_same(roads,_public):return Junctions.nearby(p,d,_public_index)
+ # Standalone callers, tests and previews may pass their own road geometry.
+ for j:Vector4 in Junctions.compile(roads):d=minf(d,Junctions.edge(p,j))
  return d
 
 static func _rect_edge(p:Vector2)->float:
@@ -130,12 +163,28 @@ static func _segment_rect(a:Vector2,b:Vector2,rect:Rect2)->bool:
 
 static func intersects(rect:Rect2,margin:float=EDGE_BUFFER,private_lanes:bool=false)->bool:
  var roads:=all_sections() if private_lanes else public_sections()
+ var grown:=rect.grow(margin)
+ for j:Vector4 in (_all_pockets if private_lanes else _public_pockets):
+  if Junctions.intersects(grown,j):return true
  for area:Rect2 in _rectangles:
   if rect.intersects(area.grow(margin)):return true
  for road in roads:
   var line:Array=road[0]
   if road.size()>2 and road[2]==true:
    if rect.intersects(FieldRoutes.aisle_rect(line,float(road[1])).grow(margin)):return true
+   continue
+  if road.size()>3 and road[3]=="field_gate":
+   # Gate approaches have a monotone taper. On an axis-aligned rectangle the
+   # largest available cross-section is at the overlapping station nearest the
+   # origin, so testing this one clipped station is exact (no phantom cap).
+   var a:Vector2=line[0];var b:Vector2=line[1];var half:=float(road[1])*.5
+   var ax:=a.direction_to(b);var side:=Vector2(-ax.y,ax.x)
+   var rel:=grown.get_center()-a;var radius:=grown.size*.5
+   var depth:=radius.dot(ax.abs());var lateral:=radius.dot(side.abs())
+   var t:=maxf(-half,rel.dot(ax)-depth)
+   if t>b.distance_to(a)+float(road[4]) or rel.dot(ax)+depth< -half:continue
+   var u:=maxf(0.,absf(rel.dot(side))-lateral)
+   if Profile.gate_edge(a+ax*t+side*u,a,b,half,FieldRoutes.WIDTH*.5,float(road[4]))<=.00001:return true
    continue
   var half:=float(road[1])*.5+margin
   var expanded:=rect.grow(half)

@@ -62,7 +62,7 @@ func run()->void:
   check(stone.has_point(point),"house threshold and flower garden are intentionally stone")
  for point:Vector2 in [Vector2(7.875,-2.625),Vector2(7.875,5.),Layout.PICKUP,Vector2(-29.95,-3.),Vector2(-22.2,.25),Vector2(-25.5,-14.),Layout.COURT_KITCHEN_PATH[0]]:
   check(not stone.has_point(point),"farm, pasture, kitchen, garage and forest stay natural earth")
- check(shader.contains("uniform vec4 home_court_limits") and shader.contains("float stone_zone=home_court_mask(p.xz)") and shader.contains("ground=unified_earth_surface(p.xz,distance,ground)"),"shipping shader selects by the authored courtyard threshold, never changing road SDF")
+ check(shader.contains("uniform vec4 home_court_limits") and shader.contains("float stone_zone=home_court_mask(p.xz)") and shader.contains("ground=unified_earth_surface(p.xz,distance,ground,px)"),"shipping shader selects by the authored courtyard threshold, never changing road SDF")
  check(not shader.contains("garden_lane_tint(") and not shader.contains("vec3 crossroads(") and not shader.contains("vec3 gravel=mix"),"old multi-colour shader paths no longer exist")
  print("J21 ROAD PROFILE ",total-failed,"/",total)
  quit(int(failed>0))

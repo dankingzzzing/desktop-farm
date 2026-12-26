@@ -116,12 +116,25 @@ func run()->void:
   # A failed smart route must show a blocked origin, not only its clear goal.
   studio.automatic=true
   studio._message_time=0
-  var end:=anchor+Vector2i(3,2)
+  # The farm/roads have moved since J13. Pick a genuinely clear destination
+  # in the SAME current viewport; a remote offscreen synthetic event is not a
+  # player's drag and can never exercise the blocked-origin vs clear-goal path.
+  var end:=Vector2i(999,999)
+  for goal_offset:Vector2i in [Vector2i(2,0),Vector2i(-2,0),Vector2i(0,2),Vector2i(0,-2),Vector2i(2,2),Vector2i(-2,2),Vector2i(-2,-2),Vector2i(2,-2)]:
+   var candidate:=conflict+goal_offset
+   if not root.get_visible_rect().grow(-8.).has_point(_screen(Yard.center(candidate))):continue
+   var free:=true
+   for off:Vector2i in [Vector2i.ZERO,Vector2i.RIGHT,Vector2i.DOWN,Vector2i.ONE]:
+    if not farm.yard.road_error(candidate+off).is_empty():free=false;break
+   if free:end=candidate;break
+  check(end.x!=999,"real reachable clear 2x2 brush endpoint in same viewport")
+  if end.x==999:quit(6);return
   _mouse(_screen(Yard.center(conflict)),true)
   var move:=InputEventMouseMotion.new()
   move.position=_screen(Yard.center(end));move.global_position=move.position
   move.button_mask=MOUSE_BUTTON_MASK_LEFT
   root.push_input(move,true)
+  print("J13_SMART_ENDPOINT ",[conflict,end,move.position,studio.painting,studio.route.error,studio.ghost.get_meta("blocked_count",-1) if is_instance_valid(studio.ghost) else -1,studio.ghost.get_meta("tile_count",-1) if is_instance_valid(studio.ghost) else -1])
   check(studio.painting and studio.route.error!="" and studio.ghost.get_meta("blocked_count",-1)==1 and studio.ghost.get_meta("tile_count",-1)>4,"smart error displays blocked origin and clear destination")
   _mouse(move.position,false)
   check(farm.yard.cells==live and farm.coins==money,"failed auto route is atomic")

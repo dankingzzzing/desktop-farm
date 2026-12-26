@@ -19,11 +19,12 @@ void fragment(){
  float near_paper=1.-smoothstep(.012,.06,pixel_span);
  vec2 fibre=mat2(vec2(.92,.39),vec2(-.39,.92))*world.xz;
  float stipple=(meadow_noise(fibre*vec2(19.,31.))-.5)*.039*near_paper;
- ALBEDO=meadow_color(world)*(1.02+stipple);
+ float road_distance=road_edge(world.xz);
+ ALBEDO=meadow_color_at(world,road_distance)*(1.02+stipple);
  // Exposed mineral shoulders belong only to steep stream banks, rather than
  // painting dark circles over the meadow or changing its shared normals.
  float bank_distance=stream_shore(world.xz);
- float road_surface=1.-smoothstep(-.045,.035,road_edge(world.xz));
+ float road_surface=1.-smoothstep(-.08,.10,road_distance);
  float valley_face=(1.-smoothstep(.38,.72,terrain_up))*smoothstep(.18,.52,bank_distance)*(1.-smoothstep(1.35,2.0,bank_distance))*(1.-road_surface);
  vec3 mineral=vec3(.27,.258,.195)*(.93+meadow_noise(world.xz*18.)*.10);
  ALBEDO=mix(ALBEDO,mineral,valley_face*.82);

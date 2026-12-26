@@ -69,15 +69,16 @@ func _bounds_shapes() -> void:
 func _slope_for_eye() -> Vector2i:
  var first:=NO_TILE
  var best:=.052
- for x in range(-32,37):
-  for z in range(11,47):
+ # The former southern freight ring was removed. Sample the playable farm,
+ # retaining the original real gradient and three legal adjacent cells.
+ for x in range(-56,49):
+  for z in range(-38,47):
    var at:=Vector2i(x,z)
    var p:=Yard.center(at)
    var h:float=game.world.walk_height_at(p.x,p.y)
    var right:float=game.world.walk_height_at(p.x+.72,p.y)
    var grade:=absf(right-h)
    if grade<=best or grade>=.225 or not _clear_tile(at) or not _clear_tile(at+Vector2i.RIGHT) or not _clear_tile(at+Vector2i.LEFT):continue
-   if p.distance_to(Vector2(0,14))>17.:continue
    best=grade
    first=at
  return first
@@ -149,6 +150,10 @@ func run() -> void:
  _click(open_tool.get_global_rect().get_center())
  await process_frame
  check(editor.active and studio.visible and studio.tab==0,"player F9 → 庭院 → 铺路")
+ # This test buys fifteen single tiles: deliberately select the real one-tile
+ # brush rather than assuming the newer two-tile planner default.
+ studio.set_process(false)
+ studio.find_child("RoadWidth1",true,false).pressed.emit()
  var anchor:=_site_for_board()
  if anchor==NO_TILE:push_error("No free 5x5 proof space");quit(3);return
  var center:=Yard.center(anchor+Vector2i(2,2))
