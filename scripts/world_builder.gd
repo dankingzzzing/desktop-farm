@@ -97,6 +97,8 @@ var _wilds_loaded:=false
 var _wilds_width:=0
 var _vegetation_rects: Array[Rect2]=[]
 var _duck_water_previous: Dictionary={}
+const DuckSlipway=preload("res://scripts/j19_duck_slipway.gd")
+var duck_slipway:=DuckSlipway.new()
 var duck_waterways: RefCounted
 var placements: Array[Dictionary]=[]
 var dressing_clearance: Array[Rect2]=[]
@@ -209,7 +211,8 @@ func _prepare_facility_pads() -> void:
  _register_ground_pad(Layout.FORGE_GALLERY_BOUNDS.get_center(),Layout.FORGE_GALLERY_BOUNDS.size*.5+Vector2(.08,.08),_unleveled_height(Layout.FORGE_CENTER.x,Layout.FORGE_CENTER.y))
  var homestead_level := _unleveled_height(Layout.HOUSE.x,Layout.HOUSE.y)
  _register_ground_pad(Layout.HOUSE+Vector2(0,.25)*Layout.HOUSE_SCALE,Vector2(2.16,2.30)*Layout.HOUSE_SCALE,homestead_level)
- _register_ground_pad(Vector2(4.35,-2.60),Vector2(2.55,1.95))
+ var kitchen_site:=preload("res://scripts/j19_homestead_plan.gd").KITCHEN
+ _register_ground_pad(kitchen_site+Vector2(-.27,0.),Vector2(2.33,2.60),_unleveled_height(kitchen_site.x,kitchen_site.y))
  for facility in Layout.facilities():
   if facility["zone"]=="pond":continue
   var p: Vector2 = facility["position"]
@@ -869,12 +872,9 @@ func _active_field_sections()->Array:
 
 func _field_envelopes(offsets:Dictionary)->PackedVector4Array:
  var result:=PackedVector4Array()
- for id in ["farm","field_extension","field_breeding","field_dew","field_sun"]:
-  var rect:Rect2=Layout.FARM_RECT
-  if id!="farm":
-   for row in Layout.FIELD_SECTIONS:
-    if row.get("gate","")==id:rect=row.rect;break
-  rect.position+=Vector2(offsets.get(id,Vector2.ZERO))
+ for section in Layout.FIELD_SECTIONS.size():
+  var rect:=Layout.field_rect(section)
+  rect.position+=Vector2(offsets.get(Layout.field_building(section),Vector2.ZERO))
   var c:=rect.get_center();result.append(Vector4(c.x,c.y,rect.size.x*.5,rect.size.y*.5))
  return result
 
@@ -1169,27 +1169,7 @@ func ground_position(point: Vector2) -> Vector3:
  return Vector3(point.x,height_at(point.x,point.y),point.y)
 
 func _duck_walkway() -> void:
- var home: Dictionary=Layout.DUCK_HOME
- var a: Vector2=home["position"]
- var front:float=home.depth
- var top:float=height_at(a.x,a.y)+home.floor
- var bottom:float=home.ramp_end
- var river_y:float=Stream.sample(Layout.duck_world(Vector2(0,bottom))).y-.17*Layout.ANIMAL_SCALE
- var root:=Node3D.new();root.name="DuckhouseShoreWalk";add_child(root)
- var timber:=material("duck_walk_timber",Color("ad8955"))
- var angle:=atan2(top-river_y,bottom-front)
- for i in 12:
-  var t: float=(i+.5)/12.0
-  var p:=Layout.duck_world(Vector2(0,lerpf(front,bottom,t)))
-  var plank:=cube(Vector3(p.x,lerpf(top,river_y,t)-.025,p.y),Vector3(2.86,.05,(bottom-front)/12.0-.008),timber,root)
-  plank.rotation=Vector3(angle,Layout.DUCK_YAW,0.)
- for x in [-1.31,1.31]:
-  var aa:=Layout.duck_world(Vector2(x,front));var bb:=Layout.duck_world(Vector2(x,bottom))
-  var start:=Vector3(aa.x,top-.07,aa.y)
-  var finish:=Vector3(bb.x,river_y-.07,bb.y)
-  var d:=finish-start
-  var support:=cube((start+finish)*.5,Vector3(.065,d.length(),.075),timber,root)
-  support.basis=Basis(Quaternion(Vector3.UP,d.normalized()))
+ duck_slipway.install(self)
 
 func animal_zone(type: String) -> String:return Layout.zone_for(type)
 
@@ -1205,18 +1185,22 @@ func _animal_floor_at_home(type: String,x: float,z: float,life_scale: float) -> 
  if type=="duck":
   var home: Dictionary=Layout.DUCK_HOME
   var a: Vector2=home["position"]
-  var front:float=home.depth
-  var top:float=height_at(a.x,a.y)+home.floor
   var local:=Layout.duck_local(Vector2(x,z))
-  var end:=Layout.duck_world(Vector2(0,home.ramp_end))
-  if absf(local.x)<1.43 and local.y>=front and local.y<=home.ramp_end:
-   return lerpf(top,Stream.sample(end).y-.17*Layout.ANIMAL_SCALE*life_scale,inverse_lerp(front,home.ramp_end,local.y))
+  # Duck feet follow the *same* graded surface as the visible boards.
+  if DuckSlipway.contains(local):
+   if duck_slipway.levels.is_empty():duck_slipway.fit(self)
+   return duck_slipway.surface(local.y)
   if Rect2(-home.width*.5,0,home.width,home.depth).has_point(local):
-   return top+.07
+   return height_at(a.x,a.y)+home.floor+.07
   var p:=Vector2(x,z);var shore:=minf(Layout.pond_distance(p),minf(Stream.sample(p).x,Stream.inlet_distance(p)))
   var weight:=smoothstep(-.28,.18,shore)
-  var floating: float=duck_waterways.surface_height(p)-.17*Layout.ANIMAL_SCALE*life_scale
-  return lerpf(floating,height_at(x,z),weight)+sin(_clock*1.8+x)*.008*(1.-weight)
+  var floating:float=duck_waterways.surface_height(p)-.17*Layout.ANIMAL_SCALE*life_scale
+  var natural:=lerpf(floating,height_at(x,z),weight)+sin(_clock*1.8+x)*.008*(1.-weight)
+  var past:=local.y-DuckSlipway.end_z()
+  if past>=0. and past<DuckSlipway.TOE_BLEND and absf(local.x)<DuckSlipway.half_width(DuckSlipway.end_z()):
+   if duck_slipway.levels.is_empty():duck_slipway.fit(self)
+   return lerpf(duck_slipway.surface(DuckSlipway.end_z()),natural,smoothstep(0.,DuckSlipway.TOE_BLEND,past))
+  return natural
  var zone:=animal_zone(type)
  if Layout.OUTPOSTS.has(zone):
   var rect:=Layout.outpost_shelter(zone)

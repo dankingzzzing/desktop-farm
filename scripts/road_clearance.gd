@@ -27,48 +27,49 @@ static func _connect(routes:Array,points:Array,width:float,rects:Dictionary,door
 static func field_sections(offsets:Dictionary={},built_sections:Array=[0,1])->Array:
  var routes:Array=FieldRoutes.sections(Layout,offsets,built_sections)
  var d:=_shift("farm",offsets)
- var home:=Rect2(Layout.FARM_RECT.position+d,Layout.FARM_RECT.size)
- var rects:Dictionary={"farm":home}
- for section in range(2,Layout.FIELD_SECTIONS.size()):
-  var spec:Dictionary=Layout.FIELD_SECTIONS[section]
-  rects[spec.gate]=Rect2(spec.rect.position+_shift(spec.gate,offsets),spec.rect.size)
- var west:=Vector2(home.position.x,Layout.FARM_GATE_Z+d.y)
- var east:=Vector2(home.end.x,Layout.FIELD_LINK_Z+d.y)
- var garden:=Vector2(Layout.GARDEN_ROAD[0].x,west.y)
- if absf(garden.x-west.x)<3.10 and west.x>garden.x and west.y>=Layout.GARDEN_ROAD[1].y and west.y<=Layout.GARDEN_ROAD[0].y:
-  _connect(routes,[garden,west],Layout.FOOTPATH_WIDTH,rects,["farm"])
- # The south-west enclosure uses the existing public footroad, not a second
- # narrow track alongside the new pickup lane.
- var bottom:Rect2=rects["field_dew"]
- var south_gate_z:float=Layout.FIELD_SECTIONS[4].gate_z+_shift("field_dew",offsets).y
- var bottom_gate:=Vector2(bottom.position.x,south_gate_z)
- var street:=Vector2(Layout.PUBLIC_STREET_START.x,south_gate_z)
- if bottom_gate.x>street.x and bottom_gate.x-street.x<3.35 and south_gate_z>=Layout.PUBLIC_STREET_START.y and south_gate_z<=Layout.PUBLIC_STREET_END.y:
-  _connect(routes,[street,bottom_gate],Layout.FOOTPATH_WIDTH,rects,["field_dew"])
- # All east-facing home connections enter the same clear 2.4m north/south
- # spine. Locked fields still have an approach to their real purchase gate.
- # If a player relocates a parcel, keep only safe aligned connections.
- var centre:=east.x+1.20
- var mid:=Vector2(centre,east.y)
- var linked:=false
+ # Six geometric enclosures; the first two share only their saved F9 transform.
+ var rects:Dictionary={}
+ for section in Layout.FIELD_SECTIONS.size():
+  var rect:=Layout.field_rect(section)
+  rect.position+=_shift(Layout.field_building(section),offsets)
+  rects[Layout.field_gate(section)]=rect
+ # Each west parcel has a direct approach from the public footroad.
+ for section in [0,1,4]:
+  var id:=Layout.field_gate(section)
+  var gate:=Layout.field_gate_point(section)+_shift(Layout.field_building(section),offsets)
+  var start:Vector2=Layout.PUBLIC_STREET_START if section==4 else Layout.GARDEN_ROAD[0]
+  var end:Vector2=Layout.PUBLIC_STREET_END if section==4 else Layout.GARDEN_ROAD[1]
+  if gate.x>start.x and gate.x-start.x<3.35 and gate.y>=minf(start.y,end.y) and gate.y<=maxf(start.y,end.y):
+   _connect(routes,[Vector2(start.x,gate.y),gate],FieldRoutes.LINK_WIDTH,rects,[id])
+ # The east fields share one spine, accessible through the gap between starter courts.
+ var first:Rect2=rects["farm"]
+ var second:Rect2=rects["field_link"]
+ var eastern_edge:=first.end.x+2.40
  for section in [2,3,5]:
-  var spec:Dictionary=Layout.FIELD_SECTIONS[section]
-  var id:String=spec.gate
-  var r:Rect2=rects[id]
-  var offset:=_shift(id,offsets)
-  if absf(offset.x-d.x)>.08 or absf(offset.y-d.y)>.08:continue
-  if section==5 and not _shift("field_dew",offsets).is_equal_approx(d):continue
-  var gate:=Vector2(r.position.x,float(spec.gate_z)+offset.y)
-  if absf((gate.x-centre)-1.20)>.10:continue
-  var join:=Vector2(centre,gate.y)
-  _connect(routes,[mid,join],Layout.FOOTPATH_WIDTH,rects)
-  _connect(routes,[join,gate],Layout.FOOTPATH_WIDTH,rects,[id])
-  linked=true
- if linked:
-  _connect(routes,[east,mid],Layout.FOOTPATH_WIDTH,rects,["farm"])
- # The bottom cross aisle links the public path, both fenced blocks and the
- # real nursery service edge. Never drag the fixed utility trail after F9.
+  var near_rect:Rect2=rects[Layout.field_gate(section)]
+  if absf(near_rect.position.x-eastern_edge)<=1.15:
+   eastern_edge=minf(eastern_edge,near_rect.position.x)
+ var centre:float=(first.end.x+eastern_edge)*.5
+ var cross_z:float=(first.end.y+second.position.y)*.5
+ var row_z:Array[float]=[cross_z]
+ for section in [2,3,5]:
+  var id:=Layout.field_gate(section)
+  var offset:=_shift(Layout.field_building(section),offsets)
+  if absf(offset.x-d.x)>1.10 or absf(offset.y-d.y)>.80:continue
+  var gate:=Layout.field_gate_point(section)+offset
+  if gate.x-centre<FieldRoutes.LINK_WIDTH*.5+.05 or gate.x-centre>2.40:continue
+  row_z.append(gate.y)
+  _connect(routes,[Vector2(centre,gate.y),gate],FieldRoutes.LINK_WIDTH,rects,[id])
+ if row_z.size()>1:
+  row_z.sort()
+  for i in row_z.size()-1:
+   _connect(routes,[Vector2(centre,row_z[i]),Vector2(centre,row_z[i+1])],FieldRoutes.LINK_WIDTH,rects)
+  var garden_x:float=Layout.GARDEN_ROAD[0].x
+  if first.position.x>garden_x and first.position.x-garden_x<3.35 and cross_z>=minf(Layout.GARDEN_ROAD[0].y,Layout.GARDEN_ROAD[1].y) and cross_z<=maxf(Layout.GARDEN_ROAD[0].y,Layout.GARDEN_ROAD[1].y):
+   _connect(routes,[Vector2(garden_x,cross_z),Vector2(centre,cross_z)],FieldRoutes.LINK_WIDTH,rects)
+ # Retain the real nursery service edge, never dragging it into an F9 parcel.
  if 4 in built_sections and 5 in built_sections and absf(d.x)<=.55 and absf(d.y)<=.08 and _shift("field_dew",offsets).is_equal_approx(d) and _shift("field_sun",offsets).is_equal_approx(d):
+  var bottom:Rect2=rects["field_dew"]
   var south:=Vector2(centre,bottom.end.y+.92)
   var corner:=Vector2(30.62,south.y)
   _connect(routes,[Vector2(centre,13.50+d.y),south,corner,Vector2(corner.x,-1.40)],1.15,rects)
@@ -96,6 +97,11 @@ static func edge_for(p:Vector2,roads:Array)->float:
  for road in roads:
   var line:Array=road[0]
   var half:float=float(road[1])*.5
+  if road.size()>2 and road[2]==true:
+   var r:=FieldRoutes.aisle_rect(line,half*2.)
+   var q:Vector2=(p-r.get_center()).abs()-r.size*.5
+   d=minf(d,Vector2(maxf(q.x,0.),maxf(q.y,0.)).length()+minf(maxf(q.x,q.y),0.))
+   continue
   for i in line.size()-1:
    d=minf(d,p.distance_to(Geometry2D.get_closest_point_to_segment(p,line[i],line[i+1]))-half)
  return d
@@ -127,6 +133,9 @@ static func intersects(rect:Rect2,margin:float=EDGE_BUFFER,private_lanes:bool=fa
   if rect.intersects(area.grow(margin)):return true
  for road in roads:
   var line:Array=road[0]
+  if road.size()>2 and road[2]==true:
+   if rect.intersects(FieldRoutes.aisle_rect(line,float(road[1])).grow(margin)):return true
+   continue
   var half:=float(road[1])*.5+margin
   var expanded:=rect.grow(half)
   for i in line.size()-1:

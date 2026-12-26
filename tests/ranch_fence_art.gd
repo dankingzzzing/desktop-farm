@@ -47,11 +47,11 @@ func _run() -> void:
 	var fence:=ranch.get_node("farm_FencePosts") as MultiMeshInstance3D
 	var bars:=ranch.get_node("farm_FenceRails") as MultiMeshInstance3D
 	check(fence!=null and fence.multimesh.mesh==post and bars!=null and bars.multimesh.mesh==rail,"shipping main field uses carved shapes")
-	for i in range(2,Layout.FIELD_SECTIONS.size()):
-		var spec:Dictionary=Layout.FIELD_SECTIONS[i]
-		var posts:=ranch.get_node_or_null(str(spec.gate)+"_FencePosts") as MultiMeshInstance3D
-		var rails:=ranch.get_node_or_null(str(spec.gate)+"_FenceRails") as MultiMeshInstance3D
-		check(posts!=null and posts.multimesh.mesh==post and rails!=null and rails.multimesh.mesh==rail,"shipping expansion parcel "+str(i))
+	for i in range(1,Layout.FIELD_SECTIONS.size()):
+		var id:=Layout.field_gate(i)
+		var posts:=ranch.get_node_or_null(id+"_FencePosts") as MultiMeshInstance3D
+		var rails:=ranch.get_node_or_null(id+"_FenceRails") as MultiMeshInstance3D
+		check(posts!=null and posts.multimesh.mesh==post and rails!=null and rails.multimesh.mesh==rail,"shipping independent parcel "+str(i))
 	for zone:String in ["sheep","pigs","poultry"]:
 		var panel:=ranch.get_node_or_null(zone+"_RoundedPanels") as MultiMeshInstance3D
 		check(panel!=null and panel.multimesh.mesh==Art.panel(zone,float(Layout.ZONES[zone].fence_height)) and panel.multimesh.instance_count>5,"batched panel on "+zone)

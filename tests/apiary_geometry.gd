@@ -4,6 +4,7 @@ extends SceneTree
 # Run the production orchard placement without requiring licensed animal assets.
 const Contact=preload("res://scripts/model_contact.gd")
 const Pick=preload("res://scripts/prop_picker.gd")
+const Plan=preload("res://scripts/j19_homestead_plan.gd")
 var failures:=0
 var checks:=0
 
@@ -38,6 +39,7 @@ func _run() -> void:
  for i in apiary.hives.size():
   var hive: Node3D=apiary.hives[i]
   var rack: Node3D=apiary.jars[i]
+  check(Vector2(hive.position.x,hive.position.z).is_equal_approx(Plan.HIVE_POSITIONS[i]),"real working hive at new garden point")
   check(hive.name=="WorkingBeehive_%d"%i and hive.get_meta("apiary_index")==i,"Hive selection identity")
   var box:=Contact.bounds(hive)
   check(box.position.distance_to(Vector3(-.405,0,-.325))<.001 and box.end.distance_to(Vector3(.405,.79,.658))<.001,"Original hive envelope")

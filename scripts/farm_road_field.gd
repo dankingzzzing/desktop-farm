@@ -1,4 +1,5 @@
 extends RefCounted
+const FieldRoutes=preload("res://scripts/farm_field_routes.gd")
 const RANGE:=.50
 const STEP:=.095
 const PAD:=.65
@@ -20,7 +21,11 @@ static func raster(routes:Array,rectangles:Array=[])->Dictionary:
  var height:=clampi(ceili(bounds.size.y/STEP),8,1536)
  var step:=bounds.size/Vector2(width,height)
  var bytes:=PackedByteArray();bytes.resize(width*height);bytes.fill(255)
+ var surfaces:Array=rectangles.duplicate()
  for road in routes:
+  if road.size()>2 and road[2]==true:
+   surfaces.append(FieldRoutes.aisle_rect(road[0],float(road[1])))
+   continue
   var half:float=float(road[1])*.5
   var line:Array=road[0]
   for i in line.size()-1:
@@ -36,7 +41,7 @@ static func raster(routes:Array,rectangles:Array=[])->Dictionary:
      var d:float=(p-a-span*clampf((p-a).dot(span)/length,0.,1.)).length()-half
      var shade:=clampi(roundi((.5+d/(RANGE*2.))*255.),0,255)
      if shade<bytes[row+x]:bytes[row+x]=shade
- for rect:Rect2 in rectangles:
+ for rect:Rect2 in surfaces:
   var area:=rect.grow(PAD)
   var lo:Vector2i=Vector2i(((area.position-bounds.position)/step).floor()).max(Vector2i.ZERO)
   var hi:Vector2i=Vector2i(((area.end-bounds.position)/step).ceil()).min(Vector2i(width-1,height-1))

@@ -6,13 +6,12 @@ const Stamp=preload("res://scripts/j9_asset_copse.gd")
 const Craft=preload("res://scripts/mesh_craft.gd")
 const CourtArt=preload("res://scripts/j18_courtyard_art.gd")
 const Roads=preload("res://scripts/road_clearance.gd")
-const BEDS: Array[Rect2]=[
- Rect2(1.61,2.38,1.53,1.94),Rect2(5.10,2.38,1.50,1.94),
- Rect2(1.85,6.48,2.15,.90),Rect2(4.51,6.48,2.10,.90),
- Rect2(-7.85,2.08,3.08,.65),Rect2(-7.80,6.80,1.57,1.21)]
-const TRELLIS_X:=4.12
-const TRELLIS_Z:=3.35
-const POSTS: Array[Vector2]=[Vector2(3.03,2.80),Vector2(5.21,2.80),Vector2(3.03,3.90),Vector2(5.21,3.90)]
+const Yard=preload("res://scripts/farm_yard.gd")
+const Plan=preload("res://scripts/j19_homestead_plan.gd")
+static var BEDS:Array[Rect2]=[Plan.bounds(0),Plan.bounds(1),Plan.bounds(2),Plan.bounds(3),Plan.bounds(4),Plan.bounds(5)]
+const TRELLIS_X:=2.80
+const TRELLIS_Z:=1.98
+const POSTS: Array[Vector2]=[Vector2(1.70,1.43),Vector2(3.90,1.43),Vector2(1.70,2.53),Vector2(3.90,2.53)]
 const POST_RADIUS:=.13
 var land: Node3D
 var farm: Node
@@ -37,58 +36,45 @@ func _pt(p:Vector2,lift:=0.)->Vector3:return Vector3(p.x,_height(p)+lift,p.y)
 func _stone_palette()->Array[Color]:
  return [Color("b4a88e"),Color("c7b79b"),Color("a99c84"),Color("b8ae98"),Color("bdb395")]
 
-func _bed(parent:Node3D,r:Rect2,index:int)->void:
- # Real soil surface, sampled to match the lawn instead of a flat board
- # that floats on its corners. Small masonry borders remain stepable.
+func _bed(parent:Node3D,_r:Rect2,index:int)->void:
+ # Radial terrain-following strips are real soil; no false rectangular corners.
  var st:=SurfaceTool.new();st.begin(Mesh.PRIMITIVE_TRIANGLES)
- var nx:=ceili(r.size.x/.22);var nz:=ceili(r.size.y/.22)
- for iz in nz:
-  for ix in nx:
-   var a:=r.position+r.size*Vector2(float(ix)/nx,float(iz)/nz)
-   var b:=r.position+r.size*Vector2(float(ix+1)/nx,float(iz)/nz)
-   var c:=r.position+r.size*Vector2(float(ix+1)/nx,float(iz+1)/nz)
-   var d:=r.position+r.size*Vector2(float(ix)/nx,float(iz+1)/nz)
+ for i in Plan.ARC_STEPS:
+  var u:=float(i)/Plan.ARC_STEPS;var w:=float(i+1)/Plan.ARC_STEPS
+  for j in 4:
+   var v:=float(j)*.25;var t:=float(j+1)*.25
+   var a:=Plan.petal_point(index,u,v);var b:=Plan.petal_point(index,u,t)
+   var c:=Plan.petal_point(index,w,t);var d:=Plan.petal_point(index,w,v)
    for p:Vector2 in [a,b,c,a,c,d]:
-    st.set_color(Color("866944").lerp(Color("a18057"),.5+.35*sin(p.x*11.+p.y*7.)))
-    st.add_vertex(_pt(p,.034))
+    st.set_color(Color("7e6245").lerp(Color("a08058"),.5+.32*sin(p.x*11.+p.y*7.)))
+    st.add_vertex(_pt(p,.038))
  st.generate_normals()
  var soil:=MeshInstance3D.new();soil.name="GroundedGardenSoil";soil.mesh=st.commit()
  var earth:=StandardMaterial3D.new();earth.vertex_color_use_as_albedo=true;earth.vertex_color_is_srgb=true;earth.roughness=.98;earth.cull_mode=BaseMaterial3D.CULL_DISABLED
  soil.material_override=earth;parent.add_child(soil)
- # East beds provide true player soil, not prefab flowers.
  if index<2:return
- var c:=Craft.new();var palette:=_stone_palette()
- var q:=r.grow(-.065)
- var rim:=[q.position,Vector2(q.end.x,q.position.y),q.end,Vector2(q.position.x,q.end.y)]
- for side in 4:
-  var start:Vector2=rim[side];var stop:Vector2=rim[(side+1)%4]
-  var length:=start.distance_to(stop);var count:=maxi(2,ceili(length/.28));var step:=length/float(count)
-  var axis:=(stop-start).normalized();var angle:=atan2(-axis.y,axis.x)
+ var craft:=Craft.new();var palette:=_stone_palette()
+ var rim:=Plan.outline(index)
+ for k in rim.size():
+  var a:Vector2=rim[k];var b:Vector2=rim[(k+1)%rim.size()]
+  var count:=maxi(1,ceili(a.distance_to(b)/.28));var step:=a.distance_to(b)/count
+  var dir:=(b-a).normalized()
   for j in count:
-   var p:=start.lerp(stop,(float(j)+.5)/count)
-   var m:=BoxMesh.new();m.size=Vector3(step-.012,.114,.13)
-   var at:=_pt(p,.033)
-   # Width and height stay below the real step-height; no collision boxes
-   # over the public passage. Grounded base extends 2.4 cm into turf.
-   c.add(m,Transform3D(Basis(Vector3.UP,angle),at),"BedStone_%d"%posmod(j+side+index,palette.size()),palette[posmod(j+side+index,palette.size())])
- c.mount(parent)
+   var p:=a.lerp(b,(float(j)+.5)/count);var m:=BoxMesh.new()
+   m.size=Vector3(maxf(.02,step-.005),.095,.085)
+   var color_id:=posmod(k+j+index,palette.size())
+   craft.add(m,Transform3D(Basis(Vector3.UP,atan2(-dir.y,dir.x)),_pt(p,.038)),"PetalRim%d"%color_id,palette[color_id])
+ craft.mount(parent)
  var rng:=RandomNumberGenerator.new();rng.seed=71519+index*431
- var wild:Array[Transform3D]=[];var daisy:Array[Transform3D]=[];var herbs:Array[Transform3D]=[];var fern:Array[Transform3D]=[]
- var cols:=3 if index<2 or index==5 else (7 if index==4 else 5)
- var rows:=4 if index<2 else (1 if index==4 else (3 if index==5 else 2))
- for iz in rows:
-  for ix in cols:
-   var p:=r.position+Vector2((ix+.5)*r.size.x/cols,(iz+.5)*r.size.y/rows)
-   p+=Vector2(rng.randf_range(-.06,.06),rng.randf_range(-.055,.055))
-   var s:=rng.randf_range(.57,.78)
-   var k:=posmod(ix*2+iz+index,5)
-   var at:=Stamp.at(_pt(p,.034),Vector3.ONE*s,rng.randf_range(-PI,PI))
-   if k==0:herbs.append(at)
-   elif k==1:fern.append(at)
-   elif k==2 or k==3:wild.append(at)
-   else:daisy.append(at)
- Stamp.place(parent,"woodland_flowers",wild);Stamp.place(parent,"flowers",daisy)
- Stamp.place(parent,"kitchen_herbs",herbs);Stamp.place(parent,"woodland_fern",fern)
+ var wild:Array[Transform3D]=[];var daisies:Array[Transform3D]=[];var herbs:Array[Transform3D]=[]
+ for i in 5:
+  for j in 2:
+   var p:=Plan.petal_point(index,(i+.5+rng.randf_range(-.16,.16))/5.,(.5+j+rng.randf_range(-.08,.08))*.5)
+   var at:=Stamp.at(_pt(p,.034),Vector3.ONE*rng.randf_range(.41,.59),rng.randf()*TAU)
+   if (i+index)%4==0:herbs.append(at)
+   elif (i+j)%3==0:daisies.append(at)
+   else:wild.append(at)
+ Stamp.place(parent,"woodland_flowers",wild);Stamp.place(parent,"flowers",daisies);Stamp.place(parent,"kitchen_herbs",herbs)
 
 func _trellis()->void:
  var c:=Craft.new()
@@ -117,12 +103,12 @@ func _trellis()->void:
    if i%3==1:
     c.rod(next,next+Vector3(.03,-.075,.035),.009,"LivingVine",Color("698151"),.006,5)
     for j in 3:c.egg(next+Vector3(.03*cos(j*TAU/3.),-.085-.028*j,.035+sin(j*TAU/3.)*.028),Vector3(.065,.074,.054),"PinkBuds",Color("d6aab8"),Basis.IDENTITY,8)
- for z:float in [2.8,3.9]:
+ for z:float in [TRELLIS_Z-.55,TRELLIS_Z+.55]:
   c.box(Vector3(TRELLIS_X,top+.015,z),Vector3(2.48,.13,.145),"PortalBeam",beam)
- for x:float in [3.03,5.21]:
+ for x:float in [TRELLIS_X-1.10,TRELLIS_X+1.10]:
   c.box(Vector3(x,top+.10,TRELLIS_Z),Vector3(.13,.115,1.48),"SideRail",timber)
  for i in 9:
-  var z:=2.59+float(i)*.19
+  var z:=TRELLIS_Z-.76+float(i)*.19
   c.box(Vector3(TRELLIS_X,top+.165,z),Vector3(2.59,.064,.057),"RoofLattice",timber)
  c.mount(trellis)
 
@@ -136,6 +122,29 @@ func _property(area:Rect2)->bool:
   if land.buildings.footprint(id).intersects(area.grow(.08)):return false
  return true
 
+# Only the actual piece of soil (plus its edging) conflicts with saved
+# furnishings. Radial petals have overlapping AABB corners, not shared soil.
+static func petal_touches(index:int,area:Rect2,padding:=.065)->bool:
+ var r:=area.grow(padding)
+ if not BEDS[index].intersects(r):return false
+ var outline:=PackedVector2Array(Plan.outline(index))
+ var box:=PackedVector2Array([r.position,Vector2(r.end.x,r.position.y),r.end,Vector2(r.position.x,r.end.y)])
+ return not Geometry2D.intersect_polygons(outline,box).is_empty()
+
+func _petal_clear(index:int)->bool:
+ for cell:Vector2i in farm.yard.cells:
+  var center:=Yard.center(cell)
+  if petal_touches(index,Rect2(center-Vector2.ONE*Yard.TILE*.5,Vector2.ONE*Yard.TILE)):return false
+ for row:Dictionary in farm.progress_data.get("decor",[]):
+  var radius:float=farm.journey.DECOR.get(row.get("key",""),{}).get("radius",.4)
+  var center:=Vector2(float(row.x),float(row.z))
+  if petal_touches(index,Rect2(center-Vector2.ONE*(radius+.05),Vector2.ONE*(radius+.05)*2.)):return false
+ for id:String in land.buildings.sites:
+  if petal_touches(index,land.buildings.footprint(id)):return false
+ for p:Vector2 in Plan.outline(index):
+  if Roads.all_edge(p)<.045:return false
+ return true
+
 func refresh()->void:
  _sync_cultivation()
  var key:=str([farm.yard.cells.hash(),farm.progress_data.get("decor",[]).hash(),farm.progress_data.get(land.buildings.SAVE_KEY,{}).hash(),farm.progress_data.get(land.buildings.TURN_KEY,{}).hash()])
@@ -143,7 +152,7 @@ func refresh()->void:
  _finger=key;live_rects.clear();open_posts.clear()
  for i in bed_nodes.size():
   # Each flower bed independently yields if a player builds or paves here.
-  var free:=_property(BEDS[i])
+  var free:=_petal_clear(i)
   bed_nodes[i].visible=free
   if free:live_rects.append(BEDS[i])
  var fit:=true

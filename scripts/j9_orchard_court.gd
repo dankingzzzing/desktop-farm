@@ -1,18 +1,18 @@
 extends Node3D
-## A shaded, walk-in apple court on the inner pond bank, in the marked garden.
+## A shaded, walk-in apple court on the garden terrace south of the flower circle.
 ## One tree over a curved low retaining seat, incoming paving and a reachable bench.
 const Stamp=preload("res://scripts/j9_asset_copse.gd")
 # Real garden, seat and its curved low wall have moved out of the vehicle
-# court and onto the east pond bank. This frame leaves the main street clear.
-const REST_SHIFT:=Vector2(-8.25,-15.70)
-const SPACE:=Rect2(-8.35,2.25,6.22,6.48)
+# court. The pond terrace now belongs to the occupied kitchen, not a second seat.
+const REST_SHIFT:=Vector2(.65,-15.10)
+const SPACE:=Rect2(.55,2.85,6.22,6.48)
 const TREE:=Vector2(1.93,20.14)+REST_SHIFT
 const CHAIR:=Vector2(3.51,22.46)+REST_SHIFT
 const CHAIR_YAW:=-2.10
 const WALL_RADIUS:=.38
 # Actual laid stones bend around the hard south-west bench end. The final
 # slab stands in front of the seat, not inside the wall or through a backrest.
-const APPROACH:Array[Vector2]=[Vector2(-3.20,6.78),Vector2(-3.35,6.07),Vector2(-3.80,5.51),Vector2(-4.38,5.00),Vector2(-5.01,5.08),Vector2(-5.50,5.55),Vector2(-5.86,6.10)]
+const APPROACH:Array[Vector2]=[Vector2(5.70,7.38),Vector2(5.55,6.67),Vector2(5.10,6.11),Vector2(4.52,5.60),Vector2(3.89,5.68),Vector2(3.40,6.15),Vector2(3.04,6.70)]
 const CenterGarden=preload("res://scripts/j17_center_garden.gd")
 var west:Node3D
 var flower_court:Node3D

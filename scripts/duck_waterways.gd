@@ -2,11 +2,13 @@ extends RefCounted
 const Layout=preload("res://scripts/ranch_layout.gd")
 const Stream=preload("res://scripts/valley_stream.gd")
 const Land=preload("res://scripts/compact_land.gd")
+const Slipway=preload("res://scripts/j19_duck_slipway.gd")
 const BOUNDS=Rect2(-25.6,-26.0,17.6,35.0)
 var world: Node3D
 var grids: Dictionary={}
 func setup(land: Node3D):world=land
 func swimming(p: Vector2,radius: float=.24) -> bool:
+ if Slipway.contains(Layout.duck_local(p)):return false
  return minf(Layout.pond_distance(p),minf(Stream.sample(p).x,Stream.inlet_distance(p)))<-radius-.08
 func on_land(p: Vector2) -> bool:
  if Rect2(-1.8,-.10,3.6,Layout.DUCK_HOME.ramp_end+.45).has_point(Layout.duck_local(p)):return false
@@ -22,7 +24,7 @@ func allowed(p: Vector2,radius: float) -> bool:
  var home=Layout.DUCK_HOME;var q:=Layout.duck_local(p)
  if Rect2(-home.width*.5,0,home.width,home.depth).has_point(q):
   return absf(q.x)<home.width*.5-radius-.06 and q.y>radius+.06
- if Rect2(-1.43,home.depth-.02,2.86,home.ramp_end-home.depth+.06).has_point(q):return true
+ if Slipway.contains(q):return absf(q.x)<=Slipway.half_width(q.y)-radius*.55
  for zone in ["cattle","sheep","pigs","poultry","companions","meadow","rabbits"]:
   if world.buildings.translated_rect(zone,Layout.ZONES[zone].rect).grow(radius+.06).has_point(p):return false
  var d=minf(Layout.pond_distance(p),minf(Stream.sample(p).x,Stream.inlet_distance(p)))

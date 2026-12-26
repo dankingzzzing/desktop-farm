@@ -177,7 +177,11 @@ func _work() -> void:
   var garage: Dictionary=field.story_pickup.contact.garage(field)
   if not garage.is_empty():_offer(garage,field.story_pickup.contact.ray_depth(_eye,_ray))
  if world.kitchen.visible and world.kitchen.can_use_from(field.position):
-  _hit({"kind":"kitchen","id":"kitchen","point":world.kitchen.interaction_point(),"label":"使用厨房"},Vector3(1.22,.5,.44))
+  # The interaction prism follows the real counter after the workshop turns.
+  var kitchen_half:=Vector3(1.22,.5,.44)
+  var kitchen_axis:Basis=world.kitchen.global_basis
+  var world_half:=kitchen_axis.x.abs()*kitchen_half.x+kitchen_axis.y.abs()*kitchen_half.y+kitchen_axis.z.abs()*kitchen_half.z
+  _hit({"kind":"kitchen","id":"kitchen","point":world.kitchen.interaction_point(),"label":"使用厨房"},world_half)
  if world.forge_workshop.can_use_from(field.position):
   _hit({"kind":"forge","id":"forge","point":world.forge_workshop.interaction_point(),"label":"使用铸剑工位"},Vector3(.76,.5,.4))
  var gallery:Node3D=world.forge_workshop.collection_wall
@@ -214,7 +218,7 @@ func reachable(item: Dictionary) -> bool:
  var path:=Rect2(start,Vector2.ZERO).expand(finish).grow(.001)
  for zone in field.pens:
   if Layout.OUTPOSTS.has(zone) and not Farm.outposts.is_developed(zone):continue
-  if item.kind=="gate" and item.gate.building==zone:continue
+  if item.kind=="gate" and item.gate.zone==zone:continue
   var rect: Rect2=field.pens[zone]
   if not rect.intersects(path) or rect.encloses(path):continue
   # A visible crop over a low rail isn't reachable through that rail.

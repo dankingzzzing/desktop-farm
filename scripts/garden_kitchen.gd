@@ -2,8 +2,9 @@ extends Node3D
 
 # Native, editable geometry, merged by material after construction. Open front
 # and open working aisle keep the worktop readable from the farm camera.
-const POSITION=Vector2(4.35,-2.60)
-const YAW:=0.
+const Plan=preload("res://scripts/j19_homestead_plan.gd")
+const POSITION:=Plan.KITCHEN
+const YAW:=Plan.YAW
 const DECK_TOP:=.1205
 const DECK_HALF_WIDTH:=2.5
 const DECK_REAR:=-1.8
@@ -13,7 +14,7 @@ const RAMP_HALF_WIDTH:=1.20
 const DECK:=Rect2(-DECK_HALF_WIDTH,DECK_REAR,2.*DECK_HALF_WIDTH,DECK_FRONT-DECK_REAR)
 const CLEAR_WORKING_AISLE:=Rect2(-1.35,.20,2.70,1.40)
 
-# Local +Z faces the south garden walk. This mapping is shared by the real
+# Local +Z faces east, matching the forge. This mapping is shared by the real
 # ramp, collision, serving approach and ground clearance, not just the mesh.
 static func world_point(local_xz:Vector2)->Vector2:
  return POSITION+local_xz.rotated(-YAW)

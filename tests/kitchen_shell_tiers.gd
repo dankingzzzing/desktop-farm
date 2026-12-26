@@ -46,15 +46,18 @@ func fit(tier:int) -> void:
 
 func walk_in(tier:int) -> void:
 	await super.walk_in(tier)
-	key(KEY_F7)
+	game.hud.field_toggle.item_selected.emit(game.PlayView.FIRST)
+	await process_frame
 	var player:Node3D=game.field_control
-	place_player(.66)
-	check(player._nearest_interaction().get("kind")=="kitchen","production action approach still available")
+	place_player(.90)
+	check(player.first_person.active and player._nearest_interaction().get("kind")=="kitchen","production first-person action approach still available")
 	key(KEY_E)
 	await process_frame
 	check(game.hud.kitchen_ui.panel.visible,"actual E opens the original kitchen interface")
 	game.hud.close_modals()
-	key(KEY_F7)
+	check(player.first_person.active,"closing kitchen retains chosen first-person view")
+	game.hud.field_toggle.item_selected.emit(game.PlayView.OVERVIEW)
+	await process_frame
 	if "--kitchen-shell-photos" in OS.get_cmdline_user_args() and DisplayServer.get_name()!="headless":
 		await _photo(tier)
 
@@ -102,10 +105,10 @@ func run() -> void:
 	check(not kitchen.visible and kitchen._shell==null and kitchen._interior==null,"unbuilt kitchen has no finished shell")
 	var origin:Vector3=kitchen.position
 	var footprint:Rect2=kitchen.worktop_footprint()
-	check(kitchen.POSITION.is_equal_approx(Vector2(4.35,-2.60)) and is_zero_approx(kitchen.YAW),"actual south-facing kitchen center")
-	check(kitchen.world_point(Vector2(0,kitchen.RAMP_END)).is_equal_approx(Vector2(4.35,-.04)),"open ramp lands on garden street")
-	check(kitchen.world_point(Vector2(-1.94,1.36)).is_equal_approx(Vector2(2.41,-1.24)) and sites.workstations.models.serving.position.is_equal_approx(kitchen.to_global(Vector3(-1.94,kitchen.DECK_TOP,1.36))),"real serving counter follows the transformed deck")
-	check(kitchen.local_point(kitchen.world_point(Vector2(.4,-1.3))).is_equal_approx(Vector2(.4,-1.3)) and footprint.position.is_equal_approx(Vector2(1.85,-4.40)),"inverse, deck and collision use same space")
+	check(kitchen.POSITION.is_equal_approx(Vector2(-5.55,5.15)) and is_equal_approx(kitchen.YAW,preload("res://scripts/ranch_layout.gd").FORGE_YAW),"pond-side kitchen faces east like the forge")
+	check(kitchen.world_point(Vector2(0,kitchen.RAMP_END)).is_equal_approx(Vector2(-2.99,5.15)),"open ramp lands on pond-side access path")
+	check(kitchen.world_point(Vector2(-1.94,1.36)).is_equal_approx(Vector2(-4.19,7.09)) and sites.workstations.models.serving.position.is_equal_approx(kitchen.to_global(Vector3(-1.94,kitchen.DECK_TOP,1.36))),"real serving counter follows the transformed deck")
+	check(kitchen.local_point(kitchen.world_point(Vector2(.4,-1.3))).is_equal_approx(Vector2(.4,-1.3)) and footprint.position.is_equal_approx(Vector2(-7.35,2.65)),"inverse, deck and collision use same space")
 	var pot:Node3D=kitchen.lid
 	if not build("house",1):quit(1);return
 	for tier:int in range(1,4):

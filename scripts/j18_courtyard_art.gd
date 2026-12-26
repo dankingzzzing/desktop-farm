@@ -1,4 +1,5 @@
 extends RefCounted
+const Plan=preload("res://scripts/j19_homestead_plan.gd")
 const Craft=preload("res://scripts/mesh_craft.gd")
 const Botany=preload("res://scripts/flower_house_botany_art.gd")
 
@@ -7,19 +8,19 @@ static func _base(court:Node3D,p:Vector2,lift:float=0.)->Vector3:
 
 # All sockets stay inside their original flower beds and clear the public lane.
 static func slot_position(i:int)->Vector2:
- return Vector2(2.63 if i%2==0 else 5.61,2.79+floorf(float(i)*.5)*.52)
+ return Plan.flower_slots(i)
 static func display_position(i:int)->Vector2:
- return Vector2(2.04 if i==0 else 6.17,3.87)
+ return Plan.vase(i)
 static func station_position(i:int)->Vector2:
- return Vector2(2.04 if i==0 else 6.17,2.78)
+ return Plan.seed_desk(i)
 
-static func _frame(c:Craft,court:Node3D,rect:Rect2,material:String)->void:
- var q:=rect.grow(-.065);var rim:=[q.position,Vector2(q.end.x,q.position.y),q.end,Vector2(q.position.x,q.end.y)]
+static func _frame(c:Craft,court:Node3D,bed:int,material:String)->void:
+ var rim:=Plan.outline(bed)
  var palette: Array[Color]=[Color("9d7950"),Color("b18a5c"),Color("755337")]
  if material=="stone":palette=[Color("9ba09a"),Color("b8bbb0"),Color("8a948d")]
  if material=="terracotta":palette=[Color("b87858"),Color("d09978"),Color("ab6d53")]
- for side in 4:
-  var a:Vector2=rim[side];var b:Vector2=rim[(side+1)%4]
+ for side in rim.size():
+  var a:Vector2=rim[side];var b:Vector2=rim[(side+1)%rim.size()]
   var n:=ceili(a.distance_to(b)/(.42 if material=="cedar" else .25))
   var step:=a.distance_to(b)/n
   var direction:=(b-a).normalized()
@@ -45,11 +46,10 @@ static func _specimen(c:Craft,p:Vector3,id:String,phase:int,i:int)->void:
 
 # A modest evergreen border keeps an unplanted court from becoming a blank
 # slab. It only occupies the outer rim, never a purchasable planting socket.
-static func _herb_border(c:Craft,court:Node3D,rect:Rect2,bed:int)->void:
+static func _herb_border(c:Craft,court:Node3D,bed:int)->void:
  var side:=1. if bed==0 else -1.
- var x:=rect.position.x+.23 if bed==0 else rect.end.x-.23
  for sprig in 5:
-  var p:=Vector2(x+side*(.036 if sprig%2==0 else -.012),rect.get_center().y+(sprig-2)*.22)
+  var p:=Plan.petal_point(bed,(sprig+.5)/5.,.88)
   var base:=_base(court,p,.026)
   for blade in 5:
    var turn:=1.17*sprig+TAU*blade/5.+.32*bed
@@ -61,11 +61,11 @@ static func _herb_border(c:Craft,court:Node3D,rect:Rect2,bed:int)->void:
    c.rod(base,tip,.005,"RimSageStems",Color("667c59"),.0035,5)
    for stage in 3:c.egg(tip+Vector3.UP*(stage*.014-.01),Vector3(.033-stage*.004,.026,.027-stage*.003),"RimHeather",Color("a9889b"),Basis.IDENTITY,6)
 
-static func build(court:Node3D,parent:Node3D,bed:int,rect:Rect2,book:RefCounted)->void:
+static func build(court:Node3D,parent:Node3D,bed:int,_rect:Rect2,book:RefCounted)->void:
  var c:=Craft.new()
  var level:int=book.state().level
- _frame(c,court,rect,str(book.state().frame))
- _herb_border(c,court,rect,bed)
+ _frame(c,court,bed,str(book.state().frame))
+ _herb_border(c,court,bed)
  var wood:=Color("af875f");var trim:=Color("806347")
  var pot:=Color("c7825e");var soil:=Color("624834")
  # Real selectable positions. Nothing growing in locked/empty pots.

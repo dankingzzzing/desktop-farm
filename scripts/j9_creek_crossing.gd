@@ -18,6 +18,8 @@ var crest:=0.
 var deck:Node3D
 var body:StaticBody3D
 var seat:Node3D
+var seat_body:StaticBody3D
+var seat_clear:=false
 var owner_clear:=false
 var reservation:Rect2
 var seat_reservation:Rect2
@@ -77,8 +79,9 @@ func build(w:Node3D)->void:
  var shape:=ConcavePolygonShape3D.new();shape.set_faces(faces);shape.backface_collision=true
  var cs:=CollisionShape3D.new();cs.shape=shape;body.add_child(cs)
  var spot:=Verge.seat_point()
- seat=w.model("bench",w.ground_position(spot),.85,atan2(axis.x,axis.y),deck)
+ seat=w.model("bench",w.ground_position(spot),.85,Verge.seat_yaw(),deck)
  seat.name="CreekSeat"
+ _fit_seat(w)
  var seat_box:AABB=w._geometry_bounds(seat)
  seat_reservation=Rect2(Vector2(seat_box.position.x,seat_box.position.z),Vector2(seat_box.size.x,seat_box.size.z)).grow(Verge.SEAT_MARGIN)
  reservation=seat_reservation
@@ -86,6 +89,36 @@ func build(w:Node3D)->void:
  visibility_changed.connect(_layers)
  farm.changed.connect(_refresh)
  _refresh.call_deferred()
+func _fit_seat(w:Node3D)->void:
+ # Two short stone sleepers match the actual legs of bench.glb. Sample all
+ # corners so the frame is level while both supports stay seated in the soil.
+ var low:=PackedFloat32Array()
+ var top:=-INF
+ for x:float in [-.65,.65]:
+  var bottom:=INF
+  for dx:float in [-.13,.13]:
+   for z:float in [-.295,.295]:
+    var at:=seat.to_global(Vector3(x+dx,0.,z))
+    var y:float=w.height_at(at.x,at.z)
+    top=maxf(top,y);bottom=minf(bottom,y)
+  low.append(bottom)
+ seat.position.y=top+.018
+ var stone:Material=w.material("creek_seat_footing",Color("838573"))
+ for i:int in 2:
+  var h:float=(seat.position.y-low[i]+.045)/.85
+  var footing:Node3D=w.cube(Vector3(-.65 if i==0 else .65,-h*.5,0.),Vector3(.265,h,.59),stone,seat)
+  footing.name="GroundedFooting%d"%i
+ seat_body=StaticBody3D.new();seat_body.name="FurnitureContact";seat.add_child(seat_body)
+ for row:Array in [[Vector3(1.85,.10,.56),Vector3(0.,.57,0.)],[Vector3(1.85,.43,.11),Vector3(0.,.995,-.26)]]:
+  var shape:=BoxShape3D.new();shape.size=row[0]
+  var collision:=CollisionShape3D.new();collision.shape=shape;collision.position=row[1];seat_body.add_child(collision)
+
+func blocks_seat(p:Vector2,previous:Vector2,radius:float,feet_y:float)->bool:
+ if not seat_clear or not owner_clear or not is_visible_in_tree() or p.distance_squared_to(Verge.SEAT_POINT)>2.25:return false
+ if feet_y>seat.global_position.y+1.215*.85:return false
+ var gap:=Verge.seat_gap(p)
+ return gap<radius and gap<Verge.seat_gap(previous)-.0001
+
 func _height(s:float)->float:
  var t:=clampf((s+REACH)/(2.*REACH),0.,1.)
  var linear:=lerpf(levels.x,levels.y,t)
@@ -106,6 +139,7 @@ func deck_height(p:Vector2)->float:
  return lerpf(_height(lerpf(-REACH,REACH,float(i)/STEPS)),_height(lerpf(-REACH,REACH,float(i+1)/STEPS)),n-i)
 func _layers()->void:
  if is_instance_valid(body):body.collision_layer=1 if owner_clear and is_visible_in_tree() else 0
+ if is_instance_valid(seat_body):seat_body.collision_layer=1 if seat_clear and owner_clear and is_visible_in_tree() else 0
 func protection_intersects(rect:Rect2)->bool:
  return Verge.protects(rect,seat_reservation)
 
@@ -118,21 +152,22 @@ func refresh_after_layout()->void:
 func _refresh()->void:
  var key:=str([farm.yard.cells.hash(),farm.progress_data.get("decor",[]).hash(),farm.progress_data.get(land.buildings.SAVE_KEY,{}).hash(),farm.progress_data.get(land.buildings.TURN_KEY,{}).hash()])
  if key==_last:return
- _last=key;owner_clear=true
+ _last=key;owner_clear=true;seat_clear=true
  for cell:Vector2i in farm.yard.cells:
   var p:=Yard.center(cell)
-  if protection_intersects(Rect2(p-Vector2.ONE*Yard.TILE*.5,Vector2.ONE*Yard.TILE)):
-   owner_clear=false;break
- if owner_clear:
-  for row:Dictionary in farm.progress_data.get("decor",[]):
-   var rr:float=farm.journey.DECOR.get(row.get("key",""),{}).get("radius",.38)
-   if protection_intersects(Rect2(Vector2(row.x,row.z)-Vector2.ONE*rr,Vector2.ONE*rr*2.)):
-    owner_clear=false;break
- if owner_clear:
-  for id:String in land.buildings.sites:
-   var spec:Dictionary=land.buildings.sites[id]
-   for part:Rect2 in spec.get("parts",[spec.footprint]):
-    if protection_intersects(land.buildings.translated_rect(id,part)):
-     owner_clear=false;break
-   if not owner_clear:break
- deck.visible=owner_clear;_layers()
+  _reserve(Rect2(p-Vector2.ONE*Yard.TILE*.5,Vector2.ONE*Yard.TILE))
+ for row:Dictionary in farm.progress_data.get("decor",[]):
+  var rr:float=farm.journey.DECOR.get(row.get("key",""),{}).get("radius",.38)
+  _reserve(Rect2(Vector2(row.x,row.z)-Vector2.ONE*rr,Vector2.ONE*rr*2.))
+ for id:String in land.buildings.sites:
+  var spec:Dictionary=land.buildings.sites[id]
+  for part:Rect2 in spec.get("parts",[spec.footprint]):
+   _reserve(land.buildings.translated_rect(id,part))
+ deck.visible=owner_clear;seat.visible=seat_clear and owner_clear;_layers()
+
+func _reserve(rect:Rect2)->void:
+ if not rect.intersects(reservation):return
+ # A legacy owned item can withhold this optional bench without deleting
+ # either the item or an otherwise unobstructed bridge.
+ if seat_clear and rect.intersects(seat_reservation):seat_clear=false
+ if owner_clear and Verge.deck_intersects(rect):owner_clear=false

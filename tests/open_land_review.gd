@@ -107,10 +107,13 @@ func _trail(east: MeshInstance3D) -> void:
   tap(KEY_E)
   await create_timer(.75).timeout
  if not check(farm.gates.get("farm",false) and farm.gates.get("field_link",false),"both garden gates open"):return
- var turn: float=Layout.FARM_LANES[3][0].x
- var route:=[Vector2(turn,gate.centre.z),Vector2(turn,Layout.FIELD_LINK_Z)]
- for x in [Layout.FIELD_PATHS[1].get_center().x,Layout.FIELD_PATHS[5].get_center().x,Layout.FIELD_LAND.end.x,(east.global_transform*east.get_aabb()).end.x]:
-  route.append(Vector2(x,Layout.FIELD_LINK_Z))
+ var west:float=Layout.GARDEN_ROAD[0].x
+ var gap:float=(Layout.field_rect(0).end.y+Layout.field_rect(1).position.y)*.5+game.world.buildings.horizontal("farm").y
+ var route:=[Vector2(west,gap)]
+ # The new fence boundaries deliberately block the historical cut through
+ # the home enclosure. Follow the real corridor between courts instead.
+ for x:float in [11.,19.5,25.50,Layout.FIELD_LAND.end.x,(east.global_transform*east.get_aabb()).end.x]:
+  route.append(Vector2(x,gap))
  for p in route:
   var heading:=Vector2(field.position.x,field.position.z).direction_to(p)
   if not _walk(p):return

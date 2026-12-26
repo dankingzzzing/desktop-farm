@@ -186,20 +186,20 @@ func paths()->void:
  var active:Array=[0,1,2,3,4,5]
  var route:=Routes.sections(Layout,offsets,active)
  var default:=Routes.sections(Layout,{},active)
- check(route.size()==19 and default.size()==19 and Routes.sections(Layout,{},[0]).size()==3,"six ordered sections and locked field exclusion, no full-map static duplicates")
+ check(route.size()==6 and default.size()==6 and Routes.sections(Layout,{},[0]).size()==1,"one straight working aisle per independent section; locked lanes excluded")
  var index:=0
  var blocked:=0
  var sampled:=0
  var actor:Node3D=game.field_control
  for sec in active:
   var expected:Vector2=offsets[Layout.field_building(sec)]
-  for n in (4 if sec==0 else 3):
+  for n in 1:
    var segment:Array=route[index][0]
    var same:Array=default[index][0]
    check(segment.size()==2 and route[index][1]==Routes.WIDTH and Vector2(segment[0]-same[0]).is_equal_approx(expected) and Vector2(segment[1]-same[1]).is_equal_approx(expected),"actual building displacement applied once to section %d path %d"%[sec,n])
    var a:Vector2=segment[0];var b:Vector2=segment[1]
    var along:=a.direction_to(b)
-   var samples:=ceili(a.distance_to(b)/.10)
+   var samples:=ceili(a.distance_to(b)/.065)
    # Sweep the full player-radius lane plus lateral leeway in both directions.
    # Exclude the door plane itself here (macro QA surveys open gates).
    for i in range(1,samples):
@@ -215,7 +215,7 @@ func paths()->void:
  # Arbitrary moved expansion remains attached only to its own translated roads.
  var moved:=Routes.sections(Layout,{"field_dew":Vector2(2.25,-1.15)},[4])
  var canonical:=Routes.sections(Layout,{},[4])
- var translated:=moved.size()==3
+ var translated:=moved.size()==1
  for i in moved.size():
   for j in 2:translated=translated and Vector2(moved[i][0][j]-canonical[i][0][j]).is_equal_approx(Vector2(2.25,-1.15))
  check(translated,"independent F9 expansion route does not move other plots or produce duplicates")

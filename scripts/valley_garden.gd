@@ -43,8 +43,8 @@ func _orchard() -> void:
    _place("leaf_litter",q,.62,_rng.randf()*TAU)
    if j!=1:_place("woodland_flowers",q+Vector2(.11,.1),.46,_rng.randf()*TAU)
  for i in 2:
-  var p:=Vector2(14.40+i*.94,-6.25-i*.12)
-  _place("orchard_beehive",p,.88,-.10+i*.15)
+  var p:Vector2=preload("res://scripts/j19_homestead_plan.gd").HIVE_POSITIONS[i]
+  _place("orchard_beehive",p,.88,preload("res://scripts/j19_homestead_plan.gd").HIVE_YAW[i])
   world.dressing_clearance.append(Rect2(p-Vector2(.45,.55),Vector2(.90,1.10)))
  for row in [[Vector2(9.55,-6.90),.94],[Vector2(10.10,-6.48),.72],[Vector2(13.7,-6.25),.88],[Vector2(14.2,-6.35),1.06],[Vector2(14.7,-6.72),.76]]:
   _place("kitchen_herbs",row[0],row[1],_rng.randf()*TAU)
@@ -56,9 +56,6 @@ func _orchard() -> void:
  for i in 5:
   var p:=Vector2(7.95,-6.35-i*.53)
   var stone:=_place("courtyard_paver",p,.76,.08*(i%2));stone.position.y+=.008
- for i in 7:
-  var p:=Vector2(8.40+i*.78,-5.55+sin(i*1.5)*.06)
-  var stone:=_place("courtyard_paver",p,.72,_rng.randf_range(-.12,.12));stone.position.y+=.008
  for p in [Vector2(15.9,-7.8),Vector2(16.4,-9.6),Vector2(15.4,-11.25)]:
   _place("bush",p,.58,_rng.randf()*TAU)
   _place("woodland_fern",p+Vector2(-.4,.3),.65,_rng.randf()*TAU)

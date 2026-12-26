@@ -96,5 +96,5 @@ static func _point(world:Node3D,anchor:Vector3,p:Vector2,depth:float) -> Vector3
 static func _bury(coordinate:float,crossings:Array[float]) -> float:
  var depth:=0.
  for road:float in crossings:
-  depth=maxf(depth,CROSSING_DEPTH*(1.-smoothstep(FieldRoutes.WIDTH*.5,FieldRoutes.WIDTH*.5+.24,absf(coordinate-road))))
+  depth=maxf(depth,CROSSING_DEPTH*(1.-smoothstep(FieldRoutes.PIPE_CROSSING_WIDTH*.5,FieldRoutes.PIPE_CROSSING_WIDTH*.5+.24,absf(coordinate-road))))
  return depth

@@ -8,7 +8,7 @@ uniform sampler2D compact_public_road : hint_default_white,filter_linear,repeat_
 uniform vec4 compact_public_bounds;
 uniform sampler2D compact_field_road : hint_default_white,filter_linear,repeat_disable;
 uniform vec4 compact_field_bounds;
-uniform vec4 field_envelopes[5];
+uniform vec4 field_envelopes[6];
 uniform vec4 forge_path[6];
 uniform int forge_path_count=0;
 uniform float forge_path_half = .60;
@@ -101,7 +101,7 @@ float pond_shore(vec2 p){vec2 uv=(p-vec2(-17.2,-.70))/vec2(9.60);if(any(lessThan
 float vegetation_amount(vec2 p){
  vec2 uv=(p-wear_bounds.xy)/wear_bounds.zw;
  float field=smoothstep(.045,.34,stream_shore(p));
- for(int i=0;i<5;i++){
+ for(int i=0;i<6;i++){
   vec4 rect=field_envelopes[i];
   if(rect.z>0.0){
    vec2 edge=abs(p-rect.xy)-rect.zw;
@@ -428,7 +428,7 @@ vec3 meadow_color(vec3 p){
   // Raised bed margin: mossy shoulders blend back into the living field.
   // This shading follows the actual repositionable plot; no extra path is authored.
   bool by_bed=false;
-  for(int parcel=0;parcel<5;parcel++){
+  for(int parcel=0;parcel<6;parcel++){
    vec4 bounds=field_envelopes[parcel];
    if(bounds.z>0.0 && all(lessThan(abs(p.xz-bounds.xy),bounds.zw+vec2(.20)))){by_bed=true;}
   }

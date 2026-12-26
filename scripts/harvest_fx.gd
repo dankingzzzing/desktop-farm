@@ -33,7 +33,7 @@ func launch(item: Dictionary):
    source=game.world.ground_position(Layout.duck_world(Vector2(0,.7))) if item["type"]=="duck" else game.world.ground_position(Layout.SHELTERS["poultry"]["position"]+Vector2(0,.5))+game.world.buildings.displacement("poultry")
    source.y+=.65
   "kitchen":source=game.world.ground_position(preload("res://scripts/garden_kitchen.gd").POSITION)+Vector3(0,1.6,0)
-  "apiary":source=game.world.ground_position(Vector2(14.40+int(item["id"])*.94,-6.25-int(item["id"])*.12))+Vector3.UP*.85
+  "apiary":source=game.world.ground_position(preload("res://scripts/j19_homestead_plan.gd").HIVE_POSITIONS[int(item["id"])])+Vector3.UP*.85
   "fishing":source=item["position"]
   _:return
  if game.world.camera.is_position_behind(source):return

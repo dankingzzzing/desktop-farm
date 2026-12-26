@@ -28,18 +28,18 @@ const BLUE := Color("475f69")
 const FIELD_TANK := Layout.FARM_STORAGE_TANK
 const MILL_SILO := Layout.MILL+Vector2(-2.03,-.31)
 const HOUSE_WING := Layout.HOUSE+Vector2(-1.21,-2.42)
-const KITCHEN_WING := Kitchen.POSITION+Vector2(.42,-2.02)
+const KITCHEN_WING := Kitchen.POSITION+Vector2(-2.02,-.42)
 const WAREHOUSE_WING := Layout.WAREHOUSE+Vector2(2.81,1.56)
 const FUTURE_FOOTPRINTS := [
  Rect2(HOUSE_WING-Vector2(.66,1.06),Vector2(1.32,2.12)),
- Rect2(KITCHEN_WING-Vector2(1.25,.45),Vector2(2.50,.90)),
+ Rect2(KITCHEN_WING-Vector2(.45,1.25),Vector2(.90,2.50)),
  Rect2(WAREHOUSE_WING-Vector2(.84,1.10),Vector2(1.68,2.20)),
  Rect2(FIELD_TANK-Vector2(.54,.56),Vector2(1.08,1.12)),
  Rect2(MILL_SILO-Vector2(.98,.64),Vector2(1.96,1.28)),
 ]
 const MARKS := {
  "house":Vector2(1.12,-7.04),"fields":Layout.FARM_WORK_SIGN,"coop":Vector2(-28.40,-1.35),
- "warehouse":Vector2(10.04,-5.81),"barns":Vector2(-31.40,-1.00),"kitchen":Vector2(1.30,-1.55),
+ "warehouse":Vector2(10.04,-5.81),"barns":Vector2(-31.40,-1.00),"kitchen":Kitchen.POSITION+Vector2(1.05,3.05),
  "mill":Layout.MILL+Vector2(1.55,1.19)
 }
 const SITE_MODELS := {
@@ -302,8 +302,8 @@ func _compose(parent: Node3D,blocks: Array,id: String,tier: int,phase: int) -> v
    size=Vector2(4.42,3.37)
    eave=2.29
   "kitchen":
-   position=Kitchen.POSITION+Vector2(0,-.33)
-   size=Vector2(4.87,2.4)
+   position=Kitchen.world_point(Vector2(0,-.33))
+   size=Vector2(2.4,4.87)
    eave=1.92
   "mill":
    position=Layout.MILL
@@ -769,14 +769,15 @@ func _fields(parent: Node3D,blocks: Array,tier: int,phase: int) -> void:
  # Keep both sluice leases; their supply is now a shallow covered field drain.
  if tier>0 or phase>=2:
   var n:=10 if top_stage else 3
+  var cross_z:float=(Layout.field_rect(0).end.y+Layout.field_rect(1).position.y)*.5
+  if top_stage:
+   # The crosswalk now lies in the real 1.40m gap between independent
+   # courts. Do not leave raised old sluice boards under a new fence.
+   for j in 5:
+    var board:Vector3=world.ground_position(Vector2(Layout.FARM_SLUICE_NORTH.x,cross_z+(j-2)*.180))-woodwork.position
+    c.box(board+Vector3.UP*.024,Vector3(.48,.055,.171),"CanalCrossing",PALE)
   for i in n:
    var point:=Vector2(Layout.FARM_SLUICE_NORTH.x,-2.85+i*1.24)
-   var ground:Vector3=world.ground_position(point)-woodwork.position
-   if absf(point.y-Layout.FIELD_LINK_Z)<.66:
-    for j in 5:
-     var board:=ground+Vector3(0,.024,(j-2)*.24)
-     c.box(board,Vector3(.48,.055,.229),"CanalCrossing",PALE)
-    continue
    for j in 4:
     # Individually follow the grade at both ends; never bridge the slope
     # with a level trough that has a floating uphill/downhill end.
@@ -792,6 +793,8 @@ func _fields(parent: Node3D,blocks: Array,tier: int,phase: int) -> void:
     var half_width:=.154 if top_stage else .132
     var clay:=Color("a28668") if top_stage else Color("80684d")
     c.rod(prev+Vector3.DOWN*.10,next+Vector3.DOWN*.10,.055,"BuriedRace",Color("504e44"),.055,8)
+    # Ground-level access lids stay clear of the crosswalk and the new rails.
+    if absf(z-cross_z)<.60 or absf(z-Layout.field_rect(0).end.y)<.22 or absf(z-Layout.field_rect(1).position.y)<.22:continue
     if service:
      # Matte empty bed when shut; the moving water belongs to the operating gate.
      c.box(base+up*.032,Vector3(half_width*2.,.062,.321),"RaceBed",clay.darkened(.24))
@@ -851,8 +854,10 @@ func _workshop_annex(parent:Node3D,blocks:Array,phase:int) -> void:
 
 func _glazed_wing(parent: Node3D,blocks: Array,site: String,at: Vector2,extent: Vector2,height: float,tint: Color,phase: int,node_name: String) -> void:
  var anchor:=_at(at,node_name,parent)
+ var turned:=site=="kitchen"
+ if turned:anchor.rotation.y=Kitchen.YAW
  var c:=Craft.new()
- _foundation(c,at,extent*.5,.122)
+ _foundation(c,at,extent*.5,.122,turned)
  _coping(c,extent,.122)
  var eave:=height+.25-tan(.36)*extent.x*.45
  if phase>=2:
@@ -882,7 +887,8 @@ func _glazed_wing(parent: Node3D,blocks: Array,site: String,at: Vector2,extent: 
     c.box(Vector3(x,1.16,row*extent.y*.30),Vector3(.056,.64,.041),"Casement",PALE)
  # Share the same day/night response as the cottage rather than baking noon into the windows.
  c.mount(anchor,{"WindowRibbon":world.window_material} if world.window_material else {})
- _surface_block(blocks,at,extent*.5,height+.37 if phase>=2 else .12)
+ var half:=Vector2(extent.y,extent.x)*.5 if turned else extent*.5
+ _surface_block(blocks,at,half,height+.37 if phase>=2 else .12)
 
 func _utility_tower(parent: Node3D,blocks: Array,at: Vector2,asset: PackedScene,half: Vector2,height: float,phase: int,water: bool) -> void:
  var anchor:=_at(at,"CanalWaterTower" if water else "MillGrainSilo",parent)
@@ -935,12 +941,14 @@ func _barn_water(parent: Node3D,blocks: Array,at: Vector2,phase: int) -> void:
  c.mount(anchor)
  _surface_block(blocks,at,Vector2(.33,.20),.45 if phase>=3 else (.32 if phase==2 else .16))
 
-func _foundation(craft: RefCounted,at: Vector2,half: Vector2,top: float) -> void:
+func _foundation(craft: RefCounted,at: Vector2,half: Vector2,top: float,turned:=false) -> void:
  var center: float=world.height_at(at.x,at.y)
  var bottom:=center-.10
  for x in [-1,0,1]:
   for z in [-1,0,1]:
-   bottom=minf(bottom,world.height_at(at.x+x*half.x,at.y+z*half.y)-.09)
+   var off:=Vector2(x*half.x,z*half.y)
+   if turned:off=off.rotated(-Kitchen.YAW)
+   bottom=minf(bottom,world.height_at(at.x+off.x,at.y+off.y)-.09)
  var depth:=center+top-bottom
  craft.box(Vector3(0,top-depth*.5,0),Vector3(half.x*2.,depth,half.y*2.),"GroundedStonePlinth",STONE)
 

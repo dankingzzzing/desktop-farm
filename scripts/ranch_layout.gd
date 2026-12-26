@@ -21,7 +21,7 @@ const PICKUP_HALF:=Vector2(1.23,2.13)
 const PICKUP_EXIT_MOUTH:=Vector2(7.10,18.70)
 const PICKUP_TRAVEL_WIDTH:=3.20
 const PICKUP_BAY_MARK:=Vector4(PICKUP.x,PICKUP.y,PICKUP_HALF.x,PICKUP_HALF.y)
-const COURTYARD_LAMPS := [Vector2(-2.32,10.75),Vector2(6.25,7.85),Vector2(1.10,8.13)]
+const COURTYARD_LAMPS := [Vector2(-2.32,10.75),Vector2(6.78,6.12),Vector2(1.10,8.13)]
 const FORGE_CENTER := Vector2(-10.65,-8.30)
 const FORGE_YAW := PI*.5
 const FORGE_DECK := Rect2(-3.30,-1.94,6.60,5.42)
@@ -45,7 +45,7 @@ const FORGE_PAD := Vector2(FORGE_DECK.size.y,FORGE_DECK.size.x)*.5+Vector2(.20,.
 const FORGE_APRON_CENTER := FORGE_CENTER+Vector2(FORGE_RAMP_END+.15,0.)
 const FORGE_APRON_HALF := Vector2(1.02,1.52)
 const FORGE_PATH_WIDTH := FOOTPATH_WIDTH
-const FORGE_TRAIL := [Vector2(-.75,-6.375),Vector2(-3.3,-6.375),Vector2(-5.3,-7.65),Vector2(FORGE_CENTER.x+FORGE_RAMP_END,FORGE_CENTER.y),Vector2(FORGE_CENTER.x+FORGE_DECK.end.y,FORGE_CENTER.y)]
+const FORGE_TRAIL := [Vector2(-5.25,-3.0),Vector2(-6.25,-3.0),Vector2(-6.25,-6.65),Vector2(FORGE_CENTER.x+FORGE_RAMP_END,FORGE_CENTER.y),Vector2(FORGE_CENTER.x+FORGE_DECK.end.y,FORGE_CENTER.y)]
 const MILL_SCALE := .78
 const VIEW_TARGET := Vector3(.4,2.2,.60)
 const VIEW_SIZE := 22.4
@@ -74,7 +74,7 @@ const OUTPOST_FENCE_HEIGHT := .72
 # Primary pedestrian spine joins actual east-facing gates to the west bank.
 const PASTURE_SPINE := [Vector2(-20.42,-7.62),Vector2(-21.25,-4.90),Vector2(-29.95,-4.90),
  Vector2(-29.95,14.95),Vector2(-29.05,14.95)]
-const HOME_PASTURE_LINK := [Vector2(-3.3,-6.375),Vector2(-5.65,-2.65),Vector2(-6.55,-1.05),
+const HOME_PASTURE_LINK := [Vector2(-5.25,-3.0),Vector2(-5.25,-1.05),
  Vector2(-13.9,-1.05),Vector2(-13.9,-6.35),Vector2(-14.6,-10.3),Vector2(-16.72,-10.18)]
 const PASTURE_WALKS := [
  [Vector2(-29.95,-2.25),Vector2(-29.05,-2.25)],
@@ -103,8 +103,8 @@ const FIELD_LANE_WIDTH := preload("res://scripts/farm_field_routes.gd").WIDTH
 # remains on its dedicated street and the former apron becomes walkable meadow.
 const RECLAIMED_PATH_WIDTH:=FOOTPATH_WIDTH
 const COURT_PATH_WIDTH:=FOOTPATH_WIDTH
-const COURT_PATH:=[Vector2(-3.20,6.78),Vector2(-2.15,6.95),Vector2(-.50,6.36),Vector2(1.20,5.625),Vector2(7.875,5.625)]
-const COURT_KITCHEN_PATH:=[Vector2(4.35,.75),Vector2(4.125,2.12),Vector2(4.125,5.625)]
+const COURT_PATH:= [Vector2(5.70,7.38),Vector2(7.875,7.38)]
+const COURT_KITCHEN_PATH:= [Vector2(-3.00,5.15),Vector2(-.75,5.15)]
 const RECLAIMED_PATH:=[Vector2(-.75,11.60),Vector2(1.20,10.40),Vector2(4.50,9.05),PUBLIC_STREET_START]
 const POND_CENTRE := Vector2(-12.2,4.1)
 const POND_RADII := Vector2(3.25,3.40)
@@ -168,10 +168,10 @@ const REST_SLOTS := {
  "sheep":[Vector2(-1.35,.80),Vector2(0,.80),Vector2(1.35,.80),Vector2(-1.35,2.15),Vector2(0,2.15),Vector2(1.35,2.15)],
  "pigs":[Vector2(-1.30,.82),Vector2(0,.82),Vector2(1.30,.82),Vector2(-1.30,2.32),Vector2(0,2.32),Vector2(1.30,2.32)]
 }
-const MAIN_ROAD := [Vector2(-.75,11.6),Vector2(-.75,7.8),Vector2(-.75,3.7),Vector2(-.75,.75),Vector2(-.75,-3.4),Vector2(-.75,-6.375)]
-const HOUSE_APPROACH := [Vector2(-.75,-6.375),Vector2(2.8,-6.375),Vector2(2.8,-7.16)]
-const REAR_LANE := [Vector2(2.8,-6.375),Vector2(7.875,-6.375)]
-const CROSS_ROAD := [Vector2(-9.3,.75),Vector2(-5.3,.75),Vector2(-.75,.75),Vector2(4.3,.75),Vector2(7.875,.75)]
+const MAIN_ROAD := [Vector2(-.75,11.60),Vector2(-.75,1.40),Vector2(-.68,1.00),Vector2(-.50,.60),Vector2(.18,-.08)]
+const HOUSE_APPROACH := [Vector2(2.80,-7.16),Vector2(2.80,-5.55)]
+const REAR_LANE := [Vector2(5.65,-2.625),Vector2(7.875,-2.625)]
+const CROSS_ROAD := [Vector2(-5.25,-3.0),Vector2(-3.375,-3.0),Vector2(-1.05,-3.0)]
 const GARDEN_ROAD := [Vector2(7.875,7.9),Vector2(7.875,-6.375)]
 const FARM_RECT := Rect2(9.70,-3.30,8.60,12.85)
 const FARM_GATE_Z := -.50
@@ -237,6 +237,17 @@ static func field_for_plot(index: int) -> int:
 static func field_building(section: int) -> String:
  return "farm" if section<field_for_plot(STARTING_PLOTS) else FIELD_SECTIONS[section].gate
 
+# Gate ownership and F9/save ownership are deliberately separate: both starter
+# fields still move together, but each opens its own physical enclosure.
+static func field_gate(section:int)->String:
+ if section==0:return "farm"
+ if section==1:return "field_link"
+ return FIELD_SECTIONS[section].gate
+
+static func field_gate_point(section:int)->Vector2:
+ var first:=section*PLOTS_PER_FIELD
+ return Vector2(field_rect(section).position.x,(plot_center(first).y+plot_center(first+3).y)*.5)
+
 static func field_plots(section: int) -> Array[int]:
  var plots: Array[int]=[]
  if section<0 or section>=FIELD_SECTIONS.size():return plots
@@ -290,7 +301,11 @@ static func road_sections(include_forge: bool=true,include_pickup:bool=true) -> 
  for walk in PASTURE_WALKS+OUTPOST_PATHS:sections.append([walk,FOOTPATH_WIDTH])
  sections.append([COURT_PATH,COURT_PATH_WIDTH])
  sections.append([COURT_KITCHEN_PATH,FOOTPATH_WIDTH])
- sections.append([[Vector2(4.35,-.04),Vector2(4.35,.75)],FOOTPATH_WIDTH])
+ # All paths, footsteps and foliage share this curved circuit; no diagonal shortcut lawns.
+ sections.append([preload("res://scripts/j19_homestead_plan.gd").ring_points(),FOOTPATH_WIDTH])
+ sections.append([[MAIN_ROAD[-1],Vector2(.785,-.685)],FOOTPATH_WIDTH])
+ sections.append([[CROSS_ROAD[-1],Vector2(-.05,-2.70)],FOOTPATH_WIDTH])
+ sections.append([[Vector2(2.80,-5.55),Vector2(2.80,2.80)],FOOTPATH_WIDTH])
  sections.append([[GARDEN_ROAD[0],PUBLIC_STREET_START],FOOTPATH_WIDTH])
  sections.append([[PUBLIC_STREET_START,PUBLIC_STREET_END],PUBLIC_STREET_WIDTH])
  if include_pickup:sections.append([pickup_lane(),PICKUP_TRAVEL_WIDTH])

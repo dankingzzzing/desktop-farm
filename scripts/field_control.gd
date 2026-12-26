@@ -115,10 +115,9 @@ func refresh_solids() -> void:
   _add_solid(Rect2(Vector2(item["position"])-half,half*2.),item["top_y"],id)
  for block in world.homestead.obstacles:_add_solid(block["rect"],block["top_y"])
  for zone in world.buildings.PENS:pens[zone]=world.buildings.translated_rect(zone,Layout.ZONES[zone].rect)
- pens["farm"]=world.buildings.translated_rect("farm",Layout.FARM_RECT)
- for section in range(Farm.fields.EXTENSION,Layout.FIELD_SECTIONS.size()):
-  var data: Dictionary=Layout.FIELD_SECTIONS[section]
-  pens[data.gate]=world.buildings.translated_rect(data.gate,data.rect)
+ for section in Layout.FIELD_SECTIONS.size():
+  var owner:=Layout.field_building(section)
+  pens[Layout.field_gate(section)]=world.buildings.translated_rect(owner,Layout.field_rect(section))
  for id in Layout.OUTPOSTS:
   var site: Dictionary=Layout.OUTPOSTS[id]
   pens[id]=world.buildings.translated_rect(id,site.rect)
@@ -186,6 +185,7 @@ func can_reach(point: Vector3,distance: float=REACH) -> bool:
  return Vector2(point.x-position.x,point.z-position.z).length_squared()<=distance*distance
 
 func _clear(point: Vector2,previous: Vector2,feet_y: float=-INF,skip_pickup: bool=false) -> bool:
+ if is_instance_valid(world.creek_crossing) and world.creek_crossing.blocks_seat(point,previous,RADIUS,feet_y):return false
  if world.service_roads and world.service_roads.orchard and world.service_roads.orchard.blocks(point,previous,RADIUS):return false
  if world.service_roads and world.service_roads.yard and world.service_roads.yard.blocks(point,previous,feet_y,RADIUS):return false
  if not skip_pickup and is_instance_valid(story_pickup) and story_pickup.contact.top_at(point,RADIUS)>feet_y+SURFACE_SKIN:return false
@@ -246,7 +246,7 @@ func _gate_clear(zone: String,point: Vector2) -> bool:
   var gate_z: float=Layout.OUTPOSTS[zone].gate_z+world.buildings.horizontal(zone).y
   return absf(point.x-Layout.gate_x(zone,rect))<.42 and absf(point.y-gate_z)<Layout.OUTPOST_GATE_WIDTH*.5-RADIUS
  for gate in world.gates.entries:
-  var relevant: bool=gate["zone"]==zone or (zone=="farm" and gate["zone"]=="field_link")
+  var relevant: bool=gate["zone"]==zone
   if not relevant or float(gate["open"])<.72:continue
   var at: Vector3=gate["centre"]
   if absf(point.x-at.x)<.36 and absf(point.y-at.z)<float(gate["width"])*.5-RADIUS:return true
@@ -563,7 +563,7 @@ func _nearest_interaction() -> Dictionary:
  var nearby:=false
  for index in Farm.plots.size():
   if index%Layout.PLOTS_PER_FIELD==0:
-   var zone:=Layout.field_building(Layout.field_for_plot(index))
+   var zone:=Layout.field_gate(Layout.field_for_plot(index))
    nearby=Rect2(pens[zone]).grow(1.70).has_point(farmer_xz)
   if not nearby or (index<Layout.STARTING_PLOTS and index>=home_count):continue
   var point: Vector3=world.plot_position(index)

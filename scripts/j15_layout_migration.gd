@@ -54,8 +54,9 @@ static func protected_parcels()->Dictionary:
   var data:Dictionary=Layout.zone_data(id)
   result[id]=Rect2(data.rect).grow(1.65)
  result["forge_and_gallery"]=Layout.FORGE_FLOOR_BOUNDS.merge(Layout.FORGE_GALLERY_BOUNDS).merge(centered(Layout.FORGE_APRON_CENTER,Layout.FORGE_APRON_HALF)).grow(1.25)
- # South-facing kitchen, north prep wing, serving desk and board.
- result["kitchen"]=Rect2(1.04,-5.32,6.20,5.40)
+ # Pond bank: east-facing kitchen, attached wing, serving desk and board.
+ result["kitchen"]=preload("res://scripts/j19_homestead_plan.gd").KITCHEN_LIMITS
+ for i in 2:result["court_hive_%d"%i]=centered(preload("res://scripts/j19_homestead_plan.gd").HIVE_POSITIONS[i],Vector2(.44,.58))
  result["duck_house_and_ramp"]=Layout.duck_rect(Rect2(-2.02,-.40,4.04,Layout.DUCK_HOME.ramp_end+.6))
  result["duck_feed"]=centered(Layout.ZONES.pond.feed,Vector2(.62,.62))
  result["compost"]=centered(Layout.COMPOST,Vector2(.86,.86))
@@ -63,7 +64,7 @@ static func protected_parcels()->Dictionary:
  result["feed_counter"]=centered(Layout.FEED_COUNTER,Vector2(.86,.75))
  result["pickup_bay"]=Rect2(3.15,10.03,3.45,4.64).grow(.06)
  result["dispatch_pallet"]=Rect2(2.11,11.80,.78,.70)
- result["new_street_lamp"]=centered(Vector2(6.25,7.85),Vector2(.28,.28))
+ result["new_street_lamp"]=centered(Layout.COURTYARD_LAMPS[1],Vector2(.28,.28))
  result["mailbox"]=Rect2(.43,-7.79,.86,.86)
  return result
 
@@ -86,7 +87,8 @@ static func _intersects_route(rect:Rect2)->bool:
  return false
 
 static func _conflict(rect:Rect2,parcels:Dictionary)->String:
- if Bridge.protects(rect):return "stone_bridge"
+ # The optional picnic seat yields to pre-existing owned property.
+ if Bridge.deck_intersects(rect):return "stone_bridge"
  for id:String in parcels:
   if rect.intersects(parcels[id]):return id
  return "new_route" if _intersects_route(rect) else ""
@@ -94,12 +96,44 @@ static func _conflict(rect:Rect2,parcels:Dictionary)->String:
 static func _reject(label:String)->Dictionary:
  return {"ok":false,"reason":label,"needs_ground":false}
 
+# J19 relocates fixed structures within the existing schema. Validate existing
+# paid property before admitting even same-epoch saves; do not delete/migrate
+# an owner's paving or furniture silently. Optional flower beds still yield.
+static func _j19_property_conflict(progress:Dictionary)->String:
+ var plan=preload("res://scripts/j19_homestead_plan.gd")
+ var fixed:Array[Rect2]=[
+  Rect2(plan.KITCHEN+Vector2(-2.02-.45,-.42-1.25),Vector2(.90,2.50)),
+  Rect2(plan.KITCHEN+Vector2(-1.8,-2.5),Vector2(3.6,5.0))]
+ for i in 2:fixed.append(centered(plan.HIVE_POSITIONS[i],Vector2.ONE*.60))
+ var yard:Variant=progress.get("yard",{})
+ if not yard is Dictionary:return "旧档铺路数据无法识别。"
+ var roads:Variant=yard.get("roads",[])
+ if not roads is Array:return "旧档铺路数据无法识别。"
+ for row in roads:
+  if not row is Array or row.size()!=3 or not number(row[0]) or not number(row[1]):continue
+  var cell:=Vector2i(int(row[0]),int(row[1]))
+  var area:=centered(Yard.center(cell),Vector2.ONE*Yard.TILE*.5)
+  for footprint:Rect2 in fixed:
+   if footprint.intersects(area):return "原有铺路与新工坊或蜂箱重合；原档保留，请先在原版移动其路块。"
+ var decor:Variant=progress.get("decor",[])
+ if not decor is Array:return "旧档装饰无法识别。"
+ for row in decor:
+  if not row is Dictionary or not number(row.get("x")) or not number(row.get("z")):continue
+  var radius:float=Journey.DECOR.get(row.get("key",""),{}).get("radius",.4)
+  var area:=centered(Vector2(row.x,row.z),Vector2.ONE*(radius+.06))
+  for footprint:Rect2 in fixed:
+   if footprint.intersects(area):return "原有装饰与新工坊或蜂箱重合；原档保留，请先在原版移动装饰。"
+ return ""
+
 static func inspect(progress:Variant)->Dictionary:
  if not progress is Dictionary:return _reject("旧档布局数据无法读取。")
  var version:Variant=progress.get(KEY,0)
  if not number(version) or float(version)!=floorf(float(version)) or float(version)<0:return _reject("旧档布局版号无效。")
  if int(version)>VERSION:return _reject("存档布局版本比本程序更新。")
- if int(version)==VERSION:return {"ok":true,"legacy":false,"needs_ground":false}
+ if int(version)==VERSION:
+  var clash:=_j19_property_conflict(progress)
+  if not clash.is_empty():return _reject(clash)
+  return {"ok":true,"legacy":false,"needs_ground":false}
  # Only layouts with known authoring and stable identities can migrate.
  if int(version) not in [0,15,16]:return _reject("无法识别的历史场景布局版本；原档和备份保留。")
  var raw:Variant=progress.get(SAVE_KEY,{})

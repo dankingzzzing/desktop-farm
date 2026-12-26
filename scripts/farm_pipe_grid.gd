@@ -71,7 +71,7 @@ static func _rail_lift(section:int,p:Vector2) -> float:
 	var dz:=minf(absf(p.y-a.y),absf(p.y-b_z))
 	var scale:=Layout.plot_scale(first)
 	var bed:=maxf(0.,SoilArt.surface_height(dx/scale.x,dz/scale.y)-.006)
-	var half_lane:=FieldRoutes.WIDTH*.5
+	var half_lane:=FieldRoutes.PIPE_CROSSING_WIDTH*.5
 	var cross_z:=1.-smoothstep(half_lane,half_lane+.24,absf(p.y-_lane(section)))
 	var gap:=INF
 	for x:float in FieldRoutes.column_crossings(Layout,section):gap=minf(gap,absf(p.x-x))

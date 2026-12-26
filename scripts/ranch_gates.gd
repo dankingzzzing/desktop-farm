@@ -9,10 +9,8 @@ var entries: Array[Dictionary] = []
 var _joinery:=preload("res://scripts/gate_joinery.gd").new()
 var _post_mesh: Mesh
 var _rail_mesh: Mesh
-var _temporary_rails:MultiMeshInstance3D
-var _temporary_posts:MultiMeshInstance3D
-var _permanent_posts:MultiMeshInstance3D
-var _permanent_rails:MultiMeshInstance3D
+var _rough_home:Array[Node3D]=[]
+var _finished_home:Array[Node3D]=[]
 var _previous:PackedInt32Array
 
 func setup(land: Node3D) -> void:
@@ -25,14 +23,11 @@ func setup(land: Node3D) -> void:
   var r: Rect2 = data["rect"]
   var x: float = Layout.gate_x(zone,r)
   _gate(zone,Vector2(x,data["gate_z"]),data["gate_width"],data["fence_height"],-1.0 if Layout.gate_east(zone) else 1.0)
- _field_fence("farm",Layout.FARM_RECT,Layout.FARM_GATE_Z,true)
- _gate("farm",Vector2(Layout.FARM_RECT.position.x,Layout.FARM_GATE_Z),Layout.FIELD_GATE_WIDTH,Layout.FARM_FENCE_HEIGHT,1.0)
- _gate("field_link",Vector2(Layout.FARM_RECT.end.x,Layout.FIELD_LINK_Z),Layout.FIELD_GATE_WIDTH,Layout.FARM_FENCE_HEIGHT,1.0,Farm.fields.EXTENSION)
- for section in range(Farm.fields.EXTENSION,Layout.FIELD_SECTIONS.size()):
-  var data: Dictionary=Layout.FIELD_SECTIONS[section]
-  var rect: Rect2=data.rect
-  _field_fence(data.gate,rect,data.gate_z)
-  _gate(data.gate,Vector2(rect.position.x,data.gate_z),Layout.FIELD_GATE_WIDTH,Layout.FARM_FENCE_HEIGHT,1.0,section)
+ for section in Layout.FIELD_SECTIONS.size():
+  var id:=Layout.field_gate(section)
+  var point:=Layout.field_gate_point(section)
+  _field_fence(id,Layout.field_rect(section),point.y,section<2)
+  _gate(id,point,Layout.FIELD_GATE_WIDTH,Layout.FARM_FENCE_HEIGHT,1.0,section)
  Farm.changed.connect(refresh_tiers)
  refresh_tiers()
 
@@ -44,7 +39,7 @@ func finished_tier(zone:String) -> int:
  return Farm.construction.level("coop" if zone=="poultry" else "barns")
 
 func _shape_grade(zone:String,grade:int) -> int:
- # Reinforced joints are localized at the actual east-side water crossing.
+ # The historic field_link grade is retained on the second starter court.
  # For all higher levels the opposite farm gate remains the same wood craft.
  return mini(1,grade) if zone=="farm" else grade
 
@@ -52,11 +47,8 @@ func refresh_tiers() -> void:
  var state:=PackedInt32Array([Farm.construction.level("fields"),Farm.construction.level("coop"),Farm.construction.level("barns")])
  if state==_previous:return
  _previous=state
- if is_instance_valid(_temporary_rails):
-  _temporary_rails.visible=state[0]==0
-  _temporary_posts.visible=state[0]==0
-  _permanent_posts.visible=state[0]>0
-  _permanent_rails.visible=state[0]>0
+ for node:Node3D in _rough_home:node.visible=state[0]==0
+ for node:Node3D in _finished_home:node.visible=state[0]>0
  for entry:Dictionary in entries:
   var grade:=finished_tier(entry.zone)
   if int(entry.get("visual_tier",-1))==grade:continue
@@ -123,15 +115,13 @@ func _gate(zone: String,point: Vector2,width: float,height: float,inward: float,
   _previous.clear()
   refresh_tiers()
 
-func _field_fence(id: String,r: Rect2,west_gate: float,east_entry: bool=false) -> void:
+func _field_fence(id: String,r: Rect2,west_gate: float,home: bool=false) -> void:
+ var owner:="farm" if id=="field_link" else id
  var half:=Layout.FIELD_GATE_WIDTH*.5
  var northeast:=Vector2(r.end.x,r.position.y)
  var southwest:=Vector2(r.position.x,r.end.y)
  var segments: Array=[[r.position,northeast],[r.end,southwest],[r.position,Vector2(r.position.x,west_gate-half)],[Vector2(r.position.x,west_gate+half),southwest]]
- if east_entry:
-  segments.append([northeast,Vector2(r.end.x,Layout.FIELD_LINK_Z-half)])
-  segments.append([Vector2(r.end.x,Layout.FIELD_LINK_Z+half),r.end])
- else:segments.append([northeast,r.end])
+ segments.append([northeast,r.end])
  var posts: Array[Transform3D] = []
  var rails: Array[Transform3D] = []
  var rough: Array[Transform3D] = []
@@ -153,26 +143,28 @@ func _field_fence(id: String,r: Rect2,west_gate: float,east_entry: bool=false) -
     var finish: Vector3 = world.ground_position(end-direction*.030)+Vector3(0,h,0)
     var d := finish-start
     rails.append(Transform3D(Basis(Quaternion(Vector3.UP,d.normalized()))*Basis.from_scale(Vector3(.022,d.length(),.028)),start))
-   if east_entry:
+   if home:
     var from:Vector3=world.ground_position(p+direction*.028)+Vector3.UP*.295
     var to:Vector3=world.ground_position(end-direction*.022)+Vector3.UP*(.304+.019*sin(p.x*5.9+p.y*4.27))
     var d:=to-from
     rough.append(Transform3D(Basis(Quaternion(Vector3.UP,d.normalized()))*Basis.from_scale(Vector3(.017,d.length(),.020)),from))
  var post_node: Node3D=world._instances(posts,_post_mesh,world._fence_material())
  post_node.name=id+"_FencePosts"
- world.buildings.track(id,post_node)
+ world.buildings.track(owner,post_node)
  var rail_node: Node3D=world._instances(rails,_rail_mesh,world._fence_material())
  rail_node.name=id+"_FenceRails"
- world.buildings.track(id,rail_node)
- if east_entry:
-  _permanent_rails=rail_node as MultiMeshInstance3D
-  _permanent_posts=post_node as MultiMeshInstance3D
-  _temporary_posts=world._instances(posts,BoundaryArt.rough_stake(),world._fence_material())
-  _temporary_posts.name="farm_TemporaryFencePosts"
-  world.buildings.track(id,_temporary_posts)
-  _temporary_rails=world._instances(rough,_rail_mesh,world._fence_material())
-  _temporary_rails.name="farm_TemporaryFenceRails"
-  world.buildings.track(id,_temporary_rails)
+ world.buildings.track(owner,rail_node)
+ if home:
+  _finished_home.append(rail_node)
+  _finished_home.append(post_node)
+  var stakes:Node3D=world._instances(posts,BoundaryArt.rough_stake(),world._fence_material())
+  stakes.name=id+"_TemporaryFencePosts"
+  world.buildings.track(owner,stakes)
+  var strings:Node3D=world._instances(rough,_rail_mesh,world._fence_material())
+  strings.name=id+"_TemporaryFenceRails"
+  world.buildings.track(owner,strings)
+  _rough_home.append(stakes)
+  _rough_home.append(strings)
 
 func _process(delta: float) -> void:
  if Farm.paused:return

@@ -5,6 +5,7 @@ const Layout=preload("res://scripts/ranch_layout.gd")
 const Roads=preload("res://scripts/road_clearance.gd")
 const Garden=preload("res://scripts/j17_center_garden.gd")
 const Court=preload("res://scripts/j9_orchard_court.gd")
+const Plan=preload("res://scripts/j19_homestead_plan.gd")
 
 func run()->void:
  farm=root.get_node("Farm");flags=Array(OS.get_cmdline_user_args());var slot:String=farm.save_dir
@@ -17,13 +18,18 @@ func run()->void:
  game.set_process(false);field=game.field_control;hud=game.hud
  await settle(6)
  var court:Node3D=game.world.service_roads.orchard
- if not checked(is_instance_valid(court) and court.open and court.seat.is_visible_in_tree(),"real retained bench in marked pond court"):await finish();return
+ if not checked(is_instance_valid(court) and court.open and court.seat.is_visible_in_tree(),"real retained bench on south home terrace"):await finish();return
  var garden:Node3D=court.flower_court
  check(is_instance_valid(garden) and garden.live_rects.size()==6 and garden.open_posts.size()==4,"six actual planting beds and four living-trellis supports")
- for r:Rect2 in Garden.BEDS:
-  check(not Roads.intersects(r,.015,true),"flower island off every public/private transport path: %s"%r)
-  for p:Vector2 in [r.position,r.position+r.size*Vector2(0.,1.),r.position+r.size*Vector2(1.,0.),r.end,r.get_center()]:
+ for i in 6:
+  for p:Vector2 in Plan.outline(i):
+   check(Roads.all_edge(p)>.045,"actual curved petal clears every public/private path")
    check(Layout.pond_distance(p)>.70,"planted area has dry terrain")
+ check(game.world.kitchen.POSITION==Plan.KITCHEN and is_equal_approx(game.world.kitchen.YAW,Layout.FORGE_YAW),"kitchen relocated toward pond and matches forge orientation")
+ for i in 2:
+  var hive:Node3D=game.world.apiary.hives[i]
+  check(Vector2(hive.position.x,hive.position.z).is_equal_approx(Plan.HIVE_POSITIONS[i]) and hive.get_meta("apiary_index")==i,"same functional hives now beside the circular garden")
+  check(Roads.edge_distance(Plan.HIVE_POSITIONS[i])>.62,"hive body not on garden path")
  for p:Vector2 in Court.stone_wall_centres():
   check(Layout.pond_distance(p)>1.0 and Roads.edge_distance(p)>Court.WALL_RADIUS,"stony crescent stays outside water and widened road")
  for p:Vector2 in Garden.POSTS:
@@ -33,16 +39,21 @@ func run()->void:
  check(Layout.ROAD_WIDTH==2.25 and Layout.CROSS_ROAD_WIDTH==2.25 and Layout.COURT_PATH_WIDTH==1.50,"wider public main road and east-west connectors")
  hud.field_toggle.item_selected.emit(game.PlayView.FIRST);await settle(3)
  await physics_frame;await physics_frame
- stand_at(Vector2(-.5,.9))
- if not await path_walk([Vector2(-.50,6.36),Vector2(1.20,5.38),Vector2(4.12,5.38),Vector2(4.12,2.12),Vector2(4.35,.90)]):await finish();return
- await aim_world(game.world.ground_position(Vector2(4.12,3.35))+Vector3.UP*1.08)
+ stand_at(Plan.CENTER+Vector2(0.,-Plan.RADIUS))
+ var ring:=Plan.ring_points()
+ var loop:Array[Vector2]=[]
+ for n in 33:loop.append(ring[(24+n)%32])
+ if not await path_walk(loop):await finish();return
+ check(Vector2(field.position.x,field.position.z).distance_to(loop[0])<.2,"entire continuous ring physically walkable")
+ if not await path_walk([Plan.CENTER,Vector2(2.80,1.98),Vector2(2.80,2.8)]):await finish();return
+ await aim_world(game.world.ground_position(Vector2(2.80,1.98))+Vector3.UP*1.08)
  await record("pergola-first-person")
 
  # First person E targets the real planter, not the old flowerhouse.
  var flower:RefCounted=farm.yard.courtyard
  var before_seed:int=farm.seeds
  var nursery_before:Dictionary=farm.yard.nursery.state().duplicate(true)
- if not await path_walk([Vector2(3.78,2.19)]):await finish();return
+ if not await path_walk([Plan.CENTER+Vector2(0.,-.49)]):await finish();return
  if not await garden_open(garden,0):await finish();return
  await record("actual-seed-panel")
  var panel:Control=hud.root.get_node_or_null("CourtyardFlowers")
@@ -60,14 +71,14 @@ func run()->void:
  key(KEY_ESCAPE);await settle(3);field.first_person.resume_pointer()
  check(flower.phase(0)==0 and flower.state().stems.daisy==1,"actual harvested bouquet")
  # Stand off the outer side of the bed, fully away from the trellis.
- stand_at(Vector2(1.32,3.87))
+ stand_at(Plan.CENTER+Vector2(0.,.34))
  if not await garden_open(garden,6):await finish();return
  if not await click_named(panel,"Arrange_daisy"):await finish();return
  key(KEY_ESCAPE);await settle(3);field.first_person.resume_pointer()
  check(flower.state().displays[0]=="daisy" and flower.state().stems.daisy==0 and field.first_person.active,"actual chosen vase consumes one picked bouquet, preserves view")
  await aim_world(garden.offerings().filter(func(item):return item.id==6)[0].point)
  await record("chosen-flower-arrangement")
- stand_at(Vector2(1.31,2.78))
+ stand_at(Plan.CENTER+Vector2(0.,-.34))
  if not await garden_open(garden,8):await finish();return
  if not await click_named(panel,"UpgradeCourtyard"):await finish();return
  if not await click_named(panel,"Frame_stone"):await finish();return
@@ -76,10 +87,10 @@ func run()->void:
  await aim_world(garden.offerings().filter(func(item):return item.id==8)[0].point)
  await record("upgraded-flower-pot-court")
  check(farm.yard.nursery.state()==nursery_before,"original flowerhouse unchanged")
- stand_at(Vector2(4.12,2.12))
+ stand_at(Plan.CENTER+Vector2(Plan.RADIUS,0.))
 
- # Use the unblocked road to the open front, not a teleport into the seat.
- var walk:Array[Vector2]=[Vector2(4.12,2.12),Vector2(4.12,5.38),Vector2(1.20,5.38),Vector2(-.50,6.36),Vector2(-2.15,6.95)]
+ # Follow the east connector to the real orchard seat.
+ var walk:Array[Vector2]=[Vector2(7.875,-2.70),Vector2(7.875,7.38)]
  walk.append_array(Court.APPROACH)
  if not await path_walk(walk):await finish();return
  var chair:Node3D=court.seat;var front:Vector3=chair.to_global(Vector3(0.,0.,1.30))
@@ -88,11 +99,15 @@ func run()->void:
  check(field._interactable.get("kind","")=="yard_rest" and field._interactable.get("id")==field.rest.COURT_SEAT_ID,"actual first-person aim resolves transferred bench")
  key(KEY_E);await settle(5)
  for i in 36:field.step(Vector2.ZERO,1./60.)
- check(field.rest.active(),"actual E sits into the new pond-side garden")
- await record("pond-seat")
+ check(field.rest.active(),"actual E sits into the south home garden")
+ await record("garden-seat")
  field.rest.stop();field.first_person.sync_camera()
  var roll:int=farm.coins;var prior:Dictionary=farm.yard.cells.duplicate(true)
- var t:=Yard.cell(Garden.BEDS[0].get_center())
+ # A tile at the actual western petal edge is exclusive; a tile straddling
+ # two petal polygons legitimately hides both, not just its nearest centre.
+ var t:=Yard.cell(Plan.CENTER+Vector2(-1.94,-.30))
+ var test_area:=Rect2(Yard.center(t)-Vector2.ONE*Yard.TILE*.5,Vector2.ONE*Yard.TILE)
+ for i in 6:check(Garden.petal_touches(i,test_area)==(i==0),"real paving/petal overlap is exclusive for fixture at %s"%t)
  farm.yard.cells[t]="cobble";farm.changed.emit();await settle(3)
  check(not garden.bed_nodes[0].visible and garden.live_rects.size()==5,"player paving safely withholds one planted bed, not other beds")
  check(game.world.grass_material.get_shader_parameter("center_garden_grass_count")==5,"withheld bed also clears its grass mask")

@@ -6,6 +6,7 @@ const FieldRoutes=preload("res://scripts/farm_field_routes.gd")
 const FieldRaster=preload("res://scripts/farm_road_field.gd")
 const Yard=preload("res://scripts/farm_yard.gd")
 const Remove=preload("res://scripts/j18_cobble_migration.gd")
+const Court=preload("res://scripts/j19_homestead_plan.gd")
 var total:=0
 var failed:=0
 
@@ -91,7 +92,8 @@ func run()->void:
  var raster:=FieldRaster.raster(sections,Layout.road_rectangles(true))
  for spec in [[Vector2(Layout.MAIN_ROAD[0].x,3.7),Vector2.RIGHT,2.25],
   [Vector2(-4.0,Layout.CROSS_ROAD[0].y),Vector2.DOWN,2.25],
-  [Vector2(6.1,Layout.REAR_LANE[0].y),Vector2.DOWN,1.5],
+  [Vector2(6.75,Layout.REAR_LANE[0].y),Vector2.DOWN,1.5],
+  [Court.CENTER+Vector2(1,1).normalized()*Court.RADIUS,Vector2(1,1).normalized(),1.5],
   [Vector2(Layout.GARDEN_ROAD[0].x,3.95),Vector2.RIGHT,1.5],
   [Vector2(Layout.PUBLIC_STREET_START.x,11.7),Vector2.RIGHT,1.5]]:
   var visible:=0.;var logical:=0.
@@ -102,8 +104,22 @@ func run()->void:
    if Roads.edge_for(p,sections)<0.:logical+=.01
   print("J18 road transect ",spec[0]," geometry=",logical," raster=",visible," intended=",spec[2])
   check(absf(visible-spec[2])<.11 and absf(logical-spec[2])<.035,"measured width from both shipping surface and clearance")
- for origin in [Vector2(-.75,.75),Vector2(7.875,.75),Vector2(-.75,-6.375),Layout.PUBLIC_STREET_START]:
-  check(Roads.edge_for(origin,sections)<-.65,"continuous union at joins")
+ # Pure transects above exclude junctions. Here the real ring connections
+ # are sampled instead of incorrectly demanding fixed-width intersections.
+ var west:Vector2=Court.CENTER-Vector2(Court.RADIUS,0.)
+ var east:Vector2=Court.CENTER+Vector2(Court.RADIUS,0.)
+ var north:Vector2=Court.CENTER-Vector2(0.,Court.RADIUS)
+ for origin in [Vector2(-.75,.75),Vector2(7.875,.75),Layout.HOUSE_APPROACH[-1],Layout.PUBLIC_STREET_START]:
+  check(Roads.edge_for(origin,sections)<-.65 and raster_edge(raster,origin)<-.44,"continuous visible and logical union at real joins")
+ for link:Array in [[Layout.CROSS_ROAD[-1],west],[east,Layout.REAR_LANE[0]],[Layout.REAR_LANE[0],Layout.REAR_LANE[-1]],[Layout.HOUSE_APPROACH[-1],north]]:
+  var a:Vector2=link[0];var b:Vector2=link[1]
+  var count:=maxi(1,ceili(a.distance_to(b)/.05))
+  var continuous:=true
+  for i in count+1:
+   var p:=a.lerp(b,float(i)/count)
+   continuous=continuous and Roads.edge_for(p,sections)<-.65 and raster_edge(raster,p)<-.44
+  check(continuous,"actual circle-to-straight connection continuous, with its original full-clear walking band "+str(a)+" -> "+str(b))
+
  for shift:Vector2 in [Vector2.ZERO,Vector2(.5,0)]:
   var offsets:Dictionary={}
   for id in ["farm","field_extension","field_breeding","field_dew","field_sun"]:offsets[id]=shift
@@ -111,7 +127,7 @@ func run()->void:
   var full:=Roads.field_sections(offsets,[0,1,2,3,4,5])
   check(full.size()>work.size()+6,"all gates remain connected after the real saved F9 shift")
   for section in full.slice(work.size()):
-   check(float(section[1]) in [Layout.FOOTPATH_WIDTH,1.15],"public farm lane or dedicated maintenance route")
- check(FieldRoutes.WIDTH==1.24,"physical crop lanes unchanged")
+   check(float(section[1]) in [FieldRoutes.LINK_WIDTH,1.15],"public farm lane or dedicated maintenance route")
+ check(is_equal_approx(FieldRoutes.WIDTH,.80) and is_equal_approx(FieldRoutes.PIPE_CROSSING_WIDTH,1.24),"narrow working lanes preserve the original hidden pipe crown clearance")
  print("J18_ROAD_TILES ",total-failed,"/",total)
  quit(1 if failed else 0)

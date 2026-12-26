@@ -47,7 +47,7 @@ func contract()->void:
    horizontal=horizontal or q.is_equal_approx(Vector2(p.x,2.*mirror.y-p.y))
   check(vertical and horizontal,"both reflection axes retain a bed")
  var distinct:=Routes.sections(Layout,{},[1,4])
- check(distinct.size()==6 and Routes.WIDTH>=1.24,"locked fields have no working lane, all surviving lanes full width")
+ check(distinct.size()==2 and is_equal_approx(Routes.WIDTH,.80) and is_equal_approx(Routes.PIPE_CROSSING_WIDTH,1.24),"two individual courts, narrow real working lanes and intact buried cover")
 
 func terrain()->void:
  var main:Dictionary=Land.data().main
@@ -99,7 +99,7 @@ func approaches()->void:
    var a:Vector2=line[span]
    var b:Vector2=line[span+1]
    var axis:=a.direction_to(b)
-   var steps:=ceili(a.distance_to(b)/.13)
+   var steps:=ceili(a.distance_to(b)/.065)
    if steps<=1:continue
    for i in range(0,steps+1):
     var p:=a.lerp(b,float(i)/steps)
@@ -113,11 +113,51 @@ func approaches()->void:
  var common:Dictionary={}
  for id:String in Migration.FIELD_OWNERS:common[id]=d
  check(tested>750 and blocked==0,"actual first-person bidirectional approach samples: %d, blocked: %d"%[tested,blocked])
- check(Roads.edge_for(Vector2(20.,9.9),all)<-.70,"two-tile 1.50m real central circulation core within existing physical 2.40m aisle")
+ check(absf(Roads.edge_for(Vector2(20.,9.9),all)+Routes.LINK_WIDTH*.5)<.035,"1.00m dedicated central circulation inside the existing 2.40m physical aisle")
  var moved:=common.duplicate()
  moved["field_sun"]=Vector2(2.25,1.5)
  var displaced:=Roads.field_sections(moved,[0,1,2,3,4,5])
  check(displaced.size()<all.size(),"moved field retains local lanes but drops unsafe external corridor")
+
+# Check physical boundary ownership, not just the route image. Both starting
+# plots deliberately move as a compound, but interact as separate courts.
+func enclosures()->void:
+ var actor:Node3D=game.field_control
+ var gates:Node3D=game.world.gates
+ var identities:Array[String]=[]
+ for sec in 6:
+  var id:=Layout.field_gate(sec)
+  var owner:=Layout.field_building(sec)
+  var shift:Vector2=game.world.buildings.horizontal(owner)
+  var rect:=Layout.field_rect(sec)
+  rect.position+=shift
+  check(actor.pens.has(id) and Rect2(actor.pens[id]).is_equal_approx(rect),"collision rectangle matches the visible enclosure "+id)
+  check(id not in identities,"independent entrance identity "+id)
+  identities.append(id)
+  var entries:Array=gates.entries.filter(func(g:Dictionary)->bool:return g.zone==id)
+  check(entries.size()==1,"exactly one gate-"+id)
+  if entries.size()!=1:continue
+  var gate:Dictionary=entries[0]
+  var p:Vector2=Layout.field_gate_point(sec)+shift
+  var expected:Vector2=Vector2(gate.centre.x,gate.centre.z)
+  check(gate.building==owner and gate.section==sec and expected.is_equal_approx(p),"actual gate matches court position and preserved F9 "+id)
+  var outside:Vector2=p-Vector2(.42,0.)
+  var opened:float=gate.open
+  gate.open=0.;gates._pose(gate)
+  check(not actor._gate_clear(id,p) and not actor._clear(p,outside,actor.floor_height(p)),"shut gate physically bars entry "+id)
+  gate.open=1.;gates._pose(gate)
+  check(actor._gate_clear(id,p) and actor._clear(p,outside,actor.floor_height(p)),"open gate physically admits player "+id)
+  for other:Dictionary in gates.entries:
+   if other.zone!=id:check(not actor._gate_clear(other.zone,p),"no gate alias beside "+id+"/"+other.zone)
+  gate.open=opened;gates._pose(gate)
+ var first:Rect2=actor.pens["farm"];var second:Rect2=actor.pens["field_link"]
+ var cross_x:float=first.get_center().x
+ check(is_equal_approx(second.position.y-first.end.y,1.40) and not first.intersects(second),"real independent starter enclosures")
+ for pair:Array in [[Vector2(cross_x,first.end.y),Vector2(cross_x,first.end.y+.43)],[Vector2(cross_x,second.position.y),Vector2(cross_x,second.position.y-.43)]]:
+  var edge:Vector2=pair[0];var from:Vector2=pair[1]
+  check(not actor._clear(edge,from,actor.floor_height(edge)),"solid boundary blocks old unfenced internal shortcut")
+ var mid:Vector2=Vector2(cross_x,(first.end.y+second.position.y)*.5)
+ check(actor._clear(mid,mid-Vector2(.08,0.),actor.floor_height(mid)),"clear external path between two starter sections")
 
 func run()->void:
  farm=root.get_node("Farm")
@@ -152,6 +192,7 @@ func run()->void:
  pumps()
  paths()
  approaches()
+ enclosures()
  check(farm.coins==8000 and farm.seeds==80 and farm.save_game() and farm.load_game(false,false) and farm.plots.size()==Layout.MAX_PLOTS and farm.coins==8000 and farm.seeds==80 and farm.fields.level(5)==5,"actual save/reload preserves plot count and levels, seed stock and economy")
  print("J17_SQUARE_RESULT ",checks," claims, failures=",failures)
  game.queue_free();await process_frame;await process_frame

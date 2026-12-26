@@ -76,8 +76,13 @@ func place_player(distance: float) -> void:
  player.velocity=Vector2.ZERO
  player.avatar.reset_feet()
  game._camera_yaw=rad_to_deg(kitchen.YAW)
- if player.first_person.active:player.first_person.pitch=-10.
+ if player.first_person.active:
+  var eye:Vector3=player.global_position+Vector3.UP*player.first_person.EYE_HEIGHT
+  var direction:=eye.direction_to(kitchen.interaction_point())
+  game._camera_yaw=rad_to_deg(atan2(-direction.x,-direction.z))
+  player.first_person.pitch=-rad_to_deg(asin(direction.y))
  game._update_camera()
+ player._update_prompt()
 
 func capture(source: Viewport,tier: int,row: int) -> void:
  for i in 5:await process_frame
@@ -96,7 +101,8 @@ func capture(source: Viewport,tier: int,row: int) -> void:
  if tier==3 and row==1:sheet.crop(sheet.get_width(),top+size.y)
 
 func walk_in(tier: int) -> void:
- key(KEY_F7)
+ game.hud.field_toggle.item_selected.emit(game.PlayView.THIRD)
+ await process_frame
  var player: Node3D=game.field_control
  player.refresh_homestead_bounds()
  var p: Vector2=kitchen.world_point(Vector2(0,kitchen.RAMP_END+.08))
@@ -122,7 +128,8 @@ func walk_in(tier: int) -> void:
  check(traversable,"expanded deck has at least 1.60m clear lateral walk")
  place_player(.66)
  check(kitchen.can_use_from(player.position) and player._nearest_interaction().get("kind")=="kitchen","third-person prompt")
- key(KEY_C)
+ game.hud.field_toggle.item_selected.emit(game.PlayView.FIRST)
+ await process_frame
  place_player(1.22)
  check(player.first_person.active and player._nearest_interaction().get("kind")=="kitchen","first-person aim")
  if pictures:
@@ -130,8 +137,8 @@ func walk_in(tier: int) -> void:
   game.hud.root.hide()
   await capture(root,tier,0)
   game.hud.root.show()
- key(KEY_ESCAPE)
- key(KEY_F7)
+ game.hud.field_toggle.item_selected.emit(game.PlayView.OVERVIEW)
+ await process_frame
 
 func worktops(tier: int) -> void:
  var ui=game.hud.kitchen_ui
