@@ -27,6 +27,8 @@ func run() -> void:
   await photo("loading")
  while not game._world_ready:await process_frame
  hud=game.hud
+ check(is_instance_valid(game.world.forge_workshop) and is_instance_valid(game.world.forge_workshop.collection_wall),"forge assets ready before play")
+ check(is_instance_valid(game.fishing) and not game.fishing.spots.is_empty(),"live fishing spots registered")
  await settle(3)
  var opening: CanvasLayer=game.intro
  check(opening.active and not opening.menu_ready,"real opening runs")

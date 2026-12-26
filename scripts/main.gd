@@ -80,6 +80,11 @@ func _ready() -> void:
  add_child(world)
  if paced:world.hide()
  await world.build(paced)
+ # A failed dependency can abort _structures() while build() still returns.
+ # Stop before showing a half-built world behind the loading cover.
+ if not is_instance_valid(world.forge_workshop) or not is_instance_valid(world.forge_workshop.collection_wall):
+  _startup_error("工坊资源未能加载。请关闭旧窗口，双击「启动桌面农场.cmd」修复资源，或用 Godot 重新导入 project.godot。")
+  return
  world.show()
  world.forge_workshop.collection_wall.activate()
  residents = Node3D.new()
@@ -172,11 +177,14 @@ func _check_animal_models() -> bool:
  if missing.is_empty():return true
 
  var message := "以下动物模型缺失或尚未导入。\n\n%s\n\n请按 README 补齐动物素材，用 Godot 打开 project.godot，等资源导入完成后再启动。" % "\n".join(missing)
+ _startup_error(message)
+ return false
+
+func _startup_error(message: String) -> void:
  push_error(message)
- if DisplayServer.get_name() != "headless":
+ if not Farm.test_mode and DisplayServer.get_name() != "headless":
   OS.alert(message, "桌面农场启动失败")
  get_tree().quit(1)
- return false
 
 func _show_loading() -> void:
  _loading=CanvasLayer.new()
