@@ -88,6 +88,9 @@ func _run()->void:
   print("CIN_AT ",time," camera=",film.cam.position," target=",-film.cam.basis.z," truck=",film.truck.position," feet=",film.passenger.position," wheel=",film.rolling_distance)
  intro._process(.001)
  check(intro.menu_ready and intro.start_button.visible,"22-second start menu")
+ check(intro.titles.clock==intro.duration and intro.titles.is_visible_in_tree(),"painted orchard fills the final frame")
+ check(intro.stage.get_index()>intro.titles.get_index(),"menu controls above painting")
+ check(intro.titles.get_index()>intro._bars[1].get_index(),"letterbox cannot clip the painted cover")
  check(not FileAccess.file_exists(path.path_join("arrival-j9-seen")),"first visit not marked before entry")
  check(farm.coins==budget and int(farm.minute)==clock,"clock and economy paused throughout")
  check(film.demo_plot.moisture>12. and film.demo_dose.pressures[0]>0.,"isolated working water supply")
@@ -121,7 +124,7 @@ func _run()->void:
  else:
   game.desktop_mode=true;root.transparent_bg=true
   game.world.background_land.hide();game.world.set_wilds_visible(false)
- check(game.world._miniature and not game.world.forge_workshop.visible and root.transparent_bg,"compact mode starts with outer world hidden")
+ check(game.world._miniature and game.world.forge_workshop.visible and not game.world.background_land.visible and root.transparent_bg,"compact mode starts with outer world hidden")
  game.play_prologue()
  var companion_intro=game.intro
  companion_intro.set_process(false);companion_intro._elapsed=0.;companion_intro._process(6.8)
@@ -134,7 +137,7 @@ func _run()->void:
   check(root.get_texture().get_image().save_webp(dir.path_join("opening-desktop-0680.webp"),false,.92)==OK,"native companion replay capture")
  companion_intro.show_menu();companion_intro.finish();await process_frame
  check(game.desktop_mode and game.world._miniature and not game.world.background_land.visible,"companion replay restores miniature world")
- check(not game.world.forge_workshop.visible and root.transparent_bg,"companion replay restores original transparency and expansion visibility")
+ check(game.world.forge_workshop.visible and root.transparent_bg,"companion replay restores original transparency and expansion visibility")
  if shoot:
   game.toggle_desktop()
  else:

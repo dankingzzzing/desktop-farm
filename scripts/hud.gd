@@ -13,10 +13,10 @@ signal collect_requested(id: int)
 
 const Cartoon=preload("res://scripts/cartoon_art.gd")
 const Creator=preload("res://scripts/creator_mode.gd")
-const INK := Color("3e574d")
-const MUTED := Color("81917e")
-const PAPER := Color("fcf9ed")
-const GREEN := Color("7c9667")
+const INK := Color("214c45")
+const MUTED := Color("60766c")
+const PAPER := Color("fffbef")
+const GREEN := Color("467e68")
 var root: Control
 var dashboard: Control
 var _watch_bar: PanelContainer
@@ -129,11 +129,11 @@ func build() -> void:
  theme.set_color("font_pressed_color","Button",INK)
  theme.set_color("font_focus_color","Button",INK)
  for state in ["normal","hover","pressed","focus"]:
-  var fill={"normal":Color("f8f3e3"),"hover":Color("e8edda"),"pressed":Color("dce7cf"),"focus":Color(0,0,0,0)}[state]
-  var frame=style(fill,11,Color("b0c19b") if state in ["hover","pressed","focus"] else Color("dddcc7"));frame.shadow_size=0
+  var fill={"normal":Color("faf3df"),"hover":Color("d9eee0"),"pressed":Color("b9dfce"),"focus":Color(0,0,0,0)}[state]
+  var frame=style(fill,11,Color("679482") if state in ["hover","pressed","focus"] else Color("dddcc7"));frame.shadow_size=0
   theme.set_stylebox(state,"Button",frame)
  var disabled=style(Color("edeedf"),10,Color("dfe2d3"));disabled.shadow_size=0
- theme.set_stylebox("disabled","Button",disabled);theme.set_color("font_disabled_color","Button",Color("a2aa94"))
+ theme.set_stylebox("disabled","Button",disabled);theme.set_color("font_disabled_color","Button",Color("7a8277"))
  var tooltip:=style(Color("fff8e3"),8,Color("c8d2b6"))
  tooltip.content_margin_left=10.;tooltip.content_margin_right=10.
  tooltip.content_margin_top=6.;tooltip.content_margin_bottom=6.
@@ -349,7 +349,7 @@ func present_panel(control: Control) -> void:
  preload("res://scripts/ui_motion.gd").reveal(control)
  if management_scroll and management_scroll.visible:set_management(false)
 
-func style(color: Color = PAPER,radius: int = 18,border: Color = Color("d5d9be")) -> StyleBoxFlat:
+func style(color: Color = PAPER,radius: int = 18,border: Color = Color("d6ccaf")) -> StyleBoxFlat:
  var s := StyleBoxFlat.new()
  s.bg_color = color
  s.set_corner_radius_all(radius)
@@ -359,8 +359,8 @@ func style(color: Color = PAPER,radius: int = 18,border: Color = Color("d5d9be")
  s.content_margin_right = 18
  s.content_margin_top = 13
  s.content_margin_bottom = 13
- s.shadow_color = Color(.20,.28,.16,.13)
- s.shadow_size = 3
+ s.shadow_color = Color("15373330")
+ s.shadow_size = 6
  s.shadow_offset = Vector2(0,2)
  return s
 
@@ -411,17 +411,22 @@ func button(parent: Node,label: String,action: Callable,icon_name: String = "",m
 const HUD_EDGE:=18.
 const HUD_GAP:=10.
 const HUD_WIDTH:=266.
-const HUD_PAPER:=Color("fffbed")
-const HUD_LEAF:=Color("e4edcf")
-const HUD_INK:=Color("304c42")
+const HUD_PAPER:=Color("fff9e9")
+const HUD_LEAF:=Color("d9eee0")
+const HUD_INK:=Color("173e39")
 
 func _shell_frame(fill: Color,radius: int,pad_x: float,pad_y: float) -> StyleBoxFlat:
- var skin:=style(fill,radius,Color("c6cfac"))
+ var skin:=style(fill,radius,Color("c9c4a6"))
  skin.content_margin_left=pad_x;skin.content_margin_right=pad_x
  skin.content_margin_top=pad_y;skin.content_margin_bottom=pad_y
- skin.shadow_color=Color("35452333")
+ skin.shadow_color=Color("122e3140")
  skin.shadow_size=4
  return skin
+
+func _instrument_skin(pad:float)->StyleBoxFlat:
+ var frame:=_shell_frame(Color("153f3bf7"),24,pad,8)
+ frame.border_color=Color("92b7a6")
+ return frame
 
 func _shell_button(b: Button,minimum: Vector2,fill: Color=Color.TRANSPARENT) -> void:
  # Shared dialog button padding is too generous for tool strips. Override every
@@ -433,7 +438,7 @@ func _shell_button(b: Button,minimum: Vector2,fill: Color=Color.TRANSPARENT) -> 
  b.add_theme_constant_override("h_separation",6)
  b.add_theme_constant_override("icon_max_width",23)
  for state in ["normal","hover","pressed","focus","disabled"]:
-  var tint: Color={"normal":fill,"hover":Color("dbeac4"),"pressed":Color("c8dca8"),"focus":Color.TRANSPARENT,"disabled":Color("f1f0de")}[state]
+  var tint: Color={"normal":fill,"hover":Color("d4eee3"),"pressed":Color("a9d9c5"),"focus":Color.TRANSPARENT,"disabled":Color("f1f0de")}[state]
   var skin:=_shell_frame(tint,11,6,4)
   skin.set_border_width_all(0)
   skin.shadow_size=0
@@ -461,21 +466,21 @@ func _top() -> void:
  var time_panel:=panel(dashboard,Vector2(HUD_WIDTH,52))
  time_panel.name="PastureClock"
  time_panel.position=Vector2(HUD_EDGE,14)
- time_panel.add_theme_stylebox_override("panel",_shell_frame(HUD_PAPER,18,14,8))
+ time_panel.add_theme_stylebox_override("panel",_instrument_skin(14))
  _quiet_panels.append(time_panel)
  var times:=HBoxContainer.new()
  times.add_theme_constant_override("separation",10)
  times.alignment=BoxContainer.ALIGNMENT_CENTER
  time_panel.add_child(times)
  weather_icon=icon(times,"sun",30)
- clock_label=text(times,"10:20",21,HUD_INK)
+ clock_label=text(times,"10:20",21,Color("ffdb8d"))
  clock_label.custom_minimum_size.x=57
  clock_label.horizontal_alignment=HORIZONTAL_ALIGNMENT_CENTER
  _shell_divider(times)
- day_label=text(times,"第 1 天 · 晴天",16,INK)
+ day_label=text(times,"第 1 天 · 晴天",16,HUD_PAPER)
  var resource_panel:=panel(dashboard,Vector2(264,52))
  resource_panel.name="FarmStock"
- resource_panel.add_theme_stylebox_override("panel",_shell_frame(HUD_PAPER,18,16,8))
+ resource_panel.add_theme_stylebox_override("panel",_instrument_skin(16))
  _quiet_panels.append(resource_panel)
  resource_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
  resource_panel.grow_horizontal=Control.GROW_DIRECTION_BEGIN
@@ -487,14 +492,14 @@ func _top() -> void:
  row.add_theme_constant_override("separation",10)
  resource_panel.add_child(row)
  icon(row,"coin",28).texture=preload("res://assets/ui/coin.svg")
- money=text(row,"260",21,Color("815423"))
+ money=text(row,"260",21,Color("ffdb8d"))
  _shell_divider(row)
  icon(row,"hay",23).texture=preload("res://assets/ui/hay.svg")
- supplies=text(row,"120",17,HUD_INK)
+ supplies=text(row,"120",17,HUD_PAPER)
  supplies.tooltip_text="饲料库存"
  _shell_divider(row)
  icon(row,"leaf",23).texture=preload("res://assets/ui/seed.svg")
- seed_stock=text(row,"24",17,HUD_INK)
+ seed_stock=text(row,"24",17,HUD_PAPER)
  seed_stock.tooltip_text="共用种子库存"
  row.tooltip_text="金币　／　饲料　／　共用种子"
  var tab_size:=Vector2((HUD_WIDTH-HUD_GAP)*.5,42)
@@ -673,7 +678,7 @@ func _toolbar() -> void:
   if i in [3,5]:_shell_divider(row)
   var b:=button(row,s[0],action,s[1])
   if i in [1,4,5]:b.icon=load("res://assets/ui/%s.svg"%s[1])
-  _shell_button(b,Vector2(99 if i==5 else 83,43),Color("f8e8c2") if i==5 else Color.TRANSPARENT)
+  _shell_button(b,Vector2(99 if i==5 else 83,43),Color("ffda91") if i==5 else (HUD_LEAF if i in [3,4] else Color.TRANSPARENT))
   b.tooltip_text=s[2]
   b.name=["Pet","Feed","Water","Plant","Harvest","Shop"][i]
  side_tools=VBoxContainer.new()

@@ -12,6 +12,14 @@ var enter_button:Button
 var sound_button:Button
 var start_button:Button
 var logo:=Control.new()
+var titles:=preload("res://scripts/orchard_titles.gd").new()
+const EDITION:="orchard-1"
+const SEEN:="arrival-j9-seen"
+
+static func seen(folder:String)->bool:
+ var file:=folder.path_join(SEEN)
+ return FileAccess.file_exists(file) and FileAccess.get_file_as_string(file).strip_edges()==EDITION
+
 var duration:=22.
 var menu_ready:=false
 var _elapsed:=0.
@@ -56,25 +64,34 @@ func setup(owner_game:Node3D,first_visit:bool=false)->void:
  # A short optical reveal over the live world, behind all accessible controls.
  _dawn_fade.color=Color("212b25");_dawn_fade.mouse_filter=Control.MOUSE_FILTER_IGNORE
  screen.add_child(_dawn_fade);_dawn_fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
- screen.add_child(stage);stage.size=Vector2(1920.,1080.);stage.mouse_filter=Control.MOUSE_FILTER_IGNORE
  for lower in [false,true]:
   var bar:=ColorRect.new();bar.color=Color("182221");bar.mouse_filter=Control.MOUSE_FILTER_IGNORE
   screen.add_child(bar);_bars.append(bar)
- stage.add_child(logo);logo.position=Vector2(102,683);logo.mouse_filter=Control.MOUSE_FILTER_IGNORE
- var eyebrow:=_label("溪  谷  生  活  手  记",Vector2(4,0),24,BodyFace);logo.add_child(eyebrow)
- var title:=_label("桌面农场",Vector2(0,42),98,LogoFace);logo.add_child(title)
- var line:=ColorRect.new();line.color=Color("e2ca92");line.position=Vector2(4,37);line.size=Vector2(81,2);logo.add_child(line)
+ screen.add_child(titles)
+ screen.add_child(stage);stage.size=Vector2(1920.,1080.);stage.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ stage.add_child(logo);logo.position=Vector2(128,368);logo.mouse_filter=Control.MOUSE_FILTER_IGNORE
+ var eyebrow:=_label("A   L I T T L E   M E A D O W",Vector2(5,0),22,BodyFace);logo.add_child(eyebrow)
+ var title:=_label("桌面农场",Vector2(0,54),112,LogoFace);logo.add_child(title)
+ var line:=ColorRect.new();line.color=Color("e2ca92");line.position=Vector2(4,37);line.size=Vector2(100,3);logo.add_child(line)
  logo.modulate.a=0.
- enter_button=_button("跳过片头  Esc",Vector2(1630,64),Vector2(210,54),show_menu)
- sound_button=_button("声音关闭" if Farm.muted else "声音开启",Vector2(1442,64),Vector2(172,54),_toggle_sound)
- start_button=_button("进入农场   ›",Vector2(106,893),Vector2(219,65),_start_from_button);start_button.hide()
+ enter_button=_button("跳过片头  Esc",Vector2(1630,86),Vector2(210,54),show_menu)
+ sound_button=_button("声音关闭" if Farm.muted else "声音开启",Vector2(1442,86),Vector2(172,54),_toggle_sound)
+ start_button=_button("进入农场    ›",Vector2(132,611),Vector2(282,78),_start_from_button);start_button.hide()
  for b in [enter_button,sound_button]:
   # The bright dawn skyline can be nearly white; retain the existing
   # dark rounded button backing while controls are awake for legibility.
   b.flat=false;b.modulate.a=.92
   b.mouse_entered.connect(_wake_controls);b.focus_entered.connect(_wake_controls)
  start_button.add_theme_font_size_override("font_size",32)
- start_button.size=Vector2(277,76);start_button.position=Vector2(103,875)
+ for state in ["normal","hover","pressed","focus"]:
+  var frame:=start_button.get_theme_stylebox(state) as StyleBoxFlat
+  frame.bg_color=Color("ffd179") if state=="normal" else Color("ffebae")
+  frame.set_corner_radius_all(39)
+  frame.border_color=Color("fff0bf")
+  if state=="focus":
+   frame.bg_color=Color.TRANSPARENT
+   frame.set_expand_margin_all(5)
+  start_button.add_theme_color_override("font_"+("" if state=="normal" else state+"_")+"color",Color("163f38"))
  get_viewport().size_changed.connect(_fit);_fit()
  # UI is drawn in screen space; there is no 2D scenery behind the title.
  sound.seek(0.,Farm.muted)
@@ -102,12 +119,17 @@ func _fit()->void:
   var h:=maxf(0.,(extent.y-extent.x/1.91)*.5)
   _bars[i].size=Vector2(extent.x,h);_bars[i].position=Vector2(0.,extent.y-h if i==1 else 0.)
 func _process(delta:float)->void:
- if not active or menu_ready or _entering:return
+ if not active or _entering:return
+ if menu_ready:
+  titles.present(duration,delta)
+  return
  _elapsed=minf(duration,_elapsed+delta);film.seek(_elapsed,delta);sound.seek(_elapsed,Farm.muted)
+ titles.present(_elapsed,delta)
  _dawn_fade.modulate.a=1.-smoothstep(0.,.72,_elapsed)
  var alpha:=1.-smoothstep(_controls_awake_until,_controls_awake_until+.55,_elapsed)
  enter_button.modulate.a=alpha*.92;sound_button.modulate.a=alpha*.92
- logo.modulate.a=smoothstep(19.98,20.83,_elapsed)
+ logo.modulate.a=smoothstep(20.25,20.87,_elapsed)
+ logo.position.y=368.+(1.-logo.modulate.a)*26.
  if _elapsed>=20.72:
   start_button.show();start_button.modulate.a=smoothstep(20.72,21.06,_elapsed)
  if _elapsed>=duration:show_menu()
@@ -147,6 +169,8 @@ func _toggle_sound()->void:
 func show_menu()->void:
  if not active or _entering or menu_ready:return
  menu_ready=true;_elapsed=duration;film.seek(duration,0.);sound.silence();_dawn_fade.modulate.a=0.
+ titles.present(duration,0.)
+ logo.position.y=368.
  logo.modulate.a=1.;start_button.modulate.a=1.;start_button.show();enter_button.hide();sound_button.modulate.a=.92
  start_button.grab_focus()
 func _start_from_button()->void:
@@ -167,11 +191,11 @@ func finish()->void:
  if is_instance_valid(_previous_camera):_previous_camera.current=true
  game.hud.root.visible=_hud_was_visible;game.field_control.prompt.visible=_field_prompt_visible
  if _first_visit:
-  var marker:=FileAccess.open(Farm.primary_save_dir.path_join("arrival-j9-seen"),FileAccess.WRITE)
-  if marker:marker.store_line("j9.1");marker.close()
+  var marker:=FileAccess.open(Farm.primary_save_dir.path_join(SEEN),FileAccess.WRITE)
+  if marker:marker.store_line(EDITION);marker.close()
   else:push_warning("Opening preference could not be saved; the next visit can still skip.")
  if game.field_control.first_person.active:
   game._camera_yaw=aim if _first_visit else _restore_yaw
   game.field_control.first_person.pitch=tilt if _first_visit else _restore_pitch
   game.field_control.first_person.update_pointer()
- game._update_camera();game._audio();game.hud.refresh();screen.queue_free();set_process(false);completed.emit()
+ game._update_camera();game._audio();game.hud.refresh();screen.queue_free();sound.queue_free();set_process(false);set_process_input(false);completed.emit()
