@@ -86,7 +86,7 @@ static func _botanical_plate(key: String) -> Texture2D:
  return ImageTexture.create_from_image(sheet)
 static func texture(key: String) -> Texture2D:
  if RecipeIcons42.has(key):return RecipeIcons42.texture(key)
- var aliases={"app":"naiwa_story_icon","shop":"warehouse","basket":"warehouse","hay":"wheat","animal_milk_goat":"animal_goata","goat_milk":"milk","mill_bread":"wheat_bread"}
+ var aliases={"app":"orchard_chick","shop":"warehouse","basket":"warehouse","hay":"wheat","animal_milk_goat":"animal_goata","goat_milk":"milk","mill_bread":"wheat_bread"}
  key=aliases.get(key,key)
  if _cache.has(key):return _cache[key]
  if key in BOTANICAL_PLATES:

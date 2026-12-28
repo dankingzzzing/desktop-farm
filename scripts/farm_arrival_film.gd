@@ -59,7 +59,7 @@ func setup(owner_game:Node3D)->void:
  game=owner_game;world=game.world;name="ArrivalFilmStage"
  pickup_visible=world.pickup_model.visible
  # Replay is also reachable from the transparent companion window. Its
- # compact display hides the forge, outer ground and skyline; stage the full
+ # compact display hides the outer ground and skyline; stage the full
  # landscape transiently, leaving the actual desktop mode/window untouched.
  compact_preview=game.desktop_mode and world._miniature
  if compact_preview:

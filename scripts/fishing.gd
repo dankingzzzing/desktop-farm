@@ -332,7 +332,14 @@ func _find_spots() -> void:
   spots.append({"stand":game.world.ground_position(deck),"water":Vector3(pond.x,Layout.POND_WATER_Y+.022,pond.y),"kind":"pond","id":"pond"})
 
 func nearby() -> Dictionary:
- var best:=1.36
+ var bank:=Vector2(farmer.position.x,farmer.position.z)
+ var edge:=Layout.pond_distance(bank)
+ # The distance texture ends before the south deck. Keep its authored spot below.
+ if edge>=.10 and edge<=1.45 and absf(farmer.position.y-Layout.POND_WATER_Y)<.85:
+  var aim:=bank.move_toward(Layout.POND_CENTRE,edge+1.65)
+  if _shore("pond",aim)<-.25:
+   return {"stand":farmer.position,"water":Vector3(aim.x,Layout.POND_WATER_Y+.022,aim.y),"kind":"pond","id":"pond"}
+ var best:=1.60
  var selected: Dictionary={}
  for entry in spots:
   var at: Vector3=entry["stand"]
@@ -674,7 +681,11 @@ func _set_fish(id: String) -> void:
  window=clampf(WINDOW-(.012 if lake else 0.)-.038*maxf(0.,_fight_power-1.)+float(equipment["window"])+float(technique["window"])+(.013 if specialised else 0.)+(.020 if _bait=="focus" else 0.),.10,.29)
  _fight_rate=clampf((.288 if lake else .34)/(_fight_power*.49+.63)+.007*(skill-1),.149,.33)
  _hook_seconds=float(technique["hook"])+(.20 if specialised else 0.)
+ # Preserve the beginner window. Larger fish give slightly less warning.
+ var challenge:=clampf((_fight_power-1.)/1.4,0.,1.)
  if assisted_round:_hook_seconds=maxf(_hook_seconds,3.8)
+ _hook_seconds*=1.-.12*challenge
+ window*=1.-.05*challenge
 
 func hunt_candidate() -> String:
  return Catalog.pursuit(spot.kind,spot.zone,method,bait_choice,Farm.minute,Farm.weather=="rain")
@@ -1179,7 +1190,7 @@ func _step_easy_reel(delta: float) -> void:
  target=tension
  if holding and drive_goal>0.:
   var resilience:=clampf(_fight_power*.24+.70,.72,1.48)
-  var effort:=_reel_drive*(1.-burst*.47)
+  var effort:=_reel_drive*(1.-burst*(.47+.09*clampf(_fight_power-1.,0.,1.)))
   fish_energy=maxf(_energy_reserve(),fish_energy-delta*.31*effort/resilience)
   progress=clampf(progress+delta*_fight_rate*.88*effort,0.,REEL_LIMIT if fish_energy>ENERGY_GATE or needs_counter() else 1.)
  else:

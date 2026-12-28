@@ -95,6 +95,28 @@ func run()->void:
  var pond:Dictionary={}
  for row in rod.spots:
   if row.kind=="pond":pond=row
+ # Sample the accessible shoreline independently of the original deck.
+ var layout=preload("res://scripts/ranch_layout.gd")
+ var banks:=0
+ var shore_entry:Dictionary={}
+ for i in 24:
+  var axis:=Vector2.from_angle(i*TAU/24.)
+  for step in range(25,49):
+   var pos:Vector2=layout.POND_CENTRE+axis*step*.1
+   var dist:float=layout.pond_distance(pos)
+   if dist<.4 or dist>1.25 or not field._clear(pos,pos+axis*.12):continue
+   stand(game.world.ground_position(pos))
+   var bank:Dictionary=rod.nearby()
+   check(bank.get("kind")=="pond","pond bank "+str(i))
+   if bank.get("kind")=="pond":
+    banks+=1
+    check(rod._shore("pond",Vector2(bank.water.x,bank.water.z))<-.16 and rod.can_reach(bank),"wet & reachable")
+    if shore_entry.is_empty():shore_entry=bank
+   break
+ print("POND_BANKS ",banks)
+ check(banks>=8,"multiple pond approaches")
+ stand(game.world.ground_position(layout.POND_CENTRE+Vector2(7.,0.)))
+ check(rod.nearby().get("kind")!="pond","no inland pond prompt")
  if not await enter_bank(creek):quit(4);return
  press_control(rod.ui._details_toggle);await frames(4)
  if not need(rod.ui._mode_button.is_visible_in_tree() and rod.ui.rod_select.is_visible_in_tree() and rod.ui.method_buttons.is_visible_in_tree(),"kit drawer exposes all advanced gear without switching mode"):quit(5);return
@@ -111,6 +133,9 @@ func run()->void:
  line_frames(350,rod.Stage.BITE)
  check(rod.stage==rod.Stage.IDLE and safety_snapshot()==untouched,"unattended missed strike escapes without reward")
  if not await enter_bank(creek) or not await take_line(true,false,"creek"):quit(6);return
+ if not shore_entry.is_empty():
+  if not await enter_bank(shore_entry):quit(9);return
+  tap_key(KEY_ESCAPE);await frames(2)
  if not await enter_bank(pond) or not await take_line(false,true,"pond"):quit(7);return
  stand(harbor.board_point());aim(harbor.boat.global_position+Vector3.UP*.23);tap_key(KEY_E)
  if not need(harbor.field==field,"board real lake boat"):quit(8);return

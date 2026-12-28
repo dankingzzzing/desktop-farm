@@ -1,5 +1,6 @@
 extends Node3D
 
+const Prologue=preload("res://scripts/farm_intro.gd")
 const WorldScript = preload("res://scripts/world_builder.gd")
 const AnimalScript = preload("res://scripts/animal.gd")
 const HudScript = preload("res://scripts/hud.gd")
@@ -180,7 +181,7 @@ func _ready() -> void:
  if _loading:_loading.queue_free()
  if creator_reload:
   if resume_desktop:toggle_desktop()
- elif not Farm.skip_next_intro and (not Farm.test_mode or "--intro-test" in OS.get_cmdline_user_args()) and not FileAccess.file_exists(Farm.primary_save_dir.path_join("arrival-j9-seen")):
+ elif not Farm.skip_next_intro and (not Farm.test_mode or "--intro-test" in OS.get_cmdline_user_args()) and not Prologue.seen(Farm.primary_save_dir):
   play_prologue(true)
  Farm.skip_next_intro=false
  await get_tree().process_frame
@@ -246,7 +247,7 @@ func _state_changed() -> void:
 func play_prologue(first_visit:bool=false):
  if intro and intro.active:return
  if intro:intro.queue_free()
- intro=preload("res://scripts/farm_intro.gd").new();add_child(intro);intro.setup(self,first_visit)
+ intro=Prologue.new();add_child(intro);intro.setup(self,first_visit)
 
 func fit_window_to_screen() -> void:
  var window:=get_window()
@@ -403,7 +404,7 @@ func _load_play_view() -> void:
  var config:=ConfigFile.new()
  if config.load(_view_path())==OK:
   selected_view=clampi(int(config.get_value("camera","selected",PlayView.THIRD)),PlayView.OVERVIEW,PlayView.FIRST)
- elif not Farm.test_mode and not FileAccess.file_exists(Farm.primary_save_dir.path_join("arrival-j9-seen")):
+ elif (not Farm.test_mode or "--intro-test" in OS.get_cmdline_user_args()) and not FileAccess.file_exists(Farm.primary_save_dir.path_join(Prologue.SEEN)):
   selected_view=PlayView.FIRST
 
 func _apply_play_view() -> void:
